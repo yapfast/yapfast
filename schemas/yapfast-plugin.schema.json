@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/yapfast/yapfast/main/schemas/yapfast-plugin.schema.json",
   "title": "yapfast-plugin.json",
   "description": "A Yapfast plugin's manifest. Written for `yapfast-plugin.json` in a plugin's folder; an editor that validates against this turns a field the parser would refuse into a red squiggle while it is typed.",
-  "$comment": "The manifest is read by two parsers in the tree, and this schema describes the union of what they accept, strict where either of them refuses. (1) `yapfast_plugin_api::PluginManifest::parse` (crates/yapfast-plugin-api/src/manifest.rs) is what an install reads: it is `#[serde(deny_unknown_fields)]` all the way down, and it bounds `limits`, menu rows, buttons, `ui` changes, commands and the paths. (2) `yapfast_core::plugins::Manifest::parse` (crates/yapfast-core/src/plugins.rs) is what a folder is read with: its top level skips fields it doesn't name, but `menus`, `rail_items`, `header_buttons` and `ui` are the API crate's own structs, so they are denied unknown fields there too. `settings` is `yapfast_core::plugins::settings::RawSetting` (crates/yapfast-core/src/plugins/settings.rs), which is the shape the repository's manifests are written in; `SettingDecl` in the API crate is narrower and the two disagree today (see schemas/README.md). Checks that JSON Schema cannot express, and which this file therefore leaves to the parser: an id that `dependencies` also names (`DependsOnItself`), two settings sharing a key, a `when` that names a setting not declared before it, `min` above `max`, a slider with more than 1000 steps, a select with two options of one value, `local-port` without `network.local`, `on_failure: \"block\"` without `messages.intercept`, a plugin with no `wasm` and nothing to do, and colour/size names the interface this build does not have.",
+  "$comment": "The manifest is read by two parsers in the tree, and this schema describes the union of what they accept, strict where either of them refuses. (1) `yapfast_plugin_api::PluginManifest::parse` (crates/yapfast-plugin-api/src/manifest.rs) is what an install reads: it is `#[serde(deny_unknown_fields)]` all the way down, and it bounds `limits`, menu rows, buttons, `ui` changes, commands and the paths. (2) `yapfast_core::plugins::Manifest::parse` (crates/yapfast-core/src/plugins.rs) is what a folder is read with: its top level skips fields it doesn't name, but `menus`, `rail_items`, `header_buttons` and `ui` are the API crate's own structs, so they are denied unknown fields there too. `settings` is `yapfast_core::plugins::settings::RawSetting` (crates/yapfast-core/src/plugins/settings.rs), which is the shape the repository's manifests are written in; `SettingDecl` in the API crate is narrower and the two disagree today (see schemas/README.md). Checks that JSON Schema cannot express, and which this file therefore leaves to the parser: an id that `dependencies` also names (`DependsOnItself`), two settings sharing a key, a `when` that names a setting not declared before it, `min` above `max`, a slider with more than 1000 steps, a select with two options of one value, `local-port` without `network.local`, `on_failure: \"block\"` without `messages.intercept`, a plugin with no `script` and nothing to do, and colour/size names the interface this build does not have.",
   "type": "object",
   "additionalProperties": false,
   "required": ["api", "id", "name", "version"],
@@ -13,7 +13,7 @@
       "description": "The schema this file was written against, so an editor finds it: `../../schemas/yapfast-plugin.schema.json` when the plugin sits in this repository, or the raw URL of the same file. Yapfast itself ignores it."
     },
     "api": {
-      "const": 1,
+      "const": 2,
       "type": "integer",
       "description": "The guest ABI and interface version the plugin was built for. A manifest for another version is refused, so this is the only value `PluginManifest::problems` accepts (`UnsupportedApi`)."
     },
@@ -50,9 +50,9 @@
     "min_yapfast": {
       "$ref": "#/$defs/version"
     },
-    "wasm": {
+    "script": {
       "$ref": "#/$defs/relativePath",
-      "description": "The WebAssembly module, relative to the manifest. Absent for a plugin that only sets named points or changes the interface."
+      "description": "The JavaScript module, relative to the manifest. Absent for a plugin that only sets named points or changes the interface."
     },
     "icon": {
       "$ref": "#/$defs/relativePath"
@@ -67,9 +67,6 @@
       "additionalProperties": {
         "$ref": "#/$defs/relativePath"
       }
-    },
-    "wasi": {
-      "type": "boolean"
     },
     "limits": {
       "$ref": "#/$defs/limits"

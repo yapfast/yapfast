@@ -36,6 +36,20 @@ fn in_call() -> (App, tempfile::TempDir, String) {
     (app, folder, room)
 }
 
+#[test]
+fn switching_to_video_says_the_camera_will_come_on() {
+    let (mut app, _folder, _) = in_call();
+    app.client
+        .dispatch(Action::StartVideoCall("party-voice".into()));
+    let _ = app.sync();
+    assert!(shows(&app, "Switch with your camera on?"));
+    app.client.dispatch(Action::CancelVoiceSwitch);
+    app.client
+        .dispatch(Action::RequestJoinVoice("party-voice".into()));
+    let _ = app.sync();
+    assert!(shows(&app, "Switch voice channel?"));
+}
+
 /// Discord's client keeps the user's own mute apart from deafening: a
 /// call joined deafened undeafens to the microphone its other preference
 /// asks for, and deafening in a call leaves the mute as it was.
@@ -79,23 +93,35 @@ fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() 
     let _ = app.sync();
     assert!(!app.client.state().voice.muted);
 
+    use yapfast_core::push_to_talk::Key;
+    let talk = |held| crate::app::Message::TalkKey(Key::Talk(held));
+    let mute = |held| crate::app::Message::TalkKey(Key::Mute(held));
+
     // Voice activity mode: pressing PTT does not trigger PTT sound state.
     app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
+
+    // Push-to-mute sounds there, and not in push-to-talk.
+    let _ = app.update(mute(true));
+    assert!(app.call.mute_sounded);
+    let _ = app.update(mute(false));
+    assert!(!app.call.mute_sounded);
 
     // Push-to-talk mode: pressing activates, releasing deactivates.
     app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(mute(true));
+    assert!(!app.call.mute_sounded);
+    let _ = app.update(talk(true));
     assert!(app.call.ptt_sounded);
-    let _ = app.update(crate::app::Message::PushToTalk(false));
+    let _ = app.update(talk(false));
     assert!(!app.call.ptt_sounded);
 
     // While muted, pressing PTT does not activate.
     app.client
         .dispatch(Action::Voice(voice::Command::Mute(true)));
     let _ = app.sync();
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
 }
 
@@ -747,6 +773,93 @@ fn the_input_menu_measures_the_microphone_only_while_it_shows() {
         "the speakers' menu has no level"
     );
     assert!(shows(&app, "Output Volume"));
+}
+
+#[test]
+fn the_soundboard_plays_for_the_call_unless_the_speaker_is_clicked() {
+    use crate::app::Message;
+
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.soundboard = Some(
+            [voice::SoundGroup {
+                name: "Default".into(),
+                sounds: vec![voice::SoundChoice {
+                    id: "1".into(),
+                    name: "Quack".into(),
+                    emoji: "🦆".into(),
+                    picture: None,
+                    favorite: false,
+                    guild: None,
+                }],
+            }]
+            .into(),
+        );
+    });
+    let _ = app.update(Message::Call(Event::Open(Popup::Soundboard)));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let label = ui.click("Quack").expect("the sound's name").bounds();
+    // The emoji sits 8 px before the label. The two 26 px buttons start
+    // 4 px after it, with a 2 px gap between them.
+    let end = label.x + label.width;
+    for x in [label.x - 17.0, end + 17.0, end + 45.0] {
+        ui.point_at(Point::new(x, label.center_y()));
+        ui.simulate(iced_test::simulator::click());
+    }
+    let actions: Vec<_> = ui
+        .into_messages()
+        .filter_map(|message| match message {
+            Message::Call(action) => Some(action),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [
+                Event::Play(_),
+                Event::Play(_),
+                Event::Preview(_),
+                Event::Favorite(_, true)
+            ]
+        ),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn the_camera_menu_lists_the_cameras_and_choosing_one_films_with_it() {
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.cameras = vec![
+            voice::Device {
+                id: "camera-a".into(),
+                name: "Integrated camera".into(),
+            },
+            voice::Device {
+                id: "camera-b".into(),
+                name: "USB camera".into(),
+            },
+        ];
+    });
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Camera));
+    assert_eq!(app.call.popup, Some(Popup::Camera));
+    assert!(shows(&app, "CAMERA"));
+    assert!(shows(&app, "Integrated camera"));
+    assert!(shows(&app, "USB camera"));
+    let _ = crate::call::update(&mut app, Event::CameraDevice(1));
+    let _ = app.sync();
+    assert_eq!(app.call.popup, None, "choosing closes the menu");
+    assert_eq!(
+        app.client.state().voice.camera.as_deref(),
+        Some("camera-b"),
+        "the call films with the camera chosen"
+    );
+    // A row past the cameras chooses nothing.
+    let _ = crate::call::update(&mut app, Event::CameraDevice(9));
+    let _ = app.sync();
+    assert_eq!(app.client.state().voice.camera.as_deref(), Some("camera-b"));
 }
 
 #[test]
@@ -1517,10 +1630,8 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     assert!(app.client.state().voice.sharing.is_some());
 }
 
-#[test]
-fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
-    let (mut app, _folder, room) = in_call();
-    let person = |id: &str, name: &str| yapfast_core::chat::VoicePerson {
+fn voice_person(id: &str, name: &str) -> yapfast_core::chat::VoicePerson {
+    yapfast_core::chat::VoicePerson {
         id: id.into(),
         name: name.into(),
         avatar: None,
@@ -1535,7 +1646,70 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
         joined: None,
         style: None,
         tag: None,
+    }
+}
+
+#[test]
+fn a_streamer_click_follows_the_person_even_if_the_sidebar_changes() {
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let lounge = state.rooms.iter_mut().find(|r| r.id == room).unwrap();
+        std::sync::Arc::make_mut(lounge).people = ["Bob Listed", "Ann Listed"]
+            .map(|name| {
+                let mut person = voice_person(name, name);
+                person.streaming = true;
+                person
+            })
+            .into();
+    });
+    let click = |app: &mut App, name: &str| {
+        interact(app, |ui| {
+            let at = last(ui, name);
+            ui.point_at(at);
+            ui.simulate(iced_test::simulator::click());
+        });
     };
+    click(&mut app, "Bob Listed");
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    assert!(app.profiles.card.is_none());
+    super::change(&mut app, |state| {
+        let lounge = state.rooms.iter_mut().find(|r| r.id == room).unwrap();
+        std::sync::Arc::make_mut(lounge).people.swap(0, 1);
+    });
+    click(&mut app, "Ann Listed");
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert!(app.profiles.card.is_none());
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert_eq!(app.profiles.card.as_ref().unwrap().user, "Ann Listed");
+}
+
+#[test]
+fn double_clicking_a_streamer_focuses_the_stream_without_opening_a_profile() {
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "bob".into();
+        bob.person = "bob".into();
+        bob.local = false;
+        bob.streaming = true;
+        state.voice.participants.push(bob);
+    });
+    let click = Event::ClickStreamer(room, "bob".into());
+    let _ = crate::call::update(&mut app, click.clone());
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    let _ = crate::call::update(&mut app, click);
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert_eq!(
+        app.call.focus,
+        Some(crate::call::Focus::Stream("bob".into()))
+    );
+    assert!(app.profiles.card.is_none());
+}
+
+#[test]
+fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
+    let (mut app, _folder, room) = in_call();
     // Discord lists a channel's people by name; this account is among them.
     let you = app.client.state().voice.participants[0].person.clone();
     super::change(&mut app, |state| {
@@ -1550,9 +1724,9 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
             .find(|listed| listed.id == room)
             .expect("Lounge");
         std::sync::Arc::make_mut(lounge).people = vec![
-            person("ann", "Ann Listed"),
-            person("bob", "Bob Listed"),
-            person(&you, "Zed Listed"),
+            voice_person("ann", "Ann Listed"),
+            voice_person("bob", "Bob Listed"),
+            voice_person(&you, "Zed Listed"),
         ];
     });
     let mut at = Vec::new();
@@ -1635,6 +1809,33 @@ fn the_large_tile_full_screen_puts_the_window_full_screen() {
     let _ = app.update(Message::Call(Event::Leave));
     assert!(!crate::call::stage::full_shown(&app));
     assert_eq!(app.call.screen, None);
+}
+
+#[test]
+fn f11_with_the_large_tile_full_screen_leaves_full_screen() {
+    use crate::{app::Message, shortcuts::Shortcut};
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Physical},
+    };
+    let (mut app, _folder, _) = in_call();
+    let id = app.shell.window.expect("a window");
+    let _ = app.update(Message::Call(Event::Focus(Some(0))));
+    // From a window, and from one already full screen.
+    for already in [false, true] {
+        app.shell.full_screen = already;
+        let _ = app.update(Message::Call(Event::Full(true)));
+        assert_eq!(app.call.screen, Some((id, already)));
+        let _ = app.update(Message::Shortcut(
+            Shortcut::Fullscreen,
+            Physical::Code(Code::F11),
+            Modifiers::empty(),
+            id,
+        ));
+        assert!(!app.call.full, "the tile is back in the call");
+        assert_eq!(app.call.screen, None);
+        assert!(app.call.focus.is_some(), "and still the large one");
+    }
 }
 
 #[test]
@@ -2116,6 +2317,7 @@ fn everyone_in_a_call_of_nine_shows_by_name_over_the_controls() {
 
 #[test]
 fn the_own_stream_preview_follows_its_tile_and_the_corner() {
+    use crate::app::Message;
     use crate::call::stage::{self, OWN_SCREEN};
     use std::sync::Arc;
     use yapfast_core::frames::Frames;
@@ -2146,6 +2348,46 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let _ = crate::call::update(&mut app, Event::Focus(None));
     assert!(app.video.looks_at(OWN_SCREEN));
+    let room = app.client.state().voice.room.clone().unwrap();
+    let user = app.client.state().voice.participants[0].id.clone();
+    for checked in [true, false] {
+        let _ = crate::call::update(
+            &mut app,
+            Event::TileMenu(
+                room.clone(),
+                user.clone(),
+                stage::Focus::OwnScreen,
+                Point::new(200.0, 100.0),
+            ),
+        );
+        let menu = app.win.menu.as_ref().unwrap();
+        let (index, row) = menu
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.label == "Show My Screen Share")
+            .unwrap();
+        assert_eq!(row.check, crate::controls::Check::Box(checked));
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(index)));
+        assert_eq!(app.video.looks_at(OWN_SCREEN), !checked);
+        assert!(app.client.state().voice.sharing.is_some());
+        if checked {
+            assert!(shows(&app, "This stream has been hidden."));
+        }
+    }
+    // Hidden while large, it goes back to the grid; a click on its tile shows it
+    // again, large.
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert_eq!(app.call.focus, Some(stage::Focus::OwnScreen));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert_eq!(app.call.focus, None);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert!(!app.call.hide_own_screen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(None));
+
+    app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let (_, _, tiles, content) = stage::stage(&app);
     let scroll = content - stage::stage_size(&app).height;
     assert!(scroll >= tiles[0].y + tiles[0].height);
@@ -2161,6 +2403,27 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     let _ = crate::call::update(&mut app, Event::Full(false));
     app.client.dispatch(Action::SelectRoom("general".into()));
     let _ = app.sync();
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    assert!(shows(&app, "This stream has been hidden."));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+
+    let _ = crate::call::update(&mut app, Event::PopOut(stage::Focus::OwnScreen));
+    let id = app.call.popouts[0].id;
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopoutMenu(id, room, user, Point::new(40.0, 40.0)),
+    );
+    let rows = &app.win.menu.as_ref().unwrap().rows;
+    assert_eq!(rows[0].label, "Show My Screen Share");
+    assert_eq!(rows[0].check, crate::controls::Check::Box(true));
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(0)));
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    assert_eq!(app.call.popouts[0].id, id);
+    assert!(app.client.state().voice.sharing.is_some());
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
     assert!(app.video.looks_at(OWN_SCREEN));
 }
 
@@ -2454,4 +2717,189 @@ fn a_stream_popped_out_takes_its_frames_and_zooms_on_its_own() {
         state.voice.watching.clear();
     });
     assert!(app.call.popouts.is_empty());
+}
+
+#[test]
+fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
+    use std::sync::Arc;
+
+    let (mut app, _folder, _room) = in_call();
+
+    let me_still = "https://cdn.discordapp.com/avatars/1/a_me.png?size=128";
+    let me_gif = "https://cdn.discordapp.com/avatars/1/a_me.gif?size=128";
+    let bob_still = "https://cdn.discordapp.com/avatars/2/a_bob.png?size=128";
+    let bob_gif = "https://cdn.discordapp.com/avatars/2/a_bob.gif?size=128";
+    let me_party = super::animated_emoji();
+    let bob_party = super::animated_emoji();
+
+    super::change(&mut app, |state| {
+        state.account_avatar = Some(me_still.into());
+        state.voice.participants[0].avatar = Some(me_still.into());
+        state.voice.participants[0].speaking = false;
+        state.voice.participants[0].muted = false;
+        state.voice.participants[0].connected = true;
+
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "preview-bob".into();
+        bob.user = "Bob".into();
+        bob.person = "preview-bob".into();
+        bob.local = false;
+        bob.avatar = Some(bob_still.into());
+        bob.speaking = false;
+        bob.muted = false;
+        bob.connected = true;
+        state.voice.participants.push(bob);
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+
+    // Drawn twice: what the stage laid out goes with the second view after.
+    let plays = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        super::redraw(app);
+        super::redraw(app);
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .iter()
+            .any(|key| key.0 == at)
+    };
+    let index = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .into_iter()
+            .find(|key| key.0 == at)
+            .and_then(|key| app.win.pictures.players.index(&key))
+    };
+    let wanted = |app: &App, gif: &str| app.pictures_shown(false).iter().any(|url| url == gif);
+
+    // Silent in the call: no GIF is asked for.
+    assert!(!wanted(&app, me_gif) && !wanted(&app, bob_gif));
+
+    // Bob speaks on the call stage: his GIF is asked for and, once it has
+    // come, plays; mine isn't.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
+    assert!(wanted(&app, bob_gif) && !wanted(&app, me_gif));
+    super::change(&mut app, |state| {
+        state.pictures.insert(bob_gif.into(), bob_party.clone());
+    });
+    assert!(plays(&app, &bob_party));
+
+    // Quiet again, it's kept for the next time.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = false;
+    });
+    assert!(wanted(&app, bob_gif));
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
+
+    // Muted cancels speaking: Bob's player pauses (holds its frame index
+    // warm for smooth resumption without advancing) just like the green outline.
+    let paused_at = index(&app, &bob_party).expect("bob played");
+    super::change(&mut app, |state| {
+        state.voice.participants[1].muted = true;
+    });
+    super::redraw(&app);
+    assert_eq!(index(&app, &bob_party), Some(paused_at));
+
+    // Unmuted and speaking again, then Animate::Never holds it still and
+    // drops both the wanted URL and the player.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].muted = false;
+    });
+    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+
+    // Switch away to a text channel: the rows under the voice channel and
+    // this account's panel hold still, as in Discord's client. Bob plays
+    // while speaking once the call dock lists people.
+    let text_room = app
+        .client
+        .state()
+        .rooms
+        .iter()
+        .find(|room| !room.voice)
+        .expect("a text room")
+        .id
+        .clone();
+    app.client.dispatch(Action::SelectRoom(text_room));
+    let _ = app.sync();
+    assert!(!crate::call::stage::stage_shown(&app));
+
+    super::change(&mut app, |state| {
+        state.pictures.insert(me_gif.into(), me_party.clone());
+        state.voice.participants[0].speaking = true;
+        state.voice.participants[1].speaking = true;
+    });
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.dock_people = true;
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
+
+    // Leaving the call releases both the wanted URLs and the players.
+    let _ = crate::call::update(&mut app, Event::Leave);
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+}
+
+/// The stage lays its tiles out after the view is built: a picture playing
+/// on one goes on through the views that follow, rather than starting over
+/// at each.
+#[test]
+fn a_speaking_avatar_on_the_stage_plays_on_through_new_views() {
+    let (mut app, _folder, _room) = in_call();
+    let still = "https://cdn.discordapp.com/avatars/2/a_bob.png?size=128";
+    let gif = "https://cdn.discordapp.com/avatars/2/a_bob.gif?size=128";
+    let party = super::animated_emoji();
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    super::change(&mut app, |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "preview-bob".into();
+        bob.user = "Bob".into();
+        bob.person = "preview-bob".into();
+        bob.local = false;
+        bob.avatar = Some(still.into());
+        bob.speaking = true;
+        bob.muted = false;
+        bob.connected = true;
+        state.voice.participants.push(bob);
+        state.pictures.insert(gif.into(), party.clone());
+    });
+    assert!(crate::call::stage::stage_shown(&app));
+
+    // The stage's own player: the largest its picture is drawn at.
+    let on_stage = |app: &App| {
+        let at = std::sync::Arc::as_ptr(&party) as usize;
+        let players = &app.win.pictures.players;
+        players
+            .keys()
+            .into_iter()
+            .filter(|key| key.0 == at && key.1 >= 40)
+            .find_map(|key| players.index(&key))
+    };
+    super::redraw(&app);
+    let first = on_stage(&app).expect("it plays");
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        super::redraw(&app);
+    }
+    let later = on_stage(&app).expect("it still plays");
+    assert!(later > first, "from frame {first} on, not {later} again");
+
+    // Gone from the stage, it goes by the second view after.
+    super::change(&mut app, |state| {
+        state.voice.participants.pop();
+    });
+    super::redraw(&app);
+    super::redraw(&app);
+    assert_eq!(on_stage(&app), None);
 }

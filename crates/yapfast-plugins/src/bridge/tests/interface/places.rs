@@ -1,8 +1,8 @@
 use super::*;
 use crate::places::PlaceKind;
 
-const MARKER: &str = r#"{"api":1,"id":"com.example.marker","name":"Marker",
-    "version":"1.0.0","wasm":"plugin.wasm",
+const MARKER: &str = r#"{"api":2,"id":"com.example.marker","name":"Marker",
+    "version":"1.0.0","script":"plugin.js",
     "rail_items":[{"label":"Friends online","action":"online"}]}"#;
 
 fn mark(payload: serde_json::Value) -> HostCall {
@@ -88,8 +88,8 @@ fn a_plugin_badges_the_rail_and_needs_ui_modify_to_change_it() {
 
 #[test]
 fn with_ui_modify_a_plugin_hides_renames_and_orders() {
-    const MODIFIER: &str = r#"{"api":1,"id":"com.example.marker","name":"Marker",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const MODIFIER: &str = r#"{"api":2,"id":"com.example.marker","name":"Marker",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify"]},
         "rail_items":[{"label":"Friends online","action":"online"}]}"#;
     let (_directory, plugin, shared, notices) = setup(MODIFIER);
@@ -155,8 +155,8 @@ fn picker_options_need_ui_modify_and_suggestions_need_nothing() {
 
 #[test]
 fn picker_options_are_checked_and_queued() {
-    const PICKY: &str = r#"{"api":1,"id":"com.example.picky","name":"Picky",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const PICKY: &str = r#"{"api":2,"id":"com.example.picky","name":"Picky",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify"]}}"#;
     let (_directory, picky, shared, notices) = setup(PICKY);
     let mut session = session_stub().0;
@@ -191,8 +191,8 @@ fn picker_options_are_checked_and_queued() {
 
 #[test]
 fn media_options_are_checked_and_need_ui_modify() {
-    const VIEWER: &str = r#"{"api":1,"id":"com.example.viewer","name":"Viewer",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const VIEWER: &str = r#"{"api":2,"id":"com.example.viewer","name":"Viewer",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify"]}}"#;
     let (_directory, viewer, shared, notices) = setup(VIEWER);
     let mut session = session_stub().0;
@@ -241,11 +241,11 @@ fn media_options_are_checked_and_need_ui_modify() {
 /// lists with `images.web`, as its doc says and an image cell's is.
 #[test]
 fn a_place_picture_from_the_web_needs_images_web_and_a_listed_host() {
-    const RENAMER: &str = r#"{"api":1,"id":"com.example.renamer","name":"Renamer",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const RENAMER: &str = r#"{"api":2,"id":"com.example.renamer","name":"Renamer",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify"]}}"#;
-    const PICTURES: &str = r#"{"api":1,"id":"com.example.pictures","name":"Pictures",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const PICTURES: &str = r#"{"api":2,"id":"com.example.pictures","name":"Pictures",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify","images.web"],
             "network":["i.example.com"]}}"#;
     let mark = |icon: &str| {
@@ -302,11 +302,11 @@ fn a_place_picture_from_the_web_needs_images_web_and_a_listed_host() {
 
 #[test]
 fn locked_expressions_need_messages_intercept_and_the_rest_ui_modify() {
-    const NITRO: &str = r#"{"api":1,"id":"com.example.nitro","name":"Nitro",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const NITRO: &str = r#"{"api":2,"id":"com.example.nitro","name":"Nitro",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["messages.intercept"]}}"#;
-    const PICKY: &str = r#"{"api":1,"id":"com.example.picky","name":"Picky",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const PICKY: &str = r#"{"api":2,"id":"com.example.picky","name":"Picky",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify"]}}"#;
     let directory = tempfile::tempdir().expect("a temporary directory");
     let [nitro, picky] = install_all(directory.path(), &[NITRO, PICKY])

@@ -17,7 +17,7 @@ use iced::{
     Color, Element, Font, Length, Padding,
     border::Radius,
     font::Style as FontStyle,
-    widget::{Space, column, container, row, span, text::Span},
+    widget::{Space, column, container, span, stack, text::Span},
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use yapfast_core::{
@@ -842,6 +842,19 @@ pub fn parse(
     item: &str,
     revealed: impl Fn(usize) -> bool,
 ) -> Body {
+    parse_from(markdown, mentions, link_color, item, &mut 0, revealed)
+}
+
+/// Continue numbering spoilers across separate bodies, such as the fields
+/// and descriptions in a message's embeds.
+pub(crate) fn parse_from(
+    markdown: &str,
+    mentions: &[Mentioned],
+    link_color: u32,
+    item: &str,
+    spoilers: &mut usize,
+    revealed: impl Fn(usize) -> bool,
+) -> Body {
     let split = blocks::split(markdown).unwrap_or_else(|| {
         vec![Block {
             kind: Kind::Text,
@@ -849,7 +862,6 @@ pub fn parse(
             runs: std::iter::once(0..markdown.len()).collect(),
         }]
     });
-    let mut spoilers = 0;
     let mut parts = Vec::with_capacity(split.len());
     for (index, block) in split.iter().enumerate() {
         let typed = block.text(markdown);
@@ -876,8 +888,8 @@ pub fn parse(
                 })
                 .collect();
             let linked = mention::linked(&typed, &here, link_color);
-            let marked = spoiler::mark(&linked, item, spoilers, &revealed);
-            spoilers += spoiler::count(&linked);
+            let marked = spoiler::mark(&linked, item, *spoilers, &revealed);
+            *spoilers += spoiler::count(&linked);
             inline(&links::mark_masked(&links::linkify(&marked)))
         };
         let (margin, padding) = spacing(&split, index);
@@ -1863,11 +1875,12 @@ impl<'c> crate::ctx::Ctx<'c> {
                         rounded.push(index);
                     }
                     // Words a plugin moves are drawn a frame at a time by the
-                    // piece, over their room, while pictures play; still, they
-                    // show as they are.
+                    // piece, over their room, while pictures play and motion
+                    // isn't reduced; still, they show as they are.
                     if let Some(motion) = run.motion
                         && plays
                         && self.plays
+                        && !self.layout.reduced_motion()
                     {
                         motions.push((index, motion, span.color.unwrap_or(ink)));
                         span = span.color(Color::TRANSPARENT);
@@ -1974,7 +1987,11 @@ impl<'c> crate::ctx::Ctx<'c> {
             };
             let shown = container(shown).padding(Padding {
                 top: part.padding,
-                left: if part.quoted { QUOTE_INSET } else { 0.0 },
+                left: if part.quoted {
+                    QUOTE_BAR + QUOTE_INSET
+                } else {
+                    0.0
+                },
                 ..Padding::ZERO
             });
             let shown: Element<'c, Message> = if part.quoted {
@@ -1987,9 +2004,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                 };
                 let bar = container(Space::new().width(QUOTE_BAR).height(Length::Fill))
                     .style(move |_| crate::style::rounded(spine, radius));
-                row![bar, shown.width(Length::Fill)]
-                    .height(Length::Shrink)
-                    .into()
+                // Measure the text first so the bar can fill its height.
+                stack![shown.width(Length::Fill)].push_under(bar).into()
             } else {
                 shown.into()
             };

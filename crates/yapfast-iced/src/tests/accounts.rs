@@ -64,11 +64,177 @@ fn switch_accounts_lists_the_accounts_and_switches_to_one() {
     let _ = app.update(Message::Status(StatusEvent::Accounts));
     assert!(shows(&app, "alex_main") && shows(&app, "alex_alt"));
     assert!(shows(&app, "Manage Accounts"));
+    // Leaving the row toward the flyout keeps it open once the flyout is entered;
+    // leaving the flyout without touching another row closes it when the delay elapses.
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "stays open during gap grace delay"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsFlyout(true)));
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(2)));
+    assert!(shows(&app, "Manage Accounts"), "stale exit timer ignored");
+    let _ = app.update(Message::Status(StatusEvent::AccountsFlyout(false)));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "still open until grace delay elapses"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(4)));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "closes after leaving flyout"
+    );
+    // Moving the pointer to another row closes the Switch Accounts flyout immediately.
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    assert!(shows(&app, "Manage Accounts"));
+    let _ = app.update(Message::Status(StatusEvent::HideAccounts));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "flyout closed on hover away"
+    );
+    // Reopening and expanding status also closes the Switch Accounts flyout.
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    assert!(shows(&app, "Manage Accounts"));
+    let _ = app.update(Message::Status(StatusEvent::Expand));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "flyout closed when expanding status"
+    );
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
     interact(&mut app, |ui| {
         ui.click("alex_alt").expect("the other account");
     });
     assert!(app.status.popover.is_none(), "the popover goes");
     assert!(matches!(sent(&app).as_slice(), [DiscordCommand::SwitchAccount(id)] if id == "2"));
+}
+
+#[test]
+fn old_switch_accounts_timer_cannot_close_a_reopened_popover() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    // The timer is pending when the first popover closes.
+    let _ = app.update(Message::Status(StatusEvent::Close));
+
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    assert!(shows(&app, "Manage Accounts"));
+
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(2)));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "the old popover's timer must not shorten the new flyout's grace period"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(4)));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "the new flyout closes on its own timer"
+    );
+}
+
+#[test]
+fn the_pointer_can_rest_between_switch_accounts_and_its_list() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    // Past the row's end, still over the card's padding.
+    interact(&mut app, |ui| {
+        let row = ui.find("Switch Accounts").expect("the row");
+        let row = row.visible_bounds().expect("in view");
+        let at = iced::Point::new(crate::account::INSET + 288.0, row.center_y());
+        ui.point_at(at);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+    });
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    for seq in 0..10 {
+        let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(seq)));
+    }
+    assert!(shows(&app, "Manage Accounts"));
+}
+
+/// The Switch Accounts list lines its top up with its row, with the
+/// account's frame and effect around and over the card.
+#[test]
+fn switch_accounts_list_stays_level_with_its_row_with_cosmetics() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{
+        EffectLayer, Picture, Pixels, Profile, ProfileEffect, ProfileFrameLayer,
+    };
+    let (mut app, _folder) = preview();
+    let solid = Arc::new(Picture {
+        width: 4,
+        height: 4,
+        rgba: Pixels::new(4, 4, vec![200; 64]),
+        animation: None,
+    });
+    two(&mut app);
+    change(&mut app, |state| {
+        state.pictures.insert("frame-art".into(), solid.clone());
+        state
+            .pictures
+            .insert("effect-art#effect".into(), solid.clone());
+        state.profile_effects.push(Arc::new(ProfileEffect {
+            sku: "9".into(),
+            still: Some("effect-art#effect".into()),
+            layers: vec![EffectLayer {
+                src: "effect-layer#effect".into(),
+                x: 0,
+                y: 0,
+                start: 0,
+                duration: 1000,
+                looped: false,
+                loop_delay: 0,
+            }],
+        }));
+        state.account_profile = Some(Arc::new(Profile {
+            id: "1".into(),
+            effect: Some("9".into()),
+            frame: Arc::from([ProfileFrameLayer {
+                src: "frame-art".into(),
+                kind: "staple".into(),
+                anchor: "top".into(),
+                front: true,
+            }]),
+            ..Default::default()
+        }));
+    });
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let bounds = |ui: &mut iced_test::Simulator<'_, Message>, text: &str| {
+        let mut found = None;
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            if let iced_test::selector::Candidate::Text {
+                content,
+                visible_bounds: Some(bounds),
+                ..
+            } = candidate
+                && content == text
+            {
+                found = Some(bounds);
+            }
+            None::<()>
+        });
+        found.unwrap_or_else(|| panic!("{text:?} isn't in view"))
+    };
+    let row = bounds(&mut ui, "Switch Accounts");
+    let first = bounds(&mut ui, "alex_main");
+    // The list's top is the row's; its 8 px padding and 40 px rows put the
+    // first account's text 8 px below the row's.
+    let offset = first.center_y() - row.center_y();
+    assert!(
+        (offset - 8.0).abs() <= 1.5,
+        "the list is level with its row, not {offset} px off"
+    );
+    assert!(first.x > row.x + 100.0, "and beside the card");
 }
 
 #[test]

@@ -10,6 +10,8 @@
 //! copies or scales them into the window with libyuv, only inside the
 //! damaged part, swapping red and blue as it goes, since the core writes
 //! RGBA and the window is BGRA.
+//! On the GPU each visible source reuses its own texture until the frame
+//! size changes. The frame handle still identifies when pixels changed.
 //!
 //! Nothing polls the window. [`frames`] waits on the core's wake for each
 //! frame made (`set_frame_wake`): a camera's, from the thread that decodes
@@ -46,7 +48,10 @@ use iced::{
 use tokio::sync::Notify;
 use yapfast_core::{
     frames::Frames,
-    picture::{self, Feed, FrameBuffer},
+    picture::{
+        self, Feed, FrameBuffer,
+        smooth::{Packed, Scaler},
+    },
 };
 
 use crate::paint;
@@ -56,41 +61,55 @@ type Renderer = iced::Renderer;
 // ---------------------------------------------------------------------------
 // Frame memory, known to the renderer's hook
 
+struct VideoMemory {
+    owners: usize,
+    /// The preview of this account's own share, which may be on the screen
+    /// it shows.
+    own_preview: bool,
+}
+
 /// Video memory by its first byte's address, with how many live owners
 /// share it: frame buffers, and handles on a stream's slots. The hook draws
 /// only pictures whose bytes start here.
-static VIDEO: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
+static VIDEO: Mutex<Option<HashMap<usize, VideoMemory>>> = Mutex::new(None);
 /// Entries in `VIDEO`, so a picture costs no lock while no video is on.
 static VIDEO_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-fn register(address: usize) {
+fn register(address: usize, own_preview: bool) {
     let mut video = VIDEO.lock().expect("video memory");
-    let count = video.get_or_insert_default().entry(address).or_insert(0);
-    if *count == 0 {
+    let memory = video
+        .get_or_insert_default()
+        .entry(address)
+        .or_insert(VideoMemory {
+            owners: 0,
+            own_preview,
+        });
+    if memory.owners == 0 {
         VIDEO_COUNT.fetch_add(1, Ordering::Relaxed);
     }
-    *count += 1;
+    memory.owners += 1;
 }
 
 fn unregister(address: usize) {
     let mut video = VIDEO.lock().expect("video memory");
     let Some(map) = video.as_mut() else { return };
-    if let Some(count) = map.get_mut(&address) {
-        *count -= 1;
-        if *count == 0 {
+    if let Some(memory) = map.get_mut(&address) {
+        memory.owners -= 1;
+        if memory.owners == 0 {
             map.remove(&address);
             VIDEO_COUNT.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
 
-fn is_video(address: usize) -> bool {
-    VIDEO_COUNT.load(Ordering::Relaxed) > 0
-        && VIDEO
-            .lock()
-            .expect("video memory")
-            .as_ref()
-            .is_some_and(|map| map.contains_key(&address))
+/// Whether the video memory at `address` is the own share's preview, or
+/// none if it's no video's.
+fn own_preview(address: usize) -> Option<bool> {
+    if VIDEO_COUNT.load(Ordering::Relaxed) == 0 {
+        return None;
+    }
+    let video = VIDEO.lock().expect("video memory");
+    Some(video.as_ref()?.get(&address)?.own_preview)
 }
 
 /// A camera frame's pixels, written by the core's decode thread and read by
@@ -115,7 +134,7 @@ impl FrameMemory {
         let memory = Arc::new(Self {
             pixels: UnsafeCell::new(vec![0; length].into_boxed_slice()),
         });
-        register(memory.address());
+        register(memory.address(), false);
         memory
     }
 
@@ -264,6 +283,11 @@ mod yuv {
     }
 }
 
+thread_local! {
+    /// What scaling the own share's preview works in.
+    static SCALER: std::cell::RefCell<Scaler> = Default::default();
+}
+
 /// The renderer's hook (patch 13): a frame of ours, RGBA, copied or scaled
 /// into the BGRA window, only inside the clip; and streamer mode's blur,
 /// whose markers blur what's drawn under them (`widgets::cover`).
@@ -271,9 +295,9 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     if crate::widgets::cover::blur_frame(draw) {
         return true;
     }
-    if !is_video(draw.source.as_ptr() as usize) {
+    let Some(own_preview) = own_preview(draw.source.as_ptr() as usize) else {
         return false;
-    }
+    };
     let [clip_x, clip_y, clip_width, clip_height] = draw.clip;
     if clip_width == 0 || clip_height == 0 || draw.width == 0 || draw.height == 0 {
         return true;
@@ -287,6 +311,26 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     if end > draw.target.len() {
         return true;
     }
+    let scaled = (draw.width, draw.height) != (draw.to_width, draw.to_height);
+    if scaled && own_preview {
+        // libyuv's scaler takes a little off every colour, which would add up
+        // when the preview is on the screen it shows.
+        SCALER.with_borrow_mut(|scaler| {
+            scaler.swapped(
+                Packed {
+                    pixels: draw.source,
+                    stride: source_stride,
+                    width: draw.width,
+                    height: draw.height,
+                },
+                (draw.to_width, draw.to_height),
+                [inner_x as u32, inner_y as u32, clip_width, clip_height],
+                &mut draw.target[at..end],
+                stride,
+            );
+        });
+        return true;
+    }
     let target = draw.target.as_mut_ptr();
     // SAFETY: libyuv reads `clip_height` rows of `clip_width` pixels from
     // the source at the clip's place within the drawn rectangle, which the
@@ -295,7 +339,7 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     // which lies inside the target (checked above). Source and target
     // don't overlap: the source is a frame's memory, the target the window.
     unsafe {
-        if (draw.width, draw.height) == (draw.to_width, draw.to_height) {
+        if !scaled {
             // One to one: the swap is the copy.
             let from = draw
                 .source
@@ -373,7 +417,14 @@ impl Sources {
 }
 
 /// A source's newest frame and its size in pixels.
-type Newest = (Handle, (u32, u32));
+#[derive(Clone)]
+struct Newest {
+    source: usize,
+    handle: Handle,
+    size: (u32, u32),
+}
+
+static NEXT_SOURCE: AtomicUsize = AtomicUsize::new(0);
 
 /// What the window and [`frames`] share.
 #[derive(Default)]
@@ -441,7 +492,7 @@ impl Shared {
     }
 
     /// A source's newest frame and its size.
-    pub fn frame(&self, key: &str) -> Option<(Handle, (u32, u32))> {
+    fn frame(&self, key: &str) -> Option<Newest> {
         self.newest.lock().expect("video frames").get(key).cloned()
     }
 
@@ -465,9 +516,21 @@ impl Shared {
         let mut asked = Found::Redraw;
         for fresh in found {
             let clip = fresh.key.starts_with("clip:");
-            let first = newest
-                .insert(fresh.key, (fresh.handle, fresh.size))
-                .is_none();
+            let first = if let Some(frame) = newest.get_mut(&fresh.key) {
+                frame.handle = fresh.handle;
+                frame.size = fresh.size;
+                false
+            } else {
+                newest.insert(
+                    fresh.key,
+                    Newest {
+                        source: NEXT_SOURCE.fetch_add(1, Ordering::Relaxed),
+                        handle: fresh.handle,
+                        size: fresh.size,
+                    },
+                );
+                true
+            };
             if clip {
                 asked = Found::View(fresh.time);
             } else if first && asked == Found::Redraw {
@@ -513,7 +576,7 @@ impl Shared {
             }
             let taken = frames.take_timed(|width, height, pixels| {
                 let address = pixels.as_ptr() as usize;
-                register(address);
+                register(address, key == crate::call::stage::OWN_SCREEN);
                 let bytes = SlotBytes {
                     _frames: frames.clone(),
                     address,
@@ -696,7 +759,12 @@ impl<M> Widget<M, Theme, Renderer> for Video {
     ) {
         use iced::advanced::{Renderer as _, image::Renderer as _};
         let tile = layout.bounds();
-        let Some((handle, size)) = self.shared.frame(&self.key) else {
+        let Some(Newest {
+            source,
+            handle,
+            size,
+        }) = self.shared.frame(&self.key)
+        else {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: tile,
@@ -781,7 +849,9 @@ impl<M> Widget<M, Theme, Renderer> for Video {
                 );
             }
         }
-        renderer.draw_image(
+        crate::renderer::draw_video(
+            renderer,
+            source,
             raster::Image {
                 handle,
                 filter_method: raster::FilterMethod::Linear,
@@ -842,13 +912,56 @@ mod frame_tests {
         }
     }
 
+    /// The own share's preview, on the screen it shows: each frame is made
+    /// from the window drawn with the one before, larger or smaller.
+    #[test]
+    fn the_own_preview_keeps_its_colours_when_the_window_scales_it() {
+        for [r, g, b] in [[49, 51, 56], [24, 24, 24], [220, 45, 93], [255, 255, 255]] {
+            for (width, height) in [(16, 8), (11, 5), (4, 2), (3, 2)] {
+                let mut frame = [r, g, b, 255].repeat(8 * 4);
+                let address = frame.as_ptr() as usize;
+                register(address, true);
+                for round in 1..=60 {
+                    let mut target = vec![0; (width * height * 4) as usize];
+                    assert!(draw(&mut iced_tiny_skia::video::Draw {
+                        source: &frame,
+                        width: 8,
+                        height: 4,
+                        x: 0,
+                        y: 0,
+                        to_width: width,
+                        to_height: height,
+                        clip: [0, 0, width, height],
+                        target: &mut target,
+                        target_width: width,
+                    }));
+                    let drawn = target.as_chunks::<4>().0;
+                    assert!(
+                        drawn.iter().all(|pixel| *pixel == [b, g, r, 255]),
+                        "{:?} at {width} by {height} in round {round}",
+                        [r, g, b]
+                    );
+                    let [b, g, r, _] = drawn[0];
+                    for pixel in frame.as_chunks_mut::<4>().0 {
+                        *pixel = [r, g, b, 255];
+                    }
+                }
+                unregister(address);
+            }
+        }
+    }
+
     #[test]
     fn only_a_first_frame_or_a_messages_video_asks_for_a_view() {
         let shared = Shared::default();
         assert_eq!(shared.found(vec![fresh("bob", None)]), Found::View(None));
         assert!(shared.has("bob"));
+        let first = shared.frame("bob").unwrap();
         // The next only redraws, the newest drawn from here.
         assert_eq!(shared.found(vec![fresh("bob", None)]), Found::Redraw);
+        let next = shared.frame("bob").unwrap();
+        assert_eq!(first.source, next.source);
+        assert_ne!(first.handle.id(), next.handle.id());
         assert_eq!(
             shared.found(vec![fresh("clip:i/0", Some(40))]),
             Found::View(Some(40)),
@@ -861,5 +974,7 @@ mod frame_tests {
         // What no longer shows goes.
         shared.set(Sources::default());
         assert!(!shared.has("bob") && shared.frame("clip:i/0").is_none());
+        assert_eq!(shared.found(vec![fresh("bob", None)]), Found::View(None));
+        assert_ne!(first.source, shared.frame("bob").unwrap().source);
     }
 }

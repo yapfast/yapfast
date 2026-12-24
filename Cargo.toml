@@ -10,11 +10,8 @@ license = "GPL-3.0-or-later"
 [workspace]
 members = ["crates/yapfast-core", "crates/yapfast-discord", "crates/yapfast-iced", "crates/yapfast-iced-kit", "crates/yapfast-plugin-api", "crates/yapfast-plugin-host", "crates/yapfast-plugins", "testing/hosts"]
 default-members = [".", "crates/yapfast-plugin-host"]
-exclude = ["vendor/matrix-rtc-livekit", "vendor/webrtc-sys", "vendor/webrtc-sys-build", "vendor/davey", "vendor/deep_filter", "vendor/x264-src", "vendor/ffmpeg-src", "vendor/smithay-clipboard", "pdk"]
-# yapfast-plugin-host links Extism, wasmtime and gix, 17.6 MiB and 11.4 MiB of
-# binary for a helper that only runs while a plugin does. It is a default member
-# because the plugin system is on by default: a build without the helper has the
-# feature and can't run a plugin through it.
+exclude = ["vendor/matrix-rtc-livekit", "vendor/webrtc-sys", "vendor/webrtc-sys-build", "vendor/davey", "vendor/deep_filter", "vendor/x264-src", "vendor/ffmpeg-src", "vendor/smithay-clipboard"]
+# The dedicated plugin worker links QuickJS and Git separately from the desktop app.
 
 resolver = "3"
 
@@ -154,10 +151,6 @@ matrix-rtc-livekit = { path = "vendor/matrix-rtc-livekit", features = ["matrix-s
 matrix-rtc-core = { git = "https://github.com/element-hq/matrix-rust-rtc", rev = "5831af899f1e1744c21332613cdc9578a98c604f" }
 matrix-rtc-media = { git = "https://github.com/element-hq/matrix-rust-rtc", rev = "5831af899f1e1744c21332613cdc9578a98c604f" }
 rustls = { version = "0.23", features = ["aws_lc_rs"] }
-# Extism and wasmtime, for the plugin helper only; kept on compatible releases,
-# because the plugin system relies on internals such as how its limiter counts
-# memory.
-extism = { version = "=1.42.0", default-features = false, features = ["register-filesystem"] }
 # Shallow git fetches for plugin installs, in the helper's `fetch` subcommand.
 # reqwest over rustls matches the TLS stack the rest of Yapfast uses.
 gix = { version = "0.91", default-features = false, features = ["blocking-http-transport-reqwest-rust-tls", "revision", "sha1"] }

@@ -191,8 +191,8 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
 
 #[test]
 fn a_tree_is_drawn_as_a_part_its_manifest_names() {
-    const NAMING: &str = r#"{"api":1,"id":"com.example.painter","name":"Painter",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const NAMING: &str = r#"{"api":2,"id":"com.example.painter","name":"Painter",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["ui.modify"]},
         "parts":[{"name":"digest","slot":"banner"},{"name":"ask","slot":"dialog"}]}"#;
     let (_directory, plugin, shared, notices) = setup(NAMING);
@@ -291,15 +291,15 @@ fn an_overlay_is_drawn_from_the_packages_pictures() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
-            "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
+        r#"{"api":2,"id":"com.example.cat","name":"Cat","version":"1.0.0",
+            "script":"plugin.js","assets":{"cat":"cat.png"},
             "permissions":{"capabilities":["overlay"]}}"#,
     );
     let elsewhere = tempfile::tempdir().expect("a temporary directory");
     let quiet = installed(
         elsewhere.path(),
-        r#"{"api":1,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
-            "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
+        r#"{"api":2,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
+            "script":"plugin.js","assets":{"cat":"cat.png"},
             "permissions":{"capabilities":[]}}"#,
     );
     let (wake, notices) = notice_channel();
@@ -362,8 +362,8 @@ fn what_a_stopped_plugin_still_had_in_flight_is_not_drawn() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
-            "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
+        r#"{"api":2,"id":"com.example.cat","name":"Cat","version":"1.0.0",
+            "script":"plugin.js","assets":{"cat":"cat.png"},
             "permissions":{"capabilities":["overlay"]}}"#,
     );
     let (wake, notices) = notice_channel();
@@ -458,8 +458,8 @@ fn a_fault_takes_away_what_the_plugin_drew() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":["overlay"]}}"#,
+        r#"{"api":2,"id":"com.example.cat","name":"Cat","version":"1.0.0",
+            "script":"plugin.js","permissions":{"capabilities":["overlay"]}}"#,
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -513,7 +513,7 @@ fn hiding_parts_and_setting_colours_need_ui_modify_and_reading_colours_does_not(
     )
     .expect("it parses");
     assert_eq!(colours.capability(), Some(Capability::UiModify));
-    let too_many: serde_json::Map<String, serde_json::Value> = (0..40)
+    let too_many: serde_json::Map<String, serde_json::Value> = (0..=crate::ui::COLOURS.len())
         .map(|n| (format!("c{n}"), serde_json::Value::String("#000".into())))
         .collect();
     assert!(

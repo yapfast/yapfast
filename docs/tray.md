@@ -13,9 +13,16 @@ Advanced's button does: it leaves any call and opens a new Yapfast window
 with the saved settings.
 
 Settings → Window uses the application icon's choice in the tray by
-default. Turn off “Use the application icon in the tray” to choose a
+default, including when the application icon follows the theme. Turn off
+“Use the application icon in the tray” to choose a
 separate icon while Yapfast runs. A custom image keeps the unread dot in
-its lower-right corner. A separate choice is kept as `tray_icon` in
+its lower-right corner. On Windows and Linux, a connected call replaces the
+tray artwork with a green ring while silent, a filled green circle while
+speaking, a crossed-out microphone while muted or blocked, or crossed-out
+headphones while deafened. The filled circle stays for 300 ms after speech
+stops. When the call ends, the tray restores the chosen artwork and its unread
+dot, if any. This also works with the window closed. A separate choice is
+kept as `tray_icon` in
 `layout.json`, with an imported image saved as `tray-icon.png` beside it.
 
 Settings → Window has "Close to tray", on unless turned off
@@ -170,7 +177,7 @@ The icon is a StatusNotifierItem through [`ksni`](https://crates.io/crates/ksni)
 pure Rust over the zbus Yapfast already has for notifications, with ksni's
 async-io and blocking features, so it adds only `ksni`, `task-local`,
 `arc-swap` and `crossbeam-queue` to `Cargo.lock`. It connects to the session bus Yapfast is given. A thread
-(`yapfast-tray`) registers it and sends it the unread dot and the call as they
+(`yapfast-tray`) registers it and sends it the unread dot, microphone state and the call as they
 change, since each update waits on the bus; ksni's own thread answers the
 tray. ksni follows the StatusNotifierWatcher: Yapfast counts the tray as there
 while the watcher is.

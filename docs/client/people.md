@@ -10,6 +10,9 @@ member list, the DMs, and the lists still to come build on it.
   1000 logical pixels or wider. Below that width it starts closed. The
   header button opens it over the chat and closes it again. Resizing
   keeps the choice and moves an open list between those two positions.
+  Toggling it or expanding a theme's collapsed strip eases its width using
+  the theme's popup motion. Reduce motion and Light performance make it
+  change width immediately.
 - The member list (`members.rs`) shows role groups with
   their counts, the offline section, each member's decoration, nameplate,
   name style, server tag, role icon, boosting gem, timeout clock and
@@ -57,6 +60,12 @@ member list, the DMs, and the lists still to come build on it.
   timeout and its length, a nickname, a note) opens the person dialog,
   with its options, field and "Don't ask again", and sends the
   answer to the core.
+- Add nickname or Change local nickname in a person's menu (including a
+  profile's More menu) sets a private nickname on this device. Each account
+  keeps its own nicknames by user ID in `layout.json`. Profiles, member and
+  friends lists, DM rows, message headers and call tiles show them. Friends
+  search matches either name. Saving an empty nickname restores the network
+  name. Discord friend and server nicknames keep their own menu choices.
 - Profiles (`profile/`): `look.rs` works out what a profile shows once
   each time the core's view of it changes (its theme's inks, the status's
   bubble, activities, the bio laid out, the mutual line, the tabs). The
@@ -116,8 +125,9 @@ member list, the DMs, and the lists still to come build on it.
   ink; the header's profile button shows or
   hides it, kept in `layout.json`. Activities' times and a song's bar
   move each second as they're drawn. A profile's effect (`cosmetic.rs`)
-  lies over the card, the docked one and the full
-  profile's left: its still at rest, and while the pointer is on the card
+  lies over the card, the docked one, the full
+  profile's left and the account's own card in its popover: its still at rest,
+  and while the pointer is on the card
   and moving pictures play, its layers each from its start for its
   duration, again after its delay when it loops, until the last that
   doesn't loop ends. Its clock asks for a tick only when a layer shows or
@@ -125,7 +135,8 @@ member list, the DMs, and the lists still to come build on it.
   frame (`widgets::Framed`) lies
   round the card, 12 px past its sides, and the full profile's, 16 px past
   them with its top staple 8 px lower and none at the foot, in a window
-  over 785 px tall; the docked card has none. Settings' cosmetics switches
+  over 785 px tall; the docked card has none, and the account's popover card
+  has its own frame round it. Settings' cosmetics switches
   turn each off.
 - A server tag on a message or a profile card (`tag_card.rs`) opens a
   card about its server beside it, 300 px
@@ -197,8 +208,9 @@ member list, the DMs, and the lists still to come build on it.
   with their presence, voice channel (a click goes to it) and status,
   their avatar decoration (animated while pointed at), ruled apart from 6 px in to
   20 px short of the right, with a message button and a kebab that opens
-  their menu; a click opens their DM, a right click their menu. Only
-  the rows in view are built. In a window wider than 1200 px,
+  their menu; a click opens their DM, a right click their menu. The menu's
+  Profile action is available for every friend, including those without an
+  open DM. Only the rows in view are built. In a window wider than 1200 px,
   Active Now (`active_now.rs`) stands beside it, in a column 30% of the
   page wide, from 360 to 420 px: friends together in a
   voice channel, in one game party, or each doing something Discord can

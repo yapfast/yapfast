@@ -138,6 +138,10 @@ pub(in crate::call) fn open_voice_menu(
     };
     match target {
         Some(Focus::OwnScreen) => {
+            rows.push(MenuRow {
+                check: Check::Box(!app.call.hide_own_screen),
+                ..MenuRow::plain(MenuAct::ToggleOwnScreen, tr("Show My Screen Share"))
+            });
             rows.push(MenuRow::new(
                 MenuAct::StopSharing,
                 "Stop sharing",
@@ -241,6 +245,17 @@ pub(in crate::call) fn open_voice_menu(
     operation::focus(NOBODY)
 }
 
+pub(in crate::call) fn set_stream_muted(app: &mut App, person: String, muted: bool) {
+    volume::mute(Kind::Stream, &person, muted);
+    let people = &mut app.layout.voice.muted_streams;
+    if muted {
+        people.insert(person);
+    } else {
+        people.remove(&person);
+    }
+    crate::layout::store(app.client.root(), "muted_streams", &*people);
+}
+
 /// A row of someone's voice menu: a checkbox's new state, or what the
 /// person menu does.
 pub fn choose_voice(
@@ -272,8 +287,7 @@ pub fn choose_voice(
             None
         }
         (MenuChoice::StreamMute, Some(muted)) => {
-            volume::mute(Kind::Stream, &user, muted);
-            keep("muted_streams", &mut voice.muted_streams, user, muted);
+            set_stream_muted(app, user, muted);
             None
         }
         (MenuChoice::SoundboardMute, Some(muted)) => {

@@ -6,10 +6,10 @@
 //! ```text
 //! lock.json            what is installed, and which plugins are on
 //! grants.json          what the person allowed; read by `permissions`
-//! store/<sha256>/      manifest.json and plugin.wasm, content-addressed; the
+//! store/<sha256>/      manifest.json and plugin.js, content-addressed; the
 //!                      current version and the one a roll back returns to
 //! data/<id>/           a plugin's storage and settings
-//! cache/               the helper's compile cache; safe to delete
+//! cache/               Windows sandbox scratch files
 //! ```
 //!
 //! Nothing here runs a plugin. A module is hashed against the digest the lock
@@ -40,7 +40,7 @@ const LOCK: &str = "lock.json";
 /// Where content-addressed plugin files sit, inside the plugin directory.
 const STORE: &str = "store";
 /// Where a module and an icon go when the manifest names neither.
-const MODULE_FILE: &str = "plugin.wasm";
+const MODULE_FILE: &str = "plugin.js";
 const ICON_FILE: &str = "icon.png";
 /// Where a version's assets go, one file per name the manifest gives.
 const ASSETS: &str = "assets";
@@ -72,7 +72,7 @@ pub struct Package {
     pub rev: String,
     /// The manifest's text, written as `manifest.json`.
     pub manifest: String,
-    /// The module, written as `plugin.wasm`.
+    /// The module, written as `plugin.js`.
     pub module: Vec<u8>,
     /// `icon.png`, when the manifest names one.
     pub icon: Option<Vec<u8>>,
@@ -91,10 +91,46 @@ pub struct Store {
     dirty_since: Option<Instant>,
 }
 
+/// The Windows sandbox still uses both scratch directories. Remove only
+/// the old engine's entries and configuration, leaving their parents intact.
+fn remove_retired_caches(data_dir: &Path) {
+    fn directory(path: &Path) -> bool {
+        let Ok(metadata) = path.symlink_metadata() else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return false;
+            }
+        }
+        metadata.is_dir()
+    }
+
+    let _ = fs::remove_file(data_dir.join("plugin-marketplace-v1.json"));
+    let root = data_dir.join("plugins");
+    let cache = root.join("cache");
+    if !directory(&root) || !directory(&cache) {
+        return;
+    }
+    for folder in [&cache, &cache.join("appcontainer")] {
+        if directory(folder) {
+            let _ = fs::remove_file(folder.join("wasmtime.toml"));
+            let entries = folder.join("wasmtime");
+            if directory(&entries) {
+                let _ = fs::remove_dir_all(entries);
+            }
+        }
+    }
+}
+
 impl Store {
     /// Points at `<data>/plugins`, creating nothing: a Yapfast with no plugins
     /// must not leave an empty directory behind for the looks of it.
     pub fn open(data_dir: &Path) -> Result<Store> {
+        remove_retired_caches(data_dir);
         Ok(Store {
             root: data_dir.join("plugins"),
             storage: BTreeMap::new(),
@@ -151,10 +187,16 @@ impl Store {
     /// version becomes the previous one, which Roll back returns to, and the
     /// one before that is dropped.
     pub fn install(&mut self, package: &Package) -> Result<()> {
+        self.install_version(package, true)
+    }
+
+    /// Keep a reviewed update on. A picked file has not gone through review,
+    /// so write it disabled in the same lock-file transaction as its version.
+    pub(crate) fn install_version(&self, package: &Package, preserve_enabled: bool) -> Result<()> {
         let id = package.id.as_str();
-        // Digests are read through a borrow: a module is up to 64 MiB, and this
+        // Digests are read through a borrow: a script is up to 8 MiB, and this
         // is the one pass over it that isn't the write itself.
-        let wasm_sha256 = sha256(&package.module);
+        let script_sha256 = sha256(&package.module);
         let manifest_sha256 = sha256(package.manifest.as_bytes());
         // The directory a version lives in is named after both, because both
         // decide what runs. Naming it after the module alone would let a
@@ -167,7 +209,7 @@ impl Store {
         let assets_sha256 = assets_digest(&package.assets);
         let address = {
             let mut digest = Sha256::new();
-            digest.update(wasm_sha256.as_bytes());
+            digest.update(script_sha256.as_bytes());
             digest.update(b":");
             digest.update(manifest_sha256.as_bytes());
             if let Some(assets) = &assets_sha256 {
@@ -187,18 +229,25 @@ impl Store {
             // One id, one install: two folders of a monorepo that declare the
             // same id are refused rather than overwriting each other, which is
             // how a copied template escapes review.
-            let source = entry.get("source").and_then(Value::as_str).unwrap_or("");
-            let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
-            if source != package.source || path != package.path {
+            // The marketplace's own move to another address is the one
+            // exception.
+            let field = |name| entry.get(name).and_then(Value::as_str).unwrap_or("");
+            let same = crate::marketplace::same_repository(
+                field("source"),
+                field("ref"),
+                field("rev"),
+                &package.source,
+            );
+            if !same || field("path") != package.path {
                 anyhow::bail!("another plugin already uses {id}");
             }
         }
-        // A person's choice of whether it is on survives an update.
-        let enabled = installed
-            .as_ref()
-            .and_then(|entry| entry.get("enabled"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let enabled = preserve_enabled
+            && installed
+                .as_ref()
+                .and_then(|entry| entry.get("enabled"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
 
         let mut entry = serde_json::json!({
             "source": package.source,
@@ -207,7 +256,7 @@ impl Store {
             "rev": package.rev,
             "origin": "url",
             "store": address,
-            "wasm_sha256": wasm_sha256,
+            "script_sha256": script_sha256,
             "manifest_sha256": manifest_sha256,
             "enabled": enabled,
         });
@@ -330,8 +379,8 @@ impl Store {
             .with_context(|| format!("could not create {}", store.display()))?;
         let directory = store.join(address);
         // At the names its manifest gives them, not names of this side's
-        // choosing: `module` reads `manifest.wasm` beside `manifest.json`, so a
-        // plugin whose module is `ping.wasm` has to find a `ping.wasm` there.
+        // choosing: `module` reads `manifest.script` beside `manifest.json`, so a
+        // plugin whose module is `ping.js` has to find a `ping.js` there.
         let (module_name, icon_name) = names(package);
         if directory.join("manifest.json").is_file()
             && directory.join(&module_name).is_file()
@@ -541,7 +590,7 @@ impl Store {
         // guessing: the address is over the module and manifest together, and
         // one digest alone doesn't give it. The digests stay as a fallback for
         // lock files written before the address was recorded.
-        let candidates = [&entry.store, &entry.wasm_sha256, &entry.manifest_sha256];
+        let candidates = [&entry.store, &entry.script_sha256, &entry.manifest_sha256];
         candidates
             .into_iter()
             .filter(|sha| !sha.is_empty())
@@ -556,10 +605,10 @@ impl Store {
     /// module, or anything else that changed it, is caught before the helper
     /// ever opens it.
     pub fn module(&self, entry: &LockEntry, manifest: &PluginManifest) -> Result<Module, String> {
-        let Some(wasm) = manifest.wasm.as_deref() else {
+        let Some(script) = manifest.script.as_deref() else {
             return Err("it has no module to run".to_owned());
         };
-        if entry.wasm_sha256.is_empty() {
+        if entry.script_sha256.is_empty() {
             // Without a recorded digest there is nothing to check the file
             // against, and an unchecked module is one this build doesn't run.
             return Err("the lock file records no digest for its module".to_owned());
@@ -568,15 +617,14 @@ impl Store {
             .store_dir(entry)
             .ok_or_else(|| "its files are missing from the plugin store".to_owned())?;
         let relative = manifest
-            .resolve(wasm)
+            .resolve(script)
             .ok_or_else(|| "its module is named outside its own directory".to_owned())?;
-        let expected = entry.wasm_sha256.to_ascii_lowercase();
+        let expected = entry.script_sha256.to_ascii_lowercase();
         let path = directory.join(relative);
         let mut module = Module {
             path,
             sha: expected.clone(),
             memory_pages: manifest.limits.memory_pages,
-            wasi: manifest.wasi,
             stamp: Stamp::default(),
         };
         module.stamp = Stamp::of(&module.path)?;
@@ -838,7 +886,6 @@ pub struct Module {
     pub sha: String,
     /// Pages of guest memory, 64 KiB each.
     pub memory_pages: u32,
-    pub wasi: bool,
     /// The file as it was when it was hashed, so a check before each load is a
     /// stat rather than another pass over 8 MiB.
     stamp: Stamp,
@@ -852,7 +899,6 @@ impl Module {
             path: PathBuf::new(),
             sha: String::new(),
             memory_pages: 0,
-            wasi: false,
             stamp: Stamp::default(),
         }
     }
@@ -878,7 +924,7 @@ impl Stamp {
 }
 
 /// The SHA-256 of some bytes, in lowercase hex: what the lock file records as
-/// `wasm_sha256`, and what a registry's entry pins.
+/// `script_sha256`, and what a registry's entry pins.
 pub fn sha256(bytes: &[u8]) -> String {
     hex(Sha256::digest(bytes).as_slice())
 }
@@ -978,9 +1024,9 @@ fn names(package: &Package) -> (PathBuf, PathBuf) {
         Err(_) => return (PathBuf::from(MODULE_FILE), PathBuf::from(ICON_FILE)),
     };
     let module = manifest
-        .wasm
+        .script
         .as_ref()
-        .and_then(|wasm| manifest.resolve(wasm))
+        .and_then(|script| manifest.resolve(script))
         .unwrap_or_else(|| PathBuf::from(MODULE_FILE));
     let icon = manifest
         .icon
@@ -1046,7 +1092,7 @@ fn lock_dirs(root: &Path, lock: &Value) -> Vec<PathBuf> {
         .flat_map(|plugins| plugins.values());
     for entry in entries {
         for named in [Some(entry), entry.get("previous")].into_iter().flatten() {
-            for key in ["store", "wasm_sha256", "manifest_sha256"] {
+            for key in ["store", "wasm_sha256", "script_sha256", "manifest_sha256"] {
                 let sha = named.get(key).and_then(Value::as_str).unwrap_or("");
                 if sha.is_empty() {
                     continue;
@@ -1110,8 +1156,8 @@ pub struct LockEntry {
     #[serde(default)]
     pub store: String,
     /// The SHA-256 of the module that runs.
-    #[serde(default)]
-    pub wasm_sha256: String,
+    #[serde(default, alias = "wasm_sha256")]
+    pub script_sha256: String,
     /// The SHA-256 of the manifest the module was reviewed with.
     #[serde(default)]
     pub manifest_sha256: String,
@@ -1132,6 +1178,57 @@ pub struct LockEntry {
 mod tests {
     use super::*;
 
+    #[test]
+    fn opening_the_store_removes_only_retired_cache_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let retired = [
+            "plugin-marketplace-v1.json",
+            "plugins/cache/wasmtime.toml",
+            "plugins/cache/wasmtime/modules/a",
+            "plugins/cache/appcontainer/wasmtime/modules/b",
+            "plugins/cache/appcontainer/wasmtime.toml",
+        ];
+        let current = [
+            "plugin-marketplace-v2.json",
+            "plugins/cache/appcontainer/scratch",
+            "plugins/cache/other",
+            "plugins/lock.json",
+            "plugins/store/a/plugin.js",
+            "plugins/data/a/settings.json",
+            "plugins/data/a/storage.json",
+        ];
+        for file in retired.into_iter().chain(current) {
+            let path = data.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, file).unwrap();
+        }
+        for _ in 0..2 {
+            Store::open(data).unwrap();
+            for file in retired {
+                assert!(!data.join(file).exists());
+            }
+            for file in current {
+                assert_eq!(fs::read_to_string(data.join(file)).unwrap(), file);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_cleanup_does_not_follow_a_redirected_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        fs::create_dir(data.join("plugins")).unwrap();
+        fs::write(data.join("wasmtime.toml"), "keep").unwrap();
+        std::os::unix::fs::symlink(data, data.join("plugins/cache")).unwrap();
+        Store::open(data).unwrap();
+        assert_eq!(
+            fs::read_to_string(data.join("wasmtime.toml")).unwrap(),
+            "keep"
+        );
+    }
+
     fn store() -> (tempfile::TempDir, Store) {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let store = Store::open(directory.path()).expect("a store");
@@ -1150,12 +1247,76 @@ mod tests {
             reference: "main".to_owned(),
             rev: version.to_owned(),
             manifest: format!(
-                r#"{{"api":1,"id":"{id_text}","name":"M","version":"{version}","wasm":"plugin.wasm"}}"#
+                r#"{{"api":2,"id":"{id_text}","name":"M","version":"{version}","script":"plugin.js"}}"#
             ),
             module: module.to_vec(),
             icon: None,
             assets: Vec::new(),
         }
+    }
+
+    #[test]
+    fn old_installs_stay_visible_and_inert_until_replaced() {
+        let (_directory, mut store) = store();
+        let name = "dev.local.legacy";
+        let mut old = package(name, "1.0.0", b"\0asm");
+        old.manifest = old
+            .manifest
+            .replace("\"api\":2", "\"api\":1")
+            .replace("script", "wasm")
+            .replace("plugin.js", "plugin.wasm")
+            .replace(
+                "\"name\"",
+                r#""permissions":{"capabilities":["messages.read","messages.intercept"],"network":["example.com"]},
+                "limits":{"memory_pages":64},"on_failure":"block",
+                "activation":{"on":["startup","event:message_create","decorate"]},"name""#,
+            );
+        store.install(&old).unwrap();
+        store.set_enabled(&old.id, true).unwrap();
+        let path = store.lock_path();
+        let original = fs::read_to_string(&path)
+            .unwrap()
+            .replace("script_sha256", "wasm_sha256");
+        fs::write(&path, &original).unwrap();
+        store
+            .storage_set(&old.id, "note", Value::from("kept"), 1024)
+            .unwrap();
+        let settings = store.settings_path(&old.id);
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(&settings, r#"{"on":true}"#).unwrap();
+
+        let mut registry = crate::registry::Registry::load(&store);
+        let entry = registry.entry(&old.id).unwrap();
+        assert!(!entry.enabled && !entry.runs());
+        // What it had been allowed is there to compare an update with, and
+        // nowhere it would count as a permission.
+        assert_eq!(entry.manifest.permissions, Default::default());
+        assert!(!entry.manifest.on_failure.blocks());
+        assert_eq!(entry.subscriptions.mask(), 0);
+        assert_eq!(registry.summary(), Default::default());
+        let listed = registry.listed();
+        let accepted = listed[0].retired.as_ref().unwrap();
+        assert_eq!(accepted.permissions.capabilities.len(), 2);
+        assert_eq!(accepted.permissions.network.len(), 1);
+        assert_eq!((accepted.memory_pages, accepted.blocks), (64, true));
+        assert!(
+            registry
+                .set_enabled(&old.id, true, &store)
+                .unwrap_err()
+                .to_string()
+                .contains("JavaScript")
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        store
+            .install(&package(name, "2.0.0", b"yapfast.register({})"))
+            .unwrap();
+        let registry = crate::registry::Registry::load(&store);
+        assert!(registry.entry(&old.id).unwrap().runs());
+        assert_eq!(
+            store.storage_get(&old.id, "note"),
+            Some(Value::from("kept"))
+        );
+        assert_eq!(fs::read_to_string(settings).unwrap(), r#"{"on":true}"#);
     }
 
     /// The version directories in the store, sorted, so a test can count them.
@@ -1257,46 +1418,46 @@ mod tests {
     }
 
     /// A module is stored at the name its manifest uses, because that is the
-    /// name the registry reads it back by: a plugin installed from `Ping.wasm`
-    /// declares `ping.wasm`, and writing `plugin.wasm` left it installed and
+    /// name the registry reads it back by: a plugin installed from `Ping.js`
+    /// declares `ping.js`, and writing `plugin.js` left it installed and
     /// unable to run.
     #[test]
     fn a_module_keeps_the_name_its_manifest_gives_it() {
         let (_directory, mut store) = store();
         let mut package = package("local.ping", "0.1.0", b"module one");
-        package.manifest = package.manifest.replace("\"plugin.wasm\"", "\"ping.wasm\"");
+        package.manifest = package.manifest.replace("\"plugin.js\"", "\"ping.js\"");
         store.install(&package).expect("it installs");
 
         let entry = entry(&store, &package.id);
         let directory = store.root().join(STORE).join(&entry.store);
         assert!(
-            directory.join("ping.wasm").is_file(),
+            directory.join("ping.js").is_file(),
             "{:?}",
             versions(&store)
         );
-        assert!(!directory.join("plugin.wasm").exists());
+        assert!(!directory.join("plugin.js").exists());
         // And what the registry reads is there, which is what enabling needs.
         let module = store.module(&entry, &store.manifest(&entry).expect("its manifest"));
         assert!(module.is_ok(), "{module:?}");
     }
 
     /// A version a build wrote with the wrong file names is rewritten rather
-    /// than kept: installing the same `.wasm` again is how a person fixes the
+    /// than kept: installing the same `.js` again is how a person fixes the
     /// plugin that kept crashing, and the bytes are the same either way.
     #[test]
     fn installing_again_repairs_a_version_missing_its_named_module() {
         let (_directory, mut store) = store();
         let mut package = package("local.ping", "0.1.0", b"module one");
-        package.manifest = package.manifest.replace("\"plugin.wasm\"", "\"ping.wasm\"");
+        package.manifest = package.manifest.replace("\"plugin.js\"", "\"ping.js\"");
         store.install(&package).expect("it installs");
         let entry = entry(&store, &package.id);
         let directory = store.root().join(STORE).join(&entry.store);
-        // What the build that named every module `plugin.wasm` left behind.
-        fs::remove_file(directory.join("ping.wasm")).expect("its module");
-        fs::write(directory.join("plugin.wasm"), b"module one").expect("the old name");
+        // What the build that named every module `plugin.js` left behind.
+        fs::remove_file(directory.join("ping.js")).expect("its module");
+        fs::write(directory.join("plugin.js"), b"module one").expect("the old name");
 
         store.install(&package).expect("it installs again");
-        assert!(directory.join("ping.wasm").is_file(), "named again");
+        assert!(directory.join("ping.js").is_file(), "named again");
         assert!(
             store
                 .module(&entry, &store.manifest(&entry).expect("its manifest"))
@@ -1315,11 +1476,11 @@ mod tests {
         // The name covers the module and the manifest together: a manifest that
         // changed with the module unchanged must not share a directory.
         let address = entry(&store, &package.id).store;
-        let wasm = hex(&Sha256::digest(&package.module));
-        assert_ne!(address, wasm, "the manifest is part of the name");
+        let script = hex(&Sha256::digest(&package.module));
+        assert_ne!(address, script, "the manifest is part of the name");
         let directory = store.root().join(STORE).join(&address);
         assert_eq!(
-            fs::read(directory.join("plugin.wasm")).expect("the module"),
+            fs::read(directory.join("plugin.js")).expect("the module"),
             package.module
         );
         assert_eq!(
@@ -1339,7 +1500,7 @@ mod tests {
         assert_eq!(installed.reference, "main");
         assert_eq!(installed.rev, "1.0.0");
         assert_eq!(installed.store, address);
-        assert_eq!(installed.wasm_sha256, wasm);
+        assert_eq!(installed.script_sha256, script);
         assert_eq!(
             installed.manifest_sha256,
             hex(&Sha256::digest(package.manifest.as_bytes()))
@@ -1448,6 +1609,40 @@ mod tests {
         // The same folder under the same source is an update, not a second
         // plugin.
         store.install(&first).expect("it updates");
+    }
+
+    /// The registry moved to another address: what was installed from the old
+    /// one is replaced from the new, never the other way, and nothing else is.
+    #[test]
+    fn an_install_follows_the_registry_to_its_new_address_only() {
+        let old = "https://github.com/6gah/yapfast-plugins-catalog";
+        let new = crate::marketplace::REGISTRY;
+        let fork = "https://github.com/ada/yapfast-plugins-catalog";
+        for (from, reference, to, path, follows) in [
+            (old, "1.0.0", new, "packages/ping", true),
+            (old, "HEAD", new, "packages/ping", true),
+            (old, "stable", new, "packages/ping", false),
+            (old, "1.0.0", new, "packages/pong", false),
+            (old, "1.0.0", fork, "packages/ping", false),
+            (fork, "1.0.0", new, "packages/ping", false),
+            (new, "1.0.0", old, "packages/ping", false),
+        ] {
+            let (_directory, mut store) = store();
+            let mut first = package("com.example.ping", "1.0.0", b"module one");
+            first.source = from.to_owned();
+            first.path = "packages/ping".to_owned();
+            first.reference = reference.to_owned();
+            store.install(&first).expect("it installs");
+            store.set_enabled(&first.id, true).expect("switched on");
+            let mut second = package("com.example.ping", "2.0.0", b"module two");
+            second.source = to.to_owned();
+            second.path = path.to_owned();
+            let what = format!("{from} at {reference} to {to} {path}");
+            assert_eq!(store.install(&second).is_ok(), follows, "{what}");
+            let kept = entry(&store, &first.id);
+            assert_eq!(kept.source, if follows { to } else { from }, "{what}");
+            assert!(kept.enabled, "{what}");
+        }
     }
 
     #[test]
@@ -1597,13 +1792,13 @@ mod tests {
         let directory = directory.path().join("plugins").join(STORE).join("aa");
         fs::create_dir_all(&directory).expect("a store directory");
         fs::write(directory.join("manifest.json"), "{}").expect("a manifest");
-        fs::write(directory.join("plugin.wasm"), b"not the module").expect("a module");
+        fs::write(directory.join("plugin.js"), b"not the module").expect("a module");
         let entry = LockEntry {
-            wasm_sha256: "aa".to_owned(),
+            script_sha256: "aa".to_owned(),
             ..LockEntry::default()
         };
         let manifest = PluginManifest::parse(
-            r#"{"api":1,"id":"com.example.module","name":"M","version":"1.0.0","wasm":"plugin.wasm"}"#,
+            r#"{"api":2,"id":"com.example.module","name":"M","version":"1.0.0","script":"plugin.js"}"#,
         )
         .expect("a manifest");
         let error = store.module(&entry, &manifest).expect_err("a mismatch");
@@ -1616,8 +1811,8 @@ mod tests {
     #[test]
     fn assets_are_stored_by_name_and_checked_again_when_read() {
         let (_directory, mut store) = store();
-        let mut with_assets = package("dev.local.sounds", "1.0.0", b"\0asm");
-        with_assets.manifest = r#"{"api":1,"id":"dev.local.sounds","name":"Sounds","version":"1.0.0","wasm":"plugin.wasm","assets":{"beep":"sounds/beep.wav","logo":"logo.png"}}"#.to_owned();
+        let mut with_assets = package("dev.local.sounds", "1.0.0", b"yapfast.register({}) //");
+        with_assets.manifest = r#"{"api":2,"id":"dev.local.sounds","name":"Sounds","version":"1.0.0","script":"plugin.js","assets":{"beep":"sounds/beep.wav","logo":"logo.png"}}"#.to_owned();
         with_assets.assets = vec![
             ("beep".to_owned(), b"RIFF\0\0\0\0WAVEfmt ".to_vec()),
             ("logo".to_owned(), b"\x89PNG\r\n\x1a\nIHDR".to_vec()),
@@ -1645,7 +1840,7 @@ mod tests {
         fs::write(directory.join(ASSETS).join("logo"), b"<svg/>").expect("a write");
         assert!(store.asset(entry, &manifest, "logo").is_err());
         // The same module and manifest with other assets is another version.
-        let mut changed = package("dev.local.sounds", "1.0.0", b"\0asm");
+        let mut changed = package("dev.local.sounds", "1.0.0", b"yapfast.register({}) //");
         changed.manifest = with_assets.manifest.clone();
         changed.assets = vec![
             ("beep".to_owned(), b"OggS\0".to_vec()),

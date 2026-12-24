@@ -58,7 +58,7 @@ and the app uses them with its one `Message`, so nothing is mapped:
   the menu and stood in 12 px, on a click, Enter, Space or Right, one list
   at a time: the chevron turns down and the list slides open over 120 ms
   (`Check::Folds`, frames only while it moves), or snaps with Appearance's
-  "Slide submenus open" off. The keys go through the rows and the open
+  "Slide submenus open" off or Reduce Motion on. The keys go through the rows and the open
   list as one; Left or Escape folds it, and the menu widens with a list
   that needs more room as it slides open, and narrows back as it folds. A
   level chosen in a list applies and the menu stays, ticked in place and
@@ -266,7 +266,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
 - `found::Found` and `found::found_view`: a message found (pinned, a
   search's result, a thread's start) as a card: avatar, name in its role
   colour, when, eight lines of text, its first pictures, its poll's card
-  (not to be voted in) and files; a click or Jump under the pointer shows
+  (not to be voted in), each embed's compact card (its text alone, no
+  pictures) and files; a click or Jump under the pointer shows
   it, and a link in its text opens without showing it.
 - `header_popovers::View::frame`: a popover's frame under a header
   button: icon, heading, detail, buttons at its end,
@@ -316,7 +317,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
   `mark` and `inline` (no name over it and the value beside the track, for
   a `Row`'s end; the rail past the handle is the default button's grey, so
   it shows on a card). The `Unsaved` bar is an editor's bar once something changed, which
-  `Shake` shakes red after leaving was refused (`Shake::start` takes the
+  `Shake` shakes red after leaving was refused, or only turns red with
+  Reduce Motion (`Shake::start` takes the
   core's nudge and `Shake::step` its timer's steps, which the owner
   forwards as one event carrying a `ShakeStep`); `error` is what went
   wrong on a form or a dialog, in the danger's ink; `Dropdown::enabled`

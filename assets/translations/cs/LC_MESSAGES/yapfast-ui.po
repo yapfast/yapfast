@@ -337,6 +337,10 @@ msgstr "Zpráva"
 msgid "a message"
 msgstr "zpráva"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Jméno, ikona, pozadí a bio pro jednu server."
@@ -348,6 +352,10 @@ msgstr "Kód se generuje, když lidé přidají nebo opouští tento základ. Po
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Příjmení může mít maximálně {} znaků."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1301,6 +1309,10 @@ msgstr "Ikona aplikace"
 msgid "Applied theme"
 msgstr "Přiřazený tématický styl"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "Použít"
@@ -1501,9 +1513,41 @@ msgstr "Výchozí zákazy jsou podle účtu a IP.\nUživatel může obcházet IP
 msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
 msgstr "Před spojením hovoru odesílá několik malých paketů do hlasového serveru a čeká, jak Discord Drover. Připojení k hovoru zdlouhavější čekání."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before editing a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before leaving a call"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
 msgstr "Před vyhledáváním musíme tento server indexovat. Dej nám chvilku."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sending a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sharing your activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a plugin notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing that you're typing"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before uploading a file"
+msgstr ""
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -1640,6 +1684,10 @@ msgstr "Hovor s {}..."
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Calling..."
 msgstr "Hovor..."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -2017,6 +2065,10 @@ msgstr "Smažení dlouhých zpráv"
 msgid "Colour"
 msgstr "Barva"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Barvit odznaky podle typu zmínky"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Barvy a efekty se nezobrazují v serverech a mohou vypadat jinak v Discordu."
@@ -2172,6 +2224,10 @@ msgstr "Není možné spustit kameru."
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't check for updates: {}"
 msgstr "Nelze zkontrolovat aktualizace: {}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2778,6 +2834,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Aplikace Discord posílá šířku kanálu, 64 kbps, pokud nezmění server, a nejvýše 384 kbps na serveru s třemi zvýšeními, což je maximální možnost."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Odkazy discord:// z jiných aplikací a zkratkových odkazů se otevřou zde namísto v Discordu."
 
@@ -2841,6 +2901,10 @@ msgstr "Příště nezobrazovat"
 msgid "Done"
 msgstr "Hotovo"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Stahování"
@@ -2848,6 +2912,18 @@ msgstr "Stahování"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "Stahování {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
@@ -3759,6 +3835,10 @@ msgstr "Pro přeskočení tohoto vyskakovacího okna při odebírání vložení
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
+#: crates/yapfast-iced/src/settings/pages/plugins.rs
+msgid "HOOK ORDER"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Kolik se posune myšový kolík nebo dotykový panel při procházení seznamů a textových polí."
@@ -4408,6 +4488,10 @@ msgid "Listening"
 msgstr "Poslouchá hudbu"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "Seznam prvních osm lidí v tvojí hovorové sesně v dolní části stránky."
 
@@ -4943,7 +5027,7 @@ msgstr "Pohyb"
 msgid "Move Channel"
 msgstr "Přesunout kanál"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Down"
 msgstr "Posunout dolů"
 
@@ -4963,7 +5047,7 @@ msgstr "Přesunout role"
 msgid "Move to"
 msgstr "Přesunout do"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Up"
 msgstr "Posunout nahoru"
 
@@ -5194,6 +5278,10 @@ msgstr "Kamera nenalezena. Připojte ji a zkuste to znovu."
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Kamera nenalezena. Připojte ji a pak aktualizujte."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -5703,6 +5791,10 @@ msgstr "Uvidí pouze moderátoři a pozvaní uživatelé"
 msgid "Only people you invite and moderators can see. You can invite new people by @mentioning them."
 msgstr "Jen lidé, které jste zavolali, a moderátoři mohou vidět. Nové osoby můžete zavolat pomocí @zvýzvy."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Only the first plugin ranks quick switcher results."
+msgstr ""
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
 msgstr "Viditelné jen pro tebe"
@@ -6003,6 +6095,10 @@ msgid "Play"
 msgstr "Hrát"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Hraje animace"
 
@@ -6282,6 +6378,10 @@ msgstr "Otázka"
 msgid "Question {0} of {1}"
 msgstr "Otázka {0} z {1}"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Quick switcher results"
+msgstr ""
+
 #: src/tray.rs
 msgid "Quit"
 msgstr "Ukončit"
@@ -6397,6 +6497,10 @@ msgstr "Znížení pohybu"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "Znížení pohybu sleduje, zda vypne vaše desktop animace"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -6574,7 +6678,7 @@ msgstr "Vyžadováno. Vyberte jednu."
 msgid "Resend Code"
 msgstr "Poslat kód znovu"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "Obnovit"
 
@@ -6701,6 +6805,10 @@ msgstr "Uložit"
 #: crates/yapfast-iced/src/edit.rs
 msgid "save"
 msgstr "Uložit"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
 
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
@@ -6926,6 +7034,10 @@ msgstr "Pošli zprávu, když někdo vylepší tento server."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Pošli náhodnou uvítací zprávu vždy, když se někdo připojí k tomuto serveru."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Koncepty překračující limit znaků odešle jako samostatné zprávy."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Odeslat žádost o přátelství"
@@ -6957,6 +7069,10 @@ msgstr "Odesílání paketů před připojením k volání"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "Odeslat požadavek"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
@@ -7254,6 +7370,10 @@ msgstr "Zobrazit více"
 msgid "Show My Own Camera"
 msgstr "Zobrazit moji vlastní kameru"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Zobrazit moji sdílenou obrazovku"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Zobrazit styl názvů"
@@ -7399,6 +7519,10 @@ msgid "Smileys & emotion"
 msgstr "Emoce a ikonky"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
 msgstr "Abyste je mohli vidět všude v aplikaci"
 
@@ -7437,6 +7561,10 @@ msgstr "Někdo se připojil k hovoru"
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone leaves the call"
 msgstr "Někdo opustil hovor"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -7541,6 +7669,10 @@ msgstr "Řeč omezena"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Využívá celý bitový tok v každém okamžiku, i v klidu, místo průměru."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Rozdělovat dlouhé zprávy na Discordu"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8199,6 +8331,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Jsou zamčené. Administrátoři je zastavili na základě výběru."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Dostanou upozornění na vaši odpověď. Přepněte na jednu odpověď s @ On na řádku odpovědi."
 
@@ -8341,6 +8477,10 @@ msgstr "Tento server má všechny výhody zvyšování."
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Tato volba byla automaticky vypnuta díky nastavení Zmenšené pohybové aktivity."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Tento stream byl skrytý."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
@@ -8518,6 +8658,10 @@ msgstr "Vypnout tlumení šumů"
 msgid "Turn off theme"
 msgstr "Vypnout témata"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Po vypnutí budou všechny počty zmínek červené."
+
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"
 msgstr "Zapnout kameru"
@@ -8533,6 +8677,14 @@ msgstr "Zapněte mikrofon, když se připojíte k zasedání"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Vypnutí vrátí je zpět do aplikace, která je jejím původcem."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9154,7 +9306,7 @@ msgstr "Hlas"
 msgid "Voice & Video"
 msgstr "Hlas a video"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Nastavení hlasu a videa"
 
@@ -9321,6 +9473,14 @@ msgstr "Když kamarád začne aktivitu – například hra nebo hovor v hlasové
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "When GIFs, stickers, emoji and other moving pictures play."
 msgstr "Když se GIFy, znaky, emoji a jiné pohyblivé obrázky odehrávají."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When opening a link"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When two or more enabled plugins can handle the same action, you can change their order here."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
@@ -9597,6 +9757,10 @@ msgstr "Není žádný uživatel, kterého jste zablokovali."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Nainstaloval jste Yapfast pomocí {}, aktualizujte jej tam."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Už je to uděláno, už je to hotovo!"
@@ -9672,6 +9836,10 @@ msgstr "Je tady jenom ty. Stačí zůstat, ostatní mohou se později připojit.
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Jste v zobrazení náhledu"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

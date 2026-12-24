@@ -139,7 +139,7 @@ fn apply_media(look: MediaLook, pixels: &mut [u8], width: u32, height: u32) {
 
 /// `picture`'s pixels under the theme's content look: borrowed as they are
 /// when the look leaves them alone, so a stock fit copies nothing first.
-fn themed_native(picture: &Picture, look: MediaLook) -> std::borrow::Cow<'_, [u8]> {
+pub(crate) fn themed_native(picture: &Picture, look: MediaLook) -> std::borrow::Cow<'_, [u8]> {
     if look.media == Media::Normal {
         return std::borrow::Cow::Borrowed(&picture.rgba);
     }
@@ -330,17 +330,39 @@ pub struct Player {
 }
 
 impl Player {
-    /// None for a still picture.
-    pub fn new(picture: &Arc<Picture>) -> Option<Self> {
+    /// Starts a player whose first frame is due at `now`, so opening the
+    /// animation's file doesn't push the first frame past the redraw that
+    /// asked for it. None for a still picture.
+    pub fn new(picture: &Arc<Picture>, now: Instant) -> Option<Self> {
         picture.animation.as_ref()?;
         Some(Self {
             picture: picture.clone(),
             frames: picture.frames(),
             index: 0,
-            due: Instant::now(),
+            due: now,
             played: 0,
             spent: false,
         })
+    }
+
+    /// Start with the picker thumbnail already displayed. Only open the
+    /// file if the tile is still visible when its second frame is due.
+    pub fn preview(picture: &Arc<Picture>, now: Instant) -> Option<Self> {
+        let source = picture.clone();
+        let mut player = Self {
+            picture: picture.clone(),
+            frames: Box::new(
+                std::iter::once_with(move || source.frames())
+                    .flatten()
+                    .skip(1),
+            ),
+            index: 0,
+            due: now,
+            played: 0,
+            spent: false,
+        };
+        player.advance(now)?;
+        Some(player)
     }
 
     /// When the next frame is due; none once a picture that plays a set
@@ -1079,6 +1101,26 @@ impl<'a> crate::ctx::Ctx<'a> {
         self.avatar_tinted(url, name, name, size, radius, opacity)
     }
 
+    /// [`Ctx::avatar`], playing a Nitro avatar's GIF while `animate` holds
+    /// (such as while someone speaks in a call) and pictures play, and keeping
+    /// its decoded frames warm (paused on the still, scheduling no redraws)
+    /// while the GIF stays loaded in the active call.
+    pub fn avatar_animated(
+        self,
+        url: Option<&str>,
+        name: &str,
+        size: f32,
+        radius: f32,
+        opacity: f32,
+        animate: bool,
+    ) -> Element<'a, Message> {
+        let radius = self.look.theme.avatar_radius(size, radius);
+        let drawn = url
+            .and_then(|url| self.moving_avatar(url, size, radius, opacity, !animate))
+            .unwrap_or_else(|| self.avatar_tinted_exact(url, name, name, size, radius, opacity));
+        self.private_shape(crate::privacy::Detail::Avatars, drawn, radius)
+    }
+
     /// [`App::avatar`], its tint picked by `key` rather than the name, as
     /// the inbox tints a room's by its id. Streamer mode's cover takes it
     /// whole, in its own shape.
@@ -1099,7 +1141,9 @@ impl<'a> crate::ctx::Ctx<'a> {
         )
     }
 
-    fn avatar_drawn(
+    /// Draws a face without the personal avatar cover. Server icons use
+    /// the separate privacy setting for servers.
+    pub(crate) fn avatar_drawn(
         self,
         url: Option<&str>,
         name: &str,
@@ -1132,14 +1176,15 @@ impl<'a> crate::ctx::Ctx<'a> {
     }
 
     /// A Nitro avatar at `url` playing its GIF, `size` across, its still
-    /// showing until the first frame; none for a still avatar, while
-    /// pictures are held still, or until the GIF has come.
+    /// showing until the first frame (or while `paused`); none for a still
+    /// avatar, while pictures are held still, or until the GIF has come.
     fn moving_avatar(
         self,
         url: &str,
         size: f32,
         radius: f32,
         opacity: f32,
+        paused: bool,
     ) -> Option<Element<'a, Message>> {
         let square = Size::new(size, size);
         let moving = self.moving(
@@ -1149,7 +1194,14 @@ impl<'a> crate::ctx::Ctx<'a> {
             true,
         )?;
         let still = self.picture(url, size as u32, size as u32, true);
-        Some(moving.radius(radius).opacity(opacity).still(still).into())
+        Some(
+            moving
+                .radius(radius)
+                .opacity(opacity)
+                .paused(paused)
+                .still(still)
+                .into(),
+        )
     }
 
     /// Discord's group-people placeholder icon on `ground` for a group DM
@@ -1349,7 +1401,7 @@ impl<'a> crate::ctx::Ctx<'a> {
                 (None, Some(GroupFace::Pair(pair))) => self.group_pair(pair, avatar_size, opacity),
                 _ => url
                     .filter(|_| animate)
-                    .and_then(|url| self.moving_avatar(url, avatar_size, radius, opacity))
+                    .and_then(|url| self.moving_avatar(url, avatar_size, radius, opacity, false))
                     .unwrap_or_else(|| {
                         self.avatar_tinted_exact(
                             url,
@@ -1459,7 +1511,8 @@ impl<'a> crate::ctx::Ctx<'a> {
                 Some(Presence::Online | Presence::Mobile) | None => theme.live,
             };
             let scale = dot_size.unwrap_or(16.0).max(1.0) / 16.0;
-            layers = layers.push(crate::typing::badge(fill, hex(ring), self.plays, scale, at));
+            let plays = self.plays && !self.layout.reduced_motion();
+            layers = layers.push(crate::typing::badge(fill, hex(ring), plays, scale, at));
         } else if let Some((presence, ring, at)) = dot
             && let Some(dot) = self.mark(Mark::Dot(presence, ring))
         {
@@ -1657,7 +1710,7 @@ mod tests {
         .expect("the fixture");
         let picture = yapfast_core::chat::decode_picture_at(&gif, 220, 165).expect("decoded");
         std::fs::remove_file(&gif).expect("gone");
-        let mut player = Player::new(&Arc::new(picture)).expect("it moves");
+        let mut player = Player::new(&Arc::new(picture), Instant::now()).expect("it moves");
         assert!(player.due().is_some());
         assert!(player.next(Instant::now()).is_none(), "no frame to give");
         assert!(player.due().is_none(), "and none due");
@@ -1672,7 +1725,7 @@ mod tests {
         let picture = yapfast_core::chat::decode_picture_at(std::path::Path::new(gif), 220, 165)
             .expect("decoded");
         let total = picture.animation.as_ref().unwrap().delays.len();
-        let mut player = Player::new(&Arc::new(picture)).expect("it moves");
+        let mut player = Player::new(&Arc::new(picture), Instant::now()).expect("it moves");
         player.drop_frames();
         let mut now = Instant::now();
         for expected in 0..total {

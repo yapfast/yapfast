@@ -13,8 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use super::settings::{Edit, Form};
 use yapfast_plugin_api::capability::Capability;
 
-/// The default memory cap of one plugin instance, in 64 KiB WebAssembly
-/// pages: 16 MiB.
+/// The default 16 MiB heap cap, expressed in 64 KiB units.
 pub const DEFAULT_PAGES: u32 = 256;
 
 /// Everything the page shows.
@@ -23,6 +22,7 @@ pub struct View {
     pub helper: Helper,
     /// The installed plugins, in the order they're listed.
     pub installed: Vec<Installed>,
+    pub hook_orders: Arc<[super::registry::HookOrder]>,
     pub catalog: Catalog,
     /// Installing from a git URL, or the review of a marketplace entry that
     /// is open.
@@ -575,6 +575,18 @@ const HARMLESS: [&str; 12] = [
 ];
 
 impl Review {
+    /// Explain what the combination of message and network access allows.
+    pub fn message_risk(&self) -> Option<&'static str> {
+        if !reads_messages(&self.capabilities) {
+            return None;
+        }
+        match self.network.len() {
+            0 => None,
+            1 => Some("This plugin could send your messages to the site listed below."),
+            _ => Some("This plugin could send your messages to the sites listed below."),
+        }
+    }
+
     /// Whether it asks for anything risky: a powerful permission, a host to
     /// connect to, or any capability that reads, sends, shares or saves what
     /// is yours (every one that isn't in [`HARMLESS`]).
@@ -605,8 +617,7 @@ pub struct Advanced {
     pub memory_budget: u32,
     /// Minutes without calls before an instance is evicted.
     pub idle_minutes: u32,
-    /// The helper can't apply the OS sandbox here, and runs under
-    /// wasmtime's alone.
+    /// The helper reported incomplete OS sandbox restrictions.
     pub sandbox_unavailable: bool,
     /// What the helper reported of its sandbox, written out as lines, for the
     /// Sandbox check. Empty while no helper has started this session.
@@ -648,6 +659,7 @@ pub enum Request {
     Close,
     /// Fetch the marketplace's catalog, if its `HEAD` moved.
     LoadCatalog,
+    EditHook(super::registry::HookEdit),
     /// Takes effect at once.
     SetEnabled {
         plugin: String,
@@ -733,12 +745,12 @@ pub enum Request {
         id: String,
         value: String,
     },
-    /// Install a `.wasm` file the person picked, with the manifest beside it
+    /// Install a `.js` file the person picked, with the manifest beside it
     /// when there is one and a manifest made from its name when there isn't. It
     /// shows up installed and off: enabling it is the person's next choice.
-    InstallWasm(PathBuf),
+    InstallScript(PathBuf),
     /// Load a plugin from a folder, and reload it when its files change. The
-    /// development loop, for writing one; the page offers `InstallWasm` instead.
+    /// development loop, for writing one; the page offers `InstallScript` instead.
     LoadFolder(PathBuf),
     SetMemoryBudget(u32),
     SetIdleMinutes(u32),
@@ -836,8 +848,8 @@ impl Reach {
                 Reach::Network
             }
             "voice.camera" | "voice.screen" => Reach::Camera,
-            "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace"
-            | "voice.soundboard" => Reach::Sound,
+            "audio.play" | "audio.speak" | "microphone" | "voice.read" | "voice.control"
+            | "sounds.replace" | "voice.soundboard" => Reach::Sound,
             "files.save" | "files.open" | "fs.folder" | "fs.full" => Reach::Files,
             other if other.starts_with("network.local:") => Reach::Network,
             _ => Reach::Other,
@@ -851,10 +863,11 @@ fn named_capability(name: &str) -> Option<Capability> {
         .ok()
 }
 
-fn powerful(capabilities: &[String]) -> impl Iterator<Item = &String> {
+fn powerful(capabilities: &[String]) -> impl Iterator<Item = Capability> {
     capabilities
         .iter()
-        .filter(|name| named_capability(name).is_some_and(Capability::is_powerful))
+        .filter_map(|name| named_capability(name))
+        .filter(|cap| cap.is_powerful())
 }
 
 /// First-use questions like profile changes do not require the powerful tier.
@@ -866,7 +879,7 @@ pub fn has_powerful(capabilities: &[String]) -> bool {
 /// describe file scope, write access and message limits.
 pub fn powerful_lines(capabilities: &[String]) -> Vec<String> {
     powerful(capabilities)
-        .map(|name| capability(name).0)
+        .map(|cap| cap.summary().to_owned())
         .collect()
 }
 
@@ -902,14 +915,27 @@ pub fn permission_groups(capabilities: &[String], hosts: &[String]) -> Vec<Permi
             lines.push(line);
         }
     };
-    for name in capabilities {
-        add(Reach::of(name), capability(name));
-    }
+    // Name the destinations before describing general network access.
     for host in hosts {
         add(
             Reach::Network,
-            (format!("Connects to {host}"), Tone::Normal),
+            (format!("Connects to {host}"), Tone::Strong),
         );
+    }
+    for name in capabilities {
+        // Each declared site already has a line. Discord can only preview
+        // links to those sites. Other connections require a separate prompt.
+        let line = match name.as_str() {
+            "network" if hosts.is_empty() => {
+                ("Can ask to connect to websites".into(), Tone::Normal)
+            }
+            "network" => (
+                "Can request link previews using your Discord account".into(),
+                Tone::Normal,
+            ),
+            _ => capability(name),
+        };
+        add(Reach::of(name), line);
     }
     groups
 }
@@ -937,199 +963,49 @@ pub struct Line {
 
 /// The sentence `messages.send.background` must show, in the danger tone,
 /// at install and whenever an update adds it.
-pub const BACKGROUND_SEND: &str = "Sends messages automatically, without you doing anything. Automated sending can get your Discord account banned.";
+pub const BACKGROUND_SEND: &str = Capability::MessagesSendBackground.summary();
 
-/// A capability in plain words, as `docs/plugins/permissions.md` words it, and whether it's
-/// shown in bold or in the danger tone.
+/// The page emphasizes sensitive grants and marks powerful permissions in red.
 pub fn capability(name: &str) -> (String, Tone) {
-    let (text, tone) = match name {
-        "storage" => ("Keeps its own data", Tone::Normal),
-        "messages.read" => ("Reads your messages", Tone::Strong),
-        "messages.intercept" => ("Can change what you send", Tone::Strong),
-        "messages.send" => ("Can send messages as you", Tone::Strong),
-        "messages.send.background" => (BACKGROUND_SEND, Tone::Danger),
-        "messages.retain" => ("Keeps messages after they're deleted", Tone::Strong),
-        "messages.filter" => (
-            "Can hide messages from you, or change what they say on your screen",
-            Tone::Normal,
-        ),
-        "people.read" => ("Reads people's profiles", Tone::Normal),
-        "servers.read" => ("Reads server details", Tone::Normal),
-        "servers.manage" => ("Can change servers you manage", Tone::Strong),
-        "presence.write" => ("Changes your status", Tone::Normal),
-        "notifications.manage" => ("Can mute and mark things read", Tone::Normal),
-        "typing.intercept" => ("Can hide that you're typing", Tone::Normal),
-        "uploads.intercept" => (
-            "Can read and change files you upload, or send them to another site instead",
-            Tone::Strong,
-        ),
-        "media.read" => ("Reads attachments and pictures", Tone::Normal),
-        "files.save" => ("Saves files where you choose", Tone::Normal),
-        "files.open" => ("Reads files you pick for it", Tone::Normal),
-        // Red: others hear it, as they hear the person's own soundboard.
-        "voice.soundboard" => (
-            "Plays soundboard sounds into your calls, which everyone in the call hears",
-            Tone::Danger,
-        ),
-        // What streamer mode hides would then show on stream.
-        "privacy.override" => (
-            "Can keep streamer mode off, even while you share your screen",
-            Tone::Strong,
-        ),
-        "relationships.write" => (
-            "Adds and removes friends, answers friend requests and makes friend invites",
-            Tone::Normal,
-        ),
-        "notifications.intercept" => (
-            "Sees your notifications about messages and can change them, add buttons to them, keep them back or show them through Do Not Disturb",
-            Tone::Normal,
-        ),
-        "voice.read" => ("Sees your calls", Tone::Normal),
-        "voice.control" => (
-            "Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you",
-            Tone::Normal,
-        ),
-        // What is around the person goes out to the call: the danger tone,
-        // as the microphone, and asked about the first time.
-        "voice.camera" => (
-            "Can turn on your camera in calls without asking you each time; you're asked the first time",
-            Tone::Danger,
-        ),
-        "voice.screen" => (
-            "Can share your screen or a window in calls without asking you each time; you're asked the first time",
-            Tone::Danger,
-        ),
-        "audio.play" | "audio.speak" => ("Plays sounds and speech", Tone::Normal),
-        "microphone" => (
-            "Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop",
-            Tone::Danger,
-        ),
-        "notifications" => ("Shows notifications", Tone::Normal),
-        "clipboard.write" => (
-            "Copy text to your clipboard when you click something in it.",
-            Tone::Normal,
-        ),
-        "ui.modify" => ("Can change Yapfast's interface", Tone::Strong),
-        "open.app" => ("Opens other apps", Tone::Normal),
-        "messages.attach" => (
-            "Sends files it makes with the messages it sends, as you",
-            Tone::Strong,
-        ),
-        "activity.set" => (
-            "Shows an activity of its own on your profile, which everyone who sees you on Discord sees",
-            Tone::Normal,
-        ),
-        "profile.write" => (
-            "Can change your bio, pronouns and custom status; you're asked the first time",
-            Tone::Strong,
-        ),
-        "keybinds" => (
-            "Offers actions you can bind to keys; it never sees your keys",
-            Tone::Normal,
-        ),
-        "sounds.replace" => (
-            "Replaces Yapfast's sounds with its own, and sets how loud they play",
-            Tone::Normal,
-        ),
-        "messages.search" => (
-            "Searches your messages through Discord's search, as the search box does",
-            Tone::Strong,
-        ),
-        "drafts.read" => (
-            "Reads what you type before you send it, and the drafts you left",
-            Tone::Strong,
-        ),
-        "account.sessions" => (
-            "Sees the devices signed in to your account and where they are",
-            Tone::Strong,
-        ),
-        "spotify.control" => ("Sees and controls what your Spotify plays", Tone::Normal),
-        // The powerful tier, in the danger tone wherever it is listed.
-        "messages.send.agent" => (
-            "Sends messages as you without you pressing a key, as an agent",
-            Tone::Danger,
-        ),
-        "fs.folder" => ("Reads the files in a folder you choose", Tone::Danger),
-        "fs.full" => ("Reads every file in your home folder or disk", Tone::Danger),
-        "net.any" => ("Can send your data to any website", Tone::Danger),
-        "net.listen" => ("Lets apps on this computer connect to it", Tone::Danger),
-        "net.socket" => (
-            "Can open raw connections to any server, and send whatever it holds there",
-            Tone::Danger,
-        ),
-        // What the person clicks and searches reaches it, so these say so in
-        // bold rather than pass as small conveniences.
-        "links.offer" => (
-            "Is told about links you click on the sites it lists, and offers an app to open them",
-            Tone::Strong,
-        ),
-        "switcher.rank" => (
-            "Sees what you search in the quick switcher and what it finds, and can reorder it",
-            Tone::Strong,
-        ),
-        "window.title" => ("Adds a few words to the window's title", Tone::Normal),
-        "app.timing" => ("Reads how long Yapfast took to start", Tone::Normal),
-        "relationships.read" => (
-            "Sees friends being added and removed, friend requests, and who Discord ranks you closest to",
-            Tone::Normal,
-        ),
-        "images.web" => ("Shows pictures from the sites it lists", Tone::Normal),
-        // Its hosts are lines of their own; this says what reaching them
-        // covers, Discord's link previews (`discord.unfurl`) included.
-        "network" => (
-            "Connects to the sites it lists, and can have Discord open links to them as you",
-            Tone::Normal,
-        ),
-        "overlay" => (
-            "Draws moving pictures over Yapfast's window; clicks go through them",
-            Tone::Normal,
-        ),
-        "oauth.login" => (
-            "Asks you to sign in to another site in your browser, such as Spotify, and uses that account as you",
-            Tone::Strong,
-        ),
-        "activity.read" => (
-            "Sees which game you're playing as you start and stop it, even when you hide it",
-            Tone::Normal,
-        ),
-        "startup.open" => (
-            "Opens a conversation or page of its choice when Yapfast starts",
-            Tone::Normal,
-        ),
-        "ui.lock" => (
-            "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)",
-            Tone::Strong,
-        ),
-        "servers.arrange" => (
-            "Can rearrange your server list and its folders, on every device you use",
-            Tone::Strong,
-        ),
-        "channels.decorate" => (
-            "Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation",
-            Tone::Normal,
-        ),
-        // Every key pressed in the window could spell out what is typed there.
-        "keys.read" => (yapfast_plugin_api::capability::KEYS_READ, Tone::Danger),
-        _ => {
-            if let Some(port) = name.strip_prefix("network.local:") {
-                return (
-                    format!("Connects to an app on this computer, on port {port}"),
-                    Tone::Normal,
-                );
-            }
-            return (format!("Uses {name}"), Tone::Normal);
-        }
-    };
-    (text.into(), tone)
+    describe(name, named_capability(name))
 }
 
-/// What a plugin would be able to do, a line each, as the review shows it:
-/// its capabilities, the hosts it connects to, and the sentence for a risky
-/// combination.
+fn describe(name: &str, cap: Option<Capability>) -> (String, Tone) {
+    if let Some(port) = name.strip_prefix("network.local:") {
+        return (
+            format!("Connects to an app on this computer on port {port}"),
+            Tone::Normal,
+        );
+    }
+    let Some(cap) = cap else {
+        return (format!("Uses {name}"), Tone::Normal);
+    };
+    (cap.summary().into(), permission_tone(cap))
+}
+
+fn permission_tone(cap: Capability) -> Tone {
+    use Capability::*;
+    match cap {
+        MessagesSendBackground
+        | Microphone
+        | VoiceCamera
+        | VoiceScreen
+        | VoiceSoundboard
+        | KeysRead => Tone::Danger,
+        _ if cap.is_powerful() => Tone::Danger,
+        MessagesRead | MessagesIntercept | MessagesSend | MessagesRetain | ServersManage
+        | UploadsIntercept | PrivacyOverride | UiModify | MessagesAttach | ProfileWrite
+        | MessagesSearch | DraftsRead | AccountSessions | LinksOffer | SwitcherRank
+        | OAuthLogin | UiLock | ServersArrange => Tone::Strong,
+        _ => Tone::Normal,
+    }
+}
+
 /// The review's line for a plugin whose manifest says `on_failure: "block"`.
 pub const HOLDS_MESSAGES: &str =
-    "Holds a message back when it can't check it: if it fails or runs late, the message isn't sent";
+    "If this plugin fails or takes too long to check a message, Yapfast won't send it.";
 
+/// Capabilities, destinations and the warning for message access with network access.
 pub fn permission_lines(capabilities: &[String], hosts: &[String]) -> Vec<Line> {
     let mut lines = capability_lines(capabilities);
     lines.extend(hosts.iter().map(|host| Line {
@@ -1137,7 +1013,7 @@ pub fn permission_lines(capabilities: &[String], hosts: &[String]) -> Vec<Line> 
         tone: Tone::Normal,
         permission: Some(Permission::Host(host.clone())),
     }));
-    lines.extend(risk(capabilities, hosts));
+    lines.extend(risk(capabilities, hosts.iter().map(String::as_str)));
     lines
 }
 
@@ -1177,7 +1053,7 @@ impl Installed {
         if !self.license.is_empty() {
             let _ = writeln!(out, "License: {}", self.license);
         }
-        let _ = writeln!(out, "Memory cap: {}", memory(self.memory_pages).0);
+        let _ = writeln!(out, "{}", memory(self.memory_pages).0);
         if self.capabilities.is_empty() {
             out.push_str("Capabilities: none\n");
         } else {
@@ -1224,18 +1100,17 @@ impl Installed {
     pub fn permission_lines(&self) -> Vec<Line> {
         let mut lines = capability_lines(&self.capabilities);
         lines.extend(grant_lines(&self.grants));
-        let allowed: Vec<String> = self
+        let allowed = self
             .grants
             .iter()
             .filter(|grant| grant.allowed)
-            .map(|grant| grant.host.clone())
-            .collect();
-        lines.extend(risk(&self.capabilities, &allowed));
+            .map(|grant| grant.host.as_str());
+        lines.extend(risk(&self.capabilities, allowed));
         lines
     }
 }
 
-/// A line per capability; `audio.play` and `audio.speak` share one.
+/// A line per capability.
 ///
 /// Only a capability the person answered for has something to take back:
 /// the powerful tier and `profile.write`, whose next use asks again. The
@@ -1244,11 +1119,12 @@ impl Installed {
 fn capability_lines(capabilities: &[String]) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
     for name in capabilities {
-        let (text, tone) = capability(name);
+        let cap = named_capability(name);
+        let (text, tone) = describe(name, cap);
         if lines.iter().any(|line| line.text == text) {
             continue;
         }
-        let revocable = named_capability(name).is_some_and(Capability::asks_first);
+        let revocable = cap.is_some_and(Capability::asks_first);
         lines.push(Line {
             text,
             tone,
@@ -1258,22 +1134,26 @@ fn capability_lines(capabilities: &[String]) -> Vec<Line> {
     lines
 }
 
-/// Reading messages with any host to send them to is the real threat, and
-/// two unrelated lines would hide it, so it gets a sentence of its own.
-fn risk(capabilities: &[String], hosts: &[String]) -> Option<Line> {
-    if hosts.is_empty() || !capabilities.iter().any(|name| name == "messages.read") {
+fn reads_messages(capabilities: &[String]) -> bool {
+    capabilities.iter().any(|name| name == "messages.read")
+}
+
+/// On the installed page, denied and allowed sites appear together. Name
+/// only the sites that can receive messages in the warning.
+fn risk<'a>(capabilities: &[String], mut hosts: impl Iterator<Item = &'a str>) -> Option<Line> {
+    if !reads_messages(capabilities) {
         return None;
     }
+    let first = hosts.next()?;
+    let mut text = format!("This plugin could send your messages to {first}");
+    let mut rest = hosts.peekable();
+    while let Some(host) = rest.next() {
+        text.push_str(if rest.peek().is_none() { " and " } else { ", " });
+        text.push_str(host);
+    }
+    text.push('.');
     Some(Line {
-        text: format!(
-            "It reads your messages and connects to {}, so it could send your messages to {}.",
-            list(hosts),
-            if hosts.len() == 1 {
-                "that server"
-            } else {
-                "those servers"
-            }
-        ),
+        text,
         tone: Tone::Warning,
         permission: None,
     })
@@ -1336,13 +1216,13 @@ pub fn memory(pages: u32) -> (String, Tone) {
     if pages > DEFAULT_PAGES {
         (
             format!(
-                "Uses up to {mib} MiB of memory, more than the usual {} MiB",
+                "{mib} MiB memory limit, above the usual {} MiB",
                 DEFAULT_PAGES / 16
             ),
             Tone::Warning,
         )
     } else {
-        (format!("Uses up to {mib} MiB of memory"), Tone::Normal)
+        (format!("{mib} MiB memory limit"), Tone::Normal)
     }
 }
 
@@ -1350,15 +1230,6 @@ pub fn memory(pages: u32) -> (String, Tone) {
 pub fn bytes(amount: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
     format!("{:.1} MiB", amount as f64 / MIB)
-}
-
-/// `a`, `a and b`, `a, b and c`.
-fn list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 /// The first eight characters of a commit, as the page shows it.
@@ -1670,7 +1541,7 @@ impl Fixture {
             return Err(FetchError::NoManifest);
         }
         if tail.ends_with("/lfs") {
-            return Err(FetchError::LfsPointer("plugin.wasm".into()));
+            return Err(FetchError::LfsPointer("plugin.js".into()));
         }
         if tail.ends_with("/huge") {
             return Err(FetchError::TooLarge);
@@ -1887,7 +1758,7 @@ impl Source for Fixture {
             Request::SettingWidget { .. } => {}
             // The fixture has no store to install into: what a picked file
             // becomes is the runtime's to say.
-            Request::InstallWasm(_) => {}
+            Request::InstallScript(_) => {}
             Request::LoadFolder(folder) => {
                 let name = folder
                     .file_name()
@@ -1905,6 +1776,7 @@ impl Source for Fixture {
                     ..Installed::default()
                 });
             }
+            Request::EditHook(_) => {} // Preview has no running hooks.
             Request::SetMemoryBudget(mib) => self.view.advanced.memory_budget = mib,
             Request::SetIdleMinutes(minutes) => self.view.advanced.idle_minutes = minutes,
             Request::TurnAllOff => {
@@ -2036,8 +1908,8 @@ mod tests {
         assert_eq!(
             kinds[2].lines,
             [
-                ("Can send your data to any website".to_owned(), Tone::Danger),
-                ("Connects to api.example.com".to_owned(), Tone::Normal)
+                ("Connects to api.example.com".to_owned(), Tone::Strong),
+                ("Can send your data to any website".to_owned(), Tone::Danger)
             ]
         );
         assert!(
@@ -2057,12 +1929,8 @@ mod tests {
     }
 
     #[test]
-    fn every_capability_but_the_network_has_words_of_its_own_in_the_review() {
-        // `network` and `network.local` are said by their hosts and port.
-        for each in yapfast_plugin_api::capability::Capability::ALL
-            .into_iter()
-            .filter(|each| !matches!(each.as_str(), "network" | "network.local"))
-        {
+    fn every_capability_has_words_of_its_own_in_the_review() {
+        for each in Capability::ALL {
             let (text, _) = capability(each.as_str());
             assert!(
                 !text.starts_with("Uses "),
@@ -2081,8 +1949,8 @@ mod tests {
         );
         let (line, tone) = capability("voice.soundboard");
         assert_eq!(tone, Tone::Danger);
-        assert!(line.contains("everyone in the call hears"), "{line}");
-        assert!(capability("sounds.replace").0.contains("how loud"));
+        assert!(line.contains("everyone in the call"), "{line}");
+        assert!(capability("sounds.replace").0.contains("volume"));
     }
 
     #[test]
@@ -2143,7 +2011,7 @@ mod tests {
                 "Keeps its own data",
                 "Connects to api.example.com",
                 "Connects to *.cdn.example.com",
-                "It reads your messages and connects to api.example.com and *.cdn.example.com, so it could send your messages to those servers.",
+                "This plugin could send your messages to api.example.com and *.cdn.example.com.",
             ]
         );
         assert_eq!(lines[0].tone, Tone::Strong);
@@ -2204,7 +2072,7 @@ mod tests {
             "folder",
             "file:///home/someone/plugins",
             "01234567",
-            "Uses up to 4 MiB of memory",
+            "4 MiB memory limit",
             "messages.read",
             "api.example.com",
             "19:03:43",
@@ -2243,7 +2111,7 @@ mod tests {
                 "Reads your messages",
                 "Connects to api.example.com",
                 "Never asks again for tracker.example.net",
-                "It reads your messages and connects to api.example.com, so it could send your messages to that server.",
+                "This plugin could send your messages to api.example.com.",
             ]
         );
     }
@@ -2272,9 +2140,39 @@ mod tests {
     }
 
     #[test]
-    fn sound_and_speech_share_a_line() {
-        let lines = permission_lines(&["audio.play".into(), "audio.speak".into()], &[]);
-        assert_eq!(texts(&lines), ["Plays sounds and speech"]);
+    fn the_review_only_lists_the_audio_access_requested() {
+        for (name, label) in [
+            ("audio.play", "Plays sounds"),
+            ("audio.speak", "Reads text aloud"),
+        ] {
+            let groups = permission_groups(&["voice.read".into(), name.into()], &[]);
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].reach, Reach::Sound);
+            assert_eq!(groups[0].lines[1].0, label);
+        }
+    }
+
+    #[test]
+    fn link_previews_require_both_network_and_declared_hosts() {
+        let network = ["network".to_owned()];
+        let hosts = ["example.com".to_owned(), "*.example.org".to_owned()];
+        let labels = |caps: &[String], sites: &[String]| {
+            permission_groups(caps, sites)
+                .into_iter()
+                .flat_map(|group| group.lines)
+                .map(|(line, _)| line)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            labels(&network, &hosts),
+            [
+                "Connects to example.com",
+                "Connects to *.example.org",
+                "Can request link previews using your Discord account",
+            ]
+        );
+        assert_eq!(labels(&network, &[]), ["Can ask to connect to websites"]);
+        assert_eq!(labels(&[], &hosts[..1]), ["Connects to example.com"]);
     }
 
     #[test]
@@ -2307,13 +2205,10 @@ mod tests {
             "That repository has no yapfast-plugin.json."
         );
         assert_eq!(
-            FetchError::LfsPointer("plugin.wasm".into()).text(),
-            "plugin.wasm is a Git LFS pointer; check in the file itself."
+            FetchError::LfsPointer("plugin.js".into()).text(),
+            "plugin.js is a Git LFS pointer; check in the file itself."
         );
-        assert_eq!(
-            memory(256),
-            ("Uses up to 16 MiB of memory".into(), Tone::Normal)
-        );
+        assert_eq!(memory(256), ("16 MiB memory limit".into(), Tone::Normal));
         assert_eq!(memory(512).1, Tone::Warning);
     }
 

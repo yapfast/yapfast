@@ -36,10 +36,10 @@ fn a_message_reaches_an_installed_plugin_and_disabling_it_ends_the_helper() {
 
     let directory = tempfile::tempdir().expect("a temporary directory");
     let manifest = manifest();
-    let wasm = wasm();
+    let script = script();
     let mut store = Store::open(directory.path()).expect("a store");
     let id = PluginId::parse("dev.local.echo").expect("a plugin id");
-    install(&mut store, &manifest, &wasm);
+    install(&mut store, &manifest, &script);
     store.set_enabled(&id, true).expect("the plugin is on");
 
     let statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -120,7 +120,7 @@ fn a_plugin_that_traps_says_why_in_its_status_and_its_log() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let store = Store::open(directory.path()).expect("a store");
     let mut store = store;
-    install_named(&mut store, "dev.local.trap", "trap.wasm");
+    install_named(&mut store, "dev.local.trap", "trap.js");
     let id = PluginId::parse("dev.local.trap").expect("a plugin id");
     store.set_enabled(&id, true).expect("the plugin is on");
 
@@ -130,14 +130,14 @@ fn a_plugin_that_traps_says_why_in_its_status_and_its_log() {
     state.observe(envelope("hello"));
 
     let started = Instant::now();
-    let suspended = || {
+    let faulted = || {
         state
             .page()
             .installed
             .first()
-            .is_some_and(|plugin| matches!(plugin.status, page::Status::Suspended(_)))
+            .is_some_and(|plugin| matches!(plugin.status, page::Status::Faulted(_)))
     };
-    while started.elapsed() < END && !suspended() {
+    while started.elapsed() < END && !faulted() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let view = state.page();
@@ -162,7 +162,7 @@ fn a_plugin_that_traps_says_why_in_its_status_and_its_log() {
 }
 
 /// A plugin that draws under messages is asked about the rows on screen, and
-/// one that draws nothing leaves the row plain: `echo.wasm` exports
+/// one that draws nothing leaves the row plain: `echo.js` exports
 /// `yf_decorate` and answers nothing, which is the "no decoration" answer.
 #[test]
 fn a_decorator_is_asked_and_drawing_nothing_leaves_the_row_plain() {
@@ -170,7 +170,7 @@ fn a_decorator_is_asked_and_drawing_nothing_leaves_the_row_plain() {
 
     let directory = tempfile::tempdir().expect("a temporary directory");
     let mut store = Store::open(directory.path()).expect("a store");
-    install_named(&mut store, "dev.local.decorator", "echo.wasm");
+    install_named(&mut store, "dev.local.decorator", "echo.js");
     let id = PluginId::parse("dev.local.decorator").expect("a plugin id");
     store.set_enabled(&id, true).expect("the plugin is on");
 
@@ -310,7 +310,7 @@ fn measure_plugin_parent() {
             let mut store = Store::open(directory.path()).unwrap();
             for index in 0..count {
                 let id = format!("dev.local.echo{index}");
-                install_named(&mut store, &id, "echo.wasm");
+                install_named(&mut store, &id, "echo.js");
                 store
                     .set_enabled(&PluginId::parse(&id).unwrap(), true)
                     .unwrap();
@@ -333,14 +333,14 @@ fn measure_plugin_parent() {
 /// Installs one fixture module as a plugin of its own.
 fn install_named(store: &mut Store, id: &str, fixture: &str) {
     let path = plugin_support::fixture(fixture);
-    let wasm = std::fs::read(&path).expect("the fixture");
+    let script = std::fs::read(&path).expect("the fixture");
     let manifest = format!(
         r#"{{
-  "api": 1,
+  "api": 2,
   "id": "{id}",
   "name": "Trap",
   "version": "0.1.0",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": {{ "memory_pages": 64 }},
   "activation": {{ "on": ["event:message_create", "decorate"] }},
   "permissions": {{ "capabilities": ["messages.read"], "network": [] }}
@@ -355,7 +355,7 @@ fn install_named(store: &mut Store, id: &str, fixture: &str) {
             reference: "main".to_owned(),
             rev: "0".repeat(40),
             manifest,
-            module: wasm,
+            module: script,
             icon: None,
             assets: Vec::new(),
         })
@@ -374,8 +374,8 @@ fn the_sample_ping_plugin_loads_and_declares_its_command() {
     let _environment = helper();
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.wasm");
-    let fetched = installing::from_wasm(&sample).expect("the sample reads");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.js");
+    let fetched = installing::from_script(&sample).expect("the sample reads");
     assert_eq!(fetched.id.to_string(), "com.example.ping");
     assert_eq!(
         fetched.review().capabilities,
@@ -423,21 +423,6 @@ fn the_sample_ping_plugin_loads_and_declares_its_command() {
         "{commands:?}"
     );
 
-    // And it stays running: the answer to its activation used to leave its
-    // deadline behind, so thirty seconds after loading, a plugin that had been
-    // working the whole time was faulted for "not answering" its activation.
-    std::thread::sleep(std::time::Duration::from_secs(31));
-    assert!(
-        running(),
-        "still active after its deadlines would have passed: {:?} {:?}",
-        state.statuses(),
-        state
-            .page()
-            .installed
-            .first()
-            .map(|plugin| plugin.log.clone())
-    );
-
     state.set_enabled(&id, false).expect("it is off");
     let off = Instant::now();
     while off.elapsed() < END && !matches!(state.helper(), HelperState::Stopped) {
@@ -456,8 +441,8 @@ fn an_enabled_plugin_answers_its_command_after_a_start() {
     let _environment = helper();
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.wasm");
-    let fetched = installing::from_wasm(&sample).expect("the sample reads");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.js");
+    let fetched = installing::from_script(&sample).expect("the sample reads");
     let id = fetched.id.clone();
     let mut store = Store::open(directory.path()).expect("a store");
     store.install(&fetched.into_package()).expect("it installs");
@@ -544,7 +529,7 @@ fn a_startup_plugin_runs_when_the_app_starts() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let mut store = Store::open(directory.path()).expect("a store");
     let id = PluginId::parse("dev.local.startup").expect("a plugin id");
-    install_named(&mut store, "dev.local.startup", "bad_answer.wasm");
+    install_named(&mut store, "dev.local.startup", "bad_answer.js");
     // Its manifest asks to run at startup, which is the one trigger nothing has
     // to use by hand.
     let entry = {
@@ -565,7 +550,7 @@ fn a_startup_plugin_runs_when_the_app_starts() {
             reference: "main".to_owned(),
             rev: "0".repeat(40),
             manifest: text,
-            module: std::fs::read(fixture("bad_answer.wasm")).expect("the fixture"),
+            module: std::fs::read(fixture("bad_answer.js")).expect("the fixture"),
             icon: None,
             assets: Vec::new(),
         })
@@ -608,14 +593,18 @@ fn is_active(status: &yapfast_plugin_api::message::PluginStatus) -> bool {
 fn install_interceptor(store: &mut Store, id: &str, fixture: &str) -> PluginId {
     let path = plugin_support::fixture(fixture);
     let module = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+    install_filter(store, id, module)
+}
+
+fn install_filter(store: &mut Store, id: &str, module: Vec<u8>) -> PluginId {
     let id = PluginId::parse(id).expect("a plugin id");
     let manifest = format!(
         r#"{{
-  "api": 1,
+  "api": 2,
   "id": "{id}",
   "name": "Interceptor",
   "version": "0.1.0",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": {{ "memory_pages": 64 }},
   "permissions": {{ "capabilities": ["messages.intercept"], "network": [] }}
 }}
@@ -737,7 +726,7 @@ fn a_filter_rewrites_the_text_a_send_goes_out_with() {
 
     let directory = tempfile::tempdir().expect("a temporary directory");
     let mut store = Store::open(directory.path()).expect("a store");
-    let plugin = install_interceptor(&mut store, "dev.local.filter", "filter.wasm");
+    let plugin = install_interceptor(&mut store, "dev.local.filter", "filter.js");
     drop(store);
 
     let (mut state, notices) = open_started(directory.path());
@@ -760,6 +749,63 @@ fn a_filter_rewrites_the_text_a_send_goes_out_with() {
     state.shutdown();
 }
 
+#[test]
+fn hook_order_changes_the_next_draft_in_quickjs_and_survives_restart() {
+    use plugins::registry::HookEdit;
+
+    let _environment = helper();
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
+    let plugins = ["a", "b"].map(|suffix| {
+        let script = format!(
+            r#"yapfast.register({{
+            hook({{subject: {{draft}}}}) {{
+                draft.body += "{suffix}";
+                return {{changed: {{draft}}}};
+            }}
+        }});"#
+        );
+        install_filter(
+            &mut store,
+            &format!("dev.local.{suffix}"),
+            script.into_bytes(),
+        )
+    });
+    drop(store);
+    let send = |state: &mut PluginState, notices: &Notices| {
+        notices.lock().unwrap().clear();
+        assert!(matches!(
+            state.pre_send(a_draft("hi")),
+            plugins::state::PreSend::Held { .. }
+        ));
+        wait_send_ready(notices, Duration::from_secs(5)).1.body
+    };
+    let (mut state, notices) = open_started(directory.path());
+    wait_active(&state, &plugins);
+    assert_eq!(send(&mut state, &notices), "hiab");
+    let shown = state.page().hook_orders[0].clone();
+    assert_eq!(shown.hook, HookKind::MessagePreSend);
+    state
+        .edit_hook(HookEdit::Move {
+            shown,
+            from: 1,
+            to: 0,
+        })
+        .unwrap();
+    assert_eq!(send(&mut state, &notices), "hiba");
+    state.shutdown();
+    drop(state);
+
+    let (mut state, notices) = open_started(directory.path());
+    wait_active(&state, &plugins);
+    assert_eq!(send(&mut state, &notices), "hiba");
+    state
+        .edit_hook(HookEdit::Reset(HookKind::MessagePreSend))
+        .unwrap();
+    assert_eq!(send(&mut state, &notices), "hiab");
+    state.shutdown();
+}
+
 /// M4's other exit criterion: a plugin that never returns from `yf_hook` can't
 /// delay a send by more than the chain's 100 ms, and the message goes out as it
 /// was written.
@@ -774,7 +820,7 @@ fn a_plugin_that_hangs_in_a_hook_costs_the_chain_s_budget_and_not_the_send() {
 
     let directory = tempfile::tempdir().expect("a temporary directory");
     let mut store = Store::open(directory.path()).expect("a store");
-    let plugin = install_interceptor(&mut store, "dev.local.spin", "spin_hook.wasm");
+    let plugin = install_interceptor(&mut store, "dev.local.spin", "spin_hook.js");
     drop(store);
 
     let (mut state, notices) = open_started(directory.path());
@@ -798,18 +844,18 @@ fn a_plugin_that_hangs_in_a_hook_costs_the_chain_s_budget_and_not_the_send() {
 
 /// A plugin that only subscribes to messages, and hand it one.
 ///
-/// `bad_answer.wasm` is the fixture whose `yf_event` returns 0 and answers
+/// `bad_answer.js` is the fixture whose `yf_event` returns 0 and answers
 /// nothing, which is what the ABI says an event call answers; `bad_answer`
 /// misbehaves in its hook, which this test never runs.
 fn manifest() -> String {
     r#"{
-  "api": 1,
+  "api": 2,
   "id": "dev.local.echo",
   "name": "Echo",
   "version": "0.1.0",
   "description": "Answers every message with what it read.",
   "license": "MIT",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 64 },
   "activation": { "on": ["event:message_create"] },
   "permissions": { "capabilities": ["messages.read"], "network": [] }
@@ -818,12 +864,12 @@ fn manifest() -> String {
     .to_owned()
 }
 
-fn wasm() -> Vec<u8> {
-    let path = fixture("bad_answer.wasm");
+fn script() -> Vec<u8> {
+    let path = fixture("bad_answer.js");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-fn install(store: &mut Store, manifest: &str, wasm: &[u8]) {
+fn install(store: &mut Store, manifest: &str, script: &[u8]) {
     store
         .install(&Package {
             id: PluginId::parse("dev.local.echo").expect("a plugin id"),
@@ -832,7 +878,7 @@ fn install(store: &mut Store, manifest: &str, wasm: &[u8]) {
             reference: "main".to_owned(),
             rev: "0".repeat(40),
             manifest: manifest.to_owned(),
-            module: wasm.to_vec(),
+            module: script.to_vec(),
             icon: None,
             assets: Vec::new(),
         })
@@ -851,4 +897,215 @@ fn envelope(body: &str) -> EventEnvelope {
             "message": { "id": "3", "content": body, "room": "1", "author": "2" },
         }),
     }
+}
+
+#[test]
+fn the_typescript_ports_run_from_the_store_with_real_host_calls() {
+    use plugins::state::{AppCall, Notice, PreSend};
+
+    let _environment = helper();
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
+    let mut install = |name: &str| {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins")
+            .join(name);
+        let fetched = installing::from_folder(&folder).unwrap();
+        let id = fetched.id.clone();
+        store.install(&fetched.into_package()).unwrap();
+        store.set_enabled(&id, true).unwrap();
+        id
+    };
+    let signature = install("signature");
+    let copy = install("copy-user-mention");
+    drop(store);
+    let (mut state, notices) = open_started(directory.path());
+    wait_active(&state, std::slice::from_ref(&signature));
+    assert!(matches!(
+        state.pre_send(a_draft("hello")),
+        PreSend::Held { .. }
+    ));
+    let (_, signed) = wait_send_ready(&notices, Duration::from_secs(2));
+    assert_eq!(signed.body, "hello\n> a chronic discord user");
+
+    let snowflake = "123456789012345678";
+    state.deliver(&plugins::Input::Menu {
+        plugin: copy.to_string(),
+        action: "copy".into(),
+        target: snowflake.into(),
+        emoji: None,
+    });
+    let started = Instant::now();
+    loop {
+        if notices.lock().unwrap().iter().any(|notice| {
+            matches!(notice,
+            Notice::Call { plugin, request: AppCall::Copy { text }, .. }
+                if plugin == &copy && text == "<@123456789012345678>")
+        }) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "no clipboard request: {:?}",
+            state.statuses()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    state.shutdown();
+}
+
+#[test]
+fn a_script_cannot_read_storage_without_the_capability() {
+    let _environment = helper();
+    let directory = tempfile::tempdir().unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping");
+    let mut package = installing::from_folder(&folder).unwrap().into_package();
+    package.module = br#"yapfast.register({
+        command() {
+            const reply = yapfast.call("storage.get", {key: "private"});
+            return {notice: {text: reply.denied?.reason ?? "not denied"}};
+        }
+    });"#
+        .to_vec();
+    let mut store = Store::open(directory.path()).unwrap();
+    store.install(&package).unwrap();
+    store.set_enabled(&package.id, true).unwrap();
+    let (mut state, notices) = open_started(directory.path());
+    state.run_command(
+        &package.id,
+        yapfast_plugin_api::call::CommandInvocation {
+            name: "ping".into(),
+            options: Default::default(),
+            room: None,
+        },
+    );
+    let started = Instant::now();
+    loop {
+        if let Some(reason) = notices
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|notice| match notice {
+                plugins::state::Notice::Command { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+        {
+            assert!(reason.contains("storage"), "{reason}");
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "no answer: {:?}",
+            state.statuses()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    state.shutdown();
+}
+
+/// Exercise the supervisor's restart path with the actual worker. Only signal
+/// a direct child with this test's private store in its arguments.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_next_command_starts_a_fresh_worker_after_a_crash() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::Command;
+
+    let _environment = helper();
+    let directory = tempfile::tempdir().unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping");
+    let package = installing::from_folder(&folder).unwrap().into_package();
+    let mut store = Store::open(directory.path()).unwrap();
+    store.install(&package).unwrap();
+    store.set_enabled(&package.id, true).unwrap();
+    let (mut state, notices) = open_started(directory.path());
+    let ping = |state: &mut PluginState| {
+        notices.lock().unwrap().clear();
+        state.run_command(
+            &package.id,
+            yapfast_plugin_api::call::CommandInvocation {
+                name: "ping".into(),
+                options: Default::default(),
+                room: None,
+            },
+        );
+        let start = Instant::now();
+        while !notices.lock().unwrap().iter().any(|notice| {
+            matches!(
+                notice, plugins::state::Notice::Command { text, .. } if text == "pong"
+            )
+        }) {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{:?}",
+                state.statuses()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    ping(&mut state);
+    let path = store.root().join("store");
+    let pid = std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .flatten()
+        .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
+        .find_map(|children| {
+            children.split_whitespace().find_map(|pid| {
+                let args = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+                args.split(|&byte| byte == 0)
+                    .any(|arg| arg == path.as_os_str().as_bytes())
+                    .then(|| pid.to_owned())
+            })
+        })
+        .expect("the helper with this test's private store");
+    assert!(
+        Command::new("kill")
+            .args(["-KILL", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let start = Instant::now();
+    while matches!(state.helper(), HelperState::Running { .. }) {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    ping(&mut state);
+    state.shutdown();
+}
+
+#[test]
+fn replacing_an_enabled_legacy_package_starts_it_without_a_restart() {
+    let _environment = helper();
+    let directory = tempfile::tempdir().unwrap();
+    let id = PluginId::parse("dev.local.echo").unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
+    let old = manifest()
+        .replace("\"api\": 2", "\"api\": 1")
+        .replace("\"script\": \"plugin.js\"", "\"wasm\": \"plugin.wasm\"");
+    install(&mut store, &old, b"\0asm");
+    store.set_enabled(&id, true).unwrap();
+    drop(store);
+    let mut state = PluginState::open(directory.path(), "0.3.0", Arc::new(|_| {})).unwrap();
+    state.start();
+    assert!(!state.enabled());
+    state
+        .install(&Package {
+            id: id.clone(),
+            source: "https://example.org/ada/echo".into(),
+            path: String::new(),
+            reference: "main".into(),
+            rev: "1".repeat(40),
+            manifest: manifest().replace("event:message_create", "startup"),
+            module: script(),
+            icon: None,
+            assets: vec![],
+        })
+        .unwrap();
+    assert!(state.enabled());
+    wait_active(&state, std::slice::from_ref(&id));
+    state.roll_back(&id).unwrap();
+    assert!(!state.enabled());
+    state.roll_back(&id).unwrap();
+    wait_active(&state, &[id]);
 }

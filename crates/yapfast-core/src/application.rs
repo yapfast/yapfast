@@ -1,6 +1,6 @@
 //! Shared client behavior. UI adapters dispatch actions and render the resulting state.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
 };
@@ -53,6 +53,7 @@ mod polls;
 mod preview;
 mod profile_editor;
 mod profiles;
+mod rail_folders;
 mod reactions;
 mod rooms;
 mod scheduled_event;
@@ -81,7 +82,7 @@ pub use join::{CreateServerDialog, InlineInvite, JoinDialog, SERVER_NAME_LIMIT};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
-pub use members::{member_server, with_clubs};
+pub use members::{member_server, with_clubs, with_vanity};
 pub use mfa::MfaPrompt;
 pub use new_post::{NewPost, POST_TAGS, POST_TITLE_LIMIT};
 pub use oauth::OAuthDialog;
@@ -98,6 +99,7 @@ pub use profile_editor::{
     BIO_LIMIT, NAME_LIMIT, NotAColour, PRONOUNS_LIMIT, PictureEdit, ProfileEditor, ProfileText,
     parse_colour,
 };
+pub use rail_folders::{FOLDER_COLORS, FOLDER_NAME_LIMIT, FolderSettings};
 pub use reactions::{ReactionTip, ReactionsWindow, TIP_PEOPLE};
 pub use rooms::{MUTE_TIMES, MenuChoice, network_id, network_link};
 pub use scheduled_event::EventDialog;
@@ -281,6 +283,8 @@ pub enum PersonAsk {
     Note,
     /// The nickname this account gives a friend.
     Nickname,
+    /// A private nickname kept by the client.
+    LocalNickname,
     Unfriend,
     Block,
     /// Make another member of the open Discord group DM its owner.
@@ -726,6 +730,8 @@ pub struct AppState {
     /// The dialog that makes, changes or deletes a Discord channel or
     /// category, while it's open.
     pub channel_dialog: Option<ChannelDialog>,
+    /// Folder Settings for a Discord rail folder, while it's open.
+    pub folder_settings: Option<FolderSettings>,
     /// Asks before leaving a Discord server or group DM, while it's open.
     pub leave: Option<LeaveDialog>,
     /// A Discord server's privacy settings dialog, while it's open.
@@ -808,6 +814,8 @@ pub struct AppState {
     pub reply_ping: bool,
     /// Tracking parameters come out of the links in sent messages.
     pub strip_tracking: bool,
+    /// Send Discord drafts over the account's limit in separate messages.
+    pub split_long_messages: bool,
     /// Nameplates aren't fetched or shown, in member lists or on the
     /// account's card.
     pub hide_nameplates: bool,
@@ -934,6 +942,10 @@ pub struct AppState {
     /// The account's own Discord profile, for its card's banner, theme, name
     /// and badges, once its card asked for it.
     pub account_profile: Option<Arc<Profile>>,
+    /// Whether the account's own card is open in the account menu: its
+    /// effect, frame and badge pictures are asked for while it is, and its
+    /// large effect and frame pictures are let go as it closes.
+    pub account_card_open: bool,
     pub account_status: Option<String>,
     pub preview: bool,
     pub busy: bool,
@@ -1375,6 +1387,7 @@ impl AppState {
             || self.scheduled_event.is_some()
             || self.gift.is_some()
             || self.channel_dialog.is_some()
+            || self.folder_settings.is_some()
             || self.leave.is_some()
             || self.move_sync.is_some()
             || self.profile_editor.is_some()
@@ -1912,6 +1925,17 @@ impl AppState {
             && room.capabilities.forward
             && !room.forum
             && self.writable(room)
+    }
+
+    /// The account that can name this person locally. A linked Discord
+    /// account and a Matrix account can be active at the same time.
+    pub fn nickname_owner(&self, user: &str) -> Option<&str> {
+        let owner = if user.starts_with('@') {
+            self.account.as_deref()
+        } else {
+            self.discord_user.as_deref()
+        }?;
+        (user != owner).then_some(owner)
     }
 
     /// How this Discord account stands with a Discord user.
@@ -2528,7 +2552,7 @@ pub enum Action {
     UndoMarkRead {
         room: String,
         last_read: String,
-        mentions: u64,
+        mentions: crate::mention::MentionKinds,
     },
     /// Asks for this account's recent Discord mentions, as its Mentions
     /// inbox lists them under its filter.
@@ -2615,6 +2639,12 @@ pub enum Action {
     SetForumSort(bool),
     /// Switch the forum on screen between gallery grid (`true`) and list (`false`).
     SetForumGallery(bool),
+    /// Keep the forum's posts with all of the picked tags (`true`) or some
+    /// (`false`), as its Sort & View menu does.
+    SetForumMatchAll(bool),
+    /// Restore the forum's default sort, layout and tag matching. The
+    /// selected tags stay in place until the member clears them.
+    ResetForumView,
     /// The forum's list of posts scrolled near its end: load more of them.
     MorePosts,
     /// Open the form for a post in the forum on screen.
@@ -2812,6 +2842,15 @@ pub enum Action {
     },
     SaveThreadTags(Vec<String>),
     CloseChannelDialog,
+    /// Open Folder Settings for a Discord rail folder, by its rail id; type
+    /// its name; pick its colour, none for Discord's default; save it, or
+    /// take the folder apart with Delete folder; or close it.
+    OpenFolderSettings(String),
+    FolderSettingsName(String),
+    FolderSettingsColor(Option<u32>),
+    SaveFolderSettings,
+    DeleteFolder,
+    CloseFolderSettings,
     /// Ask before leaving a Discord server, by its server id, or a group
     /// DM, by its room id; tick or untick leaving the group without telling
     /// its other members; leave the one asked about; or stay.
@@ -2921,6 +2960,11 @@ pub enum Action {
         ask: PersonAsk,
         location: &'static str,
     },
+    AskLocalNickname {
+        user: String,
+        name: String,
+        nickname: String,
+    },
     AnswerPerson(String),
     /// Take someone out of the open Discord group DM this account owns, at
     /// once, as Discord's Remove From Group does.
@@ -3006,6 +3050,8 @@ pub enum Action {
     },
     /// Share the game the Discord account plays, or stop.
     ShowGame(bool),
+    /// The accounts that opted in to Discord history on this device.
+    ActivityHistory(Arc<BTreeSet<String>>),
     /// Set how loud the Discord account's soundboard plays, on its slider
     /// from 0 to 100.
     SoundboardVolume(f32),
@@ -3084,6 +3130,8 @@ pub enum Action {
     },
     /// Take tracking parameters out of links in sent messages.
     StripTracking(bool),
+    /// Allow a single Discord draft to send multiple messages.
+    SplitLongMessages(bool),
     /// Turns nameplates off, or on again.
     HideNameplates(bool),
     /// Leave out messages from people this account blocked, rather than
@@ -3104,6 +3152,9 @@ pub enum Action {
     OpenActivityButton(ActivityButtonPress),
     /// The account's card opened: ask for its own profile, which it draws from.
     LoadOwnProfile,
+    /// The account's card closed: its profile stays for the next opening, but
+    /// its effect and frame pictures are let go.
+    CloseOwnProfile,
     /// Pick the server whose tag to wear in the profile editor; empty for none.
     ChooseServerTag(String),
     /// Set the name style from its window; colours are hex, joined by commas.
@@ -3256,6 +3307,7 @@ struct DiscordComposers {
 pub struct Application {
     /// Drafts and attachments of Discord accounts other than the active one.
     discord_composers: HashMap<String, DiscordComposers>,
+    activity_history: Arc<BTreeSet<String>>,
     pub state: AppState,
     /// Settings → Plugins' own state: the fetch, its review, and what a review
     /// would install, none of which the runtime's view holds.
@@ -3599,6 +3651,37 @@ fn pictures_on_screen<'a>(
                 .iter()
                 .filter_map(move |profile| cosmetics.background(profile.banner.as_deref())),
         )
+        .chain(state.account_profile.iter().flat_map(move |profile| {
+            let open = state.account_card_open;
+            let effect = cosmetics
+                .effect(profile.effect.as_deref().filter(|_| open))
+                .and_then(|sku| {
+                    state
+                        .profile_effects
+                        .iter()
+                        .find(|effect| effect.sku == sku)
+                });
+            let frame = cosmetics.frame(Some(&profile.frame)).filter(|_| open);
+            let badges = cosmetics.badges(&profile.badges).filter(|_| open);
+            let tag = tag_badge(cosmetics, &profile.tag).filter(|_| open);
+            frame
+                .into_iter()
+                .flat_map(|frame| frame.iter().map(|layer| layer.src.as_str()))
+                .chain(effect.into_iter().flat_map(move |effect| {
+                    effect.still.as_deref().into_iter().chain(
+                        effect
+                            .layers
+                            .iter()
+                            .filter(move |_| list_avatars)
+                            .map(|layer| layer.src.as_str()),
+                    )
+                }))
+                .chain(badges.into_iter().flatten().flat_map(|badge| {
+                    std::iter::once(badge.icon.as_str())
+                        .chain(badge.level.iter().map(|level| level.picture.as_str()))
+                }))
+                .chain(tag)
+        }))
         .chain(
             state
                 .account_nameplate
@@ -4186,6 +4269,31 @@ impl Application {
             if shown {
                 return true;
             }
+            // While the account's own card is open, it shows its large frame
+            // and effect pictures too.
+            let account_shown = state.account_card_open
+                && state.account_profile.as_ref().is_some_and(|profile| {
+                    let banner = state.cosmetics.background(profile.banner.as_deref());
+                    let effect =
+                        state
+                            .cosmetics
+                            .effect(profile.effect.as_deref())
+                            .and_then(|sku| {
+                                state
+                                    .profile_effects
+                                    .iter()
+                                    .find(|effect| effect.sku == sku)
+                            });
+                    banner == Some(url.as_str())
+                        || state
+                            .cosmetics
+                            .frame(Some(&profile.frame))
+                            .is_some_and(|frame| frame.iter().any(|layer| layer.src == *url))
+                        || effect.is_some_and(|effect| effect.pictures().any(|src| src == url))
+                });
+            if account_shown {
+                return true;
+            }
             // The account and its editor may still show the same banner.
             let shared = state
                 .account_profile
@@ -4479,6 +4587,26 @@ impl Application {
 
     fn dispatch_action(&mut self, action: Action) -> Vec<Effect> {
         match action {
+            Action::AskLocalNickname {
+                user,
+                name,
+                nickname,
+            } => {
+                if self.state.nickname_owner(&user).is_some() {
+                    self.state.person_dialog = Some(PersonDialog {
+                        user,
+                        name,
+                        ask: PersonAsk::LocalNickname,
+                        location: "",
+                        text: Some(nickname),
+                        saving: false,
+                        error: None,
+                        server: None,
+                        choice: 0,
+                    });
+                }
+                vec![]
+            }
             Action::UseButton { item, custom_id } => self.use_button(item, custom_id),
             Action::OpenSelect { item, custom_id } => self.open_select(item, custom_id),
             Action::OpenModalSelect(index) => self.open_modal_select(index),
@@ -5028,6 +5156,8 @@ impl Application {
                 self.set_forum_gallery(gallery);
                 vec![]
             }
+            Action::SetForumMatchAll(match_all) => self.set_forum_match_all(match_all),
+            Action::ResetForumView => self.reset_forum_view(),
             Action::MorePosts => self.more_posts(),
             Action::NewPost => {
                 self.open_new_post();
@@ -5224,6 +5354,22 @@ impl Application {
                         )
                 }) {
                     self.state.channel_dialog = None;
+                }
+                vec![]
+            }
+            Action::OpenFolderSettings(folder) => self.open_folder_settings(folder),
+            Action::FolderSettingsName(name) => self.folder_settings_name(name),
+            Action::FolderSettingsColor(color) => self.folder_settings_color(color),
+            Action::SaveFolderSettings => self.save_folder_settings(),
+            Action::DeleteFolder => self.delete_folder(),
+            Action::CloseFolderSettings => {
+                if self
+                    .state
+                    .folder_settings
+                    .as_ref()
+                    .is_some_and(|dialog| !dialog.saving)
+                {
+                    self.state.folder_settings = None;
                 }
                 vec![]
             }
@@ -5522,6 +5668,22 @@ impl Application {
                     DiscordCommand::SetStatus(status),
                 ))]
             }
+            Action::ActivityHistory(accounts) => {
+                self.activity_history = accounts;
+                if self.state.preview {
+                    return Vec::new();
+                }
+                let Some(user) = &self.state.discord_user else {
+                    return Vec::new();
+                };
+                let consent = self.activity_history.contains(user).then(|| user.clone());
+                if consent.is_some() && !self.state.discord_online {
+                    return Vec::new();
+                }
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ActivityHistory(consent),
+                ))]
+            }
             Action::ShowGame(shown) => {
                 if self.state.preview
                     || self.state.discord_user.is_none()
@@ -5675,13 +5837,24 @@ impl Application {
                 self.state.strip_tracking = strip;
                 vec![]
             }
+            Action::SplitLongMessages(on) => {
+                self.state.split_long_messages = on;
+                vec![]
+            }
             Action::HideNameplates(hide) => {
                 self.state.hide_nameplates = hide;
                 vec![]
             }
             Action::OpenProfileTab(tab) => self.open_profile_tab(tab),
             Action::OpenActivityButton(press) => self.open_activity_button(press),
-            Action::LoadOwnProfile => self.load_own_profile(),
+            Action::LoadOwnProfile => {
+                self.state.account_card_open = true;
+                self.load_own_profile()
+            }
+            Action::CloseOwnProfile => {
+                self.state.account_card_open = false;
+                vec![]
+            }
             Action::OpenWishlist => self.open_wishlist(),
             Action::ChooseServerTag(server) => {
                 self.choose_server_tag(server);
@@ -5872,6 +6045,18 @@ impl Application {
             | Event::CommandIndex { .. }
             | Event::CommandIndexChanged { .. }
             | Event::AutocompleteChoices { .. } => return self.command_event(event),
+            Event::DiscordActivityStarted(channel) => {
+                let voice = &self.state.voice;
+                let here = voice.phase == Phase::Connected
+                    && voice
+                        .room
+                        .as_deref()
+                        .and_then(crate::discord::parse_room)
+                        .is_some_and(|(_, room)| room == channel);
+                if here {
+                    return vec![Effect::Sound(crate::sounds::Sound::ActivityStart)];
+                }
+            }
             Event::Voice(state) => {
                 let sounds = call_sounds(&self.state.voice, &state);
                 // Someone moved the call to another channel, as a bot does
@@ -6207,10 +6392,20 @@ impl Application {
                 room,
                 query,
                 tags,
+                match_all,
                 offset,
                 result,
                 starters,
-            } => return self.threads_came(room, query, tags, offset, result, starters),
+            } => {
+                let page = threads::ThreadPage {
+                    room,
+                    query,
+                    tags,
+                    match_all,
+                    offset,
+                };
+                return self.threads_came(page, result, starters);
+            }
             Event::Posts { room, result } => return self.posts_came(room, result),
             Event::ThreadStarted { room, result } => return self.thread_started(room, result),
             Event::ForumPosted { room, result } => return self.forum_posted(room, result),
@@ -6519,6 +6714,18 @@ impl Application {
                     self.state.notice = Some(format!("Couldn't save your server folders: {error}"));
                 }
             }
+            Event::FolderSaved(result) => match result {
+                Ok(()) => self.state.folder_settings = None,
+                Err(error) => {
+                    if let Some(dialog) = &mut self.state.folder_settings {
+                        dialog.saving = false;
+                        dialog.error = Some(error);
+                    } else {
+                        self.state.notice =
+                            Some(format!("Couldn't save your server folders: {error}"));
+                    }
+                }
+            },
             Event::StatusSet(result) => {
                 if let Err(error) = result {
                     self.state.notice = Some(format!("Couldn't change your status: {error}"));

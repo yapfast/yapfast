@@ -1,5 +1,5 @@
 //! What the helper costs, measured on the real binary: how long it takes to
-//! start, to activate a module cold and from the cache, to answer a hook, an
+//! start, to activate a script, to answer a hook, an
 //! event and a decoration one at a time, and to get through a burst of a
 //! thousand; and what it holds and spends while it sits idle.
 //!
@@ -7,14 +7,13 @@
 //! print a table instead of asserting a threshold a busy machine could miss:
 //!
 //! ```sh
-//! nix develop path:./nix --command cargo test --profile fast \
+//! nix develop path:./nix --command cargo test --profile measure \
 //!   -p yapfast-plugin-host --test perf -- --ignored --nocapture --test-threads 1
 //! ```
 //!
-//! `echo.wasm` and `filter.wasm` are hand-written fixtures that answer at once,
-//! so a number for them is the helper's own overhead. `plugins/ping` is a Rust
-//! plugin built with the PDK, which parses what it is given as a real guest
-//! does.
+//! `echo.js` and `filter.js` are hand-written fixtures that answer at once,
+//! so a number for them is the helper's own overhead. `plugins/ping` is a JavaScript
+//! command plugin that reads its configured reply.
 
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -45,56 +44,48 @@ fn perf_helper() {
 
     // Start: spawn to Ready.
     let mut starts = Vec::new();
-    for round in 0..10 {
+    for _ in 0..10 {
         let started = Instant::now();
-        let mut helper = Helper::start(&format!("perf-start-{round}"));
+        let mut helper = Helper::start();
         helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
         helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
         starts.push(started.elapsed());
     }
     table.row("spawn to Ready", &mut starts);
 
-    let cache = std::env::temp_dir().join("yapfast-plugins-perf/cache");
-    let _ = std::fs::remove_dir_all(&cache);
-
-    // Activation of the PDK plugin: cold, then from the compile cache in a new
-    // helper.
+    // Activation in fresh processes.
     let ping = plugin("ping");
-    let ping_wasm = repository().join("plugins/ping/plugin.wasm");
-    let mut cold = Vec::new();
-    let mut warm = Vec::new();
-    for round in 0..6 {
-        let mut helper = Helper::start_with_cache(&cache);
+    let ping_script = repository().join("plugins/ping/plugin.js");
+    let mut activations = Vec::new();
+    for _ in 0..6 {
+        let mut helper = Helper::start();
+        helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
+        helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
         let started = Instant::now();
-        helper.activate(&ping, &ping_wasm);
+        helper.activate(&ping, &ping_script);
         helper.wait(|message| matches!(message, FromHelper::Activated { .. }));
-        if round == 0 {
-            cold.push(started.elapsed());
-        } else {
-            warm.push(started.elapsed());
-        }
+        activations.push(started.elapsed());
     }
-    table.row("activate ping (cold compile)", &mut cold);
-    table.row("activate ping (compile cache)", &mut warm);
+    table.row("activate ping", &mut activations);
 
-    let mut helper = Helper::start_with_cache(&cache);
+    let mut helper = Helper::start();
     helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
     helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
     let echo = plugin("echo");
     let filter = plugin("filter");
-    for (id, wasm) in [
-        (&echo, fixtures().join("echo.wasm")),
-        (&filter, fixtures().join("filter.wasm")),
-        (&ping, ping_wasm),
+    for (id, script) in [
+        (&echo, fixtures().join("echo.js")),
+        (&filter, fixtures().join("filter.js")),
+        (&ping, ping_script),
     ] {
-        helper.activate(id, &wasm);
+        helper.activate(id, &script);
         helper.wait(|message| matches!(message, FromHelper::Activated { .. }));
     }
 
     // One at a time.
     for (name, chain) in [
         ("send hook, echo", vec![echo.clone()]),
-        ("send hook, ping (PDK)", vec![ping.clone()]),
+        ("send hook, ping (SDK)", vec![ping.clone()]),
         (
             "send hook, chain of 3",
             vec![echo.clone(), filter.clone(), ping.clone()],
@@ -143,7 +134,7 @@ fn perf_helper() {
     table.row("decorate, echo", &mut times);
     for (name, target) in [
         ("1 KiB event, filter", &filter),
-        ("1 KiB event, ping (PDK)", &ping),
+        ("1 KiB event, ping (SDK)", &ping),
     ] {
         // Size the event once, outside the timed exchange. The pipe still
         // serializes the whole message and reads the helper's response.
@@ -166,7 +157,7 @@ fn perf_helper() {
     // Bursts: a thousand written back to back, then every answer awaited.
     for (name, target) in [
         ("1000 events, filter", &filter),
-        ("1000 events, ping (PDK)", &ping),
+        ("1000 events, ping (SDK)", &ping),
     ] {
         let per = helper.burst(BURST, |helper, id| {
             helper.send(
@@ -433,28 +424,18 @@ struct Helper {
 }
 
 impl Helper {
-    fn start(name: &str) -> Helper {
-        let cache = std::env::temp_dir().join(format!("yapfast-plugins-perf/{name}"));
-        let _ = std::fs::remove_dir_all(&cache);
-        Helper::start_with_cache(&cache)
-    }
-
-    fn start_with_cache(cache: &Path) -> Helper {
-        std::fs::create_dir_all(cache).expect("a cache directory for the helper");
+    fn start() -> Helper {
         // A copy of the binary can be named, so a measurement isn't of whatever
         // another build left in a shared target directory.
         let binary = std::env::var_os("YAPFAST_PLUGINS")
             .unwrap_or_else(|| env!("CARGO_BIN_EXE_yapfast-plugins").into());
         let mut child = Command::new(binary)
             .arg("run")
-            .arg("--cache")
-            .arg(cache)
             // As the parent starts it: with the store named, so the OS sandbox
             // is on and its cost is in the numbers.
             .arg("--store")
             .arg(repository())
             .env_clear()
-            .env("RAYON_NUM_THREADS", "2")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -489,7 +470,7 @@ impl Helper {
         write_frame(&mut self.stdin, &Frame::new(kind, id, payload)).expect("the pipe takes it");
     }
 
-    fn activate(&mut self, plugin: &PluginId, wasm: &Path) {
+    fn activate(&mut self, plugin: &PluginId, script: &Path) {
         let id = self.next_id();
         self.send(
             FrameKind::Request,
@@ -497,9 +478,9 @@ impl Helper {
             &ToHelper::Activate {
                 plugin: plugin.clone(),
                 load: Some(Activation {
-                    wasm: wasm.to_path_buf(),
+                    script: script.to_path_buf(),
+                    script_sha256: script_digest(script),
                     memory_pages: PAGES,
-                    wasi: false,
                     state: None,
                     hooks: false,
                 }),
@@ -579,7 +560,7 @@ impl Drop for Helper {
 
 /// What many plugins cost: 200 instances activated together (a start with a
 /// catalog's worth installed and on), one message decorated by 50 plugins at
-/// once, and the helper's idle cost with the 200 up. `echo.wasm` answers at
+/// once, and the helper's idle cost with the 200 up. `echo.js` answers at
 /// once, so every number is the helper's own overhead per plugin.
 ///
 /// ```sh
@@ -593,15 +574,13 @@ fn perf_many_plugins() {
     const ROWS: u64 = 40;
     let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
     println!("load average: {}", load.trim());
-    let cache = std::env::temp_dir().join("yapfast-plugins-perf/many-cache");
-    let _ = std::fs::remove_dir_all(&cache);
-    let echo_wasm = fixtures().join("echo.wasm");
+    let echo_script = fixtures().join("echo.js");
     let ids: Vec<PluginId> = (0..MANY)
         .map(|index| plugin(&format!("echo-{index:03}")))
         .collect();
 
     // Everything in: the budget takes 200 instances at 16 MiB each.
-    let mut helper = Helper::start_with_cache(&cache);
+    let mut helper = Helper::start();
     helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
     helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
     helper.send(
@@ -613,7 +592,7 @@ fn perf_many_plugins() {
         },
     );
     for (budget, name) in [(4096u32, "4 GiB budget"), (2048, "2 GiB budget, default")] {
-        let mut helper = Helper::start_with_cache(&cache);
+        let mut helper = Helper::start();
         helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
         helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
         let id = helper.next_id();
@@ -627,7 +606,7 @@ fn perf_many_plugins() {
         );
         let started = Instant::now();
         for id in &ids {
-            helper.activate(id, &echo_wasm);
+            helper.activate(id, &echo_script);
         }
         let (mut activated, mut faults, mut evicted) = (0usize, 0usize, 0usize);
         let deadline = Instant::now() + Duration::from_secs(120);
@@ -725,4 +704,9 @@ fn perf_many_plugins() {
         }
     }
     drop(helper);
+}
+
+fn script_digest(path: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+    yapfast_plugin_host::hex(&Sha256::digest(std::fs::read(path).unwrap()))
 }

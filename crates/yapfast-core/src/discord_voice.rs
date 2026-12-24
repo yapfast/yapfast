@@ -603,14 +603,9 @@ async fn attempt(
     // up after a while.
     let mut join_sound = {
         let snapshot = discord_states.borrow();
-        let stage = snapshot
-            .servers
-            .iter()
-            .filter(|server| server.id == guild)
-            .flat_map(|server| server.voice_channels.iter())
-            .any(|found| found.id == channel && found.stage);
-        (crate::soundboard::nitro(&snapshot) && !stage)
-            .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
+        (crate::soundboard::nitro(&snapshot)
+            && !on_stage(&snapshot, guild, &channel).unwrap_or(false))
+        .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
     };
 
     let result = async {
@@ -672,6 +667,9 @@ async fn attempt(
         // Alone in a one-to-one call since the last time this became so,
         // and the call ends when `alone_until` comes.
         let mut by_myself = false;
+        // Someone moved this account, which shows with the people there: the
+        // last channel's going after it would sound like one leaving.
+        let mut moved_here = false;
         let alone_until = tokio::time::sleep(IDLE_DISCONNECT);
         tokio::pin!(alone_until);
         loop {
@@ -685,6 +683,14 @@ async fn attempt(
                 alone_until.as_mut().reset(tokio::time::Instant::now() + idle_wait());
             }
             by_myself = idle_now;
+            // Only a stage's speakers have their microphone open.
+            if in_audience(&discord_states.borrow(), guild, &channel, &me) {
+                capture = None;
+            } else if !state.muted && capture.is_none() {
+                capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
+                discord.set_self(guild, &channel, state.muted, state.deafened, state.camera_phase == CameraPhase::On);
+                snapshots.send_replace(state.clone());
+            }
             let talking = capture.as_ref().is_some_and(Capture::talking);
             let participants = discord_participants(
                 &discord_states.borrow(),
@@ -697,7 +703,7 @@ async fn attempt(
                 &cameras,
             );
             cameras.ask(&mut call, participants.iter().filter(|person| !person.local).count());
-            if participants != state.participants {
+            if participants != state.participants || std::mem::take(&mut moved_here) {
                 state.participants = participants;
                 snapshots.send_replace(state.clone());
             }
@@ -724,7 +730,7 @@ async fn attempt(
                             let (discord, channel) = (discord.clone(), channel.clone());
                             tokio::spawn(async move {
                                 if let Err(error) = discord.play_join_sound(&channel).await {
-                                    tracing::warn!(error = format!("{error:#}"), "Discord didn't play the join sound");
+                                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "Discord didn't play the join sound");
                                 }
                             });
                         }
@@ -779,18 +785,10 @@ async fn attempt(
                                 hearing.set_deafened(false);
                                 Watch::hear(&mut watches, true);
                             }
-                            if unmute {
-                                match open_discord_microphone(state, &reverse, &microphone, &track, &microphone_thread) {
-                                    Ok(opened) => {
-                                        capture = Some(opened);
-                                        state.muted = false;
-                                        state.error = None;
-                                    }
-                                    Err(error) => {
-                                        state.muted = true;
-                                        state.error = Some(said(&error.to_string(), "Could not open your microphone. Check permissions or choose another device.", "Your microphone isn't connected. Choose another in Voice settings."));
-                                    }
-                                }
+                            if unmute && in_audience(&discord_states.borrow(), guild, &channel, &me) {
+                                state.muted = false;
+                            } else if unmute {
+                                capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
                             }
                         }
                         Some(command @ (Command::Deafen(true) | Command::DeafenUnmuted)) => {
@@ -943,7 +941,7 @@ async fn attempt(
                                 sending_sounds.retain(|sent| !sent.is_finished());
                                 sending_sounds.push(tokio::spawn(async move {
                                     if let Err(error) = discord.send_sound(&channel, &sound).await {
-                                        tracing::warn!(error = format!("{error:#}"), "Discord didn't play a soundboard sound");
+                                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "Discord didn't play a soundboard sound");
                                         let _ = events.send(SoundEvent::Refused(format!("Discord didn't play {}: {error}", sound.name)));
                                     }
                                 }));
@@ -963,7 +961,7 @@ async fn attempt(
                                 let (discord, events) = (discord.clone(), sound_events.clone());
                                 tokio::spawn(async move {
                                     if let Err(error) = discord.set_favorite_sounds(&favorites).await {
-                                        tracing::warn!(error = format!("{error:#}"), "could not change the favourite sounds");
+                                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not change the favourite sounds");
                                         let _ = events.send(SoundEvent::Refused(format!("Couldn't change your favorite sounds: {error}")));
                                     }
                                 });
@@ -1086,7 +1084,7 @@ async fn attempt(
                             }
                         }
                         Err(error) => {
-                            tracing::warn!(error = format!("{error:#}"), kind = kind(guild), "could not start the stream");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), kind = kind(guild), "could not start the stream");
                             if let Some(stopped) = share.take() {
                                 stopped.stop(discord, state);
                             }
@@ -1104,7 +1102,7 @@ async fn attempt(
                             state.name
                         )),
                         Err(error) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not ring the DM call");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not ring the DM call");
                             Some(format!("Discord didn't ring them: {error}"))
                         }
                     };
@@ -1118,11 +1116,11 @@ async fn attempt(
                     match event {
                         SoundEvent::Defaults(Ok(defaults)) => soundboard.set_defaults(defaults),
                         SoundEvent::Defaults(Err(error)) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not list Discord's soundboard sounds");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list Discord's soundboard sounds");
                         }
                         SoundEvent::Favorites(Ok(favorites)) => soundboard.set_favorites(favorites),
                         SoundEvent::Favorites(Err(error)) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not read the favourite sounds");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not read the favourite sounds");
                         }
                         SoundEvent::Refused(error) => {
                             state.error = Some(error);
@@ -1136,12 +1134,12 @@ async fn attempt(
                     match event {
                         WatchEvent::Opened(Ok(server)) => {
                             if let Err(error) = watches[at].open(&server, state) {
-                                tracing::warn!(error = format!("{error:#}"), "could not watch the stream");
+                                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not watch the stream");
                                 stop = Some(Some(format!("{error:#}")));
                             }
                         }
                         WatchEvent::Opened(Err(error)) => {
-                            tracing::warn!(error = format!("{error:#}"), kind = kind(guild), "could not watch the stream");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), kind = kind(guild), "could not watch the stream");
                             stop = Some(Some(error.to_string()));
                         }
                         WatchEvent::Report(Some(Report::Ready)) => {
@@ -1246,7 +1244,7 @@ async fn attempt(
                     Live::VoiceChannel { guild: moved, channel: to } if moved == guild && to != channel => {
                         channel = to;
                         moved_to(state, &discord_states.borrow(), guild, &channel);
-                        snapshots.send_replace(state.clone());
+                        moved_here = true;
                         // Those connected in the last channel aren't in
                         // this one; the call's connection there says who is.
                         discord.heard_in_call(guild, &channel, &[]);
@@ -1267,7 +1265,7 @@ async fn attempt(
                                     if invalid_session(&error) {
                                         return Err(error);
                                     }
-                                    tracing::warn!("could not follow the call to its new voice server");
+                                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not follow the call to its new voice server");
                                     bail!("Discord moved the call to another voice server, and Yapfast couldn't connect to it. Join again.");
                                 }
                                 Err(_) => bail!("Discord moved the call to another voice server, which took too long to answer. Join again."),
@@ -1298,7 +1296,7 @@ async fn attempt(
                     _ => {}
                 },
                 Some(reason) = endings.recv() => {
-                    tracing::warn!(?reason, "Discord voice disconnected");
+                    tracing::warn!(?reason, kind = kind(guild), "Discord voice disconnected");
                     return Err(reason.into());
                 }
                 // Discord's client says why in the DM, then leaves.
@@ -1409,6 +1407,32 @@ fn open_discord_microphone(
             open(None)
         }
         Err(error) => Err(error),
+    }
+}
+
+/// Opens the microphone for one unmuting, or mutes them and says why it can't.
+fn open_or_mute(
+    state: &mut State,
+    reverse: &discord_audio::Reverse,
+    microphone: &yapfast_discord::voice::Microphone,
+    track: &yapfast_discord::voice::Track,
+    thread: &discord_audio::MicrophoneThread,
+) -> Option<Capture> {
+    match open_discord_microphone(state, reverse, microphone, track, thread) {
+        Ok(opened) => {
+            state.muted = false;
+            state.error = None;
+            Some(opened)
+        }
+        Err(error) => {
+            state.muted = true;
+            state.error = Some(said(
+                &error.to_string(),
+                "Could not open your microphone. Check permissions or choose another device.",
+                "Your microphone isn't connected. Choose another in Voice settings.",
+            ));
+            None
+        }
     }
 }
 
@@ -1532,6 +1556,32 @@ fn moved_to(state: &mut State, snapshot: &Snapshot, guild: &str, channel: &str) 
     if let Some(name) = call_name(snapshot, guild, channel) {
         name.clone_into(&mut state.name);
     }
+}
+
+/// Whether `channel` is a stage channel, once Discord has named it.
+fn on_stage(snapshot: &Snapshot, guild: &str, channel: &str) -> Option<bool> {
+    if guild == PRIVATE {
+        return Some(false);
+    }
+    snapshot
+        .servers
+        .iter()
+        .find(|server| server.id == guild)?
+        .voice_channels
+        .iter()
+        .find(|found| found.id == channel)
+        .map(|found| found.stage)
+}
+
+/// Whether this account may only listen on the stage in `channel`, also until
+/// Discord has said.
+fn in_audience(snapshot: &Snapshot, guild: &str, channel: &str, me: &str) -> bool {
+    on_stage(snapshot, guild, channel).unwrap_or(true)
+        && snapshot
+            .voice
+            .get(channel)
+            .and_then(|members| members.iter().find(|member| member.user_id == me))
+            .is_none_or(|member| member.speaking_blocked || member.elsewhere)
 }
 
 /// The name of the voice channel or DM call, once Discord said it.

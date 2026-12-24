@@ -130,6 +130,9 @@ pub enum Event {
     /// and on the status's bubble (it shows whole).
     Pointed(bool),
     PanelPointed(bool),
+    /// The pointer on the account's own card in its popover: its effect
+    /// plays from the start, and rests again as it leaves.
+    AccountPointed(bool),
     Bubble(bool),
     /// A layer of a playing effect shows or goes, by the clock's
     /// generation it was asked in.
@@ -214,6 +217,8 @@ pub struct Profiles {
     pub tab_scroll: (f32, f32),
     pub pointed: bool,
     pub panel_pointed: bool,
+    /// The pointer entered before Discord described the account's effect.
+    account_hover_waits: bool,
     pub bubble: bool,
     /// When the cards' effects began to play.
     effect: cosmetic::EffectClock,
@@ -226,6 +231,13 @@ pub struct Profiles {
 }
 
 impl Profiles {
+    fn account_effect_ready(&self, state: &yapfast_core::application::AppState) -> bool {
+        self.account
+            .as_ref()
+            .and_then(|(_, shown)| cosmetic::worn_effect(state, shown))
+            .is_some()
+    }
+
     /// Opens `user`'s card at `at`, its message box taking the keys, as
     /// Discord's popout focuses its `Message @name` box as it opens, so
     /// typing goes there. Their own card and a bot's have no box, and the
@@ -421,12 +433,37 @@ impl Profiles {
             Event::Pointed(pointed) => {
                 self.pointed = pointed;
                 cx.request(Request::Ask);
-                return self.point_effect(false, pointed, cx.state());
+                let reduced = cx.layout.reduced_motion();
+                return self.point_effect(
+                    cosmetic::EffectPlace::Card,
+                    pointed,
+                    reduced,
+                    cx.state(),
+                );
             }
             Event::PanelPointed(pointed) => {
                 self.panel_pointed = pointed;
                 cx.request(Request::Ask);
-                return self.point_effect(true, pointed, cx.state());
+                let reduced = cx.layout.reduced_motion();
+                return self.point_effect(
+                    cosmetic::EffectPlace::Panel,
+                    pointed,
+                    reduced,
+                    cx.state(),
+                );
+            }
+            Event::AccountPointed(pointed) => {
+                cx.request(Request::Ask);
+                self.account_hover_waits = pointed && !self.account_effect_ready(cx.state());
+                if self.account_hover_waits {
+                    return Task::none();
+                }
+                return self.point_effect(
+                    cosmetic::EffectPlace::Popover,
+                    pointed,
+                    cx.layout.reduced_motion(),
+                    cx.state(),
+                );
             }
             Event::EffectTick(generation) => return self.effect_tick(generation, cx.state()),
             Event::FriendSearch(words) => {
@@ -521,7 +558,20 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
     }
     let mut cx = crate::ctx::cx!(app);
     app.profiles.tell_tab(&mut cx);
-    keep_card_keys(app, remade)
+    let focus = keep_card_keys(app, remade);
+    // A hover may precede both the profile and its effect. Start the layer
+    // clock once the effect is known, without waiting for another mouse move.
+    if app.profiles.account_hover_waits && app.profiles.account_effect_ready(app.client.state()) {
+        app.profiles.account_hover_waits = false;
+        let play = app.profiles.point_effect(
+            cosmetic::EffectPlace::Popover,
+            true,
+            app.layout.reduced_motion(),
+            app.client.state(),
+        );
+        return Task::batch([focus, play]);
+    }
+    focus
 }
 
 /// The card's message box keeps the keys it took as the card opened:
@@ -579,7 +629,12 @@ fn account_card_sync(app: &mut App, link: u32) {
         .as_ref()
         .filter(|_| app.status.popover.is_some())
     else {
-        app.profiles.account = None;
+        if app.status.popover.is_none() {
+            app.profiles.account_hover_waits = false;
+        }
+        if app.profiles.account.take().is_some() {
+            app.profiles.unpoint_account();
+        }
         return;
     };
     // One's own activities change as this account shares them, such as a
@@ -741,6 +796,21 @@ fn make_shown(
         _ => Shown::new(look()),
     };
     (Some(made), true)
+}
+
+/// How far a card's frame reaches past its sides; the account's popover
+/// keeps that far from the window's edge so the frame shows whole.
+pub(crate) const CARD_FRAME_SIDE: f32 = cosmetic::FRAME_SIDE;
+
+/// The account's popover, `width` wide, dressed in the account's own effect
+/// and frame as its card wears them; none until its profile has come.
+pub(crate) fn account_popover<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    shown: Option<&Shown>,
+    width: f32,
+    card: Element<'a, Message>,
+) -> Element<'a, Message> {
+    cosmetic::popover_dressed(ctx, shown, width, card)
 }
 
 /// The tab the full profile shows.
@@ -944,14 +1014,29 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
     if let Some((_, shown)) = &ctx.profiles.account {
         let profile = shown.look.profile();
         urls.extend(cosmetics.background(profile.banner.clone()));
+        urls.extend(cosmetic::frame_pictures(state, shown));
+        urls.extend(cosmetic::effect_pictures(
+            state,
+            shown,
+            cosmetic::popover_pointed(ctx),
+        ));
         urls.extend(
             cosmetics
                 .tag(profile.tag.as_ref())
                 .and_then(|tag| tag.badge.as_deref())
                 .map(str::to_owned),
         );
-        let badges = cosmetics.badges(&profile.badges).into_iter().flatten();
-        urls.extend(badges.map(|badge| badge.icon.clone()));
+        if let Some(badges) = cosmetics.badges(&profile.badges) {
+            urls.extend(badges.iter().map(|badge| badge.icon.clone()));
+            // A levelled badge's large picture, for its tooltip.
+            urls.extend(
+                badges
+                    .iter()
+                    .filter_map(|badge| badge.level.as_ref())
+                    .map(|level| level.picture.clone())
+                    .filter(|picture| !picture.is_empty()),
+            );
+        }
     }
     for (shown, pointed) in [
         (&ctx.profiles.shown, ctx.profiles.pointed),

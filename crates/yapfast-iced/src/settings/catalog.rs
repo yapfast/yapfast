@@ -22,6 +22,7 @@ use yapfast_core::{
 use super::{
     Event, Section,
     appearance::{Cosmetic, Event as Look},
+    desktop_icons::Event as DesktopIcon,
     pages::Pref,
     theme_marketplace::Tab,
     voice::Event as Voice,
@@ -266,7 +267,13 @@ catalog! {
 
     // Sounds.
     SoundSet in Sounds: later("Sound set"), later("The instrument Yapfast's sounds play on."), "", "kalimba piano marimba rhodes";
+    DiscordSounds in Sounds: later("Discord's sounds"),
+        later("Downloads Discord's own sounds and makes them your sound set."),
+        later("They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."),
+        "default classic notification ringtone download";
     SoundVolume in Sounds: later("Event volume"), later("How loud sounds for messages, voice and streams play."), "", "notification sound";
+    CurrentChannelSound in Sounds: later("Play a sound in the conversation you're reading"),
+        later("A quiet one for each new message there. Off, only other conversations make a sound."), "", "current channel message notification";
     AdjustEachSound in Sounds: later("Adjust each sound"),
         later("Set how loud each one is, as a share of the event volume. 0% turns a sound off."), "", "mute";
     CustomSounds in Sounds: later("Custom sound set"),
@@ -298,6 +305,8 @@ catalog! {
         later("The links still go to the same page."),
         later("Takes out tags like utm_source and fbclid, and share ids from YouTube, Spotify and X."),
         "utm privacy";
+    SplitLongMessages in MessageSending: later("Split long Discord messages"),
+        later("Send drafts over the character limit in separate messages."), "", "automatic nitro";
     PeekChannels in MessageShortcuts: later("Peek at channels"),
         later("Hold Alt over a channel or DM to see its newest messages without opening it."),
         later("Peeking doesn't mark it read."), "preview";
@@ -337,6 +346,9 @@ catalog! {
         later("Themes' animations stay still, and animated images stop playing."), "";
     SyncReducedMotion in Motion: later("Sync with computer setting"),
         later("Reduced motion follows whether your desktop turns its animations off."), "", "";
+    SmoothScroll in Motion: later("Smooth scrolling"),
+        later("Lists glide as you turn the mouse wheel."),
+        later("Reduced motion turns it off, but you can turn it back on here."), "wheel glide";
     Animations in Animations: later("Play animations"), later("When GIFs, stickers, emoji and other moving pictures play."), "", "gif autoplay";
     AnimateGifs in Animations: later("Animate GIFs"), "", "", "";
     AnimateStickers in Animations: later("Animate stickers"), "", "", "";
@@ -365,6 +377,8 @@ catalog! {
         later("The server's boost progress bar over its channels."), "", "boosts progress";
     PlainFolderIcons in Sidebar: later("Use plain folder icons"),
         later("Replace server previews in closed folders with a single coloured icon."), "", "server list rail";
+    MentionColours in Sidebar: later("Colour badges by mention type"),
+        later("Turn off to show all mention counts in red."), "", "colors notifications server channel role";
     ActivityCards in Sidebar: later("Show activity cards"),
         later("What people in the server are playing, above its member list."),
         later("Off, only the Activity heading stays, and its eye shows them again."), "";
@@ -410,6 +424,8 @@ catalog! {
         later("Off, a channel shows at once."), "animation fade dissolve";
 
     // Window.
+    AppIconFollowsTheme in AppIcon: later("Match the application icon to the theme"),
+        later("Use the Yapfast icon for themes without a matching icon."), "", "theme automatic logo";
     AppIcon in AppIcon: later("Application icon"), "", "", "logo";
     TrayIcon in AppIcon: later("Use the application icon in the tray"), later("Off, the tray icon has its own choice."), "", "";
     SystemTitleBar in TitleBar: later("Use the system title bar"),
@@ -464,6 +480,10 @@ catalog! {
         later("Your Discord account keeps this setting, so it's the same in Discord's apps."),
         later("Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send."),
         "rich presence status playing";
+    ActivityHistory in Games: later("Save activity to Discord"),
+        later("Send shared games and Spotify tracks and episodes to Discord for Recent Activity."),
+        later("Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."),
+        "privacy statistics history music";
 
     // About.
     CheckUpdates in Updates: later("Check for updates"), later("Checks for new versions every 6 hours."), "", "upgrade";
@@ -795,6 +815,9 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::SoundVolume if voice.sound_volume.unwrap_or(100) != 100 => {
             pref(Pref::SoundVolume(100, true))
         }
+        Key::CurrentChannelSound => {
+            back_off(prefs.sound_in_current_channel, Pref::SoundInCurrentChannel)
+        }
         Key::AdjustEachSound => back_off(voice.adjust_each_sound, Pref::AdjustEach),
         Key::LinkPreviews => back_on(prefs.link_previews, Pref::LinkPreviews),
         Key::CompactAvatars => back_off(prefs.display_compact_avatars, Pref::CompactAvatars),
@@ -803,6 +826,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::ShareTyping => back_on(prefs.share_typing, Pref::ShareTyping),
         Key::ReplyPing => back_on(prefs.reply_ping, Pref::ReplyPing),
         Key::StripTracking => back_on(prefs.strip_tracking, Pref::StripTracking),
+        Key::SplitLongMessages => back_off(prefs.split_long_messages, Pref::SplitLongMessages),
         Key::PeekChannels => back_off(layout.peek_channels, Pref::PeekChannels),
         Key::ReactionDigits => back_off(layout.reaction_digits, Pref::ReactionDigits),
         Key::DmSearchSwitcher => back_off(layout.dm_search_switcher, Pref::DmSearchSwitcher),
@@ -827,6 +851,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::GroupSpacing if prefs.group_spacing().is_some() => pref(Pref::GroupSpacing(None)),
         Key::ReducedMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::SyncReducedMotion => back_off(layout.sync_reduced_motion, Pref::SyncReducedMotion),
+        Key::SmoothScroll if layout.smooth_scroll.is_some() => pref(Pref::SmoothScroll(None)),
         Key::Animations if prefs.animate != Animate::default() => pref(Pref::Animate(0)),
         Key::AnimateGifs => animated(AnimationKind::Gif),
         Key::AnimateStickers => animated(AnimationKind::Sticker),
@@ -839,6 +864,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::DockPeople if layout.dock_people => call(Voice::DockPeople(false)),
         Key::BoostGoal => back_on(prefs.boost_goal, Pref::BoostGoal),
         Key::PlainFolderIcons => back_off(prefs.plain_folder_icons, Pref::PlainFolderIcons),
+        Key::MentionColours => back_on(prefs.mention_colours, Pref::MentionColours),
         Key::ActivityCards if state.activity_cards_hidden => {
             look(Look::Profile(Cosmetic::MemberActivity, true))
         }
@@ -878,12 +904,26 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         }
         Key::ThemeReduceMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::ThemeTransitions if layout.theme_transitions => look(Look::ThemeTransitions(false)),
+        Key::AppIconFollowsTheme if !prefs.application_icon_follows_theme() => {
+            vec![Event::DesktopIcon(DesktopIcon::FollowTheme(true))]
+        }
         Key::DiscordBar => back_on(layout.discord_bar, Pref::DiscordBar),
         Key::CloseToTray => back_on(prefs.close_to_tray, Pref::CloseToTray),
         Key::MultipleWindows => back_off(prefs.multiple_windows, Pref::MultipleWindows),
         Key::DeveloperMode => back_off(layout.developer_mode, Pref::DeveloperMode),
         Key::HiddenChannels => back_off(prefs.show_hidden_channels, Pref::ShowHiddenChannels),
         Key::SyncReads => back_on(prefs.sync_discord_reads, Pref::SyncReads),
+        Key::ActivityHistory => state
+            .discord_user
+            .as_ref()
+            .filter(|user| prefs.discord_activity_history.contains(*user))
+            .map(|user| {
+                vec![Event::Game(super::pages::GameEvent::History(
+                    user.clone(),
+                    false,
+                ))]
+            })
+            .unwrap_or_default(),
         Key::ShowIdle => back_on(prefs.show_idle, Pref::ShowIdle),
         Key::HideBlocked => back_off(layout.hide_blocked, Pref::HideBlocked),
         _ => Vec::new(),
@@ -937,6 +977,31 @@ mod tests {
                 entry.hint.len()
             );
         }
+    }
+
+    #[test]
+    fn resetting_icon_matching_restores_the_switch() {
+        let mut layout = Layout::default();
+        layout.prefs.application_icon_follows_theme = Some(false);
+        assert!(matches!(
+            restore(Key::AppIconFollowsTheme, &layout, &AppState::default()).as_slice(),
+            [Event::DesktopIcon(DesktopIcon::FollowTheme(true))]
+        ));
+    }
+
+    #[test]
+    fn history_reset_only_applies_to_the_account_that_opted_in() {
+        let mut layout = Layout::default();
+        let mut state = AppState::default();
+        state.discord_user = Some("7".into());
+        assert!(restore(Key::ActivityHistory, &layout, &state).is_empty());
+        std::sync::Arc::make_mut(&mut layout.prefs.discord_activity_history).insert("7".into());
+        assert!(matches!(
+            restore(Key::ActivityHistory, &layout, &state).as_slice(),
+            [Event::Game(super::super::pages::GameEvent::History(user, false))] if user == "7"
+        ));
+        state.discord_user = Some("8".into());
+        assert!(restore(Key::ActivityHistory, &layout, &state).is_empty());
     }
 
     #[test]

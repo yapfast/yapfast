@@ -20,6 +20,7 @@ use crate::{
     cache, commands, forum, gift, guild, interactions, invite, limits,
     marked::MarkedServer,
     member_list::{ListedMember, Presence, Rows},
+    mention_kind::MentionKinds,
     message::{self, Message, Names, Page, Reply},
     mfa,
     notifications::Change,
@@ -33,6 +34,7 @@ use crate::{
     stream::StreamServer,
 };
 
+mod history;
 mod live;
 mod marks;
 mod member_lists;
@@ -87,8 +89,8 @@ pub struct VoiceMember {
     /// Muted or deafened by the server, which a moderator chose, and
     /// Discord's client shows in red.
     pub server_muted: bool,
-    /// The voice state's `suppress`: not allowed to speak here, from the
-    /// channel's permissions, the AFK channel or a stage's audience.
+    /// Suppressed by Discord (permissions, AFK or stage audience), or
+    /// still waiting to accept an invitation to speak on a stage.
     pub speaking_blocked: bool,
     pub server_deafened: bool,
     /// Sharing their screen with Go Live.
@@ -693,6 +695,10 @@ pub enum Live {
     /// Discord asked for a captcha on an API request: `Some(url)` opens the
     /// local challenge page in the browser, and `None` signals waiting ended.
     Captcha(Option<String>),
+    /// Someone started a Discord Activity in `channel`.
+    ActivityStarted {
+        channel: String,
+    },
     /// This account is in `channel`, a voice channel of `guild`: where it
     /// joined, or where someone such as a bot moved it.
     VoiceChannel {
@@ -819,6 +825,13 @@ enum Request {
         before: Option<bool>,
         reply: oneshot::Sender<Option<ServerListWrite>>,
     },
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        delete: bool,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
     RestoreServerList(ServerListWrite),
     Favorites(String),
     /// A thread about to open, from its channel object, for the tracker to
@@ -895,7 +908,7 @@ enum Request {
     MarkUnread {
         channel: String,
         last: u64,
-        mentions: u64,
+        mentions: MentionKinds,
         sync: bool,
     },
     GoLive {
@@ -920,6 +933,8 @@ enum Request {
     Status(String),
     /// Sharing the game played changed in the settings.
     ShowGame(bool),
+    /// Device-local consent, scoped to a Discord user.
+    ActivityHistory(Option<String>),
     /// The activity a plugin shows beside the game and the song, as the
     /// gateway takes it, or none.
     PluginActivity(Option<Arc<Value>>),
@@ -1037,7 +1052,7 @@ pub struct Discord {
     /// The linked Spotify's player, for a plugin's controls.
     spotify_control: Arc<crate::spotify::Control>,
     /// The song the session shares, for a plugin's `spotify_state`.
-    shared_music: watch::Receiver<Option<Arc<Value>>>,
+    shared_music: crate::spotify::Music,
     folder_writes: Arc<tokio::sync::Mutex<()>>,
     favorite_writes: Arc<tokio::sync::Mutex<()>>,
 }
@@ -1295,6 +1310,7 @@ impl Discord {
                 show_game,
                 music,
                 spotify,
+                history_user: None,
                 plugin_activity: None,
                 presence_filter: None,
                 inactive: None,
@@ -1344,7 +1360,7 @@ impl Discord {
     }
 
     /// The song this session shares as "Listening to Spotify", as it changes.
-    pub fn shared_music(&self) -> watch::Receiver<Option<Arc<Value>>> {
+    pub fn shared_music(&self) -> crate::spotify::Music {
         self.shared_music.clone()
     }
 
@@ -1486,7 +1502,7 @@ impl Discord {
     /// Marks a channel unread in Yapfast after the message `last`, with
     /// `mentions` of those after it calling on this account, and on Discord
     /// too with `sync`, as Mark Unread in Discord's client does.
-    pub fn mark_unread(&self, channel: &str, last: u64, mentions: u64, sync: bool) {
+    pub fn mark_unread(&self, channel: &str, last: u64, mentions: MentionKinds, sync: bool) {
         let _ = self.requests.send(Request::MarkUnread {
             channel: channel.into(),
             last,
@@ -3456,6 +3472,38 @@ impl Discord {
         result
     }
 
+    /// Renames or recolours the folder `folder`, by its Discord id: `name`,
+    /// none for no name, and `color` as RGB, none for Discord's default. With
+    /// `delete` set it takes the folder apart instead, leaving its servers in
+    /// their places, each on its own. The rail follows at once, and Discord's
+    /// settings take the change as its update arrives; a refused write puts
+    /// the list back as it was.
+    pub async fn edit_folder(
+        &self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+        delete: bool,
+    ) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        let (reply, changed) = oneshot::channel();
+        let _ = self.requests.send(Request::EditFolder {
+            folder: folder.to_owned(),
+            name: name.map(str::to_owned),
+            color,
+            delete,
+            reply,
+        });
+        let Some(change) = changed.await.context("Discord isn't connected right now")? else {
+            return Ok(());
+        };
+        let result = self.api.set_user_settings(&change.patch).await;
+        if result.is_err() {
+            let _ = self.requests.send(Request::RestoreServerList(change));
+        }
+        result
+    }
+
     /// Reserve the plugin's change in command order, before scheduling artwork lookup.
     pub fn set_plugin_activity(
         &self,
@@ -3515,6 +3563,12 @@ impl Discord {
             move |current| settings::write_status(current, &status, now_ms()),
             |now| Request::Status(now.status.unwrap_or_else(|| "online".into())),
         )
+    }
+
+    /// Allow this account to report shared activities to Recent Activity
+    /// on this device, or stop reporting immediately.
+    pub fn set_activity_history(&self, user: Option<String>) {
+        let _ = self.requests.send(Request::ActivityHistory(user));
     }
 
     /// Shares the game this account plays, everywhere it's signed in, or
@@ -4067,11 +4121,26 @@ impl Discord {
     pub async fn send_invite(&self, user: &str, channel: &str) -> Result<()> {
         let code = self.api.create_invite_once(channel).await?;
         let dm = self.dm_with(user).await?;
-        let link = format!("https://discord.gg/{code}");
+        self.send_invite_message(&dm, &format!("https://discord.gg/{code}"))
+            .await
+    }
+
+    /// Invites `user` to a server with the vanity `code` as Discord's Invite
+    /// to Server does: sends `https://discord.gg/{code}` in a message to
+    /// their DM, which opening finds or starts, without making an invite.
+    /// The DM's and the message's gateway events show both.
+    pub async fn send_invite_link(&self, user: &str, code: &str) -> Result<()> {
+        let dm = self.dm_with(user).await?;
+        self.send_invite_message(&dm, &format!("https://discord.gg/{code}"))
+            .await
+    }
+
+    /// Sends an invite's link in a message to `dm`, as Invite to Server does.
+    async fn send_invite_message(&self, dm: &str, link: &str) -> Result<()> {
         let nonce = crate::message::nonce();
         let sent = self
             .api
-            .send_from("context_menu", &dm, &link, &nonce, false)
+            .send_from("context_menu", dm, link, &nonce, false)
             .await?;
         self.write_names().learn_message(None, &sent);
         Ok(())
@@ -4921,10 +4990,9 @@ impl Discord {
             None => url,
         };
         if let Some(kept) = cache::picture(url).await.filter(|kept| kept.len() <= limit) {
-            tracing::trace!(%url, bytes = kept.len(), "read a Discord picture from cache");
             return Ok(kept);
         }
-        tracing::trace!(%url, queued, "fetching a Discord picture from network");
+        tracing::trace!(queued, limit_bytes = limit, "downloading picture");
         let data = if queued {
             self.api.download(url, limit).await?
         } else {

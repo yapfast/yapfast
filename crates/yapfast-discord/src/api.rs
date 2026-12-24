@@ -22,6 +22,8 @@ use crate::{
 const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
+/// Where the web client loads its own files from, such as its sounds.
+const WEB_ASSETS: &str = "https://discord.com/assets";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
 /// A public server returned by Discord's Server Discovery endpoints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -315,6 +317,54 @@ pub fn code(error: &anyhow::Error) -> Option<u64> {
         .map(|refusal| refusal.code)
 }
 
+/// Diagnostic fields for a failed request. Error messages can contain URLs,
+/// user input or response bodies, so only report typed classifications.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RequestFailure {
+    Discord(u64),
+    Http(u16),
+    Timeout,
+    Connect,
+    InvalidRequest,
+    InvalidResponse,
+    Transport,
+    SizeLimit,
+    Io(std::io::ErrorKind),
+    Other,
+}
+
+pub fn request_failure(error: &anyhow::Error) -> RequestFailure {
+    use RequestFailure::*;
+
+    if let Some(code) = code(error) {
+        return Discord(code);
+    }
+    if let Some(Refused(status)) = error.downcast_ref::<Refused>() {
+        return Http(status.as_u16());
+    }
+    if let Some(error) = error.downcast_ref::<reqwest::Error>() {
+        return match error.status() {
+            Some(status) => Http(status.as_u16()),
+            None if error.is_timeout() => Timeout,
+            None if error.is_connect() => Connect,
+            None if error.is_builder() => InvalidRequest,
+            None if error.is_decode() => InvalidResponse,
+            None => Transport,
+        };
+    }
+    if error.is::<Stalled>() {
+        Timeout
+    } else if error.is::<TooLarge>() {
+        SizeLimit
+    } else if error.is::<serde_json::Error>() {
+        InvalidResponse
+    } else if let Some(error) = error.downcast_ref::<std::io::Error>() {
+        Io(error.kind())
+    } else {
+        Other
+    }
+}
+
 /// Whether a failed [`Api::download`] may work if tried later: Discord was
 /// out of reach, failed or asked Yapfast to slow down, rather than refusing the
 /// file or Yapfast refusing what came.
@@ -487,7 +537,9 @@ impl Api {
                         .await;
             }
             Ok(Ok(())) => tracing::warn!("Discord's web page gave no build number"),
-            Ok(Err(error)) => tracing::warn!(%error, "could not read Discord's web page"),
+            Ok(Err(error)) => {
+                tracing::debug!(failure = ?request_failure(&error), "could not read Discord's web page");
+            }
             Err(_) => tracing::warn!("Discord's web page didn't load"),
         }
     }
@@ -914,6 +966,41 @@ impl Api {
     pub async fn outbox(&self, user: &str) -> Result<Value> {
         let path = format!("/content-inventory/users/{user}/outbox");
         self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Updates a running game activity session so Discord records it in the
+    /// account's activity statistics and recent-activity outbox (`POST
+    /// /activities`). Never opens a browser captcha in the background.
+    pub(crate) async fn update_activity_session(&self, body: &Value) -> Result<Option<String>> {
+        let answer = self
+            .json_without_captcha(with_json(self.request(Method::POST, "/activities"), body))
+            .await?;
+        Ok(answer["token"].as_str().map(str::to_owned))
+    }
+
+    /// Records a Spotify track the account played for Discord's
+    /// recent-activity outbox (`POST /content-inventory/users/@me/spotify`).
+    /// Never opens a browser captcha in the background.
+    pub(crate) async fn report_spotify_activity(
+        &self,
+        connection_id: &str,
+        track: &Value,
+    ) -> Result<()> {
+        let body = json!({
+            "connection_id": connection_id,
+            "tracks": [track],
+        });
+        let _ = self
+            .send_request(
+                with_json(
+                    self.request(Method::POST, "/content-inventory/users/@me/spotify"),
+                    &body,
+                ),
+                true,
+                false,
+            )
+            .await?;
+        Ok(())
     }
 
     /// Games by their ids, at most [`crate::widgets::GAMES_AT_ONCE`], as the
@@ -2779,6 +2866,16 @@ impl Api {
         self.read_file(url, limit).await
     }
 
+    /// Downloads one of the web client's own files, by its name in Discord's
+    /// `/assets/`, refusing anything over `limit` bytes. It needs no login.
+    pub async fn web_asset(&self, name: &str, limit: usize) -> Result<Vec<u8>> {
+        let url = match client::test_server() {
+            Some(server) => format!("{server}/assets/{name}"),
+            None => format!("{WEB_ASSETS}/{name}"),
+        };
+        self.read_file(&url, limit).await
+    }
+
     /// Downloads a file without checking where it is from.
     async fn read_file(&self, url: &str, limit: usize) -> Result<Vec<u8>> {
         let mut response = self.get_file(url).await?;
@@ -3079,9 +3176,11 @@ impl Api {
             let Some(next) = backup.filter(|_| !retried) else {
                 return Err(refusal(status, &body));
             };
-            tracing::warn!(
-                route,
-                "Discord limited a request; sending it again after the wait"
+            tracing::debug!(
+                method = next.method().as_str(),
+                status = status.as_u16(),
+                global = body["global"] == true,
+                "retrying rate-limited request"
             );
             request = next;
             retried = true;
@@ -3868,6 +3967,26 @@ Connection: close
             assert!(result.is_err());
             assert!(!api.login.borrow().rejected);
         }
+    }
+
+    #[test]
+    fn request_diagnostics_keep_codes_and_drop_untrusted_error_text() {
+        use super::{Refused, RequestFailure, StatusCode, refusal, request_failure};
+        use serde_json::json;
+
+        let error = refusal(
+            StatusCode::BAD_REQUEST,
+            &json!({"code": 50035, "message": "response-secret"}),
+        )
+        .context("https://example.invalid/attachment?signature=url-secret");
+        assert_eq!(request_failure(&error), RequestFailure::Discord(50035));
+        assert_eq!(format!("{:?}", request_failure(&error)), "Discord(50035)");
+
+        let error = anyhow::Error::from(Refused(StatusCode::TOO_MANY_REQUESTS));
+        assert_eq!(request_failure(&error), RequestFailure::Http(429));
+
+        let error = anyhow::anyhow!("unclassified-secret");
+        assert_eq!(format!("{:?}", request_failure(&error)), "Other");
     }
 
     #[test]

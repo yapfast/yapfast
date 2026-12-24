@@ -11,12 +11,11 @@ use yapfast_core::plugins::store::{Package, Store};
 /// one built.
 fn with_keys_plugin(app: &mut App, data: &Path, capabilities: &str) {
     let id = yapfast_plugin_api::PluginId::parse("com.example.keys").expect("an id");
-    let module = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"),
-    )
-    .expect("the fixture");
+    let module =
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.js"))
+            .expect("the fixture");
     let manifest = format!(
-        r#"{{ "api": 1, "id": "{id}", "name": "Keys", "version": "0.1.0", "wasm": "plugin.wasm",
+        r#"{{ "api": 2, "id": "{id}", "name": "Keys", "version": "0.1.0", "script": "plugin.js",
         "activation": {{ "on": ["event:key_down", "event:key_up"] }},
         "permissions": {{ "capabilities": [{capabilities}] }} }}"#
     );

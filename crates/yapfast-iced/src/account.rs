@@ -25,8 +25,8 @@ use crate::{
 };
 
 /// The card's height and its inset from the window's edges.
-pub const HEIGHT: f32 = 57.0;
-pub const INSET: f32 = 8.0;
+pub const HEIGHT: f32 = 58.0;
+pub const INSET: f32 = 6.0;
 /// The avatar on the card.
 const AVATAR: f32 = 40.0;
 
@@ -157,7 +157,7 @@ pub fn account(state: &AppState) -> Account {
         && state.discord_online
         && let Some(status) = state.discord_presence
     {
-        crate::status::presence_label(status).to_owned()
+        tr(crate::status::presence_label(status)).to_owned()
     } else if let Some(status) = &state.account_status {
         status.clone()
     } else if state.online {
@@ -274,12 +274,25 @@ pub fn update(app: &mut App, event: Event) -> iced::Task<Message> {
     app.sync()
 }
 
+fn account_ground(theme: &crate::theme::Theme) -> iced::Color {
+    use crate::theme::{contrast, mix};
+    let colour = if contrast(theme.panel, theme.rail) >= 1.12 {
+        theme.panel
+    } else if theme.dark {
+        theme.raised
+    } else {
+        mix(theme.raised, iced::Color::WHITE, 0.5)
+    };
+    theme.token_colour("account", colour)
+}
+
 /// The card, inset from the rail's and the sidebar's edges: the avatar,
 /// the name over its status line, then the mic, the headphones and
 /// Settings. As Discord's, the buttons keep their carets at every width
 /// and the name is cut with "…" to what they leave.
 pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
+    let ground = account_ground(theme);
     let account = ctx.account;
     let pointed = ctx.account_pointed;
     let state = ctx.state;
@@ -292,10 +305,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             .dot(
                 account
                     .presence
-                    .map(|presence| (presence, rgb(theme.panel), Point::new(26.0, 26.0))),
+                    .map(|presence| (presence, rgb(ground), Point::new(26.0, 26.0))),
             ),
     );
-    let face = ring_and_dot(ctx, account, face);
+    let face = ring_and_dot(ctx, account, face, ground);
     // A theme may leave the account's own avatar out.
     let hide_avatar =
         crate::theme_chrome::hides(ctx, yapfast_core::themes::chrome::Hide::AccountAvatar);
@@ -308,7 +321,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         face,
         ctx,
         yapfast_core::themes::package::Slot::OwnAvatar,
-        Some(theme.panel),
+        Some(ground),
     );
     let second: Element<'a, Message> = if pointed && !account.username.is_empty() {
         // The username is personal information to streamer mode, as
@@ -571,7 +584,6 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         24,
         Some(crate::app::settings(crate::settings::Event::Reopen)),
     ));
-    let ground = theme.token_colour("account", theme.panel);
     let face: Element<'a, Message> = if hide_avatar {
         face
     } else {
@@ -587,12 +599,12 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         }
         area.into()
     };
-    let face_width = if hide_avatar { 14.0 } else { 50.0 };
+    let face_width = if hide_avatar { 14.0 } else { 52.0 };
     let card = row![
         container(face)
             .width(face_width)
             .padding(Padding {
-                left: 8.0,
+                left: 10.0,
                 ..Padding::ZERO
             })
             .align_y(Alignment::Center),
@@ -606,7 +618,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     .push(controls)
     .spacing(5)
     .padding(Padding {
-        right: 14.0,
+        right: 16.0,
         ..Padding::ZERO
     })
     .height(HEIGHT)
@@ -656,6 +668,7 @@ fn ring_and_dot<'a>(
     ctx: crate::ctx::Ctx<'a>,
     account: &Account,
     face: Element<'a, Message>,
+    ground: iced::Color,
 ) -> Element<'a, Message> {
     use iced::widget::{Space, pin, stack};
     let theme = ctx.look.theme;
@@ -685,7 +698,6 @@ fn ring_and_dot<'a>(
             Dot::Online => theme.live,
             Dot::Offline => theme.faint,
         };
-        let ground = theme.token_colour("account", theme.panel);
         let dot = container(
             container(Space::new())
                 .width(8)

@@ -1,17 +1,14 @@
 # Plugins
 
-A plugin is a WebAssembly module and a manifest, `yapfast-plugin.json`, read
-from a git repository and pinned there to one commit. Yapfast runs the module in
-a helper process of its own, [`yapfast-plugins`](../../crates/yapfast-plugin-host),
-and talks to it over a pipe of JSON frames. The helper holds no Discord token,
-no Matrix session, no network stack and no filesystem; a guest asks Yapfast for
-everything through one host function, and the parent answers it. What a plugin
-may do is written in its manifest and agreed to at install, line by line:
-[permissions](permissions.md).
+A plugin has a [manifest](manifest.md) and can include a single JavaScript
+bundle. [Write a plugin](sdk.md) in JavaScript or TypeScript. The
+[helper](host.md) starts on demand and gives each active plugin its own
+QuickJS runtime. The parent checks [permissions](permissions.md) and handles
+access to user data, the network and the interface.
 
 Plugins are behind a Cargo feature, `plugins`, which is on in a plain build, and
 the helper is a separate binary, so a build with the feature off links neither
-wasmtime nor `gix`, and carries no plugin state.
+QuickJS nor `gix`, and carries no plugin state.
 
 ## The documents here
 
@@ -27,7 +24,7 @@ wasmtime nor `gix`, and carries no plugin state.
 | [`examples/mcp-bridge`](../../examples/mcp-bridge/README.md), [`examples/media-picker`](../../examples/media-picker/README.md) | Two plugins the powerful tier was made for, as manifests and designs |
 | [`audio-processing.md`](audio-processing.md) | The microphone stage a voice changer or a soundboard would use: a design, not yet built |
 | [`marketplace.md`](marketplace.md) | The registry repository: entries, icons, review and CI, browsing and updates |
-| [`pdk.md`](pdk.md) | Writing a plugin: cargo-generate for a standalone starter, AssemblyScript first, then TinyGo, Rust, C and Zig, with what each costs |
+| [`sdk.md`](sdk.md) | JavaScript, the TypeScript SDK and migrating an existing catalog |
 | [`testing.md`](testing.md) | Fixtures, fake Discord, and the measurements |
 
 ## The lifecycle
@@ -62,9 +59,8 @@ message must not go out before it is ready, and so is any plugin whose manifest
 says `startup`.
 
 **The helper exists only while an instance does.** The parent starts it on the
-first activation, and it exits when the last instance is evicted, so wasmtime's
-compile threads and a guest's linear memory never outlive the plugins that
-needed them. With no plugin store or development folder, the window waits
+first activation. It exits when the last instance is evicted. With no
+plugin store or development folder, the window waits
 until the first request from Settings to open the store and its event stream.
 An existing store is checked at startup for crash recovery even when every
 plugin is off. The hang watchdog starts when the window handles the first
@@ -99,8 +95,7 @@ there to keep its footprint at nothing while nobody uses it:
   quarter of a second, so a burst arrives as one call carrying several events.
 - **Share rather than clone.** A read answers from the `Arc<Snapshot>` and the
   `Arc<ChatMessage>` the app already holds, serialized while borrowed.
-- **Evict.** An idle instance goes, and its linear memory with it, which
-  WebAssembly can't give back on its own ([the lifecycle](#the-lifecycle)).
+- **Evict.** Reclaim an idle runtime and its heap ([the lifecycle](#the-lifecycle)).
 - **Stream to files.** A fetch is written to disk as it arrives, and the largest
   payload a plugin handles is capped rather than grown to fit ([the network
   gate](permissions.md#the-network-gate)).
@@ -125,7 +120,7 @@ follow from them.
 | Where the marketplace lives | A repository in the Yapfast organization, merged by a maintainer who read the source ([the marketplace](marketplace.md)) |
 | What a listing promises | An OSI-approved license and a public `source` link; a URL install promises neither |
 | Which network first | Discord's events. Every payload carries its network, so Matrix can follow without changing the ABI |
-| Which language | AssemblyScript first, then TinyGo, Rust, C or Zig: four PDKs ship in [`pdk/`](../../pdk) and TinyGo costs two pages, and a runtime carried inside a module costs its own memory ([writing a plugin](pdk.md), [the numbers](../measurements/README.md#the-other-collected-languages-measured-the-same-way)) |
+| Which language | JavaScript, including bundled TypeScript ([writing a plugin](sdk.md)) |
 | Which platforms | Linux and Windows. The macOS code paths are written and no macOS build ships: nobody has an Apple machine to test one on ([the README](../../README.md#macos)) |
 | A hook that fails or runs late | The message goes as it was, unless the manifest asked to block it ([fail-open hooks](host.md#fail-open-hooks)) |
 | Updates | Asked for, never taken: a URL install always, a marketplace one until someone builds the setting ([the marketplace](marketplace.md#what-is-not-there-yet)) |
@@ -156,7 +151,7 @@ and won't be, whatever a plugin asks for:
   does, and a client that fakes what it is gets every Yapfast user's account
   treated as suspect. `discord.com` and its hosts are refused by the network gate
   for the same reason ([the gate](permissions.md#the-network-gate)).
-- **Native code.** A plugin is WebAssembly in a helper process with no
+- **Native code.** A plugin is JavaScript in a helper process with no
   filesystem, no socket and no syscalls of its own, under an OS sandbox where the
   platform has one ([the helper](host.md#the-os-sandbox)). A native library, a
   shell command or a second process would be outside every one of those walls at
@@ -242,9 +237,9 @@ Everything is in the data directory (the one `--data-dir` names), under
 <data>/plugins/
   lock.json               what is installed, with its pinned commit and hashes
   grants.json             what the person allowed, per plugin and per host
-  store/<sha256>/         content-addressed: plugin.wasm and manifest.json
+  store/<sha256>/         content-addressed: plugin.js and manifest.json
   data/<id>/              the plugin's own storage.json and settings.json
-  cache/                  wasmtime's compile cache, safe to delete
+  cache/                  Windows sandbox scratch directory
 <data>/plugins-http/      a response body too big for one answer, one file each
 ```
 
@@ -255,7 +250,7 @@ can't be confused with a plugin from a repository. Its saves reload it; see
 
 `store/` is content-addressed because a git object name is a SHA-1 of the commit,
 not of the bytes that run: the lock file records the commit it was installed
-from, the SHA-256 of the `.wasm` and the SHA-256 of the manifest it was reviewed
+from, the SHA-256 of the `.js` and the SHA-256 of the manifest it was reviewed
 with, and the module is hashed before its path is handed to anything. The current
 and previous version of each plugin stay in `store/`, so a rollback needs no
 fetch. With no plugin enabled, none of it exists: Yapfast creates the directory
@@ -266,19 +261,19 @@ when it first installs a plugin and not before.
 | Page | What it covers |
 | --- | --- |
 | [Manifest](manifest.md) | Every field of `yapfast-plugin.json`, its limits and what validation refuses |
-| [ABI](abi.md) | The pipe frames, the guest's exports and imports, and the JSON each one carries |
+| [ABI](abi.md) | The pipe frames, the callbacks and host methods, and the JSON each one carries |
 | [Permissions](permissions.md) | Every capability and its sentence, the network gate, grants and revoking them |
 | [The helper](host.md) | The helper's threads, lanes, deadlines, faults, eviction, cache and crashes |
-| [Writing a plugin](pdk.md) | Which language, the AssemblyScript template, a plugin end to end, and the eviction contract |
-| [Testing](testing.md) | The `.wat` fixtures, the helper and gate tests, and measuring memory |
+| [Writing a plugin](sdk.md) | JavaScript, TypeScript, state and migration |
+| [Testing](testing.md) | Fixtures, worker and parent tests, measuring memory |
 
 ## What isn't wired yet
 
-The core is in place: the helper and its scheduler, the Extism runtime, the bridge
+The core is in place: the helper and its scheduler, the QuickJS runtime, the bridge
 with its registry and store, the content-addressed store and the `fetch`
 subcommand, permissions, the network gate and the dialog that asks about a host,
 grants and the page that revokes them, the application's actions and taps, the
-Rust PDK, and the fixtures and tests for all of it.
+TypeScript SDK, and the fixtures and tests for all of it.
 
 For large HTTP responses, use the `body_id` with `http.read` and `http.release`
 as described in [the ABI](abi.md).
@@ -342,8 +337,7 @@ a manifest names comes back refused.
 | Discord's terms on client modification and automation | The same position other clients take. Automated sending is a capability of its own, reviewed against, and its consent line says what it can cost |
 | A hostile plugin in the marketplace | The pin, the module's hash, a maintainer who read the source, the capability list at install, delisting with a reason, and a guest that never holds a token |
 | A URL install that talked someone into it | *Unreviewed source* before anything runs, and every row and widget a plugin draws saying whose it is |
-| A flaw in Extism or wasmtime | Extism pinned exactly, the helper separate from the client, and no network, filesystem or token in a guest's reach |
-| The compile cache is native code loaded from disk | Only the helper writes it, a guest has no filesystem, and whoever could alter it already has the account |
+| A flaw in QuickJS | Separate worker, OS restrictions, no native guest bindings and parent-side capabilities |
 | A plugin wanting a widget the set doesn't have | The widget set grows by request, so a plugin that needs a new kind gets one for everyone rather than an escape hatch |
 | Hiding or disguising something important | The parts a plugin can hide are a short list, its rows are locked out of the danger tone, every change is listed at review and on the plugin's page, and `--no-plugins` turns it all off |
 | A row that reflows when a late decoration arrives | The row draws plain until the answer comes, which is bounded at 16 ms, so what moves is one row and not the timeline |

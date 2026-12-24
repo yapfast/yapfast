@@ -261,7 +261,11 @@ impl BarState {
         let Some((since, from)) = self.changing else {
             return false;
         };
-        let t = (now.saturating_duration_since(since).as_secs_f32() / GROWS.as_secs_f32()).min(1.0);
+        let t = if super::flick::reduced_motion() {
+            1.0
+        } else {
+            (now.saturating_duration_since(since).as_secs_f32() / GROWS.as_secs_f32()).min(1.0)
+        };
         // Eased out.
         let eased = 1.0 - (1.0 - t) * (1.0 - t);
         let to = if self.hot { 1.0 } else { 0.0 };

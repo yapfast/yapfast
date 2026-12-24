@@ -165,7 +165,10 @@ pub fn places(rows: &[SideRow], discord: bool, filtered: bool) -> Places {
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Start(place, grab) => return start_arranging(app, place, grab),
-        Event::Take(place, user) => start_moving(app, place, user),
+        Event::Take(place, user) => {
+            app.call.stream_click = None;
+            start_moving(app, place, user);
+        }
         Event::Onto(room, over) => {
             if let Some(moving) = &mut app.sidebar.moving_person {
                 if over {

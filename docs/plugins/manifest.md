@@ -14,7 +14,7 @@ The types are in
 
 ```json
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.word-filter",
   "name": "Word Filter",
   "version": "1.4.0",
@@ -25,9 +25,8 @@ The types are in
   "source": "https://codeberg.org/ada/word-filter",
   "min_yapfast": "0.5.0",
 
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "icon": "icon.png",
-  "wasi": false,
 
   "limits": { "memory_pages": 128, "storage_bytes": 262144 },
   "activation": { "on": ["event:message_create", "command", "menu"] },
@@ -69,20 +68,19 @@ sets comes back as one this Yapfast doesn't have
 
 | Field | Meaning |
 | --- | --- |
-| `api` | The plugin API the module was built for. This build speaks 1, and a manifest that asks for anything else is refused with the two version numbers rather than loaded and left to fail at instantiation. |
+| `api` | The plugin API the module was built for. This build speaks 2, and a manifest that asks for anything else is refused with the two version numbers rather than loaded and left to fail at instantiation. |
 | `id` | Reverse-DNS, lowercase, stable forever: `com.example.word-filter`. At least two dot-separated labels of `a-z`, `0-9` and hyphen, no label starting or ending with a hyphen, at most 128 bytes and 63 per label. It is the key of the lock file, the name of the plugin's storage directory and the name shown beside anything it puts on screen, so it is never derived from the display name. |
 | `name` | What the page shows. |
 | `version` | `major.minor[.patch]`, so `1.4` reads as `1.4.0`. A pre-release or build suffix, as in `1.0.0-beta.2`, is compared by its numbers, since installs pin commits rather than tags. |
 | `description`, `authors`, `license`, `homepage`, `source` | Shown on the plugin's page and in the review dialog. `source` is where the code that was reviewed lives. |
 | `min_yapfast` | The oldest Yapfast the plugin runs on. The review shows it so a person can see what they are installing; what decides whether a plugin loads is `api`. |
-| `wasm` | The module, relative to the manifest. Absent for a plugin that only sets `tweaks` or only contributes commands, menus or settings. The file is at most 8 MiB, and must start with `\0asm`: WebAssembly text and Extism's own module formats are refused. |
-| `icon` | A path relative to the manifest, like `wasm`. |
+| `script` | Path to one UTF-8 JavaScript bundle, up to 8 MiB. Omit for a declarative plugin. |
+| `icon` | A path relative to the manifest, like `script`. |
 | `assets` | The pictures and sounds the plugin carries, by a name of its own and a path relative to the manifest: `{ "beep": "sounds/beep.wav", "logo": "logo.png" }`. See [assets](#assets). |
-| `wasi` | Whether the guest needs WASI, as Go and JavaScript builds do. Off by default; WASI here offers clocks and randomness and no preopens. |
 
-`wasm` and `icon` are resolved inside the plugin's own directory. An absolute
+`script` and `icon` are resolved inside the plugin's own directory. An absolute
 path, or one that climbs out with `..`, is refused before anything is read, and
-so is an empty one; `./plugin.wasm` is the same file as `plugin.wasm` and is
+so is an empty one; `./plugin.js` is the same file as `plugin.js` and is
 allowed.
 
 ## Permissions' other fields
@@ -115,7 +113,7 @@ time and a path inside the plugin's folder:
 | --- | --- |
 | At most 128 assets, and an atlas with `crop` counts as one | A plugin's own furniture, not a media library |
 | A name is 1 to 32 bytes of `a-z`, `0-9`, `-`, `_` and `.`, starting with a letter or digit | It is a key, never a path: the store files each asset under its name, so none can land outside |
-| A path is relative and stays in the folder | The same rule as `wasm` and `icon` |
+| A path is relative and stays in the folder | The same rule as `script` and `icon` |
 | Each file is at most 512 KiB, and all of them 16 MiB together | Measured from git's object header before a byte is read, and again by the parent before anything is stored |
 | A file is a PNG, JPEG, GIF or WebP picture, or a WAV, Ogg or MP3 sound | Read from the file's first bytes, not its name: an SVG is code, and a `.png` that isn't one is refused |
 
@@ -137,13 +135,9 @@ names a path, and never reaches another plugin's assets.
 | `http_response_bytes` | 4 MiB | up to 16 MiB |
 | `storage_bytes` | 1 MiB | up to 16 MiB |
 
-A page is 64 KiB of guest memory. The limit is a ceiling and not a
-reservation, so only pages the guest touches cost anything, and the default is
-about half of Yapfast's own idle memory: one ordinary plugin shouldn't be able
-to dominate the app. Below 32 pages there is no room for a Rust PDK plugin's
-stack and its input, and above 1024 the review dialog's memory line stops
-meaning anything. Asking for more than the default is a request someone
-approves, and the dialog states the amount.
+One page sets 64 KiB of QuickJS heap budget. The runtime allocates memory on
+demand and enforces the limit per plugin. A plugin asking for more than the
+default needs approval. The review shows the requested amount.
 
 The storage cap is the plugin's own key-value store, which is the only thing that
 survives an eviction. HTTP responses are streamed, so the cap bounds what one
@@ -228,7 +222,7 @@ value of its declared type and not a string it has to parse.
 
 ## Menus
 
-Menus are data, so a row appears without loading any WebAssembly: the row's
+Menus are data, so a row appears without loading any JavaScript: the row's
 label and `when` are all the interface needs. `target` is one of `message`,
 `user`, `user_profile`, `channel`, `thread`, `dm`, `group_dm`, `server`,
 `server_header`, `folder`, `category`, `role`, `emoji`, `sticker`, `image`, `voice_message`, `tab`, `stream`, `game`,
@@ -346,9 +340,13 @@ works only while a room shows in split view (`ui.open_beside`); the window
 listens for keys only while one of them may run, and the binding runs on its
 last key going down with exactly its modifiers held. `sounds`, with `sounds.replace`,
 names one of the manifest's sound `assets` for each of Yapfast's sound events
-it replaces: `join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`,
-`message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start` and
-`stream_stop`. A plugin with nothing but sounds needs no module. The plugin's page lists each event it replaces under **Sounds**, where the
+it replaces: `join`, `leave`, `disconnect`, `moved`, `mute`, `unmute`,
+`deafen`, `undeafen`, `camera_on`, `camera_off`, `message`,
+`current_channel`, `mention`, `viewer_join`, `viewer_leave`, `stream_start`,
+`stream_stop`, `activity_start`, `ptt_activate` and `ptt_deactivate`. One
+that replaces `leave` and not `disconnect` (this account leaving) replaces
+both, and so with `join` and `moved`, and `message` and `current_channel`. A
+plugin with nothing but sounds needs no module. The plugin's page lists each event it replaces under **Sounds**, where the
 person may choose a file of their own (WAV, Ogg or MP3, up to 16 MiB) in place
 of the plugin's, kept in the plugin's data folder, and go back to the plugin's
 sound.
@@ -549,10 +547,10 @@ in the window changes.
 | Refusal | The manifest's fault |
 | --- | --- |
 | Not JSON, or not this shape | A syntax error, an unknown field, an id or host pattern that isn't one |
-| Another API | `api` isn't 1 |
-| A path outside the plugin | `wasm`, `icon` or an asset's path is absolute, empty, or climbs out |
+| Another API | `api` isn't 2 |
+| A path outside the plugin | `script`, `icon` or an asset's path is absolute, empty, or climbs out |
 | An asset that isn't one | More than 32, a name that isn't a plain key, a file over 512 KiB or all of them over 4 MiB, or a file that isn't a picture or a sound Yapfast reads (checked at install) |
-| Nothing to do | No `wasm`, and no command, menu, setting, rail item, header button, change to the interface or tweak |
+| Nothing to do | No `script`, and no command, menu, setting, rail item, header button, change to the interface or tweak |
 | Memory outside the range | `memory_pages` is below 32 or above 1024 |
 | A quota too high | `http_response_bytes` or `storage_bytes` is above the most consent may allow |
 | A port without its capability | `local-port` is set and `network.local` isn't declared |
@@ -569,7 +567,7 @@ in the window changes.
 | Depending on itself | `dependencies` names the plugin's own id |
 | A sign-in that can't work | `oauth` is set and `oauth.login` isn't declared, a provider is named twice, a `client_id` or scope has a space, `spotify` is given addresses, another provider's `authorize`, `token` or `redirect` isn't `https`, a `redirect` comes with `token` or `redirect_port`, or `client_id_setting` names no string setting |
 
-Nothing is executed during validation: the manifest is read, the module's header
-and magic are checked, its imports are checked against the two host functions the
-ABI offers, and the module is compiled into the cache. A refusal reaches the
-person as the sentence above, and no part of the plugin is installed.
+Git installs and registry verification compile the JavaScript in a temporary
+runtime with the declared heap budget. They do not invoke the bundle. Local
+files are checked for size and encoding, then compiled on activation.
+Registration and callback behavior are checked in the sandbox at runtime.

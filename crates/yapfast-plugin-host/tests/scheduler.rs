@@ -1,6 +1,6 @@
 //! What the scheduler guarantees, driven by a fake backend.
 //!
-//! The real backend runs WebAssembly; this one records what it was asked to do
+//! The real backend runs JavaScript; this one records what it was asked to do
 //! and can block, sleep or trap on cue, which is what makes ordering and
 //! deadlines observable without a guest. Everything here goes through the same
 //! public surface the helper uses: [`Message`] in, [`FromHelper`] frames out.
@@ -17,12 +17,14 @@ use yapfast_plugin_api::event::{EventEnvelope, EventKind, Network};
 use yapfast_plugin_api::frame::{Frame, FrameKind, read_frame};
 use yapfast_plugin_api::guest::CallResult;
 use yapfast_plugin_api::hook::{Draft, HookKind, HookOutcome, HookRequest, HookSubject};
-use yapfast_plugin_api::message::{Fault, FaultKind, FromHelper, PluginStatus, ToHelper};
+use yapfast_plugin_api::message::{
+    Activation, Fault, FaultKind, FromHelper, PluginStatus, ToHelper,
+};
 
-use yapfast_plugin_host::backend::{Backend, CancelToken, Events, LoadSpec, Wait, Waits};
+use yapfast_plugin_host::backend::{Backend, CancelToken, Events, Wait, Waits};
 use yapfast_plugin_host::host::apply_limits;
 use yapfast_plugin_host::pipe::{Pipe, Signal};
-use yapfast_plugin_host::scheduler::{BACKGROUND_CAP, Config, Message, Scheduler};
+use yapfast_plugin_host::scheduler::{BACKGROUND_CAP, Config, Drawing, Message, Scheduler};
 
 /// How long a test waits for the scheduler before calling it stuck.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -36,10 +38,8 @@ fn interactive_work_goes_before_background_work() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
     let b = plugin("b");
-    harness.load(&a, 256);
-    harness.load(&b, 256);
-    harness.live(&a, 101);
-    harness.live(&b, 102);
+    harness.live(&a, 101, 256);
+    harness.live(&b, 102, 256);
 
     // Hold the only worker inside a call, so what is queued next is decided
     // with a full mailbox in front of it.
@@ -83,8 +83,7 @@ fn interactive_work_goes_before_background_work() {
 fn one_plugins_work_keeps_its_order() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 101);
+    harness.live(&a, 101, 256);
 
     harness.hold(true);
     harness.send(Message::Command {
@@ -116,10 +115,8 @@ fn two_plugins_interleave_on_both_workers() {
     let harness = Harness::new(config(2));
     let a = plugin("a");
     let b = plugin("b");
-    harness.load(&a, 256);
-    harness.load(&b, 256);
-    harness.live(&a, 101);
-    harness.live(&b, 102);
+    harness.live(&a, 101, 256);
+    harness.live(&b, 102, 256);
 
     // One blocker per plugin first, so each queue is already held by a worker
     // before the commands arrive. Without them the first worker can drain both
@@ -192,7 +189,7 @@ fn two_plugins_interleave_on_both_workers() {
 fn a_call_that_runs_late_is_cancelled_and_faulted() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
+    harness.live(&a, 101, 256);
     // A typing hook has 25 ms for its chain; this call takes three times that.
     harness.sleep(Duration::from_millis(80));
 
@@ -257,8 +254,7 @@ fn a_call_that_runs_late_is_cancelled_and_faulted() {
 fn a_guest_held_past_its_deadline_by_a_host_call_is_not_faulted() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 101);
+    harness.live(&a, 101, 256);
     harness.held_by_host(Duration::from_millis(300));
 
     harness.send(Message::Input {
@@ -313,7 +309,7 @@ fn a_guest_held_past_its_deadline_by_a_host_call_is_not_faulted() {
 fn a_guest_late_after_a_host_call_answered_is_still_faulted() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
+    harness.live(&a, 101, 256);
     harness.held_by_host(Duration::from_millis(10));
     harness.sleep(Duration::from_millis(80));
 
@@ -367,8 +363,7 @@ fn a_guest_late_after_a_host_call_answered_is_still_faulted() {
 fn a_deadline_is_fired_again_while_the_call_is_still_out() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
     // Four times the 25 ms a typing hook has.
     harness.sleep(Duration::from_millis(100));
 
@@ -407,48 +402,10 @@ fn a_deadline_is_fired_again_while_the_call_is_still_out() {
 }
 
 #[test]
-fn a_plugin_is_asked_how_a_person_looks_through_its_own_export() {
-    let harness = Harness::new(config(1));
-    let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 101);
-
-    harness.send(Message::Identity {
-        id: 3,
-        plugin: a,
-        request: yapfast_plugin_api::identity::IdentityRequest {
-            person: "person-1".into(),
-            server: Some("server-1".into()),
-            name: "Ada".into(),
-            username: None,
-            own: false,
-        },
-    });
-
-    // The question reaches the plugin's own export, not a host call: only the
-    // helper holds the instance, so `yf_identity` is the answer.
-    harness.wait_log("invoke:com.example.a:yf_identity");
-    let reports = harness.wait_until(|reports| {
-        reports
-            .iter()
-            .any(|report| matches!(report, FromHelper::Identity { .. }))
-    });
-    assert!(
-        reports.iter().any(|report| matches!(
-            report,
-            FromHelper::Identity { person, server, .. }
-                if person == "person-1" && server.as_deref() == Some("server-1")
-        )),
-        "the pair the parent asked about comes back with the answer: {reports:?}"
-    );
-    harness.finish();
-}
-
-#[test]
 fn three_traps_in_a_window_suspend_a_plugin() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
+    harness.live(&a, 101, 256);
     harness.trap("command:");
 
     for id in 1..=3 {
@@ -511,12 +468,10 @@ fn activating_a_suspended_plugin_lifts_the_suspension() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
     let b = plugin("b");
-    harness.load(&a, 256);
-    harness.load(&b, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
     // b is what keeps the helper alive across the disable, so the activation
     // reaches a helper that still has the suspended plugin in its slots.
-    harness.live(&b, 2);
+    harness.live(&b, 2, 256);
     harness.trap("command:com.example.a");
 
     for id in 1..=3 {
@@ -545,7 +500,7 @@ fn activating_a_suspended_plugin_lifts_the_suspension() {
     });
     harness.wait_for_reply(10);
     harness.trap("nothing:");
-    harness.activate(&a, 11);
+    harness.activate(&a, 11, None);
     harness.wait_until(|reports| {
         reports.iter().any(|report| {
             matches!(
@@ -600,14 +555,56 @@ fn resumed_at(reports: &[FromHelper], plugin: &PluginId) -> Option<usize> {
     })
 }
 
+#[test]
+fn a_heap_walk_holds_neither_the_reply_nor_another_plugins_deadline() {
+    let harness = Harness::new(config(2));
+    let a = plugin("a");
+    let b = plugin("b");
+    harness.live(&b, 101, 256);
+    let (sampling, release) = harness.block_sample(&a);
+    harness.activate(&a, 102, Some(spec(256)));
+    sampling.recv_timeout(PATIENCE).unwrap();
+    harness.wait_for_reply(102);
+    harness.hold(true);
+    harness.send(Message::Hook {
+        blockers: vec![],
+        id: 103,
+        chain: vec![b],
+        request: HookRequest {
+            hook: HookKind::TypingPreSend,
+            subject: HookSubject::Draft(Draft::default()),
+        },
+    });
+    harness.wait_log("cancel:com.example.b");
+    assert!(!harness.saw_log("cancel:com.example.a"));
+    harness.hold(false);
+    release.send(()).unwrap();
+    harness.wait_for_reply(103);
+    harness.finish();
+}
+
+#[test]
+fn a_heap_sample_does_not_protect_an_idle_plugin_from_a_lower_budget() {
+    let harness = Harness::new(config(2));
+    let a = plugin("sampled");
+    let (sampling, release) = harness.block_sample(&a);
+    harness.live(&a, 101, 1024);
+    sampling.recv_timeout(PATIENCE).unwrap();
+    harness
+        .scheduler
+        .set_limits(Duration::from_secs(60), 32 << 20);
+    release.send(()).unwrap();
+    harness.wait_log("evict:com.example.sampled");
+    harness.finish();
+}
+
 /// Usage is told at most once a second, and the calls inside that second are
 /// told when it is up, rather than waiting for a call that may never come.
 #[test]
 fn the_calls_after_the_last_report_are_told_within_a_second() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 101);
+    harness.live(&a, 101, 256);
     for id in 2..5 {
         harness.send(Message::Event {
             id,
@@ -638,10 +635,8 @@ fn idle_eviction_leaves_an_instance_holding_a_timer() {
     });
     let a = plugin("a");
     let b = plugin("b");
-    harness.load(&a, 256);
-    harness.load(&b, 256);
-    harness.live(&a, 1);
-    harness.live(&b, 2);
+    harness.live(&a, 1, 256);
+    harness.live(&b, 2, 256);
     harness.report(&b, Wait::Timer(true));
 
     let reports = harness.wait_until(|reports| {
@@ -683,10 +678,16 @@ fn idle_eviction_leaves_a_plugin_in_a_hook_chain() {
     });
     let a = plugin("a");
     let b = plugin("b");
-    harness.load(&a, 256);
-    harness.load_with(&b, 256, true);
-    harness.live(&a, 1);
-    harness.live(&b, 2);
+    harness.live(&a, 1, 256);
+    harness.activate(
+        &b,
+        2,
+        Some(Activation {
+            hooks: true,
+            ..spec(256)
+        }),
+    );
+    harness.wait_for_reply(2);
     harness.wait_log("evict:com.example.a");
     std::thread::sleep(Duration::from_millis(200));
     let log = harness.log();
@@ -705,8 +706,7 @@ fn a_plugin_waiting_for_an_answer_is_not_idle() {
         budget_bytes: BUDGET,
     });
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
 
     // The guest asked the parent something — an HTTP fetch, a storage write —
     // and returned pending. The runtime reports the wait, and this is the
@@ -753,8 +753,7 @@ fn a_plugin_waiting_for_an_answer_is_not_idle() {
 fn an_answer_nothing_was_held_for_does_not_settle_a_pending_call() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
     harness.report(&a, Wait::Call(7));
 
     harness.send(Message::Return {
@@ -775,8 +774,7 @@ fn an_answer_nothing_was_held_for_does_not_settle_a_pending_call() {
 fn deactivation_releases_the_old_instances_waits() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
     harness.report(&a, Wait::Call(7));
     harness.send(Message::Deactivate {
         id: 2,
@@ -784,7 +782,8 @@ fn deactivation_releases_the_old_instances_waits() {
     });
     harness.wait_for_reply(2);
     assert_eq!(harness.scheduler.waiting(&a), 0);
-    harness.live(&a, 3);
+    harness.activate(&a, 3, None);
+    harness.wait_for_reply(3);
     harness.report(&a, Wait::Call(8));
     harness.send(Message::Return {
         plugin: a.clone(),
@@ -802,8 +801,7 @@ fn deactivation_releases_the_old_instances_waits() {
 fn answers_queued_while_the_plugin_is_busy_arrive_in_one_call() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
     for call in [7, 8, 9] {
         harness.report(&a, Wait::Call(call));
     }
@@ -850,8 +848,7 @@ fn answers_queued_while_the_plugin_is_busy_arrive_in_one_call() {
 fn a_full_background_lane_answers_its_oldest_job_as_nothing() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
 
     harness.hold(true);
     harness.send(Message::Command {
@@ -860,6 +857,14 @@ fn a_full_background_lane_answers_its_oldest_job_as_nothing() {
         command: command("blocker"),
     });
     harness.wait_log("command:com.example.a:blocker");
+    harness.send(Message::Draw {
+        id: 9,
+        plugin: a.clone(),
+        request: Drawing::Message(yapfast_plugin_api::message::DecorateRequest {
+            message: "oldest".into(),
+            ..Default::default()
+        }),
+    });
     let events = BACKGROUND_CAP as u64 + 1;
     for index in 0..events {
         harness.send(Message::Event {
@@ -868,8 +873,17 @@ fn a_full_background_lane_answers_its_oldest_job_as_nothing() {
             events: Events::new(&[event(&format!("e{index}"))], &[]),
         });
     }
-    // The first event was pushed out, and answered, while the worker was held.
+    // Both the drawing and first event must be answered while the worker is held.
     harness.wait_for_reply(10);
+    let drawing = harness
+        .frames()
+        .into_iter()
+        .find(|frame| frame.id == 9)
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&drawing.payload).unwrap(),
+        serde_json::json!({"t":"decorated","plugin":a,"message":"oldest"})
+    );
     harness.hold(false);
 
     harness.wait_log(&format!("event:com.example.a:e{}", events - 1));
@@ -892,12 +906,10 @@ fn going_over_the_memory_budget_evicts_the_least_recently_used() {
     // Four instances of 1024 pages are 256 MiB, which is the helper's whole
     // budget: the fifth has to displace one of them.
     for (index, plugin) in plugins.iter().enumerate() {
-        harness.load(plugin, 1024);
-        harness.live(plugin, index as u64 + 1);
+        harness.live(plugin, index as u64 + 1, 1024);
     }
     let e = plugin("e");
-    harness.load(&e, 1024);
-    harness.activate(&e, 5);
+    harness.activate(&e, 5, Some(spec(1024)));
 
     harness.wait_until(|reports| {
         reports.iter().any(|report| {
@@ -931,8 +943,7 @@ fn lowering_the_budget_evicts_the_least_recently_used_and_only_those() {
     // Four maximum-cap instances are 256 MiB, the whole starting budget; the
     // 128 MiB this is lowered to leaves room for two of them.
     for (index, name) in plugins.iter().enumerate() {
-        harness.load(name, 1024);
-        harness.live(name, index as u64 + 1);
+        harness.live(name, index as u64 + 1, 1024);
     }
 
     harness.scheduler.set_limits(
@@ -967,8 +978,7 @@ fn a_held_instance_survives_a_lower_budget_and_the_helper_stays_over() {
         .map(|name| plugin(name))
         .collect();
     for (index, name) in plugins.iter().enumerate() {
-        harness.load(name, 1024);
-        harness.live(name, index as u64 + 1);
+        harness.live(name, index as u64 + 1, 1024);
     }
     // b waits on an answer, c on a timer, d on an answer of its own: only the
     // oldest instance is one the budget may take.
@@ -1010,8 +1020,7 @@ fn a_lower_budget_rechecks_its_victims_before_dropping_them() {
         .collect();
     // Four maximum-cap instances are 256 MiB, the whole starting budget.
     for (index, name) in plugins.iter().enumerate() {
-        harness.load(name, 1024);
-        harness.live(name, index as u64 + 1);
+        harness.live(name, index as u64 + 1, 1024);
     }
 
     // The only worker is held inside d's call, so nothing a lower budget
@@ -1082,8 +1091,7 @@ fn a_queued_victim_another_drop_made_unnecessary_is_kept() {
         .collect();
     // Four maximum-cap instances are 256 MiB, the whole starting budget.
     for (index, name) in plugins.iter().enumerate() {
-        harness.load(name, 1024);
-        harness.live(name, index as u64 + 1);
+        harness.live(name, index as u64 + 1, 1024);
     }
 
     // The only worker is held inside d's call: d is busy, which is what keeps
@@ -1166,8 +1174,7 @@ fn a_queued_victim_a_raised_budget_made_unnecessary_is_kept() {
         .collect();
     // Four maximum-cap instances are 256 MiB, the whole starting budget.
     for (index, name) in plugins.iter().enumerate() {
-        harness.load(name, 1024);
-        harness.live(name, index as u64 + 1);
+        harness.live(name, index as u64 + 1, 1024);
     }
 
     // The only worker is held inside d's call, so nothing a lower budget
@@ -1244,11 +1251,8 @@ fn work_arriving_with_a_conditional_drop_takes_the_ordinary_path() {
     let b = plugin("b");
     let c = plugin("c");
     // a's cap is 128 MiB; b's and c's are 64 MiB each.
-    harness.load(&a, 2048);
-    harness.load(&b, 1024);
-    harness.load(&c, 1024);
-    harness.live(&a, 1);
-    harness.live(&b, 2);
+    harness.live(&a, 1, 2048);
+    harness.live(&b, 2, 1024);
 
     // Hold the drop of a where it happens: the world moves at the instant the
     // runtime is told to let the instance go.
@@ -1263,7 +1267,7 @@ fn work_arriving_with_a_conditional_drop_takes_the_ordinary_path() {
 
     // c's activation arrives while a's drop is held. The dead cap must not
     // count against it: b's 64 MiB and c's 64 MiB are the whole budget.
-    harness.activate(&c, 10);
+    harness.activate(&c, 10, Some(spec(1024)));
     harness.wait_for_reply(10);
     // a's own work arrives after the decision that dropped its instance.
     harness.send(Message::Command {
@@ -1331,16 +1335,13 @@ fn concurrent_activations_reserve_their_memory_before_entering_the_backend() {
     let resident = plugin("resident");
     let a = plugin("a");
     let b = plugin("b");
-    for plugin in [&resident, &a, &b] {
-        harness.load(plugin, 2048);
-    }
     // The resident's 128 MiB may not be evicted, leaving room for exactly one
     // of the two 128 MiB activations under the 256 MiB budget these tests use.
-    harness.live(&resident, 1);
+    harness.live(&resident, 1, 2048);
     harness.report(&resident, Wait::Call(7));
     harness.hold(true);
-    harness.activate(&a, 2);
-    harness.activate(&b, 3);
+    harness.activate(&a, 2, Some(spec(2048)));
+    harness.activate(&b, 3, Some(spec(2048)));
 
     // One activation reaches the fake backend and stays there. The other must
     // answer with its refusal. If both reach the backend, the old unreserved
@@ -1411,16 +1412,13 @@ fn admission_holds_a_victim_until_its_drop_finishes() {
     let victim = plugin("victim");
     let marker = plugin("marker");
     let incoming = plugin("incoming");
-    harness.load(&victim, 1024);
-    harness.load(&marker, 1024);
-    harness.load(&incoming, 3072);
-    harness.live(&victim, 1);
-    harness.live(&marker, 2);
+    harness.live(&victim, 1, 1024);
+    harness.live(&marker, 2, 1024);
 
     // The incoming 192 MiB needs the LRU victim's 64 MiB. Hold that drop at the
     // backend, after admission has reserved it but before it can return.
     harness.hold_drop(&victim);
-    harness.activate(&incoming, 3);
+    harness.activate(&incoming, 3, Some(spec(3072)));
     harness.wait_log("evict:com.example.victim");
 
     // The other worker takes the marker only after skipping the busy victim.
@@ -1485,11 +1483,9 @@ fn idle_eviction_holds_its_victim_until_the_drop_finishes() {
     });
     let victim = plugin("victim");
     let marker = plugin("marker");
-    harness.load(&victim, 256);
-    harness.load(&marker, 256);
     harness.hold_drop(&victim);
-    harness.live(&victim, 1);
-    harness.live(&marker, 2);
+    harness.live(&victim, 1, 256);
+    harness.live(&marker, 2, 256);
     // The timer keeps the marker out of the idle set while leaving its worker
     // free to answer the marker command below.
     harness.report(&marker, Wait::Timer(true));
@@ -1548,8 +1544,8 @@ fn an_optional_filter_cannot_skip_a_required_filter() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
     let b = plugin("b");
-    for id in [&a, &b] {
-        harness.load(id, 256);
+    for (i, id) in [&a, &b].into_iter().enumerate() {
+        harness.live(id, 101 + i as u64, 256);
         harness.hook_answer(
             id,
             HookOutcome::Block {
@@ -1586,10 +1582,8 @@ fn an_unavailable_interceptor_is_reported_in_the_hook_result() {
     let a = plugin("a");
     let b = plugin("b");
     let c = plugin("c");
-    harness.load(&a, 1024);
-    harness.load(&b, 1024);
-    harness.live(&a, 1);
-    harness.live(&b, 2);
+    harness.live(&a, 1, 1024);
+    harness.live(&b, 2, 1024);
     // Both are held, so a 128 MiB budget takes nothing from them and leaves no
     // room for a third maximum-cap instance.
     harness.report(&a, Wait::Call(7));
@@ -1598,8 +1592,14 @@ fn an_unavailable_interceptor_is_reported_in_the_hook_result() {
         Duration::from_millis(yapfast_plugin_api::limits::IDLE_EVICTION_MS),
         128 << 20,
     );
-    harness.load_with(&c, 1024, true);
-    harness.activate(&c, 10);
+    harness.activate(
+        &c,
+        10,
+        Some(Activation {
+            hooks: true,
+            ..spec(1024)
+        }),
+    );
 
     harness.send(Message::Hook {
         blockers: vec![],
@@ -1634,10 +1634,8 @@ fn an_activation_refused_by_a_lower_budget_names_it_and_costs_no_strike() {
     let a = plugin("a");
     let b = plugin("b");
     let c = plugin("c");
-    harness.load(&a, 1024);
-    harness.load(&b, 1024);
-    harness.live(&a, 1);
-    harness.live(&b, 2);
+    harness.live(&a, 1, 1024);
+    harness.live(&b, 2, 1024);
     // Both are held, so a 128 MiB budget takes nothing from them and leaves no
     // room for a third maximum-cap instance.
     harness.report(&a, Wait::Call(7));
@@ -1646,10 +1644,8 @@ fn an_activation_refused_by_a_lower_budget_names_it_and_costs_no_strike() {
         Duration::from_millis(yapfast_plugin_api::limits::IDLE_EVICTION_MS),
         128 << 20,
     );
-    harness.load(&c, 1024);
-
     for id in 10u64..13 {
-        harness.activate(&c, id);
+        harness.activate(&c, id, (id == 10).then(|| spec(1024)));
     }
     for id in 10u64..13 {
         harness.wait_for_reply(id);
@@ -1692,8 +1688,7 @@ fn an_activation_refused_by_a_lower_budget_names_it_and_costs_no_strike() {
 fn shortening_the_idle_timeout_evicts_an_already_expired_instance() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 1);
+    harness.live(&a, 1, 256);
     // Past the millisecond about to be set, and nowhere near the five minutes
     // the watchdog is sleeping on.
     thread::sleep(Duration::from_millis(50));
@@ -1713,8 +1708,7 @@ fn raising_the_budget_evicts_nothing() {
     let harness = Harness::new(config(1));
     let plugins: Vec<PluginId> = ["a", "b", "c"].iter().map(|name| plugin(name)).collect();
     for (index, name) in plugins.iter().enumerate() {
-        harness.load(name, 1024);
-        harness.live(name, index as u64 + 1);
+        harness.live(name, index as u64 + 1, 1024);
     }
     // 192 MiB of caps against 1024 MiB: nothing has to go, and nothing does.
     harness.scheduler.set_limits(
@@ -1743,10 +1737,8 @@ fn dispatch_snaps_off_step_limits_rather_than_emptying_the_helper() {
     let b = plugin("b");
     // Two maximum-cap instances: 128 MiB against the 256 MiB the helper starts
     // with, and exactly what the smallest snapped budget allows.
-    harness.load(&a, 1024);
-    harness.load(&b, 1024);
-    harness.live(&a, 1);
-    harness.live(&b, 2);
+    harness.live(&a, 1, 1024);
+    harness.live(&b, 2, 1024);
 
     for wire in [
         r#"{"t":"limits","memory_mib":0,"idle_minutes":0}"#,
@@ -1822,6 +1814,16 @@ struct Harness {
     fake: Arc<FakeLog>,
 }
 
+fn spec(memory_pages: u32) -> Activation {
+    Activation {
+        script: PathBuf::from("/dev/null"),
+        script_sha256: String::new(),
+        memory_pages,
+        state: None,
+        hooks: false,
+    }
+}
+
 impl Harness {
     fn new(config: Config) -> Self {
         let captured = Captured::default();
@@ -1850,37 +1852,31 @@ impl Harness {
         self.scheduler.send(message);
     }
 
-    fn load(&self, plugin: &PluginId, memory_pages: u32) {
-        self.load_with(plugin, memory_pages, false);
-    }
-
-    /// Loads a plugin, saying whether it sits in a hook chain.
-    fn load_with(&self, plugin: &PluginId, memory_pages: u32, hooks: bool) {
-        self.send(Message::Load {
-            spec: LoadSpec {
-                plugin: plugin.clone(),
-                wasm: PathBuf::from("/dev/null"),
-                memory_pages,
-                wasi: false,
-                state: None,
-                hooks,
-            },
-        });
-        self.wait_log(&format!("load:{plugin}"));
-    }
-
-    fn activate(&self, plugin: &PluginId, id: u64) {
+    fn activate(&self, plugin: &PluginId, id: u64, load: Option<Activation>) {
         self.send(Message::Activate {
             id,
             plugin: plugin.clone(),
-            load: None,
+            load,
         });
     }
 
-    /// Activates a loaded plugin and waits until its instance is up.
-    fn live(&self, plugin: &PluginId, id: u64) {
-        self.activate(plugin, id);
+    fn live(&self, plugin: &PluginId, id: u64, pages: u32) {
+        self.activate(plugin, id, Some(spec(pages)));
         self.wait_for_reply(id);
+    }
+
+    fn block_sample(
+        &self,
+        plugin: &PluginId,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (started, sampling) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        *lock(&self.fake.sample) = Some(BlockedSample {
+            plugin: plugin.clone(),
+            started,
+            blocked,
+        });
+        (sampling, release)
     }
 
     fn hold(&self, holding: bool) {
@@ -2069,10 +2065,17 @@ struct Entry {
     call: String,
 }
 
+struct BlockedSample {
+    plugin: PluginId,
+    started: std::sync::mpsc::Sender<()>,
+    blocked: std::sync::mpsc::Receiver<()>,
+}
+
 /// What the fake backend records, and what it is told to do.
 #[derive(Default)]
 struct FakeLog {
     calls: Mutex<Vec<Entry>>,
+    sample: Mutex<Option<BlockedSample>>,
     /// While set, every call waits here, holding its worker.
     holding: Mutex<bool>,
     released: Condvar,
@@ -2156,14 +2159,26 @@ struct Fake {
 }
 
 impl Backend for Fake {
+    fn memory_bytes(&self, plugin: &PluginId) -> Option<u64> {
+        let mut sample = lock(&self.calls.sample);
+        if let Some(BlockedSample {
+            started, blocked, ..
+        }) = sample.take_if(|s| &s.plugin == plugin)
+        {
+            started.send(()).unwrap();
+            blocked.recv_timeout(PATIENCE).unwrap();
+        }
+        None
+    }
+
     /// The fake writes every optional export unless a test says otherwise, so
     /// one that hands it an input exercises the call rather than the skip.
     fn has_export(&self, _plugin: &PluginId, _export: &str) -> bool {
         !*lock(&self.calls.no_optional_exports)
     }
 
-    fn load(&self, spec: LoadSpec) -> Result<(), Fault> {
-        self.calls.enter(format!("load:{}", spec.plugin))
+    fn load(&self, plugin: &PluginId, _spec: Activation) {
+        self.calls.note(format!("load:{plugin}"));
     }
 
     fn unload(&self, plugin: &PluginId) {
@@ -2234,10 +2249,6 @@ impl Backend for Fake {
         self.calls.hold_drop(&call);
     }
 
-    fn memory_pages(&self, _plugin: &PluginId) -> Option<u32> {
-        None
-    }
-
     fn cancel_handle(&self, plugin: &PluginId) -> Option<CancelToken> {
         let plugin = plugin.clone();
         let calls = Arc::clone(&self.calls);
@@ -2280,20 +2291,10 @@ fn the_helper_finishes_once_the_last_instance_is_gone() {
     .expect("the workers start");
 
     let plugin = plugin("last");
-    scheduler.send(Message::Load {
-        spec: LoadSpec {
-            plugin: plugin.clone(),
-            wasm: PathBuf::from("/dev/null"),
-            memory_pages: 256,
-            wasi: false,
-            state: None,
-            hooks: false,
-        },
-    });
     scheduler.send(Message::Activate {
         id: 1,
         plugin: plugin.clone(),
-        load: None,
+        load: Some(spec(256)),
     });
     let mut waited = Instant::now();
     while !lock(&fake.calls)
@@ -2317,50 +2318,39 @@ fn the_helper_finishes_once_the_last_instance_is_gone() {
     }
 }
 
-/// A background call must not hold the path an interactive send needs.
-///
-/// The two lanes are only real if the runtime lets two plugins run at once: a
-/// locked backend, one call at a time, turns them into one queue whatever the
-/// mailboxes say. Two calls of 200 ms each are 400 ms serialised and 200 ms
-/// overlapped; the margin is wide enough for a busy machine and narrow enough to
-/// fail if the lock comes back.
+/// Start the background event first. While it is still inside the backend,
+/// the other worker must be able to enter the interactive command.
 #[test]
 fn a_background_call_does_not_hold_an_interactive_send() {
     let harness = Harness::new(config(2));
     let a = plugin("a");
     let b = plugin("b");
-    harness.load(&a, 256);
-    harness.load(&b, 256);
-    harness.live(&a, 101);
-    harness.live(&b, 102);
-    harness.sleep(Duration::from_millis(200));
-
-    let started = Instant::now();
+    harness.live(&a, 101, 256);
+    harness.live(&b, 102, 256);
+    harness.hold(true);
     harness.send(Message::Event {
         id: 1,
         plugin: a,
         events: Events::new(&[event("e1")], &[]),
     });
+    harness.wait_log("event:com.example.a:e1");
     harness.send(Message::Command {
         id: 2,
         plugin: b,
         command: command("cmd"),
     });
-    harness.wait_replies(2);
-    let took = started.elapsed();
-
-    assert!(
-        took < Duration::from_millis(350),
-        "the send waited for the event, which serialises the lanes: {took:?}"
-    );
+    harness.wait_log("command:com.example.b:cmd");
+    harness.hold(false);
+    harness.wait_for_reply(1);
+    harness.wait_for_reply(2);
+    harness.finish();
 }
 
 #[test]
 fn what_a_person_clicked_reaches_the_plugin_that_drew_it() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 101);
+    harness.live(&a, 101, 256);
 
     harness.send(Message::Input {
         id: 0,
@@ -2382,8 +2372,7 @@ fn what_a_person_clicked_reaches_the_plugin_that_drew_it() {
 fn a_plugin_that_didnt_write_yf_input_is_not_called_for_one() {
     let harness = Harness::new(config(1));
     let a = plugin("a");
-    harness.load(&a, 256);
-    harness.live(&a, 101);
+    harness.live(&a, 101, 256);
     // A module that exports only the five required ones. Calling an export it
     // doesn't have answers a fault the runtime can't tell from a trap, and
     // discarding a good instance over a click it chose not to hear would be
@@ -2404,7 +2393,7 @@ fn a_plugin_that_didnt_write_yf_input_is_not_called_for_one() {
         plugin: a,
         timer: None,
     });
-    harness.wait_log("activate:com.example.a");
+    harness.wait_log("event:com.example.a:");
     assert!(
         !harness.saw_log("invoke:com.example.a:yf_input"),
         "a plugin without the export is not called: {:?}",
@@ -2440,8 +2429,8 @@ fn a_block_after_a_hold_is_named_after_the_plugin_that_blocked() {
     let holder = plugin("holder");
     let keeper = plugin("keeper");
     let blocker = plugin("blocker");
-    for plugin in [&holder, &keeper, &blocker] {
-        harness.load(plugin, 256);
+    for (i, plugin) in [&holder, &keeper, &blocker].into_iter().enumerate() {
+        harness.live(plugin, 101 + i as u64, 256);
     }
     let attachment = |hold: bool| AttachmentPending {
         room: "room-1".into(),

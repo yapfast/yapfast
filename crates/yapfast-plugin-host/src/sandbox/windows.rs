@@ -28,8 +28,7 @@
 //!   extension points (AppInit DLLs, IMEs, Winsock providers), image loading
 //!   from the system only (no remote, no Low-labelled DLLs), Microsoft-signed
 //!   images only, and no win32k system calls (the helper has no window and
-//!   no console). Dynamic code (ACG) is the one policy left off: Cranelift
-//!   writes the machine code wasmtime runs, and ACG would refuse it.
+//!   no console). QuickJS interprets JavaScript and needs no dynamic code.
 //!
 //! Memory is the job's: the parent sets `JOB_OBJECT_LIMIT_JOB_MEMORY` to the
 //! budget it was given plus headroom, and moves it when the budget changes.
@@ -139,6 +138,12 @@ pub(super) const MITIGATIONS: &[Mitigation] = &[
     Mitigation {
         name: "no child processes",
         policy: 13,
+        flags: 1,
+    },
+    // ProcessDynamicCodePolicy: ProhibitDynamicCode.
+    Mitigation {
+        name: "no dynamic code",
+        policy: 2,
         flags: 1,
     },
     // ProcessExtensionPointDisablePolicy: DisableExtensionPoints.
@@ -358,7 +363,7 @@ mod live {
                     }
                 };
                 report.missing.push(format!(
-                    "{reason}, so the helper at Low integrity can't write its compile cache and compiles each plugin at every start"
+                    "{reason}, so the helper at Low integrity can't write its sandbox scratch folder"
                 ));
             }
         }
@@ -416,7 +421,7 @@ mod live {
         for cache in &paths.write {
             if let Err(error) = cache_writable(cache) {
                 report.missing.push(format!(
-                    "the helper can't write its compile cache `{}` ({error}), so plugins are compiled again at every start",
+                    "the helper can't write its sandbox scratch folder `{}` ({error})",
                     cache.display()
                 ));
             }
@@ -424,7 +429,7 @@ mod live {
         report
     }
 
-    /// Makes and deletes a file in `cache`, as the compile cache will. The
+    /// Makes and deletes a file in `cache`, as the sandbox scratch folder will. The
     /// error names the step, since each needs a different right.
     fn cache_writable(cache: &Path) -> std::io::Result<()> {
         let step = |what: &'static str| {
@@ -1496,7 +1501,7 @@ mod tests {
         }
         // The classes, from winnt.h's PROCESS_MITIGATION_POLICY.
         let classes: Vec<i32> = MITIGATIONS.iter().map(|m| m.policy).collect();
-        assert_eq!(classes, [13, 6, 10, 8, 4]);
+        assert_eq!(classes, [13, 2, 6, 10, 8, 4]);
     }
 
     #[test]

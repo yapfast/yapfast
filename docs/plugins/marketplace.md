@@ -16,6 +16,18 @@ be pointed at another one with `YAPFAST_PLUGIN_REGISTRY=<url>`, which is how a
 registry is tried before it is published, and how the tests reach a repository on
 this disk (`file:///…`).
 
+## Nightly compatibility
+
+The default registry serves API 2. Earlier nightlies reject this index when
+refreshing the marketplace. Their installed API 1 plugins can still run.
+After updating Yapfast, those plugins appear suspended until replaced with
+API 2 versions. Keep the existing installs and update them in place to
+preserve settings and storage. An install from
+`https://github.com/6gah/yapfast-plugins-catalog`, where this registry was
+before, updates from the new address. That one address is the only exception to
+an install keeping its source: a fork or a branch you named updates from
+itself. See [the upgrade guide](sdk.md#migrating-an-api-1-package-or-catalog).
+
 ## What a listing promises
 
 An entry pins one commit and the SHA-256 of the module at that commit, names the
@@ -24,7 +36,7 @@ browsing reads one repository:
 
 ```json
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.word-filter",
   "name": "Word Filter",
   "version": "1.4.0",
@@ -81,7 +93,7 @@ the catalog keeps the theme listings beside them, marked by
 
 ```json
 {
-  "api": 1,
+  "api": 2,
   "plugins": ["com.example.word-filter", "org.example.timestamps"],
   "delisted": [
     {
@@ -101,6 +113,11 @@ trusted: a person who has it is told so, with a line offering removal, the next
 time they open the page. One delisted for another reason — abandoned, renamed —
 is simply not listed.
 
+Settings → Plugins → From another client recognizes Equicord's
+NormalizeMessageLinks as built in. Copy Message Link already uses
+`discord.com` for Discord messages. You can uninstall the retired plugin.
+Links you type into a message stay as you wrote them.
+
 ## Review and CI
 
 *Reviewed* is a person's claim, and the repository is where it is made. A pull
@@ -118,9 +135,9 @@ three, then `theme.json`'s hash and id in place of 4 to 6, then the icon):
 2. an OSI-approved `license`, and a `source` that names the repository;
 3. the commit: it fetches `repo` **at `rev`**, exactly as an install does, and
    refuses a repository that gives another commit;
-4. the hash: it hashes the module the manifest names and compares it with
+4. the hash: it hashes the script the manifest names and compares it with
    `sha256`;
-5. the manifest: schema, limits, the module's imports, and its permission hosts,
+5. the manifest: schema, limits, QuickJS syntax without running the script, and its permission hosts,
    where a bare `*` never gets past `HostPattern::parse`;
 6. what the row will show: the entry's name, version, capabilities, hosts and
    license must be the manifest's;
@@ -172,7 +189,7 @@ the directory `store/<sha256>/`, the lock entry, and the reviewed dialog's
 permissions, as for any install.
 
 **Updating.** A new registry commit can change a plugin’s manifest or assets
-even when the version and WebAssembly module stay the same. Yapfast offers the
+even when the version and JavaScript bundle stay the same. Yapfast offers the
 update and keeps the installed pin until the whole package has been fetched,
 checked and installed. An older version is skipped. Adding a capability, host,
 memory allowance or permission to block messages opens the review again.

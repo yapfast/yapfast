@@ -13,7 +13,7 @@ marketplace and *Add from URL*, the page's request turns into
 `yapfast-plugins fetch`, which is the helper's other subcommand, and what it
 reads is reviewed, installed and then turned on from the Installed list
 ([the marketplace](marketplace.md)). The Advanced tab also installs a local
-plugin from its `.wasm` file through the system's file picker, or loads a local
+plugin from its `.js` file through the system's file picker, or loads a local
 plugin repository through its folder picker. The latter is the development
 loop: the plugin is enabled and reloads when its manifest or plugin changes.
 
@@ -52,20 +52,20 @@ limits a theme has ([In the window](#in-the-window)).
 
 [`crates/yapfast-plugins/src/lib.rs`](../../crates/yapfast-plugins/src/lib.rs)
 reads a manifest, `yapfast-plugin.json`. It's strict JSON, and must name
-`"api": 1`, a reverse-DNS `id` and a `name` of up to 48 characters, on one
+`"api": 2`, a reverse-DNS `id` and a `name` of up to 48 characters, on one
 line, with no character that hides or turns text around, and not spelling
 "Yapfast" (`crates/yapfast-plugin-api/src/text.rs`). The
-interface reads only `id`, `name`, `wasm`, `permissions`, `menus`, `rail_items`,
+interface reads only `id`, `name`, `script`, `permissions`, `menus`, `rail_items`,
 `header_buttons`, `ui`, `settings` and `tweaks`, and leaves the rest of the
 manifest to the runtime. Inside `menus`, `rail_items`, `header_buttons`, `ui` and
 each setting a field Yapfast doesn't know is an error, so a misspelt change fails
-loudly. `wasm` is optional: a plugin
+loudly. `script` is optional: a plugin
 without it only changes what its manifest names. Its own settings, the
 `settings` array, are in [`settings.md`](settings.md#a-plugins-own-settings).
 
 ```json
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.quiet",
   "name": "Quiet",
   "permissions": { "capabilities": ["ui.modify"] },
@@ -137,7 +137,7 @@ rest, in words a plugin's page can show:
   (Settings opens with its shortcut, Ctrl+/ for the keybinds page), safe mode
   and `--no-plugins` all bring every pane back. `sidebar.banner`,
   `account.identity` and `timeline.intro` can be replaced, which needs
-  `wasm`, as the plugin draws the replacement. An ID that no longer exists
+  `script`, as the plugin draws the replacement. An ID that no longer exists
   is skipped with *this part no longer exists*; one naming something no
   plugin can touch, such as `composer.send` or anything under `call.`, is
   refused as such.
@@ -1355,7 +1355,7 @@ unnamed tree does until a theme styles it, and a plugin that names nothing
 costs one empty string per tree.
 
 `slots.json` beside a manifest in `YAPFAST_PLUGINS_DIR` stands in for the
-runtime, for trying widgets without writing a `.wasm`: an object from a slot's
+runtime, for trying widgets without writing a `.js`: an object from a slot's
 id, or `message:` and a message's id, to a tree, shown as the plugins load.
 Its trees go through the same checks, and each is the first part its manifest
 names for its slot. [`testing/plugins/widgets`](../../testing/plugins/widgets)

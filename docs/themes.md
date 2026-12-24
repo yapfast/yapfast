@@ -43,7 +43,8 @@ offers **Apply**, or **Turn off theme** on the applied one (ringed and tagged),
 and behind **…** **Try for 30 seconds**, **Roll back** when core has retained an
 earlier revision, and **Remove**. Two cards of settings follow, as the other
 settings pages have them: Applied theme (the theme's own options, people's
-content and its sounds) and Performance and motion. Settings' search finds
+content and its sounds) and Performance and motion. Off switches have an
+outline that stands out against the settings card. Settings' search finds
 them, and Appearance shows the applied theme's options in a Theme options card.
 A trial shows as a pill over Settings' foot. Try shows the package for 30
 seconds without changing `layout.json`; its banner offers **Keep** and
@@ -94,9 +95,10 @@ with the verification error; it is never silently treated as uninstalled.
 The page also keeps `theme_performance` (`full`, `balanced`, or `light`) and
 `reduce_motion` in `layout.json`. Balanced is the default. These settings are
 shared by installed themes; Light still permits colours, fonts, shapes and
-spacing, while package animation is disabled. Reduce motion independently
-turns off package flourish; both choices keep the stock look's short transitions
-so menus and dialogs do not lose their ordinary opening and closing feedback.
+spacing, while package animation is disabled; menus and dialogs then open and
+close as the stock look's do. Reduce motion independently stills package
+animation and the stock look's motion with it: popups, toasts and hover change
+at once (`Theme::motion`).
 Reduce motion is Settings → Accessibility's Enable Reduced Motion too, which
 also stills GIFs, emoji and stickers and can follow the desktop's wish (see
 [Settings](client/settings.md)); what reduces motion is
@@ -117,8 +119,8 @@ channel and member row heights, and the sidebar and member-pane widths. A pane
 width the person resized explicitly in `layout.json` wins over the theme's
 suggested width. Popup duration, curve, opening and closing style apply to the
 app's animated layers; hover and press choices apply to shared action and icon
-buttons and rail icons. Performance and Reduce motion are applied when these
-motion values are resolved, without a second settings store.
+buttons and rail icons. Performance is applied when these motion values are
+resolved and Reduce motion when they're read, without a second settings store.
 
 Installed layouts can dock the composer above or below the history, move or
 hide the member pane, dock the server rail/navigation on the left or right,
@@ -460,6 +462,11 @@ alongside the MIT notice. Yapfast assigns the palette colours to its own UI:
   keeps at least 2.5:1 against the sidebar, near Yap's 2.8:1.
 - Button labels (on-accent, on-danger) use dark or light ink for contrast
   against both the normal and hovered button fill.
+- Server and channel badges use `mention-direct` with `on-danger` ink for
+  direct mentions. Group pings use `mention-everyone` (blurple), `mention-role`
+  (teal) or `mention-low` (grey) with `on-mention` ink. A theme can set
+  all four backgrounds to the same colour and match `on-mention` to
+  `on-danger` to give all badges the same look.
 - Light palettes separate panel backgrounds from dividers, control outlines
   and default button fills, including hover states.
 - Light themes wash hovers with a dark overlay (black, or the palette's text

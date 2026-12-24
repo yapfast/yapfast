@@ -1,11 +1,11 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.socket-echo",
   "name": "Socket Echo",
   "version": "1.0.0",
   "description": "Adds /socket-echo, which opens a raw connection to a port on this computer, says hello, and logs what comes back.",
   "license": "GPL-3.0-or-later",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 128 },
   "activation": { "on": ["command"] },
   "permissions": {

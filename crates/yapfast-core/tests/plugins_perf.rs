@@ -235,21 +235,21 @@ fn install_three(store: &mut Store) -> (PluginId, PluginId) {
     let filter = install(
         store,
         "dev.local.filter",
-        "filter.wasm",
+        "filter.js",
         r#"{ "capabilities": ["messages.intercept"], "network": [] }"#,
         None,
     );
     let _typing = install(
         store,
         "dev.local.typing",
-        "echo.wasm",
+        "echo.js",
         r#"{ "capabilities": ["typing.intercept"], "network": [] }"#,
         None,
     );
     let reader = install(
         store,
         "dev.local.reader",
-        "bad_answer.wasm",
+        "bad_answer.js",
         r#"{ "capabilities": ["messages.read"], "network": [] }"#,
         Some(r#"{ "on": ["event:message_create", "decorate"] }"#),
     );
@@ -374,11 +374,11 @@ fn install(
         .unwrap_or_default();
     let manifest = format!(
         r#"{{
-  "api": 1,
+  "api": 2,
   "id": "{id}",
   "name": "Perf",
   "version": "0.1.0",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": {{ "memory_pages": 64 }},
   {activation}
   "permissions": {permissions}

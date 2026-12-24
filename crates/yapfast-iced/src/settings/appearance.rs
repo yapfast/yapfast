@@ -983,7 +983,7 @@ impl<'a> Page<'a> {
             }),
         );
         let filter_bar = if let Some(name) = self.cx.themes.chosen_name() {
-            let line = theme.line;
+            let line = theme.raised_line;
             let rule = container(Space::new())
                 .width(Length::Fill)
                 .height(1)
@@ -1078,6 +1078,11 @@ impl<'a> Page<'a> {
                     prefs.plain_folder_icons,
                     super::pages::Pref::PlainFolderIcons,
                 ))
+                .push(self.flip(
+                    Key::MentionColours,
+                    prefs.mention_colours.unwrap_or(true),
+                    super::pages::Pref::MentionColours,
+                ))
                 .push(profile(
                     Key::ActivityCards,
                     !self.cx.state.activity_cards_hidden,
@@ -1171,8 +1176,21 @@ impl<'a> Page<'a> {
                 .floor()
                 .max(1.0) as usize;
             let width = (size.width - (columns - 1) as f32 * TILE_GAP) / columns as f32;
+            let theme = self.cx.look.theme;
+            let outline = if grouped {
+                theme.raised_control_outline
+            } else {
+                theme.form_outline
+            };
             let card = |custom: &Custom| {
-                self.theme_tile(&custom.id, &custom.name, true, &custom.theme, width)
+                self.theme_tile(
+                    &custom.id,
+                    &custom.name,
+                    true,
+                    &custom.theme,
+                    width,
+                    outline,
+                )
             };
             let custom = self.cx.themes.custom.iter();
             if !grouped {
@@ -1185,7 +1203,6 @@ impl<'a> Page<'a> {
             custom.sort_by_cached_key(|custom| custom.name.to_lowercase());
             let custom = Self::tile_rows(custom.into_iter().map(card), columns);
 
-            let theme = self.cx.look.theme;
             let mut groups = column![].spacing(18);
             for family in palette::BUILT_IN.chunk_by(|a, b| a.family == b.family) {
                 let heading = family[0].family;
@@ -1198,7 +1215,7 @@ impl<'a> Page<'a> {
                             .strip_prefix(heading)
                             .and_then(|suffix| suffix.strip_prefix(' '))
                             .unwrap_or(built_in.name);
-                        self.theme_tile(built_in.id, label, false, &built_in.theme, width)
+                        self.theme_tile(built_in.id, label, false, &built_in.theme, width, outline)
                     });
                 if let Some(grid) = Self::tile_rows(cards, columns) {
                     groups = groups.push(form::group([form::heading(theme, heading), grid]));
@@ -1240,6 +1257,7 @@ impl<'a> Page<'a> {
         custom: bool,
         palette: &palette::Theme,
         width: f32,
+        outline: Color,
     ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let current = self.cx.themes.chosen_id() == id;
@@ -1265,7 +1283,7 @@ impl<'a> Page<'a> {
         .padding([0, 2])
         .align_y(Alignment::Center)
         .height(24);
-        let (accent, faint, line, hover) = (theme.accent, theme.faint, theme.line, theme.hover);
+        let (accent, hover) = (theme.accent, theme.hover);
         let face = button(column![preview, label].spacing(4).padding(iced::Padding {
             bottom: 4.0,
             ..iced::Padding::from(8)
@@ -1279,13 +1297,7 @@ impl<'a> Page<'a> {
             button::Style {
                 background: lit.then(|| hover.into()),
                 border: Border {
-                    color: if current {
-                        accent
-                    } else if lit {
-                        faint
-                    } else {
-                        line
-                    },
+                    color: if current { accent } else { outline },
                     width: if current { 2.0 } else { 1.0 },
                     radius: 10.0.into(),
                 },

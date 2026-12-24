@@ -92,7 +92,7 @@ impl Bridge {
     /// Like [`Bridge::fetch`], it runs on the application's background runtime,
     /// because the fetch takes seconds and the window must not wait for it.
     pub fn catalog(&mut self, url: String, refresh: bool) {
-        let cache = self.data_dir.join("plugin-marketplace-v1.json");
+        let cache = self.data_dir.join("plugin-marketplace-v2.json");
         let shared = Arc::clone(&self.shared);
         let asked = url.clone();
         let inside = (Arc::clone(&shared), url.clone());
@@ -140,10 +140,11 @@ impl Bridge {
     /// so an update leaves no moment in which a dependent runs against nothing.
     pub fn install(&mut self, package: &crate::store::Package) -> anyhow::Result<()> {
         let plugin = package.id.clone();
-        {
-            let mut store = self.shared.store();
-            store.install(package)?;
-        }
+        // Local files bypass the marketplace's permission review.
+        // Development folders opt in separately via load_folder.
+        self.shared
+            .store()
+            .install_version(package, !package.source.starts_with("file://"))?;
         self.refresh(&plugin);
         Ok(())
     }

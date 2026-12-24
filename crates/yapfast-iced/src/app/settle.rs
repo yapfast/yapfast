@@ -8,7 +8,7 @@ use iced::Task;
 use super::{App, Message};
 use crate::{
     ctx::{Ctx, Focus, Pref, Request, Screen, cx},
-    settings::{Event, Section, Settings},
+    settings::{Event, Section, Settings, SoundsEvent},
     slot::Why,
 };
 
@@ -124,6 +124,11 @@ impl App {
             return self.open_settings(self.win.settings_section);
         }
         let mut cx = cx!(self);
+        // The download goes on if Settings close.
+        if let Event::Sounds(SoundsEvent::DiscordDownloaded(done)) = event {
+            crate::settings::discords_downloaded(&mut cx, done);
+            return self.settle();
+        }
         let Some(settings) = self.win.settings.get_mut() else {
             return Task::none();
         };
@@ -205,6 +210,7 @@ impl App {
         self.step_accent(std::time::Instant::now(), true);
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
+        crate::members::settle_pane(self);
         self.sync_cues();
         crate::privacy::settle(self);
         self.check_theme_transition();
@@ -236,6 +242,7 @@ impl App {
                         // They cover the signal, whose touch says nothing
                         // as it's covered.
                         self.call.details.pointed = false;
+                        crate::playback::close_volume_popups(self);
                     }
                     Request::Focus(to) => {
                         self.focus_asked = true;
@@ -369,6 +376,12 @@ impl App {
                 // Another theme may bring its own window look.
                 if self.theme.id != before {
                     task = self.see_through_changed();
+                }
+                if self.theme_icon_changed() {
+                    task = Task::batch([
+                        task,
+                        self.change_desktop_icon(crate::desktop::IconTarget::Application),
+                    ]);
                 }
             }
             Pref::DesktopIcon(target) => task = self.change_desktop_icon(target),

@@ -31,6 +31,8 @@ pub enum MenuChoice {
     AddNote,
     AddNickname,
     EditNickname,
+    AddLocalNickname,
+    EditLocalNickname,
     /// Close a one-to-one Discord DM.
     CloseDm,
     /// Leave a Discord group DM, asking first.
@@ -117,6 +119,9 @@ pub enum MenuChoice {
     MuteFolder,
     UnmuteFolder,
     FolderNotifications,
+    /// Open a rail folder's Folder Settings: its name, its colour, and
+    /// Delete folder.
+    FolderSettings,
     /// Make an invite link to a Discord server or channel.
     Invite,
     /// Pin a Discord server's channel to the top of its channel list, for
@@ -228,10 +233,8 @@ impl AppState {
         let me =
             self.discord_user.as_deref() == Some(user) || self.account.as_deref() == Some(user);
         let mut choices = vec![];
-        // A profile comes from a conversation: the open one, or a friend's DM.
         let listed = self.selected_room().is_some() && self.person(user).is_some();
-        let friend = self.friends.iter().any(|friend| friend.id == user)
-            && (self.selected.is_some() || self.dm_with(user).is_some());
+        let friend = self.friends.iter().any(|friend| friend.id == user);
         if listed || friend {
             choices.push(MenuChoice::Profile);
         }

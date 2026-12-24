@@ -109,6 +109,9 @@ pub struct ChatRoom {
     pub members: u64,
     pub unread: u64,
     pub mentions: u64,
+    /// How many of `mentions` are of each kind, which a badge's colour
+    /// shows; see [`Self::mention_kinds`].
+    pub mention_kinds: crate::mention::MentionKinds,
     /// Muted in the network's notification settings: a Discord DM.
     pub muted: bool,
     /// The timeline item of the last message this account read here, which
@@ -212,6 +215,13 @@ pub struct ChatRoom {
 }
 
 impl ChatRoom {
+    /// The kinds of its mentions: as the network counted them, or all direct
+    /// where it gave a count without, as Discord's read states do and Matrix
+    /// always.
+    pub fn mention_kinds(&self) -> crate::mention::MentionKinds {
+        self.mention_kinds.matching(self.mentions)
+    }
+
     /// It has messages: every room but a Matrix voice room, as a Discord
     /// voice channel has a chat beside its call.
     pub fn has_text(&self) -> bool {
@@ -2405,6 +2415,10 @@ pub struct ChatMessage {
     /// Mentions this account or a group it's in, other than as a reply to
     /// its message, or is its own naming it. The timeline highlights it.
     pub mentions_me: bool,
+    /// How it calls on this account, if it does: what a Discord message
+    /// that `mentions_me` is, so Mark Unread counts the kinds of the
+    /// mentions it leaves. Other messages that `mentions_me` count as direct.
+    pub mention_kind: Option<crate::mention::MentionKind>,
     /// Replies to this account's message, which the timeline highlights
     /// while it's new; see [`Self::highlighted`].
     pub replies_to_me: bool,
@@ -2650,6 +2664,8 @@ pub struct SendOptions {
     pub quiet_reply: bool,
     /// A message that notifies nobody, as Discord's `@silent` sends it.
     pub silent: bool,
+    /// Split long text, waiting this long between parts for channel slowmode.
+    pub split_delay: Option<std::time::Duration>,
 }
 
 /// What the UI asks of the networks and voice. [`Command::route`] decides
@@ -3591,6 +3607,7 @@ pub enum DiscordCommand {
     /// Lottie one drawn as it animates; [`Event::StickerPicture`] follows.
     StickerPicture {
         url: String,
+        cancelled: tokio::sync::watch::Receiver<bool>,
     },
     /// Post sticker `id` in `room` as a message of its own, as Discord's
     /// client does, as a reply to timeline item `reply` when the composer
@@ -3882,7 +3899,7 @@ pub enum DiscordCommand {
     MarkUnread {
         room: String,
         last: u64,
-        mentions: u64,
+        mentions: crate::mention::MentionKinds,
         sync: bool,
     },
     /// Join a Discord thread, by its room id, or leave it with `join`
@@ -3944,6 +3961,15 @@ pub enum DiscordCommand {
     SendInvite {
         user: String,
         room: String,
+    },
+    /// Invite a Discord user to a server with a vanity URL: send its link,
+    /// `https://discord.gg/{code}`, in a message to their DM, opening the
+    /// DM if need be, without making an invite; [`Event::InviteSent`]
+    /// follows, with `server` as its room.
+    SendInviteLink {
+        user: String,
+        server: String,
+        code: String,
     },
     /// Look up an invite to a Discord server by its code, before joining
     /// by it; `typed` is what someone typed into Join a Server, if they
@@ -4100,9 +4126,22 @@ pub enum DiscordCommand {
         folder: bool,
         before: Option<bool>,
     },
+    /// Changes a Discord folder's name and colour, by its Discord id: its
+    /// name, none for no name, and its colour as RGB, none for Discord's
+    /// default. With `delete` set the folder is taken apart instead, its
+    /// servers staying in their places, each on its own.
+    /// [`Event::FolderSaved`] follows.
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        delete: bool,
+    },
     /// Share the game the Discord account plays, or stop;
     /// [`Event::ShowGameSet`] follows.
     ShowGame(bool),
+    /// The user who opted in to Recent Activity on this device, or none.
+    ActivityHistory(Option<String>),
     /// Set how loud the soundboard plays, as Discord keeps it, from 0 to
     /// 100; [`Event::SoundboardVolumeSet`] follows.
     SoundboardVolume(f32),
@@ -5264,6 +5303,8 @@ pub enum Event {
         result: Result<(), String>,
     },
     Voice(voice::State),
+    /// Someone started a Discord Activity in this Discord channel.
+    DiscordActivityStarted(String),
     /// A profile [`DiscordCommand::Profile`] asked for, or why Discord didn't give it.
     Profile {
         user: String,
@@ -5418,6 +5459,9 @@ pub enum Event {
     StatusSet(Result<(), String>),
     /// Whether the account's server folders were saved.
     ServerFiled(Result<(), String>),
+    /// Whether [`DiscordCommand::EditFolder`] saved the folder's name and
+    /// colour, or took it apart, or why not.
+    FolderSaved(Result<(), String>),
     /// Whether [`DiscordCommand::FavoriteChannel`] was saved, or why not.
     ChannelFavorited(Result<(), String>),
     /// Whether [`DiscordCommand::ShowGame`] changed it, or why not.
@@ -5487,6 +5531,8 @@ pub enum Event {
         room: String,
         query: Option<String>,
         tags: Vec<String>,
+        /// The tag setting the page was asked with.
+        match_all: bool,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         /// In a forum, its posts' first messages.
@@ -5798,8 +5844,9 @@ pub enum Event {
         room: String,
         result: Result<String, String>,
     },
-    /// Whether [`DiscordCommand::SendInvite`] sent a Discord user an
-    /// invite to the channel by its room id, or why not.
+    /// Whether [`DiscordCommand::SendInvite`] or
+    /// [`DiscordCommand::SendInviteLink`] sent a Discord user an invite to
+    /// the channel by its room id, or a server by its server id, or why not.
     InviteSent {
         user: String,
         room: String,

@@ -265,15 +265,15 @@ impl Bridge {
             id,
             draft: draft.clone(),
             hook,
-            chain: chain.clone(),
+            chain,
             deadline,
             switcher: None,
         };
         let request = HookRequest {
             hook,
-            subject: HookSubject::Draft(draft.clone()),
+            subject: HookSubject::Draft(draft),
         };
-        if !self.send(Request::Hook {
+        if let Some(Request::Hook { held, .. }) = self.send_or_recover(Request::Hook {
             held,
             request: Box::new(request),
         }) {
@@ -281,14 +281,14 @@ impl Bridge {
             // answer a plugin that traps gets, and the person isn't left with a
             // message that will never leave. Unless a plugin in it says a
             // message doesn't go without it, which holds this one back.
-            if let Some(name) = super::types_session::blocker(&self.shared, hook, &chain) {
+            if let Some(name) = held.blocker(&self.shared, &held.chain) {
                 self.shared.announce(Notice::SendBlocked {
                     id,
                     reason: super::types_session::blocked_reason(&name, "plugins aren't running"),
                 });
                 return PreSend::Held { id };
             }
-            return PreSend::Send(draft);
+            return PreSend::Send(held.draft);
         }
         PreSend::Held { id }
     }

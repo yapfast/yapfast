@@ -16,7 +16,7 @@
 //! interactive send needs. Whichever worker frees up still takes the person's
 //! work first, which is what the lanes buy on top of that.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -26,12 +26,17 @@ use tracing::{debug, warn};
 
 use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::call::{CommandInvocation, CommandOutcome, HostReturn, base64};
+use yapfast_plugin_api::code::{self, CodeBlockRequest, Span};
 use yapfast_plugin_api::guest::CallResult;
 use yapfast_plugin_api::hook::{HookKind, HookOutcome, HookRequest, Lane};
+use yapfast_plugin_api::identity::IdentityRequest;
 use yapfast_plugin_api::limits;
-use yapfast_plugin_api::message::{Fault, FaultKind, FromHelper, PluginStatus};
+use yapfast_plugin_api::message::{
+    Activation, DecorateMemberRequest, DecorateRequest, Decoration, Fault, FaultKind, FromHelper,
+    PluginStatus,
+};
 
-use crate::backend::{Backend, CancelToken, Events, HookRun, LoadSpec, Wait, Waits};
+use crate::backend::{Backend, CancelToken, Events, HookRun, Wait, Waits};
 use crate::pipe::{Outbox, Waker};
 
 /// The most work one plugin's background lane holds.
@@ -114,31 +119,25 @@ const CODE_BLOCK_BUDGET: Duration = Duration::from_millis(16);
 const DEACTIVATE_BUDGET: Duration = Duration::from_millis(100);
 
 /// How long instantiating a module and its `yf_activate` may take, and how long
-/// compiling one may take: both are slow on a cold cache and neither is a
-/// plugin misbehaving.
+/// compiling one may take: both include parsing the bundle.
 const START_BUDGET: Duration = Duration::from_secs(2);
 
 /// How often the watchdog fires a deadline that has already passed.
 ///
 /// A cancel reaches a guest only while the runtime is holding the call it is
 /// for: one aimed at a worker still on its way into the backend, or at a call
-/// extism hasn't started, is dropped there. So a missed deadline is fired again
+/// QuickJS hasn't started, is dropped there. So a missed deadline is fired again
 /// at this pace for as long as its call is out, which is well inside the
 /// budgets a person waits on and far inside the 30 s backstop.
 const RE_FIRE: Duration = Duration::from_millis(1);
 
 /// The slowest the watchdog re-fires a deadline that is long past.
 ///
-/// A call that ignores its cancel for good, such as a compile, which wasmtime
+/// A call that ignores its cancel for good, such as a compile, which QuickJS
 /// can't interrupt, would otherwise wake the watchdog a thousand times a second
 /// for as long as it runs. The pace backs off with how late the call is: a
 /// quarter of the lateness, from [`RE_FIRE`] up to this.
 const RE_FIRE_MAX: Duration = Duration::from_millis(50);
-
-/// How long loading a module may take: a cold compile of a large module on a
-/// slow machine, which no cancel can stop, so this only decides when a load
-/// that is still going counts as a fault.
-const LOAD_BUDGET: Duration = Duration::from_secs(20);
 
 /// Bytes in a page of guest memory, for the helper's own budget.
 const PAGE_BYTES: u64 = 64 << 10;
@@ -187,20 +186,14 @@ impl Config {
 /// What the parent asked for, once its frame is decoded.
 #[derive(Clone, Debug)]
 pub enum Message {
-    /// Take a module and its limits, without activating it.
-    Load { spec: LoadSpec },
     /// Drop a module and its instance, keeping nothing.
     Unload { plugin: PluginId },
     /// Load the module first when `load` is there, then instantiate and call
     /// `yf_activate`; answered with [`FromHelper::Activated`].
-    ///
-    /// The two jobs are queued back to back in the plugin's own mailbox, so its
-    /// module is loaded and its instance started as one step of the phase, while
-    /// other plugins' loads run on other workers meanwhile.
     Activate {
         id: u64,
         plugin: PluginId,
-        load: Option<LoadSpec>,
+        load: Option<Activation>,
     },
     /// Call `yf_deactivate`; answered with [`FromHelper::Deactivated`].
     Deactivate { id: u64, plugin: PluginId },
@@ -242,33 +235,11 @@ pub enum Message {
         function: String,
         args_base64: String,
     },
-    /// What a plugin draws under a message, answered with
-    /// [`FromHelper::Decorated`]: `yf_decorate`'s export, with the row.
-    Decorate {
+    /// Optional work for a visible row, person or code block.
+    Draw {
         id: u64,
         plugin: PluginId,
-        message: String,
-        request: yapfast_plugin_api::message::DecorateRequest,
-    },
-    /// How a plugin says one person looks, answered with
-    /// [`FromHelper::Identity`]: `yf_identity`'s export, with the pair.
-    Identity {
-        id: u64,
-        plugin: PluginId,
-        request: yapfast_plugin_api::identity::IdentityRequest,
-    },
-    /// What a plugin makes of one code block, answered with
-    /// [`FromHelper::CodeBlock`]: `yf_code_block`'s export, with the block.
-    CodeBlock {
-        id: u64,
-        plugin: PluginId,
-        request: yapfast_plugin_api::code::CodeBlockRequest,
-    },
-    DecorateMember {
-        id: u64,
-        plugin: PluginId,
-        member: String,
-        request: yapfast_plugin_api::message::DecorateMemberRequest,
+        request: Drawing,
     },
     Input {
         id: u64,
@@ -429,13 +400,13 @@ struct Shared<B> {
 
 /// One worker: claim a task, run it, let go of its plugins.
 fn work<B: Backend + 'static>(shared: Arc<Shared<B>>, take_background: bool) {
-    while let Some(task) = shared.next(take_background) {
-        shared.run(&task);
+    while let Some(mut task) = shared.next(take_background) {
+        shared.run(&mut task);
         shared.finished(&task);
     }
 }
 
-/// The watchdog: the only thread that measures time rather than waiting.
+/// The watchdog enforces guest deadlines and idle eviction.
 ///
 /// It sleeps until the earliest deadline it holds, which may be a running
 /// call's or an idle instance's, and does nothing in between. A helper with no
@@ -450,7 +421,6 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
         let idle_after = state.idle_after;
         let mut overdue: Vec<u64> = Vec::new();
         let mut idle: Vec<usize> = Vec::new();
-        let mut untold: Vec<(PluginId, Duration, u64)> = Vec::new();
         let mut next: Option<Instant> = None;
         let mut latest_overdue: Option<Instant> = None;
         for running in &state.running {
@@ -471,25 +441,17 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
                 next = earliest(next, deadline);
             }
         }
-        for slot in &mut state.slots {
-            if !slot.usage_untold {
-                continue;
-            }
-            let at = slot.cpu_told.map_or(now, |told| told + USAGE_EVERY);
-            if at <= now {
-                slot.usage_untold = false;
-                slot.cpu_told = Some(now);
-                untold.push((PluginId::clone(&slot.id), slot.cpu, slot.calls));
-            } else {
-                next = earliest(next, at);
-            }
-        }
         for (index, slot) in state.slots.iter_mut().enumerate() {
             // A plugin in a hook chain keeps its instance: the next hook has
             // tens of milliseconds, which a fresh instance would spend before
             // the guest ran. Memory is still the budget's to take back.
-            let hooked = slot.loaded.as_ref().is_some_and(|loaded| loaded.hooks);
-            if !slot.live || slot.busy || slot.has_work() || !slot.unheld() || hooked {
+            if !slot.live
+                || slot.busy
+                || slot.sampling
+                || slot.has_work()
+                || !slot.unheld()
+                || slot.hooks
+            {
                 continue;
             }
             let at = slot.last_call + idle_after;
@@ -513,9 +475,8 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
             let pace = ((now - latest) / 4).clamp(RE_FIRE, RE_FIRE_MAX);
             next = earliest(next, now + pace);
         }
-        if !overdue.is_empty() || !idle.is_empty() || !untold.is_empty() {
+        if !overdue.is_empty() || !idle.is_empty() {
             drop(state);
-            shared.tell_usage(std::mem::take(&mut untold));
             for serial in &overdue {
                 shared.fire(*serial);
             }
@@ -542,7 +503,7 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
 
 impl<B: Backend + 'static> Shared<B> {
     /// The next task this worker may run, waiting until one is ready.
-    fn next(&self, take_background: bool) -> Option<Arc<Task>> {
+    fn next(&self, take_background: bool) -> Option<Box<Task>> {
         let mut state = lock(&self.state);
         loop {
             if state.stopping {
@@ -551,10 +512,47 @@ impl<B: Backend + 'static> Shared<B> {
             if let Some(task) = state.claim(take_background) {
                 return Some(task);
             }
-            state = self
-                .work
-                .wait(state)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // QuickJS walks the heap to count bytes. Only the background
+            // worker samples, between jobs and after replies. Reserve one
+            // idle slot so a new callback can't start its clock behind us.
+            if take_background {
+                let now = Instant::now();
+                let due = state
+                    .samples
+                    .iter()
+                    .copied()
+                    .find(|&(_, i)| !state.slots[i].busy);
+                if let Some((at, index)) = due {
+                    if at > now {
+                        state = self
+                            .work
+                            .wait_timeout(state, at - now)
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0;
+                        continue;
+                    }
+                    state.samples.remove(&(at, index));
+                    let slot = &mut state.slots[index];
+                    slot.sampling = true;
+                    slot.sample_at = now + USAGE_EVERY;
+                    let plugin = PluginId::clone(&slot.id);
+                    let calls = slot.calls;
+                    let cpu_micros = u64::try_from(slot.cpu.as_micros()).unwrap_or(u64::MAX);
+                    drop(state);
+                    self.report(&FromHelper::Usage {
+                        memory_bytes: self.backend.memory_bytes(&plugin),
+                        plugin,
+                        cpu_micros,
+                        calls,
+                    });
+                    state = lock(&self.state);
+                    state.slots[index].sampling = false;
+                    self.work.notify_all();
+                    self.watch.notify_all();
+                    continue;
+                }
+            }
+            state = self.work.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
 
@@ -587,14 +585,6 @@ impl<B: Backend + 'static> Shared<B> {
     fn enqueue(&self, message: Message) {
         let mut state = lock(&self.state);
         match message {
-            Message::Load { spec } => {
-                let slot = state.slot_for(&spec.plugin);
-                state.slots[slot].pending = true;
-                // A load is on the path to the plugin's first call, so it goes
-                // where that call goes: queued behind it, activation would
-                // overtake the module and find nothing to instantiate.
-                state.push(slot, Lane::Interactive, 0, Job::Load(spec));
-            }
             // Unloading, evicting or answering a plugin the helper has never
             // seen has nothing to act on, and making a slot for it would keep
             // one for the rest of the helper's life.
@@ -605,13 +595,7 @@ impl<B: Backend + 'static> Shared<B> {
             }
             Message::Activate { id, plugin, load } => {
                 let slot = state.slot_for(&plugin);
-                // A module to give it: the load goes in the same mailbox, behind
-                // whatever the plugin is doing and ahead of its activation.
-                if let Some(spec) = load {
-                    state.slots[slot].pending = true;
-                    state.push(slot, Lane::Interactive, 0, Job::Load(spec));
-                }
-                state.push(slot, Lane::Interactive, id, Job::Activate);
+                state.push(slot, Lane::Interactive, id, Job::Activate(load));
             }
             Message::Deactivate { id, plugin } => {
                 let slot = state.slot_for(&plugin);
@@ -621,14 +605,14 @@ impl<B: Backend + 'static> Shared<B> {
                 let slot = state.slot_for(&plugin);
                 // A kick queued behind another joins it: one call says every
                 // timer that fired since, each named once.
-                let joined = state.slots[slot]
-                    .background
-                    .iter_mut()
-                    .filter_map(Arc::get_mut)
-                    .find_map(|task| match &mut task.job {
-                        Job::Kick(timers) => Some(timers),
-                        _ => None,
-                    });
+                let joined =
+                    state.slots[slot]
+                        .background
+                        .iter_mut()
+                        .find_map(|task| match &mut task.job {
+                            Job::Kick(timers) => Some(timers),
+                            _ => None,
+                        });
                 match joined {
                     Some(timers) => {
                         if let Some(timer) = timer
@@ -699,85 +683,14 @@ impl<B: Backend + 'static> Shared<B> {
                     },
                 );
             }
-            Message::Decorate {
-                id,
-                plugin,
-                message,
-                request,
-            } => {
-                let slot = state.slot_for(&plugin);
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // A drawing waits behind whatever the plugin is already doing,
-                // in the background lane: the row shows plain until it comes.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::Decorate { message, request },
-                );
-            }
-            Message::Identity {
+            Message::Draw {
                 id,
                 plugin,
                 request,
             } => {
                 let slot = state.slot_for(&plugin);
-                let server = request.server.clone();
-                let person = request.person.clone();
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // One answer serves every row the person wrote, so it is worth
-                // waiting behind other work for: the person is drawn as Yapfast
-                // already knows them until it comes.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::Identity {
-                        person,
-                        server,
-                        request,
-                    },
-                );
-            }
-            Message::CodeBlock {
-                id,
-                plugin,
-                request,
-            } => {
-                let slot = state.slot_for(&plugin);
-                let block = request.block.clone();
-                let text = request.text.clone();
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // Only the blocks on screen are asked about, and the answer is
-                // kept by the block's own hash, so the same snippet twice is
-                // one answer.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::CodeBlock {
-                        block,
-                        text,
-                        request,
-                    },
-                );
-            }
-            Message::DecorateMember {
-                id,
-                plugin,
-                member,
-                request,
-            } => {
-                let slot = state.slot_for(&plugin);
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // A badge is a nicety over a list that scrolls regardless, so it
-                // waits in the background lane like a message's decoration.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::DecorateMember { member, request },
-                );
+                // The row stays plain until the plugin answers.
+                state.push(slot, Lane::Background, id, Job::Draw(request));
             }
             Message::Input { id, plugin, input } => {
                 let slot = state.slot_for(&plugin);
@@ -800,14 +713,14 @@ impl<B: Backend + 'static> Shared<B> {
                 // one `yf_event` carries them all, rather than one guest call
                 // each. Only an answer at the back of the lane is joined, so
                 // nothing queued between two answers is overtaken.
-                let joined = state.slots[slot]
-                    .interactive
-                    .back_mut()
-                    .and_then(Arc::get_mut)
-                    .and_then(|task| match &mut task.job {
-                        Job::Return { results } => Some(results),
-                        _ => None,
-                    });
+                let joined =
+                    state.slots[slot]
+                        .interactive
+                        .back_mut()
+                        .and_then(|task| match &mut task.job {
+                            Job::Return { results } => Some(results),
+                            _ => None,
+                        });
                 match joined {
                     Some(results) => results.push(result),
                     None => state.push(
@@ -829,8 +742,8 @@ impl<B: Backend + 'static> Shared<B> {
         let dropped = std::mem::take(&mut state.dropped);
         drop(state);
         self.work.notify_all();
-        for task in &dropped {
-            self.abandon(task);
+        for mut task in dropped {
+            self.abandon(&mut task);
         }
     }
 
@@ -868,12 +781,11 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Runs one task on this worker.
-    fn run(&self, task: &Task) {
-        match &task.job {
-            Job::Load(spec) => self.load(spec),
-            Job::Unload => self.unload(task.owner()),
+    fn run(&self, task: &mut Task) {
+        let slot = task.owner();
+        match task.job {
+            Job::Unload => self.unload(slot),
             Job::Evict => {
-                let slot = task.owner();
                 if self.is_live(slot) {
                     self.evict(slot);
                 }
@@ -881,55 +793,24 @@ impl<B: Backend + 'static> Shared<B> {
             // A lowered budget's victim, checked against the world as it is
             // now rather than as it was when the victim was chosen, and
             // dropped in the same breath as the check.
-            Job::EvictIfIdle => self.evict_for_limits(task.owner()),
-            Job::Activate => self.activate(task.owner(), task.id),
-            Job::Deactivate => self.deactivate(task.owner(), task.id),
-            Job::Kick(timers) => self.kick(task.owner(), timers),
-            Job::Event(events) => self.event(task, events),
-            Job::Hook(request, blockers) => self.hook(task, request, blockers),
-            Job::Command(command) => self.command(task, command),
+            Job::EvictIfIdle => self.evict_for_limits(slot),
+            Job::Activate(ref mut load) => self.activate(slot, task.id, load.take()),
+            Job::Deactivate => self.deactivate(slot, task.id),
+            Job::Kick(ref timers) => self.kick(slot, timers),
+            Job::Event(ref events) => self.event(task, events),
+            Job::Hook(ref request, ref blockers) => self.hook(task, request, blockers),
+            Job::Command(ref command) => self.command(task, command),
             Job::Invoke {
-                function,
-                args_base64,
+                ref function,
+                ref args_base64,
             } => self.invoke(task, function, args_base64),
-            Job::Decorate { message, request } => self.decorate(task, message, request),
-            Job::DecorateMember { member, request } => self.decorate_member(task, member, request),
-            Job::Input { input } => self.input(task, input),
-            Job::Identity {
-                person,
-                server,
-                request,
-            } => self.identity(task, person, server.as_deref(), request),
-            Job::CodeBlock {
-                block,
-                text,
-                request,
-            } => self.code_block(task, block, text, request),
-            Job::Return { results } => self.answer(task.owner(), results),
+            Job::Draw(ref mut request) => self.draw(slot, task.id, request),
+            Job::Input { ref input } => self.input(task, input),
+            Job::Return { ref results } => self.answer(slot, results),
         }
     }
 
     // Everything below runs on a worker, with no lock held on the way in.
-
-    /// Takes a module into the runtime. Loading instantiates nothing, so it
-    /// isn't a status the page shows; a module that won't load is a fault.
-    fn load(&self, spec: &LoadSpec) {
-        let slot = self.slot(&spec.plugin);
-        let (result, late) = self.call(&[slot], slack(LOAD_BUDGET), |backend| {
-            backend.load(spec.clone())
-        });
-        {
-            let mut state = lock(&self.state);
-            let entry = &mut state.slots[slot];
-            entry.memory_pages = spec.memory_pages;
-            entry.loaded = result.is_ok().then(|| spec.clone());
-        }
-        if late {
-            self.discard(slot, deadline_fault("loading the module"), None);
-        } else if let Err(fault) = result {
-            self.discard(slot, fault, None);
-        }
-    }
 
     /// Runs a plugin's `yf_input`: what the person did with something it drew.
     ///
@@ -972,8 +853,7 @@ impl<B: Backend + 'static> Shared<B> {
             let entry = &mut state.slots[slot];
             entry.live = false;
             entry.waiting.clear();
-            entry.pending = false;
-            entry.loaded = None;
+            entry.loaded = false;
             // Timers belong to the parent and an eviction leaves them alone,
             // but a module leaving takes the record of them with it, and the
             // parent forgets them with the plugin.
@@ -984,7 +864,7 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Instantiates and calls `yf_activate`, answering the parent's request.
-    fn activate(&self, slot: usize, id: u64) {
+    fn activate(&self, slot: usize, id: u64, load: Option<Activation>) {
         // Before anything else: a parent that asks for an activation is a person
         // turning the plugin on again, and that is the one thing that lifts a
         // suspension. Without it the status stayed `suspended` for the life of
@@ -992,18 +872,29 @@ impl<B: Backend + 'static> Shared<B> {
         // was refused with the reason that caused it, which the parent counts
         // as another strike.
         self.resume(slot);
-        lock(&self.state).slots[slot].pending = false;
+        if let Some(spec) = load {
+            let pages = spec.memory_pages;
+            let hooks = spec.hooks;
+            self.backend.load(&self.id(slot), spec);
+            let mut state = lock(&self.state);
+            let entry = &mut state.slots[slot];
+            // The new package needs admission at its own cap. The previous
+            // runtime, if any, has already been released by the backend.
+            entry.live = false;
+            entry.waiting.clear();
+            entry.timer = false;
+            entry.memory_pages = pages;
+            entry.hooks = hooks;
+            entry.loaded = true;
+        }
         match self.ensure_active(slot) {
             Some(handoff) => {
-                let pages = self
-                    .memory_pages(slot)
-                    .unwrap_or_else(|| self.cap_pages(slot));
                 let _ = self.reply(
                     id,
                     &FromHelper::Activated {
                         plugin: self.plugin(slot),
                         state: handoff,
-                        memory_pages: pages,
+                        memory_pages: self.cap_pages(slot),
                     },
                 );
             }
@@ -1147,7 +1038,7 @@ impl<B: Backend + 'static> Shared<B> {
                 per_plugin.min(end.saturating_duration_since(Instant::now()))
             });
             if step.is_zero() {
-                debug!(%plugin, "a hook chain ran out of time before this plugin's turn");
+                debug!(remaining = chain.len() - index, "hook budget exhausted");
                 // The plugins whose turn never came are reported too: one whose
                 // manifest says `on_failure: "block"` must not have the message
                 // go out unchecked because the chain ran out before it.
@@ -1277,256 +1168,24 @@ impl<B: Backend + 'static> Shared<B> {
         }
     }
 
-    /// Asks a plugin what it draws under a message on screen, and answers the
-    /// parent with the tree or with nothing.
-    ///
-    /// The row is drawn plain while this runs: a decoration is worth a frame
-    /// and not a wait, which is why the budget is the plan's 16 ms.
-    fn decorate(&self, task: &Task, message: &str, request: &serde_json::Value) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::Decorated {
-            plugin: plugin.as_ref().clone(),
-            message: message.to_owned(),
-            tree: None,
-            hide: false,
-            hide_media: false,
-            blur_media: false,
-            blur_label: String::new(),
-            collapse: false,
-            hide_embeds: false,
-            annotation: None,
-            marks: None,
-            author: None,
-            pictures: None,
-            tooltips: None,
-            emoji: None,
-            replace: None,
-            reactions: None,
-            hide_links: None,
-            sticker_links: None,
+    /// A missing export is normal. Serialize only requests the guest will see.
+    fn draw(&self, slot: usize, id: u64, request: &mut Drawing) {
+        let plugin = self.plugin(slot);
+        let (export, budget, context) = request.handler();
+        let (result, late) = if self.ensure_active(slot).is_some()
+            && self.backend.has_export(&plugin, export)
+            && let Ok(bytes) = serde_json::to_vec(request)
+        {
+            self.call(&[slot], slack(budget), |backend| {
+                backend.invoke(&plugin, export, &bytes)
+            })
+        } else {
+            (Ok(None), false)
         };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_decorate") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(DECORATE_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_decorate", &bytes)
-        });
-        let decoration = match &result {
-            // An export that answered nothing, or answered `null`, draws
-            // nothing: a decoration is optional, so an empty one is no fault.
-            Ok(Some(answer)) => serde_json::from_slice::<serde_json::Value>(answer)
-                .ok()
-                .and_then(yapfast_plugin_api::message::Decoration::parse),
-            Ok(None) => None,
-            Err(_) => None,
-        }
-        .unwrap_or_default();
-        let _ = self.reply(
-            task.id,
-            &FromHelper::Decorated {
-                plugin: plugin.as_ref().clone(),
-                message: message.to_owned(),
-                tree: decoration.tree,
-                hide: decoration.hide,
-                hide_media: decoration.hide_media,
-                blur_media: decoration.blur_media,
-                blur_label: decoration.blur_label,
-                collapse: decoration.collapse,
-                hide_embeds: decoration.hide_embeds,
-                annotation: decoration.annotation,
-                marks: decoration.marks,
-                author: decoration.author,
-                pictures: decoration.pictures,
-                tooltips: decoration.tooltips,
-                emoji: decoration.emoji,
-                replace: decoration.replace,
-                reactions: decoration.reactions,
-                hide_links: decoration.hide_links,
-                sticker_links: decoration.sticker_links,
-            },
-        );
+        let answer = result.as_ref().ok().and_then(|bytes| bytes.as_deref());
+        let _ = self.reply(id, &request.reply(plugin, answer));
         match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("a message decoration"), None),
-            Ok(_) => {}
-            Err(fault) => self.discard(slot, fault, None),
-        }
-    }
-
-    /// Asks a plugin how one person looks, and answers the parent with the
-    /// answer or with nothing.
-    ///
-    /// The person is drawn as Yapfast already knows them while this runs, which
-    /// is why the budget is 16 ms: the answer is kept by the parent and shown
-    /// everywhere that person appears.
-    fn identity(
-        &self,
-        task: &Task,
-        person: &str,
-        server: Option<&str>,
-        request: &serde_json::Value,
-    ) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::Identity {
-            plugin: plugin.as_ref().clone(),
-            person: person.to_owned(),
-            server: server.map(str::to_owned),
-            identity: None,
-        };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_identity") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(IDENTITY_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_identity", &bytes)
-        });
-        let identity = match &result {
-            // An export that said nothing, or answered `null`, changes nothing:
-            // an answer is optional, so an empty one is no fault.
-            Ok(Some(answer)) => {
-                serde_json::from_slice::<yapfast_plugin_api::identity::Identity>(answer).ok()
-            }
-            Ok(None) => None,
-            Err(_) => None,
-        };
-        let _ = self.reply(
-            task.id,
-            &FromHelper::Identity {
-                plugin: plugin.as_ref().clone(),
-                person: person.to_owned(),
-                server: server.map(str::to_owned),
-                identity,
-            },
-        );
-        match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("how someone looks"), None),
-            Ok(_) => {}
-            Err(fault) => self.discard(slot, fault, None),
-        }
-    }
-
-    /// Asks a plugin to colour one code block, and answers the parent with the
-    /// spans it gave or with nothing.
-    ///
-    /// The block is drawn plain while this runs, which is what it looked like
-    /// anyway: colours are worth a frame and not a wait.
-    fn code_block(&self, task: &Task, block: &str, text: &str, request: &serde_json::Value) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::CodeBlock {
-            plugin: plugin.as_ref().clone(),
-            block: block.to_owned(),
-            spans: None,
-        };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_code_block") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(CODE_BLOCK_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_code_block", &bytes)
-        });
-        let spans = match &result {
-            // An export that answered nothing, or answered `null`, colours
-            // nothing: an answer is optional, so an empty one is no fault.
-            Ok(Some(answer)) => {
-                serde_json::from_slice::<Vec<yapfast_plugin_api::code::Span>>(answer)
-                    .ok()
-                    .filter(|spans| yapfast_plugin_api::code::fits(text, spans))
-            }
-            Ok(None) => None,
-            Err(_) => None,
-        };
-        let _ = self.reply(
-            task.id,
-            &FromHelper::CodeBlock {
-                plugin: plugin.as_ref().clone(),
-                block: block.to_owned(),
-                spans,
-            },
-        );
-        match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("a code block's colours"), None),
-            Ok(_) => {}
-            Err(fault) => self.discard(slot, fault, None),
-        }
-    }
-
-    fn decorate_member(&self, task: &Task, member: &str, request: &serde_json::Value) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::MemberDecorated {
-            plugin: plugin.as_ref().clone(),
-            member: member.to_owned(),
-            badge: None,
-        };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_member_decorate") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(DECORATE_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_member_decorate", &bytes)
-        });
-        let badge = match &result {
-            // An export that answered nothing draws no badge, which is what a
-            // plugin that doesn't badge this person answers.
-            Ok(Some(answer)) => serde_json::from_slice::<serde_json::Value>(answer)
-                .ok()
-                .filter(|badge| !badge.is_null()),
-            Ok(None) => None,
-            Err(_) => None,
-        };
-        let _ = self.reply(
-            task.id,
-            &FromHelper::MemberDecorated {
-                plugin: plugin.as_ref().clone(),
-                member: member.to_owned(),
-                badge,
-            },
-        );
-        match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("a member badge"), None),
+            Ok(_) if late => self.discard(slot, deadline_fault(context), None),
             Ok(_) => {}
             Err(fault) => self.discard(slot, fault, None),
         }
@@ -1576,22 +1235,38 @@ impl<B: Backend + 'static> Shared<B> {
             return;
         };
         let plugin = self.id(slot);
+        if !self.backend.has_export(&plugin, function) {
+            let _ = self.reply(
+                task.id,
+                &FromHelper::Invoked {
+                    answer_base64: None,
+                    fault: Some(Fault {
+                        kind: FaultKind::BadAnswer,
+                        reason: format!("missing plugin export {function}"),
+                    }),
+                },
+            );
+            return;
+        }
         let (result, late) = self.call(&[slot], slack(INVOKE_BUDGET), |backend| {
             backend.invoke(&plugin, function, &args)
         });
-        let answer = match result {
+        // Caller errors were rejected before dispatch. Faults from guest
+        // execution follow the same discard and strike policy as commands.
+        let (answer_base64, fault) = match result {
+            _ if late => (None, Some(deadline_fault("a call from another plugin"))),
             Ok(bytes) => (bytes.map(|bytes| base64::encode(&bytes)), None),
             Err(fault) => (None, Some(fault)),
         };
         let _ = self.reply(
             task.id,
             &FromHelper::Invoked {
-                answer_base64: answer.0,
-                fault: answer.1,
+                answer_base64,
+                fault: fault.clone(),
             },
         );
-        if late {
-            self.discard(slot, deadline_fault("a call from another plugin"), None);
+        if let Some(fault) = fault {
+            self.discard(slot, fault, None);
         }
     }
 
@@ -1643,7 +1318,7 @@ impl<B: Backend + 'static> Shared<B> {
                 entry.id.clone(),
                 matches!(entry.status, PluginStatus::Suspended { .. }),
                 entry.live,
-                entry.loaded.is_some(),
+                entry.loaded,
             )
         };
         if suspended {
@@ -1714,6 +1389,12 @@ impl<B: Backend + 'static> Shared<B> {
                 }
                 let victim = victim.map(|(index, _)| index);
                 if let Some(victim) = victim {
+                    // A heap sample doesn't make an idle plugin ineligible.
+                    // Retry admission after the walk, before any guest clock starts.
+                    if state.slots[victim].sampling {
+                        drop(self.work.wait(state).unwrap_or_else(|e| e.into_inner()));
+                        continue;
+                    }
                     // Reserve this drop too, so two workers cannot select the
                     // same idle instance and count its room twice. Keeping the
                     // victim busy until the backend drop returns also stops its
@@ -1794,7 +1475,6 @@ impl<B: Backend + 'static> Shared<B> {
                 return;
             }
             let entry = &mut state.slots[slot];
-            entry.pending = false;
             entry.live = false;
             Arc::clone(&entry.id)
         };
@@ -1804,10 +1484,8 @@ impl<B: Backend + 'static> Shared<B> {
         self.check_empty();
     }
 
-    /// Drops an instance because it has been idle, which is how its guest
-    /// memory comes back: WebAssembly can't shrink.
+    /// Releases the entire runtime and its reserved budget after inactivity.
     fn evict(&self, slot: usize) {
-        lock(&self.state).slots[slot].pending = false;
         self.drop_instance(slot);
         self.status(slot, PluginStatus::Enabled);
         self.check_empty();
@@ -1874,17 +1552,17 @@ impl<B: Backend + 'static> Shared<B> {
     /// Stops a plugin for the session. Work already queued is answered as
     /// failed, so the parent isn't left waiting on a reply that will never come.
     fn suspend(&self, slot: usize) {
-        let abandoned: Vec<Arc<Task>> = {
+        let abandoned: VecDeque<Box<Task>> = {
             let mut state = lock(&self.state);
             let entry = &mut state.slots[slot];
-            let mut abandoned: Vec<Arc<Task>> = entry.interactive.drain(..).collect();
-            abandoned.extend(entry.background.drain(..));
+            let mut abandoned = std::mem::take(&mut entry.interactive);
+            abandoned.append(&mut entry.background);
             entry.queued = false;
             entry.overflowing = false;
             abandoned
         };
-        for task in abandoned {
-            self.abandon(&task);
+        for mut task in abandoned {
+            self.abandon(&mut task);
         }
     }
 
@@ -1913,19 +1591,19 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Answers a task the scheduler will never run.
-    fn abandon(&self, task: &Task) {
+    fn abandon(&self, task: &mut Task) {
         let slot = task.owner();
         let plugin = self.plugin(slot);
-        let suspended = "the plugin is suspended".to_string();
-        match &task.job {
-            Job::Activate => {
+        let suspended = "the plugin is suspended";
+        match &mut task.job {
+            Job::Activate(_) => {
                 let _ = self.reply(
                     task.id,
                     &FromHelper::Fault {
                         plugin,
                         fault: Fault {
                             kind: FaultKind::ActivateFailed,
-                            reason: suspended,
+                            reason: suspended.into(),
                         },
                     },
                 );
@@ -1959,7 +1637,9 @@ impl<B: Backend + 'static> Shared<B> {
                     task.id,
                     &FromHelper::CommandDone {
                         plugin,
-                        outcome: CommandOutcome::Failed { message: suspended },
+                        outcome: CommandOutcome::Failed {
+                            message: suspended.into(),
+                        },
                     },
                 );
             }
@@ -1977,7 +1657,7 @@ impl<B: Backend + 'static> Shared<B> {
                                     self.plugin(slot),
                                     Fault {
                                         kind: FaultKind::ActivateFailed,
-                                        reason: suspended.clone(),
+                                        reason: suspended.into(),
                                     },
                                 )
                             })
@@ -1986,74 +1666,12 @@ impl<B: Backend + 'static> Shared<B> {
                     },
                 );
             }
-            // A decoration that never runs leaves the row plain, which is what
-            // it looked like while the plugin was asked.
-            Job::Decorate { message, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::Decorated {
-                        plugin,
-                        message: message.clone(),
-                        tree: None,
-                        hide: false,
-                        hide_media: false,
-                        blur_media: false,
-                        blur_label: String::new(),
-                        collapse: false,
-                        hide_embeds: false,
-                        annotation: None,
-                        marks: None,
-                        author: None,
-                        pictures: None,
-                        tooltips: None,
-                        emoji: None,
-                        replace: None,
-                        reactions: None,
-                        hide_links: None,
-                        sticker_links: None,
-                    },
-                );
+            Job::Draw(request) => {
+                let _ = self.reply(task.id, &request.reply(plugin, None));
             }
-            // A person nobody answered about is drawn as Yapfast already knows
-            // them.
-            Job::Identity { person, server, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::Identity {
-                        plugin,
-                        person: person.clone(),
-                        server: server.clone(),
-                        identity: None,
-                    },
-                );
-            }
-            // A block nobody coloured is drawn plain, which is what it looked
-            // like while the plugin was asked.
-            Job::CodeBlock { block, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::CodeBlock {
-                        plugin,
-                        block: block.clone(),
-                        spans: None,
-                    },
-                );
-            }
-            // A badge that never runs leaves the name as it was drawn.
-            Job::DecorateMember { member, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::MemberDecorated {
-                        plugin,
-                        member: member.clone(),
-                        badge: None,
-                    },
-                );
-            }
-            // Nothing answers an input, a load, an unload, a tick, an eviction
+            // Nothing answers an input, an unload, a tick, an eviction
             // or an answer: there is no one waiting on any of them.
-            Job::Load(_)
-            | Job::Unload
+            Job::Unload
             | Job::Evict
             | Job::EvictIfIdle
             | Job::Kick(_)
@@ -2072,7 +1690,7 @@ impl<B: Backend + 'static> Shared<B> {
                 && !state
                     .slots
                     .iter()
-                    .any(|slot| slot.live || slot.has_work() || slot.busy || slot.pending)
+                    .any(|slot| slot.live || slot.has_work() || slot.busy)
                 && state.running.is_empty()
         };
         if empty {
@@ -2134,87 +1752,38 @@ impl<B: Backend + 'static> Shared<B> {
         let value = crate::backend::answers::within(Instant::now() + budget, Some(clock), || {
             call(&self.backend)
         });
-        self.charge(slots, thread_cpu().saturating_sub(started));
+        let spent = thread_cpu().saturating_sub(started);
         let mut state = lock(&self.state);
-        match state.running.iter().position(|r| r.serial == serial) {
-            Some(index) => {
-                let running = state.running.remove(index);
-                drop(state);
-                if running.fired {
-                    // Fired once more now that the worker is back. A cancel the
-                    // runtime had nowhere to put — the deadline passed before the
-                    // guest was inside the call — was dropped there, and this is
-                    // the cheapest way to say "stop" to an instance that is about
-                    // to be discarded anyway rather than only throwing it away.
-                    for trigger in running.triggers.as_slice() {
-                        trigger();
-                    }
-                }
-                (value, running.fired)
-            }
-            None => (value, false),
-        }
-    }
-
-    /// Adds the processor time a call took to its plugins, split evenly
-    /// between a hook chain's, and tells the parent each one's totals and
-    /// memory at most once a second. A call inside that second is told by the
-    /// watchdog when the second is up.
-    fn charge(&self, slots: &[usize], spent: Duration) {
-        if slots.is_empty() {
-            return;
-        }
-        let share = spent / slots.len() as u32;
-        let mut due = Vec::new();
-        let mut later = false;
-        {
-            let mut state = lock(&self.state);
-            let now = Instant::now();
-            for &slot in slots {
-                let Some(entry) = state.slots.get_mut(slot) else {
-                    continue;
-                };
-                entry.cpu += share;
-                entry.calls += 1;
-                if entry
-                    .cpu_told
-                    .is_none_or(|told| now.duration_since(told) >= USAGE_EVERY)
-                {
-                    entry.cpu_told = Some(now);
-                    entry.usage_untold = false;
-                    due.push((PluginId::clone(&entry.id), entry.cpu, entry.calls));
-                } else {
-                    later |= !entry.usage_untold;
-                    entry.usage_untold = true;
-                }
+        let running = state
+            .running
+            .iter()
+            .position(|r| r.serial == serial)
+            .map(|index| state.running.swap_remove(index));
+        if !slots.is_empty() {
+            let share = spent / slots.len() as u32;
+            for &index in slots {
+                let slot = &mut state.slots[index];
+                slot.cpu += share;
+                slot.calls += 1;
+                state.schedule_sample(index);
             }
         }
-        if later {
-            self.watch.notify_all();
-        }
-        self.tell_usage(due);
-    }
-
-    /// Tells the parent these plugins' totals, each with its memory now.
-    fn tell_usage(&self, due: Vec<(PluginId, Duration, u64)>) {
-        for (plugin, cpu, calls) in due {
-            let memory_bytes = self.backend.memory_bytes(&plugin);
-            self.report(&FromHelper::Usage {
-                plugin,
-                cpu_micros: u64::try_from(cpu.as_micros()).unwrap_or(u64::MAX),
-                calls,
-                memory_bytes,
-            });
+        drop(state);
+        if let Some(running) = running.filter(|running| running.fired) {
+            // A cancellation before the guest entered the call may have
+            // been swallowed. Stop the instance before discarding it.
+            for trigger in running.triggers.as_slice() {
+                trigger();
+            }
+            (value, true)
+        } else {
+            (value, false)
         }
     }
 
-    /// Something about a plugin's usage moved outside a call, as its instance
-    /// going: the watchdog tells the parent within the second.
+    /// The worker that releases the slot wakes the sampler.
     fn usage_moved(&self, slot: usize) {
-        if let Some(entry) = lock(&self.state).slots.get_mut(slot) {
-            entry.usage_untold = true;
-        }
-        self.watch.notify_all();
+        lock(&self.state).schedule_sample(slot);
     }
 
     /// Fires a deadline that has passed.
@@ -2252,14 +1821,6 @@ impl<B: Backend + 'static> Shared<B> {
 
     // Small helpers that keep the call sites readable.
 
-    /// The slot for a plugin, making one if the parent named a plugin the
-    /// scheduler hasn't seen: its mailbox exists before its module does, so work
-    /// that arrives first still keeps its order.
-    fn slot(&self, plugin: &PluginId) -> usize {
-        let mut state = lock(&self.state);
-        state.slot_for(plugin)
-    }
-
     fn id(&self, slot: usize) -> Arc<PluginId> {
         lock(&self.state).slots[slot].id.clone()
     }
@@ -2283,10 +1844,6 @@ impl<B: Backend + 'static> Shared<B> {
 
     fn cap_pages(&self, slot: usize) -> u32 {
         lock(&self.state).slots[slot].memory_pages
-    }
-
-    fn memory_pages(&self, slot: usize) -> Option<u32> {
-        self.backend.memory_pages(&self.id(slot))
     }
 
     fn last_fault(&self, slot: usize) -> Option<Fault> {
@@ -2361,7 +1918,6 @@ fn deadline_fault(what: &str) -> Fault {
     }
 }
 
-/// The earlier of two wakeups.
 /// How often a plugin's processor time is told to the parent at most.
 const USAGE_EVERY: Duration = Duration::from_secs(1);
 
@@ -2436,15 +1992,89 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Keep the request intact until dispatch. The guest receives the original
+/// record without an enum tag, and the reply reuses its identifiers.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum Drawing {
+    Message(DecorateRequest),
+    Member(DecorateMemberRequest),
+    Identity(IdentityRequest),
+    CodeBlock(CodeBlockRequest),
+}
+
+impl Drawing {
+    fn handler(&self) -> (&'static str, Duration, &'static str) {
+        match self {
+            Self::Message(_) => ("yf_decorate", DECORATE_BUDGET, "a message decoration"),
+            Self::Member(_) => ("yf_member_decorate", DECORATE_BUDGET, "a member badge"),
+            Self::Identity(_) => ("yf_identity", IDENTITY_BUDGET, "how someone looks"),
+            Self::CodeBlock(_) => ("yf_code_block", CODE_BLOCK_BUDGET, "a code block's colours"),
+        }
+    }
+
+    /// Missing, dropped and malformed answers all leave the row unchanged.
+    fn reply(&mut self, plugin: PluginId, answer: Option<&[u8]>) -> FromHelper {
+        use std::mem::take;
+        match self {
+            Self::Message(row) => {
+                let decoration = answer
+                    .and_then(|bytes| serde_json::from_slice(bytes).ok())
+                    .and_then(Decoration::parse)
+                    .unwrap_or_default();
+                FromHelper::Decorated {
+                    plugin,
+                    message: take(&mut row.message),
+                    tree: decoration.tree,
+                    hide: decoration.hide,
+                    hide_media: decoration.hide_media,
+                    blur_media: decoration.blur_media,
+                    blur_label: decoration.blur_label,
+                    collapse: decoration.collapse,
+                    hide_embeds: decoration.hide_embeds,
+                    annotation: decoration.annotation,
+                    marks: decoration.marks,
+                    author: decoration.author,
+                    pictures: decoration.pictures,
+                    tooltips: decoration.tooltips,
+                    emoji: decoration.emoji,
+                    replace: decoration.replace,
+                    reactions: decoration.reactions,
+                    hide_links: decoration.hide_links,
+                    sticker_links: decoration.sticker_links,
+                }
+            }
+            Self::Member(row) => FromHelper::MemberDecorated {
+                plugin,
+                member: take(&mut row.member),
+                badge: answer
+                    .and_then(|bytes| serde_json::from_slice::<Option<_>>(bytes).ok().flatten()),
+            },
+            Self::Identity(person) => FromHelper::Identity {
+                plugin,
+                person: take(&mut person.person),
+                server: person.server.take(),
+                identity: answer.and_then(|bytes| serde_json::from_slice(bytes).ok()),
+            },
+            Self::CodeBlock(block) => FromHelper::CodeBlock {
+                plugin,
+                block: take(&mut block.block),
+                spans: answer
+                    .and_then(|bytes| serde_json::from_slice::<Vec<Span>>(bytes).ok())
+                    .filter(|spans| code::fits(&block.text, spans)),
+            },
+        }
+    }
+}
+
 /// The work in a plugin's queue.
 enum Job {
-    Load(LoadSpec),
     Unload,
     Evict,
     /// A lowered budget's eviction, dropped only if the instance is still one
     /// the budget may take when a worker reaches it.
     EvictIfIdle,
-    Activate,
+    Activate(Option<Activation>),
     Deactivate,
     Kick(Vec<String>),
     Event(Events),
@@ -2454,26 +2084,9 @@ enum Job {
         function: String,
         args_base64: String,
     },
-    DecorateMember {
-        member: String,
-        request: serde_json::Value,
-    },
+    Draw(Drawing),
     Input {
         input: yapfast_plugin_api::message::InputEvent,
-    },
-    Decorate {
-        message: String,
-        request: serde_json::Value,
-    },
-    Identity {
-        person: String,
-        server: Option<String>,
-        request: serde_json::Value,
-    },
-    CodeBlock {
-        block: String,
-        text: String,
-        request: serde_json::Value,
     },
     /// Answers to the guest's host calls, in the order the parent sent them.
     Return {
@@ -2486,14 +2099,7 @@ impl Job {
     /// rather than run it. A hook may not: one that says a message mustn't go
     /// without it has to be asked, so it is never dropped to make room.
     fn droppable(&self) -> bool {
-        matches!(
-            self,
-            Job::Event(..)
-                | Job::Decorate { .. }
-                | Job::DecorateMember { .. }
-                | Job::Identity { .. }
-                | Job::CodeBlock { .. }
-        )
+        matches!(self, Job::Event(..) | Job::Draw(_))
     }
 }
 
@@ -2539,26 +2145,20 @@ impl Occupied {
 struct Slot {
     id: Arc<PluginId>,
     /// Work the person is waiting for: hooks, commands, clicks, activation.
-    interactive: VecDeque<Arc<Task>>,
+    interactive: VecDeque<Box<Task>>,
     /// Work nobody is waiting for: events, timer ticks, loading.
-    background: VecDeque<Arc<Task>>,
+    background: VecDeque<Box<Task>>,
     /// Whether it is in the rotation already.
     queued: bool,
     /// Whether a worker or an admission's in-progress eviction holds it, 0 or 1.
     busy: bool,
+    /// Blocks guest calls during measurement without changing eviction order.
+    sampling: bool,
     /// Whether an instance is up, or an activation in progress has reserved its cap.
     live: bool,
-    /// The module in the runtime, once the parent has loaded it.
-    loaded: Option<LoadSpec>,
-    /// A module the parent loaded and hasn't activated yet.
-    ///
-    /// Loading and activating are two phases: the parent loads a plugin's whole
-    /// dependency closure in parallel and then activates it, so between the
-    /// two there is a slot with a module in the runtime and no instance. That
-    /// is work in progress, not an idle helper: counting it as idle let the
-    /// helper leave in the gap, and the activation that arrived a moment later
-    /// reached a closed pipe.
-    pending: bool,
+    /// The backend owns the script path, digest and handoff, even after eviction.
+    loaded: bool,
+    hooks: bool,
     /// The pages its manifest allows, which is what admission control sums: a
     /// ceiling, not what the instance touched.
     memory_pages: u32,
@@ -2580,15 +2180,10 @@ struct Slot {
     /// once rather than for every job; cleared when the lane empties.
     overflowing: bool,
     /// The processor time its code has taken, how many calls into it ran,
-    /// and when the parent was last told.
+    /// and when it may next be sampled.
     cpu: Duration,
     calls: u64,
-    cpu_told: Option<Instant>,
-    /// Something moved since the parent was last told (a call inside the
-    /// second since, an instance dropped), which the watchdog tells once that
-    /// second is up: a plugin that stops being called still has its last
-    /// second counted, and its memory going back to nothing is seen.
-    usage_untold: bool,
+    sample_at: Instant,
 }
 
 impl Slot {
@@ -2599,9 +2194,10 @@ impl Slot {
             background: VecDeque::new(),
             queued: false,
             busy: false,
+            sampling: false,
             live: false,
-            loaded: None,
-            pending: false,
+            loaded: false,
+            hooks: false,
             memory_pages: limits::DEFAULT_MEMORY_PAGES,
             strikes: VecDeque::new(),
             status: PluginStatus::Installed,
@@ -2611,8 +2207,7 @@ impl Slot {
             overflowing: false,
             cpu: Duration::ZERO,
             calls: 0,
-            cpu_told: None,
-            usage_untold: false,
+            sample_at: Instant::now(),
         }
     }
 
@@ -2622,11 +2217,14 @@ impl Slot {
 
     /// The task the mailbox would run next: the interactive lane first, FIFO
     /// within a lane.
-    fn head(&self) -> Option<&Arc<Task>> {
-        self.interactive.front().or_else(|| self.background.front())
+    fn head(&self) -> Option<&Task> {
+        self.interactive
+            .front()
+            .or_else(|| self.background.front())
+            .map(Box::as_ref)
     }
 
-    fn pop(&mut self) -> Option<Arc<Task>> {
+    fn pop(&mut self) -> Option<Box<Task>> {
         if self.interactive.is_empty() {
             let task = self.background.pop_front();
             if self.background.is_empty() {
@@ -2711,6 +2309,8 @@ struct State {
     /// Plugins with queued work, in the order they were given it: the rotation
     /// is what gives two busy plugins a turn each.
     ready: VecDeque<usize>,
+    /// At most one sample per plugin, including its final update after a burst.
+    samples: BTreeSet<(Instant, usize)>,
     running: Vec<Running>,
     serial: u64,
     idle_after: Duration,
@@ -2720,21 +2320,26 @@ struct State {
     stopping: bool,
     /// Work a full background lane pushed out during one enqueue, answered as
     /// "nothing" once the lock is let go.
-    dropped: Vec<Arc<Task>>,
+    dropped: VecDeque<Box<Task>>,
 }
 
 impl State {
+    fn schedule_sample(&mut self, index: usize) {
+        self.samples.insert((self.slots[index].sample_at, index));
+    }
+
     fn new(idle_after: Duration, budget_bytes: u64) -> Self {
         State {
             slots: Vec::new(),
             index: HashMap::new(),
             ready: VecDeque::new(),
+            samples: BTreeSet::new(),
             running: Vec::with_capacity(2),
             serial: 0,
             idle_after,
             budget_bytes,
             stopping: false,
-            dropped: Vec::new(),
+            dropped: VecDeque::new(),
         }
     }
 
@@ -2800,7 +2405,7 @@ impl State {
     /// Queues a task and makes sure its mailbox is in the rotation.
     fn push_task(&mut self, slot: usize, task: Task) {
         let entry = &mut self.slots[slot];
-        let task = Arc::new(task);
+        let task = Box::new(task);
         match task.lane {
             Lane::Interactive => entry.interactive.push_back(task),
             Lane::Background => {
@@ -2818,7 +2423,7 @@ impl State {
                             "a plugin's background work is past {BACKGROUND_CAP} jobs; the oldest are answered as nothing until it catches up"
                         );
                     }
-                    self.dropped.push(dropped);
+                    self.dropped.push_back(dropped);
                 }
                 entry.background.push_back(task);
             }
@@ -2832,7 +2437,7 @@ impl State {
 
     /// The next claimable task: interactive work first, whoever queued it, then
     /// background work from a plugin's own place in the rotation.
-    fn claim(&mut self, take_background: bool) -> Option<Arc<Task>> {
+    fn claim(&mut self, take_background: bool) -> Option<Box<Task>> {
         loop {
             // A fault can empty a mailbox while its plugin is in the rotation.
             if let Some(position) = self
@@ -2864,7 +2469,7 @@ impl State {
                         .slots
                         .as_slice()
                         .iter()
-                        .any(|&busy| self.slots[busy].busy)
+                        .any(|&i| self.slots[i].busy || self.slots[i].sampling)
                     {
                         continue;
                     }

@@ -11,7 +11,7 @@ use iced::{
 };
 use iced_test::{Simulator, selector::Candidate};
 use yapfast_core::{
-    application::{Action, MUTE_TIMES, Navigation, member_server, with_clubs},
+    application::{Action, MUTE_TIMES, Navigation, member_server, with_clubs, with_vanity},
     chat::{Command, DiscordCommand, Muting, NotificationChange, NotifyLevel},
     yapfast_discord::ready,
 };
@@ -473,6 +473,7 @@ fn a_members_roles_tick_in_place_and_invite_to_server_lists_the_servers() {
     let (mut app, _folder) = super::preview();
     let mut core = member_server(&["30"]);
     with_clubs(&mut core);
+    with_vanity(&mut core);
     app.client.app = core;
     let _ = app.sync();
     let _ = crate::person_menu::open_person_menu(
@@ -491,8 +492,12 @@ fn a_members_roles_tick_in_place_and_invite_to_server_lists_the_servers() {
     );
     assert_eq!(
         submenu(&app, "Invite to server"),
-        [("Club".into(), Check::None)],
-        "not the server she's shown in, nor one that doesn't let Alice invite"
+        [
+            ("Club".into(), Check::None),
+            ("Vanity".into(), Check::None),
+            ("Premier".into(), Check::None),
+        ],
+        "not the server she's shown in, nor one without a vanity URL that doesn't let Alice invite"
     );
     let roles = index(&app, "Roles");
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(roles)));
@@ -1085,7 +1090,8 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
             "Mark folder as read",
             "Mute folder",
             "Notification settings",
-            "Servers"
+            "Servers",
+            "Folder settings"
         ]
     );
     assert!(
@@ -1197,7 +1203,7 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
 fn a_categorys_menu_takes_the_category_targets_rows() {
     let (mut app, _folder) = discord_server(0, |_, _| {});
     let manifest = yapfast_core::plugins::Manifest::parse(
-        r#"{ "api": 1, "id": "local.categories", "name": "Categories", "version": "1.0.0",
+        r#"{ "api": 2, "id": "local.categories", "name": "Categories", "version": "1.0.0",
             "menus": [
                 { "target": "category", "label": "Duplicate category", "action": "duplicate" },
                 { "target": "channel", "label": "Channel thing", "action": "channel" }
@@ -1223,7 +1229,7 @@ fn a_categorys_menu_takes_the_category_targets_rows() {
 fn a_dms_menu_takes_the_dm_and_group_dm_rows() {
     let (mut app, _data) = preview();
     let manifest = yapfast_core::plugins::Manifest::parse(
-        r#"{ "api": 1, "id": "local.dms", "name": "DMs", "version": "1.0.0",
+        r#"{ "api": 2, "id": "local.dms", "name": "DMs", "version": "1.0.0",
             "menus": [
                 { "target": "dm", "label": "Pin DM", "action": "pin" },
                 { "target": "group_dm", "label": "Any DM thing", "action": "any" },

@@ -158,7 +158,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   already have with them, or starts an encrypted one and opens it once sync
   lists it.
 - Use the keyboard for messages: Up in an empty composer edits your last
-  message; Alt+Up moves into the messages, where arrows step (the message
+  message; Ctrl+Up moves into the messages, where arrows step (the message
   the keys are on has a marigold edge down its left), Enter opens the
   menu, A or + reacts, R replies, E edits, Delete deletes, C copies, L copies
   its link, F forwards, T opens or starts its thread, U or Alt+Enter marks a
@@ -267,9 +267,10 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   (`assets/twemoji`, CC-BY 4.0), taken once from the Twemoji font's PNG at
   its own 72px and shrunk by area to the pixels a cell draws
   (`paint::emoji`), in the renderer's own pixel format, so a frame copies it
-  without scaling. It lists only the emoji Twemoji has a picture for. A
-  screen of rows either side of those shown is drawn with them, and
-  the custom emoji's pictures of three screens either side are asked for,
+  without scaling. It lists only the emoji Twemoji has a picture for. Two
+  rows either side of those shown are drawn with them, and
+  the custom emoji's pictures of three screens ahead of the scroll and one
+  behind it are asked for,
   nearest first, the ones this account may not use too. A cold cache or a
   scroll beyond that margin can still show placeholders until downloads finish. A
   picture asked for again moves ahead of those asked for since, so what shows
@@ -278,7 +279,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   asking changes nothing on screen, so a scroll lays nothing out either. A
   section's rail button and heading are a quiet square until its server's
   icon, or for a server without one its first emoji, comes, which every
-  section asks for as the picker opens. A row further than those three
+  section asks for as the picker opens. A row further than those
   screens lets go of its custom emoji's pictures and the application's copies
   and pending requests at the same time, even when none has arrived yet, so
   scrolling through every server's emoji holds a few screens of them however far it goes; a
@@ -300,8 +301,8 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   actually finishes. A picture Discord says isn't there, or that doesn't
   decode, isn't asked for again that session; one that failed only while
   Discord or the network was down is tried again when next asked for. Once
-  cached, emoji load from disk rather than waiting for the CDN. A row a
-  screen past
+  cached, emoji load from disk rather than waiting for the CDN. A row
+  more than two past
   those shown lets go of its Twemoji pictures, and a picker that closes lets
   go of its grid and of every custom emoji's picture but those the messages
   on screen, the topic, the hover bar's reactions and the rest of the window
@@ -342,8 +343,9 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   as Discord's client has them. Its pictures are
   kept on disk and fetched ahead, so the tab shows them at once. The left edge
   drags it wider as it does for the GIFs and the emoji, and the grid takes
-  another 96px column for every 104px. Its tiles are those in sight and a
-  screen either side, and a scroll that brings one in hands it the element of
+  another 96px column for every 104px. Its tiles are those in sight and half a
+  row either side, their pictures asked for a little further ahead of the
+  scroll, and a scroll that brings one in hands it the element of
   one that went out. See
   [Discord](discord/messages.md#stickers).
 - GIFs, animated emoji, stickers and the picker's tiles play only while

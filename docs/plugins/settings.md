@@ -12,7 +12,7 @@ rather than answering that the system isn't there. A run started with
 load something; `--preview` opens nothing either, since it draws sample
 conversations and the plugins a person installed aren't part of them.
 
-It has four tabs at the top:
+The tabs include the following controls.
 
 - **Marketplace**: a search field with the list/cards switch beside it (the
   switch the Themes page has, kept in `layout.json` as `plugin_market_cards`),
@@ -63,9 +63,10 @@ It has four tabs at the top:
   data too. Below the rows, the memory the plugins use while the helper runs.
 - **Add from URL**: a git repository's address and *Find plugin*. Progress and
   errors are said plainly, as *That repository has no yapfast-plugin.json.*
-- **Advanced**: local plugin installation, development folders, the memory
-  budget and idle eviction, and **Skip the review for plugins that ask for
-  nothing risky** (off; `plugin_skip_review`): a marketplace plugin that asks
+- **Advanced** includes local installation, development folders,
+  [hook order](#hook-order), the memory budget and idle eviction.
+  When **Skip the review for plugins that ask for nothing risky** is on
+  (`plugin_skip_review`, off by default), a marketplace plugin that asks
   for no powerful permission, no host and nothing that reads or sends messages,
   reads or saves files or shares what is yours (`Review::risky`; it can keep its
   own data, change the look, play sounds, notify) installs on the click. Updates,
@@ -75,18 +76,23 @@ It has four tabs at the top:
   always shows (a dangerous permission still needs its tick, and each permission
   still asks the first time it is used); an update never turns a plugin on. These controls don't appear below the other tabs.
 
-Install, from either the marketplace or a URL, first shows the review, a
-dialog over Settings (the Themes marketplace's review is one too): the
-plugin's icon, name, version and author, what it is, what it can do as the
-rows' small icons with their sentences, in the danger tone for one that is, a
-red box for a powerful permission with a box to tick that you understand, its
-memory cap and what it depends on, and where it comes from, a small muted line
-(*reviewed by its maintainers*, or *an unreviewed source* for a URL), with
-Cancel and Install. An update's says *Update from 1.0.0 to 1.1.0* with *What
-changed*, and its button says Update. Escape or a click outside cancels it.
+The install dialog shows the plugin's icon, name, version and author above
+its full description. For a URL install, *Unreviewed source* and the URL
+come first. For a marketplace install, the review status, repository,
+folder and short commit appear below the permissions.
+
+The Permissions panel groups related permissions and lists the hosts first
+under Network. The memory limit sits beside the heading. A higher than
+usual limit gets its own warning below the panel, alongside any assets and
+dependencies. A powerful permission needs a separate confirmation in the
+red box before you can install. An update shows *Update from 1.0.0 to 1.1.0*
+and *What changed*, and its button says Update. The buttons stay in view as
+you scroll. Escape or a click outside cancels the review.
 An update that widens access needs review even when the permission names stay
 the same. For example, a plugin that could read the home folder needs approval
-before it can write there or read the rest of the disk.
+before it can write there or read the rest of the disk. A plugin that offers
+to open links in another app needs approval to add a URI scheme, even if the
+link hosts stay the same.
 Reading messages with any host to connect to gets a sentence of its own, saying
 the plugin could send your messages there, and `messages.send.background` shows
 its warning in the danger tone.
@@ -139,7 +145,7 @@ again the next time.
 
 The Advanced tab offers **Install a plugin** and **Load development
 folder**, alongside the memory budget and how long an idle plugin is kept.
-Installing a plugin opens the system's file picker filtered to `.wasm`; loading
+Installing a plugin opens the system's file picker filtered to `.js`; loading
 a development folder opens its folder picker, so a local git repository can be
 used directly. A development folder is enabled and reloads when its manifest or
 plugin changes. The two runtime pickers offer the steps the plugin API names —
@@ -150,21 +156,39 @@ when the tab opens, and a helper that is running is told the new pair right
 away ([the helper](host.md#eviction-and-the-memory-budget)); one that starts
 later is given it right after its `Ready`. A choice that couldn't be written
 down still applies, and the page says so. Once a helper has started, the tab
-also says when it couldn't apply the OS sandbox here and runs under wasmtime's
-alone ([the helper](host.md#the-os-sandbox)).
+also reports when an [OS restriction](host.md#the-os-sandbox) was unavailable.
 
 **The manifest is what a plugin is** — its name and id, the commands it answers,
 its settings, what it may reach and when it runs — so it is what an install
 reads, and it is looked for beside the picked file and then in the folders above
-it: a built module usually sits in `target/wasm32-unknown-unknown/release`, two
-folders under its own manifest. A module with no manifest anywhere is refused
-rather than installed, with a sentence saying what the manifest is for and to
-choose the `plugin.wasm` beside one — a module on its own would be a plugin
-nothing could call, which is exactly what a person installing one would then
-spend an hour puzzling over.
+it. A script needs a manifest. Choose the `plugin.js` named by the manifest
+or use Load folder when developing a plugin.
 
 What it becomes is installed and **off**: the row then offers the switch, and the
 store's `lock.json` is what remembers that the person turned it on.
+
+## Hook order
+
+Open **Settings → Plugins → Advanced → Hook order**. Choose an action from
+the dropdown, then drag a handle or use the up and down chevrons.
+Changes apply to the next action. For example, put a text
+replacement plugin before a signature plugin to leave the signature untouched.
+Sending and editing messages have separate orders. **Reset** restores the
+default for that action alone, including any plugins currently turned off.
+
+The dropdown lists actions that two or more enabled plugins have permission
+to handle. A plugin can leave the input unchanged or skip an action. For example,
+the permission to intercept messages covers both sends and edits. Server and
+DM restrictions still apply. Only the first plugin ranks quick switcher
+results. Link handlers make independent offers and have no ordering control.
+
+By default, dependencies run first, then plugins in the same dependency layer
+run in plugin id order. A move stops at the nearest position that respects
+dependencies, including enabled optional dependencies. New plugins join a
+custom list at the end in default order unless needed earlier as dependencies.
+Turning a plugin off preserves its slot. Yapfast saves these choices in
+`plugins/hook-order.json`. Activation, event delivery and the Installed tab's
+sort order are independent of these choices.
 
 ## A plugin's own settings
 
@@ -363,13 +387,9 @@ The numbers are the helper's
 ([`usage.rs`](../../crates/yapfast-plugins/src/usage.rs) keeps them in the
 parent). It reads the worker thread's own clock around every call into a plugin
 (`CLOCK_THREAD_CPUTIME_ID` on Linux, the wall clock elsewhere) and counts the
-call, which is two clock reads and an add. The memory is counted where wasmtime
-makes it: on Linux the helper hands wasmtime the code that makes every linear
-memory ([`runtime/memory.rs`](../../crates/yapfast-plugin-host/src/runtime/memory.rs)),
-one address-space reservation each that opens as the guest grows, and each
-keeps a counter that belongs to its plugin, so a plugin's size is one atomic
-read and growing is one atomic add. Elsewhere wasmtime makes its own memories
-and the page says memory isn't measured. Each plugin's totals reach the parent
+call. The worker samples the runtime's allocated bytes when the plugin is
+idle between calls. This excludes the worker's own memory and shared libraries.
+Each plugin's totals reach the parent
 at most once a second (`FromHelper::Usage`), and once more within a second of
 its last call or of its instance going, so a plugin that stops is seen to stop.
 

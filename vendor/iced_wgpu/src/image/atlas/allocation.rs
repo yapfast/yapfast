@@ -12,13 +12,14 @@ pub enum Allocation {
         layer: usize,
         size: u32,
     },
+    Texture(Size<u32>),
 }
 
 impl Allocation {
     pub fn position(&self) -> (u32, u32) {
         match self {
             Allocation::Partial { region, .. } => region.position(),
-            Allocation::Full { .. } => (0, 0),
+            Allocation::Full { .. } | Allocation::Texture(_) => (0, 0),
         }
     }
 
@@ -26,13 +27,14 @@ impl Allocation {
         match self {
             Allocation::Partial { region, .. } => region.size(),
             Allocation::Full { size, .. } => Size::new(*size, *size),
+            Allocation::Texture(size) => *size,
         }
     }
 
     pub fn padding(&self) -> Size<u32> {
         match self {
             Allocation::Partial { region, .. } => region.padding(),
-            Allocation::Full { .. } => Size::new(0, 0),
+            Allocation::Full { .. } | Allocation::Texture(_) => Size::new(0, 0),
         }
     }
 
@@ -40,13 +42,15 @@ impl Allocation {
         match self {
             Allocation::Partial { layer, .. } => *layer,
             Allocation::Full { layer, .. } => *layer,
+            Allocation::Texture(_) => 0,
         }
     }
 
-    pub fn atlas_size(&self) -> u32 {
+    pub fn texture_size(&self) -> Size<u32> {
         match self {
-            Allocation::Partial { atlas_size, .. } => *atlas_size,
-            Allocation::Full { size, .. } => *size,
+            Allocation::Partial { atlas_size, .. } => Size::new(*atlas_size, *atlas_size),
+            Allocation::Full { size, .. } => Size::new(*size, *size),
+            Allocation::Texture(size) => *size,
         }
     }
 }

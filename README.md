@@ -177,7 +177,9 @@ to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
 link in chat: the invite opens in Discord in your browser for now, and Yapfast
 takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord.
+interested. Folders show up as they do in Discord: drag a server onto another
+to make one, and rename, recolour or delete a folder from Folder settings in
+its menu.
 
 <p align="center">
   <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
@@ -220,7 +222,6 @@ interested. Folders show up as they do in Discord.
 ### Not there yet
 
 - Activities.
-- Making and changing server folders.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..
@@ -238,7 +239,7 @@ and tell me there.
 ### Not for you?
 
 - [Vesktop](https://vesktop.dev) if you want Vencord's plugin set as it is.
-  Yapfast's plugins are its own: WebAssembly modules installed from a git URL,
+  Yapfast's plugins are its own: JavaScript bundles installed from a git URL,
   each with a permission list you agree to at install. See
   [plugins](docs/plugins/README.md).
 - [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
@@ -316,6 +317,18 @@ Every release has two packages, on the
 
 Then link your account with the QR code, as on Windows.
 
+On Arch Linux, you can also install a community-maintained package from the AUR:
+
+| Package | Install | Maintainer |
+| --- | --- | --- |
+| [yapfast](https://aur.archlinux.org/packages/yapfast) (builds from source) | `yay -S yapfast` | `lapsus` |
+| [yapfast-bin](https://aur.archlinux.org/packages/yapfast-bin) (stable binary) | `yay -S yapfast-bin` | `land_lmao` |
+| [yapfast-nightly-bin](https://aur.archlinux.org/packages/yapfast-nightly-bin) (nightly binary) | `yay -S yapfast-nightly-bin` | `land_lmao` |
+
+The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/489033)
+is under review. Follow the [package distribution issue](https://github.com/yapfast/yapfast/issues/427)
+for WinGet and Flathub availability.
+
 <details>
 <summary><b>With Nix</b></summary>
 
@@ -343,8 +356,9 @@ package the way you installed them.
 
 ### macOS
 
-Not yet, sorry :( I'd love to make one, but I don't own an Apple machine to
-test it on.
+Yapfast is in testing on macOS 15 Sequoia and later, on both Intel and Apple
+Silicon. Follow the [macOS pull request](https://github.com/yapfast/yapfast/pull/481)
+for test builds and updates.
 
 <details>
 <summary><b>Nightly builds</b></summary>
@@ -411,7 +425,7 @@ that.
 <br>
 
 Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast's own plugins are WebAssembly modules installed from a
+what they expect. Yapfast's own plugins are JavaScript bundles installed from a
 git URL, with a small JSON API and a permission list shown at install; see
 [plugins](docs/plugins/README.md). An open source Vencord plugin could be ported
 to one.

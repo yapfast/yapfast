@@ -40,9 +40,13 @@ const BANNER: f32 = 80.0;
 const ROW: f32 = 40.0;
 const DOT: f32 = 20.0;
 const DIALOG: f32 = 460.0;
-/// The accounts' list's width, and the gap between it and the card.
+/// The accounts' list's width, the gap between it and the card, how far the
+/// card goes on past its rows (its padding and their group's), and how long
+/// the list stays open after the pointer leaves both the row and the list.
 const FLYOUT: f32 = 220.0;
 const FLYOUT_GAP: f32 = 4.0;
+const FLYOUT_REACH: f32 = 24.0;
+const FLYOUT_CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(180);
 pub const FIELD: &str = "status-text";
 /// What Clear After offers, as minutes where it's a time.
 const CLEAR: [&str; 5] = [
@@ -83,8 +87,19 @@ pub enum Event {
     /// The status row: its choices show or go.
     Expand,
     /// The Switch Accounts row, hovered: its list opens beside the card,
-    /// and stays until the popover goes.
+    /// and closes when the pointer moves to another row, the header, or away
+    /// from both the row and its list.
     Accounts,
+    /// Pointer left the Switch Accounts row: close after a short grace delay
+    /// unless the pointer enters the flyout.
+    AccountsRowExit,
+    /// Pointer entered or left the Switch Accounts flyout.
+    AccountsFlyout(bool),
+    /// The hover-exit grace delay elapsed for sequence `seq`.
+    AccountsLeaveDue(u64),
+    /// Pointer moved away from Switch Accounts onto another part of the card:
+    /// close the accounts flyout immediately.
+    HideAccounts,
     /// An account of that list, by id, to use.
     SwitchTo(String),
     /// Manage Accounts at the foot of that list, or the Switch Accounts row
@@ -116,6 +131,8 @@ pub struct AccountPopover {
     expanded: bool,
     /// The list of accounts is open beside the card.
     pub switching: bool,
+    switch_row_pointed: bool,
+    switch_flyout_pointed: bool,
     activities: Activities,
     cards: Vec<crate::profile::look::ActivityLook>,
 }
@@ -125,6 +142,8 @@ pub struct AccountPopover {
 pub struct Status {
     pub popover: Option<AccountPopover>,
     pub draft: Option<Draft>,
+    // Pending leave events can outlive a closed popover.
+    switch_seq: u64,
 }
 
 /// What the dialog holds while it's open: the core keeps only its saving.
@@ -173,7 +192,13 @@ impl Status {
     /// emoji's button are the root's (`App::status_event`).
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         let before = self.popover_shape();
+        let was_open = self.popover.is_some();
         let task = self.update_inner(event, cx);
+        if was_open && self.popover.is_none() {
+            // The account's own card let go of its effect and frame pictures
+            // with the popover; its profile stays for the next opening.
+            cx.dispatch(Action::CloseOwnProfile);
+        }
         if self.popover_shape() != before {
             // The popover opened, closed, or grew or shrank in place over
             // the account card: a few frames redraw the window whole, so
@@ -202,12 +227,63 @@ impl Status {
             Event::Expand => {
                 if let Some(popover) = &mut self.popover {
                     popover.expanded = !popover.expanded;
+                    popover.switching = false;
+                    popover.switch_row_pointed = false;
+                    popover.switch_flyout_pointed = false;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }
             Event::Accounts => {
                 if let Some(popover) = &mut self.popover {
                     popover.switching = true;
+                    popover.switch_row_pointed = true;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
+                }
+                return Task::none();
+            }
+            Event::AccountsRowExit => {
+                if let Some(popover) = &mut self.popover {
+                    popover.switch_row_pointed = false;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
+                    if popover.switching && !popover.switch_flyout_pointed {
+                        return crate::after(
+                            FLYOUT_CLOSE_DELAY,
+                            message(Event::AccountsLeaveDue(self.switch_seq)),
+                        );
+                    }
+                }
+                return Task::none();
+            }
+            Event::AccountsFlyout(entered) => {
+                if let Some(popover) = &mut self.popover {
+                    popover.switch_flyout_pointed = entered;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
+                    if !entered && popover.switching && !popover.switch_row_pointed {
+                        return crate::after(
+                            FLYOUT_CLOSE_DELAY,
+                            message(Event::AccountsLeaveDue(self.switch_seq)),
+                        );
+                    }
+                }
+                return Task::none();
+            }
+            Event::AccountsLeaveDue(seq) => {
+                if let Some(popover) = &mut self.popover
+                    && self.switch_seq == seq
+                    && !popover.switch_row_pointed
+                    && !popover.switch_flyout_pointed
+                {
+                    popover.switching = false;
+                }
+                return Task::none();
+            }
+            Event::HideAccounts => {
+                if let Some(popover) = &mut self.popover {
+                    popover.switching = false;
+                    popover.switch_row_pointed = false;
+                    popover.switch_flyout_pointed = false;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }
@@ -336,12 +412,12 @@ impl<'a> View<'a> {
             profile.and_then(|profile| profile.theme),
             theme.panel,
         );
-        let card = self.cx.profiles.account.as_ref().map(|(_, shown)| shown);
-        let header = self.popover_header(card, &inks);
+        let shown = self.cx.profiles.account.as_ref().map(|(_, shown)| shown);
+        let header = self.popover_header(shown, &inks);
         let status = state.discord_presence.unwrap_or_default();
         let mut header = column![header];
         // Its badges, in Discord's pills.
-        if let Some(shown) = card.filter(|shown| {
+        if let Some(shown) = shown.filter(|shown| {
             self.cx.state.cosmetics.badges && !shown.look.profile().badges.is_empty()
         }) {
             header = header.push(
@@ -349,6 +425,7 @@ impl<'a> View<'a> {
                     .padding(Padding::ZERO.left(16)),
             );
         }
+        let header = mouse_area(header).on_enter(message(Event::HideAccounts));
         let mut body = column![].spacing(12).padding(Padding {
             top: 8.0,
             right: 16.0,
@@ -455,13 +532,25 @@ impl<'a> View<'a> {
                 .style(crate::profile::frame_style(
                     inks, theme, theme.line, 8.0, true,
                 ));
-        let mut place = Place::new(opaque(card), Point::new(crate::account::INSET, bottom), 8.0)
-            .anchor(Anchor::Bottom);
+        let card = crate::profile::account_popover(self.cx, shown, POPOVER, card.into());
+        let card = mouse_area(card)
+            .on_enter(Message::Profile(crate::profile::Event::AccountPointed(
+                true,
+            )))
+            .on_exit(Message::Profile(crate::profile::Event::AccountPointed(
+                false,
+            )));
+        // Its frame reaches past the card's sides: keep the card that far
+        // from the window's edge, still 4 px above the account card.
+        let left = crate::account::INSET.max(crate::profile::CARD_FRAME_SIDE);
+        let mut place =
+            Place::new(opaque(card), Point::new(left, bottom), 8.0).anchor(Anchor::Bottom);
         if popover.switching && accounts {
             // The list beside the card, its top level with the row's: the
             // row is the second group's first, which comes after the
             // custom status and the activity cards (or the game) when the body shows
-            // them.
+            // them. The path starts with the stack that puts the card's effect
+            // over it.
             let cards = if popover.cards.is_empty() {
                 usize::from(state.discord_playing.is_some())
             } else {
@@ -469,10 +558,10 @@ impl<'a> View<'a> {
             };
             let group = usize::from(custom) + cards + 1;
             place = place.beside(
-                opaque(self.flyout()),
-                vec![0, 0, 1, group, 0, 0],
+                self.flyout(),
+                vec![0, 0, 0, 1, group, 0, 0],
                 0.0,
-                FLYOUT_GAP,
+                -FLYOUT_REACH,
             );
         }
         Some(place.into())
@@ -497,11 +586,14 @@ impl<'a> View<'a> {
             ROW,
         ))
         .on_enter(message(Event::Accounts))
+        .on_exit(message(Event::AccountsRowExit))
         .into()
     }
 
     /// Switch Accounts' list: the accounts linked here, the one in use
-    /// ticked, and Manage Accounts under them.
+    /// ticked, and Manage Accounts under them. The bare strip between the
+    /// row's end and the list counts as the list, so the pointer can cross
+    /// it at any speed.
     fn flyout(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let state = self.cx.state;
@@ -543,8 +635,10 @@ impl<'a> View<'a> {
                 .style(controls::lit_style(None, active, 4.0)),
             );
         let panel = theme.panel;
-        container(list)
-            .style(move |_| crate::style::panel(panel, line, 8.0))
+        let list = container(list).style(move |_| crate::style::panel(panel, line, 8.0));
+        mouse_area(container(opaque(list)).padding(Padding::ZERO.left(FLYOUT_REACH + FLYOUT_GAP)))
+            .on_enter(message(Event::AccountsFlyout(true)))
+            .on_exit(message(Event::AccountsFlyout(false)))
             .into()
     }
 
@@ -737,7 +831,7 @@ impl<'a> View<'a> {
 
     /// A row of the popover's: its icon, its words.
     fn popover_row(self, label: &'a str, icon: Icon, pressed: Message) -> Element<'a, Message> {
-        self.cx.look.menu_item_sized(
+        mouse_area(self.cx.look.menu_item_sized(
             Item {
                 label: label.into(),
                 icon: Some(icon),
@@ -750,10 +844,14 @@ impl<'a> View<'a> {
             Light::Pointer,
             pressed,
             ROW,
-        )
+        ))
+        .on_enter(message(Event::HideAccounts))
+        .into()
     }
 
-    /// The status as it is, which shows the others to choose.
+    /// The status as it is, which shows the others to choose under it. Closed,
+    /// its arrow points right, as Switch Accounts' does and as Discord's
+    /// client has both.
     fn status_row(self, status: AccountPresence, expanded: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let name = tr(presence_label(status));
@@ -767,8 +865,9 @@ impl<'a> View<'a> {
         line = line
             .push(
                 text(name)
-                    .size(15)
-                    .color(theme.secondary)
+                    .size(14)
+                    .font(crate::fonts::MEDIUM)
+                    .color(theme.text)
                     .width(Length::Fill),
             )
             .push(self.cx.look.glyph(
@@ -777,20 +876,23 @@ impl<'a> View<'a> {
                 } else {
                     Icon::ChevronRight
                 },
-                16,
-                theme.muted,
+                controls::SUBMENU_ARROW,
+                theme.text,
             ));
-        let active = theme.active;
-        button(
-            container(line)
-                .height(Length::Fill)
-                .align_y(Alignment::Center),
+        let hover = theme.wash(0.06);
+        mouse_area(
+            button(
+                container(line)
+                    .height(Length::Fill)
+                    .align_y(Alignment::Center),
+            )
+            .padding([0, 8])
+            .height(ROW)
+            .width(Length::Fill)
+            .on_press(message(Event::Expand))
+            .style(controls::lit_style(None, hover, 4.0)),
         )
-        .padding([0, 8])
-        .height(ROW)
-        .width(Length::Fill)
-        .on_press(message(Event::Expand))
-        .style(controls::lit_style(None, active, 4.0))
+        .on_enter(message(Event::HideAccounts))
         .into()
     }
 

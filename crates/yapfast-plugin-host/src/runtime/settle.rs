@@ -1,22 +1,6 @@
 //! Giving the allocator's free pages back once the helper settles.
 //!
-//! A cold compile is the helper's biggest burst of memory: Cranelift works on
-//! wasmtime's compile threads and frees it all again, but glibc keeps what each
-//! thread freed in that thread's own arena for reuse. With nothing to reuse it
-//! for, the helper stayed tens of MiB above what it holds: 67.5 MiB of
-//! `RssAnon` with five plugins just compiled against 20.2 MiB for the same five
-//! read from the compile cache. Instantiating and dropping instances leave the
-//! same kind of free pages behind, in smaller amounts.
-//!
-//! So each of those jobs is a [`Settle::job`], and when the last one running
-//! ends, `malloc_trim` hands every arena's free pages back: the five just
-//! compiled then hold 41.9 MiB. A job that ends while another runs leaves the
-//! trim to that one, and a helper doing nothing heavy never trims. A trim took
-//! at most 3 ms after a cold compile and under 0.1 ms after a cached load, on
-//! a worker, never on Yapfast's side of the pipe. On Windows it is
-//! `HeapCompact` on the process heap, which Rust allocates from, as Yapfast
-//! itself does when its window closes (`docs/tray.md`); that hasn't been
-//! measured on Windows. Elsewhere it does nothing.
+//! Trim free arenas after activation or teardown, outside the event path.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -55,9 +39,7 @@ impl Drop for Job<'_> {
 /// check it, a compile's buffers. Once raised, those blocks come from the
 /// arenas instead, and the small allocations that live on between them (a
 /// module's metadata) pin the pages they leave free, where `malloc_trim` can't
-/// return them. Setting the threshold by hand turns the raising off
-/// (`mallopt(3)`). Five plugins read from the compile cache then hold 11.1 MiB
-/// of `RssAnon` instead of 17.8, and five just compiled 28.3 instead of 41.9.
+/// return them. Setting the threshold disables that adjustment.
 ///
 /// Called first in `run`, before any thread has allocated.
 pub fn tune_allocator() {

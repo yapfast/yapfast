@@ -19,20 +19,20 @@ fn repository(directory: &Path, path: &str) -> String {
     let folder = directory.join(path);
     std::fs::create_dir_all(&folder).expect("the plugin's folder");
     std::fs::write(folder.join("yapfast-plugin.json"), manifest()).expect("its manifest");
-    std::fs::copy(fixture("bad_answer.wasm"), folder.join("plugin.wasm")).expect("its module");
+    std::fs::copy(fixture("bad_answer.js"), folder.join("plugin.js")).expect("its module");
     git::commit(directory);
     format!("file://{}#path={path}", directory.display())
 }
 
 fn manifest() -> String {
     r#"{
-  "api": 1,
+  "api": 2,
   "id": "dev.local.echo",
   "name": "Echo",
   "version": "0.1.0",
   "description": "Answers every message with what it read.",
   "license": "MIT",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 64 },
   "activation": { "on": ["event:message_create"] },
   "permissions": { "capabilities": ["messages.read"], "network": [] }
@@ -102,14 +102,14 @@ fn a_plugin_is_fetched_reviewed_installed_rolled_back_and_removed() {
 /// installed plugin, off until the person turns it on, and the store is the one
 /// place that remembers they did.
 #[test]
-fn a_picked_wasm_file_installs_and_waits_to_be_enabled() {
+fn a_picked_script_file_installs_and_waits_to_be_enabled() {
     let data = tempfile::tempdir().expect("a data directory");
     let source = tempfile::tempdir().expect("a folder to pick from");
-    let module = source.path().join("plugin.wasm");
-    std::fs::copy(fixture("bad_answer.wasm"), &module).expect("the module");
+    let module = source.path().join("plugin.js");
+    std::fs::copy(fixture("bad_answer.js"), &module).expect("the module");
     std::fs::write(source.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
 
-    let fetched = installing::from_wasm(&module).expect("the module and its manifest read");
+    let fetched = installing::from_script(&module).expect("the module and its manifest read");
     assert_eq!(
         fetched.id.to_string(),
         "dev.local.echo",
@@ -144,17 +144,13 @@ fn a_picked_wasm_file_installs_and_waits_to_be_enabled() {
 fn a_module_in_a_build_folder_finds_the_manifest_above_it() {
     let plugin = tempfile::tempdir().expect("the plugin's folder");
     std::fs::write(plugin.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
-    std::fs::copy(
-        fixture("bad_answer.wasm"),
-        plugin.path().join("plugin.wasm"),
-    )
-    .expect("its module");
-    let built = plugin.path().join("target/wasm32-unknown-unknown/release");
+    std::fs::copy(fixture("bad_answer.js"), plugin.path().join("plugin.js")).expect("its module");
+    let built = plugin.path().join("target/dist");
     std::fs::create_dir_all(&built).expect("a build folder");
-    let picked = built.join("ping.wasm");
-    std::fs::copy(fixture("bad_answer.wasm"), &picked).expect("the built module");
+    let picked = built.join("ping.js");
+    std::fs::copy(fixture("bad_answer.js"), &picked).expect("the built module");
 
-    let fetched = installing::from_wasm(&picked).expect("the manifest two folders up");
+    let fetched = installing::from_script(&picked).expect("the manifest two folders up");
     assert_eq!(
         fetched.id.to_string(),
         "dev.local.echo",
@@ -175,11 +171,11 @@ fn a_module_in_a_build_folder_finds_the_manifest_above_it() {
 /// A module with no manifest anywhere is refused, with a sentence saying what
 /// the manifest is for — installed, it would be a plugin nothing could call.
 #[test]
-fn a_wasm_with_no_manifest_is_refused_with_a_sentence() {
+fn a_script_with_no_manifest_is_refused_with_a_sentence() {
     let folder = tempfile::tempdir().expect("a folder");
-    let module = folder.path().join("ping.wasm");
-    std::fs::copy(fixture("bad_answer.wasm"), &module).expect("a module");
-    let error = installing::from_wasm(&module).expect_err("there is no manifest");
+    let module = folder.path().join("ping.js");
+    std::fs::copy(fixture("bad_answer.js"), &module).expect("a module");
+    let error = installing::from_script(&module).expect_err("there is no manifest");
     assert!(error.contains("yapfast-plugin.json"), "{error}");
     assert!(
         error.contains("what a plugin is called"),
@@ -193,13 +189,9 @@ fn a_wasm_with_no_manifest_is_refused_with_a_sentence() {
 fn a_manifest_beside_the_file_is_what_the_plugin_is() {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::write(folder.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
-    std::fs::copy(
-        fixture("bad_answer.wasm"),
-        folder.path().join("plugin.wasm"),
-    )
-    .expect("its module");
+    std::fs::copy(fixture("bad_answer.js"), folder.path().join("plugin.js")).expect("its module");
 
-    let fetched = installing::from_wasm(&folder.path().join("plugin.wasm")).expect("it reads");
+    let fetched = installing::from_script(&folder.path().join("plugin.js")).expect("it reads");
     assert_eq!(fetched.id.to_string(), "dev.local.echo");
 }
 
@@ -207,10 +199,10 @@ fn a_manifest_beside_the_file_is_what_the_plugin_is() {
 fn a_file_that_is_not_a_module_is_refused_by_name() {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::write(folder.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
-    let file = folder.path().join("plugin.wasm");
+    let file = folder.path().join("plugin.js");
     std::fs::write(&file, b"#!/bin/sh\necho hi\n").expect("something else");
-    let error = installing::from_wasm(&file).expect_err("that isn't a module");
-    assert!(error.contains("isn't a WebAssembly module"), "{error}");
+    let error = installing::from_script(&file).expect_err("that isn't a module");
+    assert!(error.contains("isn't a JavaScript module"), "{error}");
 }
 
 #[test]

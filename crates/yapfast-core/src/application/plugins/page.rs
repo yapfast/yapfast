@@ -336,6 +336,7 @@ impl Application {
     /// with the click, rather than only when the statuses arrive.
     pub fn plugins_page_request(&mut self, request: Request) -> Vec<AppEffect> {
         let mut effects = self.plugins_page_answer(request);
+        self.watch_gateway(self.plugins_on());
         effects.extend(self.plugins_interface_moved());
         effects
     }
@@ -423,7 +424,7 @@ impl Application {
                 delete_data,
             } => self.plugins_remove(&plugin, delete_data),
             Request::RollBack { plugin } => self.plugins_roll_back(&plugin),
-            Request::InstallWasm(path) => self.plugins_install_wasm(&path),
+            Request::InstallScript(path) => self.plugins_install_script(&path),
             // Taking something back from a plugin's page takes effect on its
             // next request, not on the next start: the gate asks every time.
             Request::Revoke { plugin, permission } => self.plugins_revoke(&plugin, &permission),
@@ -456,6 +457,14 @@ impl Application {
             } => {
                 self.plugins_setting_widget(&plugin, &key, &id, &value);
                 Vec::new()
+            }
+            Request::EditHook(edit) => {
+                if let Some(plugins) = self.state.plugins.as_mut()
+                    && let Err(error) = plugins.edit_hook(edit)
+                {
+                    self.state.notice = Some(format!("Couldn't change hook order. {error:#}"));
+                }
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
             }
             // Advanced's two pickers. Each changes one number of the pair the
             // runtime holds, and the page draws itself again so it shows the
@@ -929,8 +938,7 @@ impl Application {
                 .state
                 .plugins
                 .as_ref()
-                .and_then(|plugins| plugins.permissions(&fetched.id))
-                .is_none_or(|old| crate::plugins::powerful::expands(&old, &permissions));
+                .is_none_or(|plugins| plugins.expands_access(&fetched.id, &permissions));
             // A host is reach as much as a capability is: a new one in
             // the manifest would be granted by the one click, and with
             // `messages.read` it is where messages could go. So is more
@@ -1042,6 +1050,7 @@ impl Application {
                         enabled: true,
                     })));
                 }
+                self.watch_gateway(self.plugins_on());
                 effects.extend(self.plugins_interface_moved());
                 true
             }
@@ -1119,7 +1128,6 @@ impl Application {
     /// security reason is said where the person is looking.
     pub(in crate::application) fn plugins_catalog_read(
         &mut self,
-        source: String,
         result: Result<Box<Registry>, String>,
     ) -> Vec<AppEffect> {
         let refreshed = std::mem::take(&mut self.plugin_page.refreshing);
@@ -1129,13 +1137,15 @@ impl Application {
         // alive with no page to show them, which is exactly what closing it is
         // for.
         if !self.plugin_page.open {
-            tracing::debug!(%source, "the marketplace arrived after its page closed, so it wasn't kept");
             return Vec::new();
         }
         match result {
             Ok(registry) => {
-                for refused in &registry.refused {
-                    tracing::warn!(%source, %refused, "the marketplace lists an entry Yapfast refused");
+                if !registry.refused.is_empty() {
+                    tracing::warn!(
+                        entries = registry.refused.len(),
+                        "rejected invalid plugin marketplace entries"
+                    );
                 }
                 let installed = self.plugins_page().installed;
                 if let Some(warning) = registry.warnings(&installed).into_iter().next() {
@@ -1419,7 +1429,10 @@ impl Application {
             let Some(picture) =
                 crate::chat::decode_picture(&bytes, marketplace::ICON_SIDE, marketplace::ICON_SIDE)
             else {
-                tracing::warn!(%url, "a marketplace icon isn't a picture this build can read");
+                tracing::debug!(
+                    bytes = bytes.len(),
+                    "could not decode a plugin marketplace icon"
+                );
                 continue;
             };
             self.keep_picture(url, Arc::new(picture));
@@ -1578,12 +1591,12 @@ impl Application {
         vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
     }
 
-    /// Writes a `.wasm` file the person picked into the store.
+    /// Writes a `.js` file the person picked into the store.
     ///
     /// The plugin it becomes is installed and off: nothing runs until they
     /// enable it, which is the choice the row offers next.
-    fn plugins_install_wasm(&mut self, path: &std::path::Path) -> Vec<AppEffect> {
-        let fetched = match installing::from_wasm(path) {
+    fn plugins_install_script(&mut self, path: &std::path::Path) -> Vec<AppEffect> {
+        let fetched = match installing::from_script(path) {
             Ok(fetched) => fetched,
             Err(error) => {
                 self.state.notice = Some(error);
@@ -1686,16 +1699,16 @@ mod tests {
         assert!(matches!(view.helper, Helper::Stopped | Helper::Missing));
     }
 
-    /// A picked `.wasm` becomes a row: installed, not enabled, and drawn again
+    /// A picked `.js` becomes a row: installed, not enabled, and drawn again
     /// at once.
     #[test]
     fn a_picked_file_shows_up_installed_and_off() {
         let directory = tempfile::tempdir().expect("a data directory");
         let source = tempfile::tempdir().expect("a folder to pick from");
-        let module = source.path().join("echo.wasm");
+        let module = source.path().join("echo.js");
         std::fs::copy(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testing/plugins/bad_answer.wasm"),
+                .join("../../testing/plugins/bad_answer.js"),
             &module,
         )
         .expect("a module");
@@ -1704,8 +1717,8 @@ mod tests {
         std::fs::write(
             source.path().join("yapfast-plugin.json"),
             r#"{
-                "api": 1, "id": "local.echo", "name": "Echo", "version": "0.1.0",
-                "wasm": "echo.wasm", "limits": { "memory_pages": 64 },
+                "api": 2, "id": "local.echo", "name": "Echo", "version": "0.1.0",
+                "script": "echo.js", "limits": { "memory_pages": 64 },
                 "permissions": { "capabilities": [], "network": [] }
             }"#,
         )
@@ -1715,7 +1728,7 @@ mod tests {
         let (events, _received) = tokio::sync::mpsc::unbounded_channel();
         app.open_plugins(directory.path(), "0.3.0", events);
 
-        let effects = app.plugins_page_request(Request::InstallWasm(module));
+        let effects = app.plugins_page_request(Request::InstallScript(module));
         assert_eq!(effects.len(), 1, "the page draws itself again");
 
         let view = app.plugins_page();
@@ -1834,8 +1847,8 @@ mod tests {
     /// form is the manifest's, so it exists without anything running.
     fn settings_plugin() -> installing::Fetched {
         let manifest = r#"{
-            "api": 1, "id": "local.settings", "name": "Settings", "version": "0.1.0",
-            "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
+            "api": 2, "id": "local.settings", "name": "Settings", "version": "0.1.0",
+            "script": "plugin.js", "limits": { "memory_pages": 64 },
             "permissions": { "capabilities": [], "network": [] },
             "settings": [
                 { "key": "mode", "type": "select", "label": "When a word matches",
@@ -1995,7 +2008,7 @@ mod tests {
                 "revision" => fetched.rev = "b".repeat(40),
                 "module" => {
                     fetched.module =
-                        Some(include_bytes!("../../../../../testing/plugins/echo.wasm").to_vec());
+                        Some(include_bytes!("../../../../../testing/plugins/echo.js").to_vec());
                 }
                 "permissions" | "powerful" => {
                     fetched.manifest = fetched
@@ -2242,10 +2255,7 @@ mod tests {
         let mut app = Application::default();
         app.plugins_page_request(Request::Open);
         app.plugins_page_request(Request::Close);
-        app.plugins_catalog_read(
-            marketplace::REGISTRY.into(),
-            Ok(Box::new(registry(Some(webp_fixture())))),
-        );
+        app.plugins_catalog_read(Ok(Box::new(registry(Some(webp_fixture())))));
         assert!(app.plugin_page.registry.is_none(), "nothing is kept");
         assert!(matches!(app.plugins_page().catalog, Catalog::Unloaded));
     }
@@ -2256,16 +2266,16 @@ mod tests {
         let source = tempfile::tempdir().expect("a folder");
         std::fs::copy(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testing/plugins/bad_answer.wasm"),
-            source.path().join("plugin.wasm"),
+                .join("../../testing/plugins/bad_answer.js"),
+            source.path().join("plugin.js"),
         )
         .expect("a module");
         let capabilities = serde_json::json!(capabilities);
         std::fs::write(
             source.path().join("yapfast-plugin.json"),
             serde_json::json!({
-                "api": 1, "id": id, "name": name, "version": "1.0.0",
-                "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
+                "api": 2, "id": id, "name": name, "version": "1.0.0",
+                "script": "plugin.js", "limits": { "memory_pages": 64 },
                 "permissions": { "capabilities": capabilities, "network": [] }
             })
             .to_string(),
@@ -2294,33 +2304,331 @@ mod tests {
         // asks for are answered by the test itself, and the channel is kept
         // open for as long as the test holds the second part.
         app.open_plugins(directory.path(), "0.0.0", events);
+        let catalog = listing_at("https://codeberg.org/ada/sample", "", plugins);
+        app.plugin_page.catalog = Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
+        app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
+        app.plugin_page.open = true;
+        (app, (directory, received))
+    }
+
+    /// The registry [`marketplace_with`] opens, its plugins in `path` of `repo`.
+    fn listing_at(
+        repo: &str,
+        path: &str,
+        plugins: &[(&installing::Fetched, &str, &[&str])],
+    ) -> crate::plugins::marketplace::Catalog {
         let mut entries = Vec::new();
         let mut ids = Vec::new();
         for (fetched, name, listed) in plugins {
             let id = fetched.id.to_string();
             let written = serde_json::json!({
-                "api": 1, "id": id, "name": name, "version": "1.0.0",
-                "repo": "https://codeberg.org/ada/sample", "path": "",
+                "api": 2, "id": id, "name": name, "version": "1.0.0",
+                "repo": repo, "path": path,
                 "rev": fetched.rev,
                 "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
-                "source": "https://codeberg.org/ada/sample", "license": "MIT",
+                "source": repo, "license": "MIT",
                 "permissions": { "capabilities": listed, "network": [] }
             });
             entries.push((format!("plugins/{id}.json"), written.to_string()));
             ids.push(id);
         }
-        let catalog = crate::plugins::marketplace::Catalog::read(
+        crate::plugins::marketplace::Catalog::read(
             marketplace::REGISTRY,
             &"a".repeat(40),
-            &serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] }).to_string(),
+            &serde_json::json!({ "api": 2, "plugins": ids, "delisted": [] }).to_string(),
             &entries,
             &[],
         )
-        .expect("a registry");
-        app.plugin_page.catalog = Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
+        .expect("a registry")
+    }
+
+    /// The API 1 build of `fetched`, installed from `source` at the commit an
+    /// earlier catalog pinned, used, and switched `on` or off.
+    fn api_1_install(
+        directory: &std::path::Path,
+        fetched: &installing::Fetched,
+        source: &str,
+        on: bool,
+    ) {
+        let mut store = crate::plugins::store::Store::open(directory).expect("a store");
+        let mut manifest: serde_json::Value = serde_json::from_str(&fetched.manifest).unwrap();
+        manifest["api"] = 1.into();
+        manifest["version"] = "0.9.0".into();
+        manifest["wasm"] = "plugin.wasm".into();
+        manifest["activation"] = serde_json::json!({ "on": ["startup", "event:message_create"] });
+        manifest.as_object_mut().unwrap().remove("script");
+        let rev = "0".repeat(40);
+        let old = installing::Fetched {
+            source: source.into(),
+            reference: rev.clone(),
+            rev,
+            manifest: manifest.to_string(),
+            module: Some(b"\0asm".to_vec()),
+            ..fetched.clone()
+        };
+        store.install(&old.into_package()).expect("it installs");
+        store.set_enabled(&fetched.id, on).expect("switched");
+        store
+            .storage_set(&fetched.id, "note", "kept".into(), 1024)
+            .expect("stored");
+        store.flush();
+        std::fs::write(store.settings_path(&fetched.id), r#"{"on":true}"#).expect("its settings");
+        let lock = std::fs::read_to_string(store.lock_path()).unwrap();
+        std::fs::write(
+            store.lock_path(),
+            lock.replace("script_sha256", "wasm_sha256"),
+        )
+        .unwrap();
+    }
+
+    /// What `fetched` is once the catalog lists it, as fetching the entry gives it.
+    fn from_catalog(mut fetched: installing::Fetched) -> installing::Fetched {
+        fetched.source = marketplace::REGISTRY.into();
+        fetched.path = "packages/sample".into();
+        fetched.reference = fetched.rev.clone();
+        fetched
+    }
+
+    /// A window over `directory`, its Plugins page showing `catalog`.
+    fn page_over(
+        directory: &std::path::Path,
+        catalog: crate::plugins::marketplace::Catalog,
+    ) -> Application {
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory, "0.0.0", events);
         app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
         app.plugin_page.open = true;
-        (app, (directory, received))
+        app
+    }
+
+    /// Where the plugins came from before the catalog moved, and since.
+    const CATALOGS: [&str; 2] = [
+        "https://github.com/6gah/yapfast-plugins-catalog",
+        "https://github.com/yapfast/plugins",
+    ];
+
+    #[test]
+    fn update_all_replaces_api_1_installs_from_both_catalog_addresses() {
+        for source in CATALOGS {
+            let on = from_catalog(fetched_plugin("org.example.on", "On", &["storage"]));
+            let off = from_catalog(fetched_plugin("org.example.off", "Off", &["storage"]));
+            let directory = tempfile::tempdir().unwrap();
+            api_1_install(directory.path(), &on, source, true);
+            api_1_install(directory.path(), &off, source, false);
+            let catalog = listing_at(
+                marketplace::REGISTRY,
+                "packages/sample",
+                &[(&on, "On", &["storage"]), (&off, "Off", &["storage"])],
+            );
+            let mut app = page_over(directory.path(), catalog);
+
+            let view = app.plugins_page();
+            for plugin in &view.installed {
+                assert!(!plugin.enabled, "{source}: it can't run yet");
+                let update = plugin.update.as_ref().expect("an update is offered");
+                assert!(update.adds.is_empty(), "{source}: {:?}", update.adds);
+            }
+
+            app.plugins_page_request(Request::UpdateAll);
+            for _ in 0..2 {
+                let url = app
+                    .plugin_page
+                    .asks
+                    .keys()
+                    .next()
+                    .cloned()
+                    .expect("a fetch");
+                assert!(url.starts_with(&format!("{}@", marketplace::REGISTRY)));
+                let fetched = match app.plugin_page.asks[&url].id() {
+                    "org.example.on" => &on,
+                    _ => &off,
+                };
+                app.plugins_fetched(url, Ok(fetched.clone()));
+            }
+
+            let view = app.plugins_page();
+            let mut store = crate::plugins::store::Store::open(directory.path()).unwrap();
+            for (fetched, enabled) in [(&on, true), (&off, false)] {
+                let plugin = view.plugin(fetched.id.as_str()).expect("still installed");
+                assert_eq!(plugin.version, "1.0.0", "{source}");
+                assert_eq!(plugin.enabled, enabled, "{source}: the switch is kept");
+                assert_eq!(plugin.source, marketplace::REGISTRY);
+                assert!(plugin.update.is_none());
+                assert_eq!(
+                    store.storage_get(&fetched.id, "note"),
+                    Some("kept".into()),
+                    "{source}"
+                );
+                assert_eq!(
+                    std::fs::read_to_string(store.settings_path(&fetched.id)).unwrap(),
+                    r#"{"on":true}"#,
+                    "{source}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_api_1_install_is_reviewed_before_it_gains_anything() {
+        type Ask = fn(&mut serde_json::Value);
+        let asks: [(&str, Ask); 6] = [
+            ("a capability", |manifest| {
+                manifest["permissions"]["capabilities"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push("messages.read".into());
+            }),
+            ("a host", |manifest| {
+                manifest["permissions"]["network"] = serde_json::json!(["example.com"]);
+            }),
+            ("more of a capability", |manifest| {
+                manifest["permissions"]["files"] =
+                    serde_json::json!({ "write": true, "scope": "disk" });
+            }),
+            ("memory", |manifest| {
+                manifest["limits"]["memory_pages"] = 65.into();
+            }),
+            ("blocking sends", |manifest| {
+                manifest["on_failure"] = "block".into();
+            }),
+            ("another link scheme", |manifest| {
+                manifest["permissions"]["schemes"] = serde_json::json!(["spotify", "steam"]);
+            }),
+        ];
+        let original = ["fs.full", "messages.intercept", "links.offer"];
+        for source in CATALOGS {
+            for (what, ask) in asks {
+                let id = "org.example.asks";
+                let mut old = from_catalog(fetched_plugin(id, "Asks", &[]));
+                let mut manifest: serde_json::Value = serde_json::from_str(&old.manifest).unwrap();
+                manifest["permissions"] = serde_json::json!({
+                    "capabilities": original,
+                    "link-hosts": ["open.spotify.com"],
+                    "schemes": ["spotify"]
+                });
+                old.manifest = manifest.to_string();
+                let directory = tempfile::tempdir().unwrap();
+                api_1_install(directory.path(), &old, source, true);
+                let mut new = old;
+                ask(&mut manifest);
+                new.manifest = manifest.to_string();
+                let capabilities = new.review().capabilities;
+                let listed: Vec<&str> = capabilities.iter().map(String::as_str).collect();
+                let catalog = listing_at(
+                    marketplace::REGISTRY,
+                    "packages/sample",
+                    &[(&new, "Asks", &listed)],
+                );
+                let mut app = page_over(directory.path(), catalog);
+                let added: Vec<String> = capabilities
+                    .iter()
+                    .filter(|capability| !original.contains(&capability.as_str()))
+                    .cloned()
+                    .collect();
+                let view = app.plugins_page();
+                let update = view.plugin(id).unwrap().update.as_ref().expect("an update");
+                assert_eq!(update.adds, added, "{source}: {what}");
+                app.plugins_page_request(Request::UpdateAll);
+                assert_eq!(app.plugin_page.asks.is_empty(), !added.is_empty());
+
+                app.plugins_page_request(Request::Update { plugin: id.into() });
+                let url = app
+                    .plugin_page
+                    .asks
+                    .keys()
+                    .next()
+                    .cloned()
+                    .expect("a fetch");
+                app.plugins_fetched(url, Ok(new));
+                let view = app.plugins_page();
+                assert_eq!(
+                    view.progress.get(id),
+                    Some(&Progress::Waiting),
+                    "{source}: {what} needs a yes"
+                );
+                assert_eq!(view.plugin(id).unwrap().version, "0.9.0");
+
+                app.plugins_page_request(Request::Confirm);
+                app.plugins_page_request(Request::Write);
+                let view = app.plugins_page();
+                let plugin = view.plugin(id).unwrap();
+                assert_eq!(plugin.version, "1.0.0", "{source}: {what}");
+                assert!(plugin.enabled, "{source}: the switch is kept");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unverified_api_1_manifest_cannot_skip_update_review() {
+        let id = "org.example.unverified";
+        // Even a plugin with no capabilities needs review when the lock
+        // can't establish what the person accepted.
+        for (missing, capabilities) in [(false, &["storage"][..]), (true, &[][..])] {
+            let directory = tempfile::tempdir().unwrap();
+            let fetched = from_catalog(fetched_plugin(id, "Unverified", capabilities));
+            api_1_install(directory.path(), &fetched, CATALOGS[0], true);
+            let store = crate::plugins::store::Store::open(directory.path()).unwrap();
+            let path = store.lock_path();
+            let mut lock: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let entry = &mut lock["plugins"][id];
+            if missing {
+                entry.as_object_mut().unwrap().remove("manifest_sha256");
+            } else {
+                entry["manifest_sha256"] = "0".repeat(64).into();
+            }
+            std::fs::write(path, lock.to_string()).unwrap();
+            let catalog = listing_at(
+                marketplace::REGISTRY,
+                "packages/sample",
+                &[(&fetched, "Unverified", capabilities)],
+            );
+            let mut app = page_over(directory.path(), catalog);
+            let view = app.plugins_page();
+            let plugin = view.plugin(id).unwrap();
+            assert!(!plugin.enabled);
+            assert_eq!(plugin.update.as_ref().unwrap().adds, capabilities);
+            app.plugins_page_request(Request::UpdateAll);
+            if !capabilities.is_empty() {
+                assert!(app.plugin_page.asks.is_empty());
+                app.plugins_page_request(Request::Update { plugin: id.into() });
+            }
+            let url = app.plugin_page.asks.keys().next().unwrap().clone();
+            app.plugins_fetched(url, Ok(fetched));
+            let view = app.plugins_page();
+            assert_eq!(view.progress.get(id), Some(&Progress::Waiting));
+            assert_eq!(view.plugin(id).unwrap().version, "0.9.0");
+        }
+    }
+
+    /// A copy of the catalog, or a branch the person named, isn't the catalog.
+    #[test]
+    fn an_api_1_install_from_a_fork_is_not_taken_over() {
+        let id = "org.example.fork";
+        let fetched = from_catalog(fetched_plugin(id, "Fork", &["storage"]));
+        for source in [
+            "https://github.com/ada/yapfast-plugins-catalog",
+            "https://github.com/6gah/yapfast-plugins-catalog-2",
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            api_1_install(directory.path(), &fetched, source, true);
+            let catalog = listing_at(
+                marketplace::REGISTRY,
+                "packages/sample",
+                &[(&fetched, "Fork", &["storage"])],
+            );
+            let mut app = page_over(directory.path(), catalog);
+            assert!(app.plugins_page().plugin(id).unwrap().update.is_none());
+            app.plugins_page_request(Request::Update { plugin: id.into() });
+            let url = app.plugin_page.asks.keys().next().expect("a fetch");
+            assert!(url.starts_with(&format!("{source}#ref=")), "{url}");
+            let plugins = app.state.plugins.as_mut().unwrap();
+            plugins
+                .install(&fetched.clone().into_package())
+                .expect_err("the store keeps one source per id");
+            assert_eq!(app.plugins_page().plugin(id).unwrap().source, source);
+        }
     }
 
     /// Asks as the marketplace row does, without the fetch: the answer is the
@@ -2701,7 +3009,7 @@ mod tests {
     /// and the icons a closed page has to let go of.
     fn registry(icon: Option<Vec<u8>>) -> crate::plugins::marketplace::Catalog {
         let mut written = serde_json::json!({
-            "api": 1,
+            "api": 2,
             "id": "com.example.word-filter",
             "name": "Word Filter",
             "version": "1.4.0",
@@ -2720,7 +3028,7 @@ mod tests {
         crate::plugins::marketplace::Catalog::read(
             marketplace::REGISTRY,
             &"a".repeat(40),
-            r#"{ "api": 1, "plugins": ["com.example.word-filter"], "delisted": [] }"#,
+            r#"{ "api": 2, "plugins": ["com.example.word-filter"], "delisted": [] }"#,
             &[(
                 "plugins/com.example.word-filter.json".to_owned(),
                 written.to_string(),
@@ -2752,7 +3060,7 @@ mod tests {
     ) -> crate::plugins::marketplace::Catalog {
         let id = fetched.id.to_string();
         let written = serde_json::json!({
-            "api": 1, "id": id, "name": "Alpha", "version": "1.0.0",
+            "api": 2, "id": id, "name": "Alpha", "version": "1.0.0",
             "repo": "https://codeberg.org/ada/sample", "path": "",
             "rev": rev,
             "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
@@ -2762,7 +3070,7 @@ mod tests {
         crate::plugins::marketplace::Catalog::read(
             marketplace::REGISTRY,
             &"a".repeat(40),
-            &serde_json::json!({ "api": 1, "plugins": [id], "delisted": [] }).to_string(),
+            &serde_json::json!({ "api": 2, "plugins": [id], "delisted": [] }).to_string(),
             &[(format!("plugins/{id}.json"), written.to_string())],
             &[],
         )
@@ -2818,7 +3126,7 @@ mod tests {
         assert_eq!(app.plugin_page.after_refresh.len(), 2);
 
         let newer = registry_at(&fetched, &"b".repeat(40));
-        let _ = app.plugins_catalog_read(marketplace::REGISTRY.into(), Ok(Box::new(newer)));
+        let _ = app.plugins_catalog_read(Ok(Box::new(newer)));
         assert!(!app.plugin_page.refreshing);
         assert!(app.plugin_page.after_refresh.is_empty());
         assert_eq!(
@@ -2844,7 +3152,7 @@ mod tests {
             plugin: "org.example.alpha".into(),
         });
         assert!(app.plugin_page.refreshing);
-        let _ = app.plugins_catalog_read(marketplace::REGISTRY.into(), Err("no route".into()));
+        let _ = app.plugins_catalog_read(Err("no route".into()));
         assert!(
             matches!(app.plugin_page.catalog, Catalog::Ready(_)),
             "the list stays"

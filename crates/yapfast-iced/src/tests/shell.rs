@@ -32,7 +32,7 @@ impl Tray for Kept {
         self.available
     }
 
-    fn show(&self, unread: bool, _call: bool) {
+    fn show(&self, unread: bool, _call: bool, _voice: crate::TrayVoice) {
         self.shown.lock().expect("shown").push(unread);
     }
 }
@@ -88,6 +88,63 @@ fn only_a_continuously_minimized_window_forgets_pictures() {
             .iter()
             .any(|command| matches!(command, Command::Discord(DiscordCommand::ReleasePreviews)))
     );
+}
+
+#[test]
+fn tray_voice_follows_local_speech_and_mute_with_the_window_closed() {
+    use crate::TrayVoice;
+    use std::time::Instant;
+    let (mut app, _folder) = preview();
+    with_tray(&mut app, true);
+    for _ in 0..2 {
+        app.client
+            .dispatch(yapfast_core::application::Action::SelectRoom(
+                "lounge".into(),
+            ));
+        let _ = app.sync();
+    }
+    let id = app.shell.window.expect("the window");
+    let _ = app.update(Message::Shell(Event::CloseRequested(id)));
+    assert!(app.shell.window.is_none());
+    change(&mut app, |state| {
+        state.voice.muted = false;
+        state.voice.deafened = false;
+        let local = state
+            .voice
+            .participants
+            .iter_mut()
+            .find(|person| person.local)
+            .unwrap();
+        local.muted = false;
+        local.connected = true;
+        local.speaking = true;
+    });
+    assert_eq!(app.shell.tray_voice, TrayVoice::Speaking);
+    change(&mut app, |state| {
+        let local = &mut state.voice.participants[0];
+        local.speaking = false;
+        let mut remote = local.clone();
+        remote.local = false;
+        remote.id = "remote".into();
+        remote.person = "remote".into();
+        remote.speaking = true;
+        state.voice.participants.push(remote);
+    });
+    assert_eq!(app.shell.tray_voice, TrayVoice::Speaking);
+    assert!(app.shell.tray_voice_until.is_some());
+    app.shell.tray_voice_until = Some(Instant::now());
+    let _ = app.shell_event(Event::TrayVoiceExpired);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Idle);
+    change(&mut app, |state| state.voice.muted = true);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Muted);
+    change(&mut app, |state| state.voice.deafened = true);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Deafened);
+    change(&mut app, |state| state.voice.deafened = false);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Muted);
+    change(&mut app, |state| {
+        state.voice.phase = yapfast_core::voice::Phase::Disconnected;
+    });
+    assert_eq!(app.shell.tray_voice, TrayVoice::Disconnected);
 }
 
 #[test]
@@ -260,6 +317,55 @@ fn a_later_start_hands_over_a_discord_link_and_not_another() {
         },
     );
     assert_eq!(app.shell.pending_link.as_deref(), Some(link));
+}
+
+#[test]
+fn the_title_bar_hides_the_server_icon_with_its_name() {
+    use crate::privacy::{Change, Detail, Event};
+    use yapfast_core::chat::{Picture, Pixels};
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    let url = "test:coop";
+    change(&mut app, |state| {
+        let server = state.servers.iter_mut().find(|s| s.id == "coop").unwrap();
+        Arc::make_mut(server).icon = Some(url.into());
+        state.pictures.insert(
+            url.into(),
+            Arc::new(Picture {
+                width: 4,
+                height: 4,
+                rgba: Pixels::new(4, 4, [255, 0, 255, 255].repeat(16)),
+                animation: None,
+            }),
+        );
+    });
+    let visible = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let (width, _, pixels) = super::drawn(&mut ui);
+        let (pixels, _) = pixels.as_chunks::<4>();
+        pixels
+            .iter()
+            .take(width as usize * 2 * window_bar::HEIGHT as usize)
+            .any(|pixel| *pixel == [255, 0, 255, 255])
+    };
+    assert!(visible(&app));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Servers,
+        true,
+    ))));
+    let _ = app.update(Message::Privacy(Event::Toggle));
+    assert!(!visible(&app));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Servers,
+        false,
+    ))));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Avatars,
+        true,
+    ))));
+    assert!(visible(&app));
 }
 
 #[test]

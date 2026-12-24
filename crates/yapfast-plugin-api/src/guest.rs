@@ -1,13 +1,6 @@
 //! The JSON a guest's exported functions receive, and return.
 //!
-//! The guest ABI is deliberately small, so growing the API never changes the
-//! link surface: six exports and two imports, with a method name inside every
-//! payload. An unknown method answers `unsupported`, so a plugin can
-//! feature-detect rather than fail to link, and `api` in the manifest changes
-//! only for a breaking change.
-//!
-//! All of it is JSON in the first version, because every PDK language has it
-//! and a payload can be read in a log.
+//! QuickJS callbacks exchange JSON values with the worker.
 
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +78,18 @@ impl EventBatch {
             && self.topics.is_empty()
             && self.timers.is_empty()
     }
+}
+
+/// Cheap checks shared by the installer and worker. Only the worker compiles code.
+pub fn source(bytes: &[u8]) -> Result<&str, &'static str> {
+    if bytes.len() as u64 > crate::limits::MAX_SCRIPT_BYTES {
+        return Err("script exceeds 8 MiB");
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "expected UTF-8 JavaScript")?;
+    if text.trim().is_empty() || text.contains('\0') || text.starts_with("#!") {
+        return Err("expected a JavaScript bundle");
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

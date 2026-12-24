@@ -2224,13 +2224,13 @@ mod tests {
     #[test]
     fn a_manifest_carries_its_settings() {
         let manifest = super::super::Manifest::parse(
-            r#"{ "api": 1, "id": "com.example.a", "name": "A",
+            r#"{ "api": 2, "id": "com.example.a", "name": "A",
                  "settings": [{ "key": "on", "type": "bool", "label": "On" }] }"#,
         )
         .unwrap();
         assert_eq!(manifest.settings.settings.len(), 1);
         let error = super::super::Manifest::parse(
-            r#"{ "api": 1, "id": "com.example.a", "name": "A",
+            r#"{ "api": 2, "id": "com.example.a", "name": "A",
                  "settings": [{ "key": "on", "type": "switch", "label": "On" }] }"#,
         )
         .unwrap_err();

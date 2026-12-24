@@ -259,6 +259,32 @@ fn due(app: &mut App, pane: crate::pane_fold::Pane) {
 }
 
 #[test]
+fn a_fold_snaps_with_reduced_motion() {
+    use crate::pane_fold::{Area, Event, Pane};
+    use yapfast_core::plugins::prefs::Pref;
+
+    let reveal = |reduced: bool| {
+        let (mut app, _folder, _source) = split_with_plugin();
+        app.layout.reduce_motion = reduced;
+        ask(
+            &mut app,
+            Pref::Folds {
+                sidebar: Some(yapfast_core::plugins::prefs::Fold {
+                    animate_ms: 60_000,
+                    ..quick_fold()
+                }),
+                members: None,
+            },
+        );
+        let _ = crate::pane_fold::update(&mut app, Event::Enter(Pane::Sidebar, Area::Sliver));
+        due(&mut app, Pane::Sidebar);
+        app.layout.folds.sidebar.as_ref().expect("folded").reveal
+    };
+    assert!(reveal(false) < 1.0, "on its way");
+    assert_eq!(reveal(true), 1.0);
+}
+
+#[test]
 fn the_sidebar_over_chat_restores_its_own_scroll_position() {
     use crate::pane_fold::{Area, Event, Pane};
     use yapfast_core::plugins::prefs::Pref;

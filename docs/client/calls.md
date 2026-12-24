@@ -37,9 +37,12 @@ The call's views and what they do are in `call/`.
   ([Go Live](../discord/go-live.md)). Each watched stream keeps its own
   tile, with its own Stop watching under the pointer, and its pictures are
   looked for only while the tile is in sight. A watched one shows large
-  with Stop
-  watching and the full-screen button under the pointer, and a double click
-  goes full screen too, the stage over the whole window and the window
+  with Stop watching, Mute Stream and the full-screen button under the pointer.
+  A double click on a streaming participant in the sidebar watches their
+  stream. A single click opens their profile after 300 ms, even if the
+  list changes order during that time.
+  Clicking a large watched stream returns to the grid without stopping playback.
+  The full-screen button opens the stage over the whole window and the window
   full screen on the desktop until Escape, the button, a double click, or
   the tile or the call going (`call::fit_screen`, after every update). A
   window the desktop had full screen already stays so after. Closed to
@@ -65,7 +68,8 @@ The call's views and what they do are in `call/`.
   large that pops out isn't large any more. Under the pointer it has a
   stream's zoom controls (its own zoom, the wheel and a drag as on the
   stage), Stay On Top (Remove From Top while it is), and Return to
-  Yapfast, which closes it. A right click opens the same menu in that
+  Yapfast, which closes it. Watched streams also have a mute button.
+  A right click opens the same menu in that
   window without Pop Out. A stream popped out that isn't watched is watched,
   beside any others, and one stopped elsewhere offers Watch Stream in the
   window. Someone sharing without a camera keeps their own tile, with
@@ -89,6 +93,11 @@ The call's views and what they do are in `call/`.
   as it's drawn, and the noise suppression kind. Right-clicking deafen
   opens the output menu, as Discord's does, and right-clicking the
   soundboard button opens Discord's Soundboard volume slider on its own.
+  Right-clicking the camera button, on the stage or in the dock, opens
+  the camera menu: the cameras there are, the one filming ticked, and
+  Voice & Video Settings. Choosing one films with it at once, in place
+  of the one before, and keeps it for the next call, as Settings'
+  choice does.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview
@@ -133,9 +142,9 @@ The call's views and what they do are in `call/`.
   immediately. If the system dialog is the only source while switching,
   it opens directly. Escape, a second click, another popup or leaving the
   call cancels a pending source listing.
-- The soundboard lists the server's sounds and the defaults in rows of
-  three, each played on a click, previewed from its speaker under the
-  pointer and starred as a favourite.
+- The soundboard shows two sounds per row. Click a sound's name or emoji
+  to play it for the call. The speaker beside it previews it just for you.
+  The star adds it to your favourites or removes it.
 - Right-click a participant to adjust User volume or mute their voice.
   Disable Video replaces their camera with their avatar and leaves their
   screen share alone. Yapfast remembers this choice per person across
@@ -146,8 +155,13 @@ The call's views and what they do are in `call/`.
   Server mute, Server deafen and Disconnect appear directly below when
   permitted. Your own menu offers mute and deafen.
 - Right-click a stream to watch it, stop watching or pop it out. Your
-  own stream offers Stop sharing and Stream Quality. Someone else's
-  stream puts Stream volume first, then User volume for their voice.
+  own stream offers Show My Screen Share, Stop sharing and Stream Quality.
+  Uncheck Show My Screen Share to replace your preview with a hidden-stream
+  notice, including in the corner and pop-out. This pauses local preview
+  frame processing while the outgoing stream continues. Check it again, or
+  click the notice on the stage or in the pop-out, to restore the preview.
+  The choice stays in effect while Yapfast runs.
+  Someone else's stream puts Stream volume first, then User volume for their voice.
   Each slider sits above
   its mute control in the same menu, including in pop-outs. Mute Stream
   appears while watching and affects only that stream. Yapfast remembers
@@ -189,10 +203,14 @@ The call's views and what they do are in `call/`.
   in it with Join the call, or Accept and Decline while it rings. A call
   ringing in a DM that isn't open shows a card at the window's top, its
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
-  anew 30 times a second only while it rings), and
+  anew 30 times a second only while it rings, steady with Reduce Motion), and
   switching calls asks first (Escape cancels, Enter confirms). The DM's
-  header starts a call or a video call, its buttons greyed while the call
-  can't be joined (Discord offline, another call joining or leaving).
+  header starts a voice or video call. Once someone is in the call, it
+  offers Join Voice Call. If anyone has their camera on or shares their
+  screen, it also offers Join Video Call. Choosing video turns on the camera
+  once the new call connects. When switching calls, the confirmation asks
+  whether to switch with the camera on. Both buttons are greyed while the
+  call can't be joined (Discord offline, another call joining or leaving).
   Settings → Sounds can play files of the user's own for the ring and the
   ringback.
 - While the call isn't on screen, the stream watched last, this account's

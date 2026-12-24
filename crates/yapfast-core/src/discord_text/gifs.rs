@@ -9,11 +9,11 @@ use tokio::sync::{Semaphore, SemaphorePermit, watch};
 /// client may be a full-size `.gif`.
 const MAX_GIF_BYTES: usize = 8 * 1024 * 1024;
 /// Keep download buffers and blocking decodes bounded during fast scrolling.
-static PICTURE_TURNS: Semaphore = Semaphore::const_new(4);
+pub(super) static PICTURE_TURNS: Semaphore = Semaphore::const_new(4);
 
 /// A tile can leave while waiting for either a preview or a thumbnail
 /// encoder. Cancellation wins even if a slot has just opened.
-async fn turn<'a>(
+pub(super) async fn turn<'a>(
     slots: &'a Semaphore,
     cancelled: &mut watch::Receiver<bool>,
 ) -> Option<SemaphorePermit<'a>> {
@@ -131,7 +131,7 @@ pub(super) fn command(
                     }
                     // A kept home still shows when Discord can't be asked.
                     Err(error) if kept.is_some() => {
-                        tracing::debug!(%error, "could not refresh the GIF picker's home");
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not refresh the GIF picker's home");
                     }
                     Err(error) => {
                         let _ = events.send(Event::GifCategories(Err(format!(
@@ -160,14 +160,16 @@ pub(super) fn command(
                     Ok(terms) => {
                         let _ = events.send(Event::GifSuggestions { query, terms });
                     }
-                    Err(error) => tracing::debug!(%error, "could not suggest GIF searches"),
+                    Err(error) => {
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not suggest GIF searches");
+                    }
                 }
             });
         }
         DiscordCommand::GifPicked { id, query } => {
             tokio::spawn(async move {
                 if let Err(error) = discord.gif_select(&id, &query).await {
-                    tracing::debug!(%error, "could not report the GIF picked");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not report the GIF picked");
                 }
             });
         }
@@ -340,8 +342,12 @@ async fn picture(
     if *cancelled.borrow() {
         return None;
     }
+    let cancelled = cancelled.clone();
     if let Some(kept) = kept {
         return tokio::task::spawn_blocking(move || {
+            if *cancelled.borrow() {
+                return None;
+            }
             crate::chat::decode_picture_at(&kept, width, height)
         })
         .await
@@ -353,14 +359,17 @@ async fn picture(
     // every time it cancels a tile before the server responds.
     match discord.download(url, MAX_GIF_BYTES).await {
         Ok(_) if *cancelled.borrow() => None,
-        Ok(data) => {
-            tokio::task::spawn_blocking(move || crate::chat::decode_picture(&data, width, height))
-                .await
-                .ok()
-                .flatten()
-        }
+        Ok(data) => tokio::task::spawn_blocking(move || {
+            if *cancelled.borrow() {
+                return None;
+            }
+            crate::chat::decode_picture(&data, width, height)
+        })
+        .await
+        .ok()
+        .flatten(),
         Err(error) => {
-            tracing::debug!(%error, %url, "could not download a GIF");
+            tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not download a GIF preview");
             None
         }
     }
@@ -466,7 +475,6 @@ async fn download_gif(
         match discord.download_into(&source, &mut file, limit).await {
             Ok(_) => return Ok(download),
             Err(error) => {
-                tracing::debug!(%error, %source, "could not download a GIF");
                 end = NoDownload::of(&error);
                 if end == NoDownload::RateLimited {
                     break;
@@ -476,6 +484,7 @@ async fn download_gif(
     }
     drop(file);
     let _ = std::fs::remove_file(&download);
+    tracing::debug!(failure = ?end, "GIF download failed");
     Err(end)
 }
 

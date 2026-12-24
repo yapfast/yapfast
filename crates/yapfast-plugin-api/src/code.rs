@@ -81,18 +81,17 @@ pub fn fits(text: &str, spans: &[Span]) -> bool {
     if spans.is_empty() || spans.len() > MAX_SPANS {
         return false;
     }
-    if spans.iter().any(|span| span.text.is_empty()) {
-        return false;
-    }
-    let length: usize = spans.iter().map(|span| span.text.len()).sum();
-    if length != text.len() {
-        return false;
-    }
-    let mut joined = String::with_capacity(length);
+    let mut remaining = text;
     for span in spans {
-        joined.push_str(&span.text);
+        if span.text.is_empty() {
+            return false;
+        }
+        let Some(rest) = remaining.strip_prefix(&span.text) else {
+            return false;
+        };
+        remaining = rest;
     }
-    joined == text
+    remaining.is_empty()
 }
 
 #[cfg(test)]

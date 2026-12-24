@@ -10,6 +10,7 @@ use yapfast_core::{
     application::Action,
     i18n::Language,
     sounds::{Sound, SoundSet},
+    themes::media::SoundSlot,
 };
 
 use super::{Event, Key, Page, Settings};
@@ -92,6 +93,8 @@ pub enum Pref {
     /// Messages' Show user avatars, in Compact.
     CompactAvatars(bool),
     SyncReducedMotion(bool),
+    /// Accessibility's Smooth scrolling; none follows reduced motion.
+    SmoothScroll(Option<bool>),
     LinkPreviews(bool),
     CollapseLong(bool),
     PeekChannels(bool),
@@ -100,12 +103,15 @@ pub enum Pref {
     BoostGems(bool),
     BoostGoal(bool),
     PlainFolderIcons(bool),
+    MentionColours(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
+    SplitLongMessages(bool),
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
+    SoundInCurrentChannel(bool),
     SoundSet(usize),
     SoundVolume(u32, bool),
     AdjustEach(bool),
@@ -217,6 +223,7 @@ pub enum GameField {
 #[derive(Clone, Debug)]
 pub enum GameEvent {
     Show(bool),
+    History(String, bool),
     Executable(String),
     Name(String),
     /// The system's file dialog opens to choose an executable for a field,
@@ -343,6 +350,12 @@ impl Settings {
             }
             Pref::ReducedMotion(on) => accessibility::choose_reduced_motion(cx, on),
             Pref::SyncReducedMotion(on) => accessibility::sync_reduced_motion(cx, on),
+            Pref::SmoothScroll(on) => {
+                // Chosen as reduced motion has it anyway, it follows that.
+                let follows = !cx.layout.reduced_motion();
+                cx.layout.smooth_scroll = on.filter(|on| *on != follows);
+                cx.keep("smooth_scroll", cx.layout.smooth_scroll);
+            }
             Pref::LinkPreviews(on) => {
                 prefs.link_previews = Some(on);
                 cx.keep("link_previews", on);
@@ -380,6 +393,10 @@ impl Settings {
                 cx.keep("plain_folder_icons", on);
                 cx.request(Request::Changed(Shown::Sidebar));
             }
+            Pref::MentionColours(on) => {
+                prefs.mention_colours = Some(on);
+                cx.keep("mention_colours", on);
+            }
             Pref::ShareTyping(on) => {
                 prefs.share_typing = Some(on);
                 cx.client.share_typing = on;
@@ -395,6 +412,11 @@ impl Settings {
                 cx.keep("strip_tracking", on);
                 cx.dispatch(Action::StripTracking(on));
             }
+            Pref::SplitLongMessages(on) => {
+                prefs.split_long_messages = on;
+                cx.keep("split_long_messages", on);
+                cx.dispatch(Action::SplitLongMessages(on));
+            }
             Pref::Notifications(on) => {
                 prefs.notifications = Some(on);
                 cx.keep("notifications", on);
@@ -407,17 +429,29 @@ impl Settings {
                 prefs.flash_taskbar = Some(on);
                 cx.keep("flash_taskbar", on);
             }
+            Pref::SoundInCurrentChannel(on) => {
+                prefs.sound_in_current_channel = on;
+                cx.keep("sound_in_current_channel", on);
+            }
             Pref::SoundSet(index) => {
                 self.open = None;
-                let set = SoundSet::ALL[index.min(SoundSet::ALL.len() - 1)];
-                cx.layout.voice.sound_set = set;
-                cx.keep("sound_set", set);
-                yapfast_core::sounds::play(
-                    set,
-                    Sound::Join,
-                    cx.layout.voice.sound_gain(Sound::Join),
-                    cx.state().voice.speaker.as_deref(),
-                );
+                let voice = &mut cx.layout.voice;
+                // Discord's sounds come after the instruments, whose choice
+                // stays for when they're removed.
+                let set = SoundSet::ALL.get(index).copied();
+                voice.sound_set = set.unwrap_or(voice.sound_set);
+                voice.discord_sounds = set.is_none();
+                voice.apply_rings();
+                let (instrument, discords) = (voice.sound_set, voice.discord_sounds);
+                cx.keep("sound_set", instrument);
+                cx.keep("discord_sounds", discords);
+                let voice = &cx.layout.voice;
+                let gain = voice.sound_gain(Sound::Join);
+                let speaker = cx.state().voice.speaker.as_deref();
+                match voice.discords_file(SoundSlot::of_sound(Sound::Join)) {
+                    Some(file) => yapfast_core::sounds::play_file(file, gain, speaker),
+                    None => yapfast_core::sounds::play(instrument, Sound::Join, gain, speaker),
+                }
             }
             Pref::SoundVolume(value, done) => {
                 cx.layout.voice.sound_volume = Some(value.min(200) as u8);
@@ -435,10 +469,11 @@ impl Settings {
                     return;
                 };
                 let each = &mut cx.layout.voice.each_sound;
-                if value >= 100 {
+                // One that follows another keeps its own 100%.
+                if value >= 100 && sound.follows().is_none() {
                     each.remove(&sound);
                 } else {
-                    each.insert(sound, value as u8);
+                    each.insert(sound, value.min(100) as u8);
                 }
                 if done {
                     cx.keep("each_sound", &cx.layout.voice.each_sound);

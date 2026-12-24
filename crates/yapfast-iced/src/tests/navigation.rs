@@ -871,6 +871,24 @@ fn the_account_card_labels_the_selected_presence_while_connected() {
 }
 
 #[test]
+fn the_account_card_translates_the_selected_presence() {
+    use yapfast_core::{
+        application::AppState,
+        chat::AccountPresence,
+        i18n::{Language, pin_language},
+    };
+
+    let mut state = AppState::default();
+    state.online = true;
+    state.discord_online = true;
+    state.discord_presence = Some(AccountPresence::DoNotDisturb);
+    pin_language(Some(Language::from_code("de").expect("German locale")));
+    let account = crate::account::account(&state);
+    pin_language(None);
+    assert_eq!(account.status.words, "Bitte nicht stören");
+}
+
+#[test]
 fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     use yapfast_core::voice::{Participant, Phase};
     let (mut app, _folder) = preview();
@@ -2199,5 +2217,32 @@ fn a_rail_without_a_named_slider_has_no_edge_to_drag() {
     for id in ["nick", "custom", "hidden", "unknown"] {
         let (app, _folder) = rail_theme("left", id);
         assert_eq!(app.themes.rail_resize(&app.theme.id), None, "{id}");
+    }
+}
+
+#[test]
+fn navigation_edges_align_in_every_builtin_theme() {
+    let (mut app, _folder) = preview();
+    for preset in yapfast_core::theme::BUILT_IN {
+        app.theme = crate::themes::theme(preset.id, &preset.theme);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let (width, height, rgba) = super::drawn(&mut ui);
+        let top = crate::window_bar::bar_height(&app) as usize;
+        // The simulator draws at twice the logical size.
+        let pixel = |x: usize, y: usize| {
+            let at = (y * width as usize + x) * 8;
+            &rgba[at..at + 4]
+        };
+        for x in [100, 600] {
+            assert_ne!(pixel(x, top), pixel(x, top + 1), "{}", preset.id);
+            assert_eq!(pixel(x, top), pixel(x, top + 49), "{}", preset.id);
+        }
+        assert_ne!(pixel(36, top + 48), pixel(36, top + 49), "{}", preset.id);
+        assert_ne!(pixel(36, top + 49), pixel(36, top + 50), "{}", preset.id);
+        let bottom = height as usize / 2;
+        let card = pixel(36, bottom - 64);
+        assert_eq!(card, pixel(36, bottom - 63), "{}", preset.id);
+        assert_ne!(card, pixel(36, bottom - 65), "{}", preset.id);
     }
 }

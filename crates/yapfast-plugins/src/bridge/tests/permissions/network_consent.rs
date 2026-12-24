@@ -3,8 +3,8 @@ use super::*;
 
 /// A manifest that may reach the network and names no host, so every
 /// request it makes is a question for the person.
-const CONSENT_MANIFEST: &str = r#"{"api":1,"id":"com.example.fetcher","name":"Fetcher",
-        "version":"1.0.0","wasm":"plugin.wasm",
+const CONSENT_MANIFEST: &str = r#"{"api":2,"id":"com.example.fetcher","name":"Fetcher",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["network"],"network":[]}}"#;
 
 /// How many of `plugin`'s requests for `host` are waiting on a dialog.

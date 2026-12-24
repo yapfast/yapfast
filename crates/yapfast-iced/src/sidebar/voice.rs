@@ -54,10 +54,14 @@ impl<'a> super::View<'a> {
                     .avatar(person.avatar.as_deref(), &person.name, 20.0, 10.0, opacity),
                 self.cx.cover(
                     crate::privacy::Detail::DisplayNames,
-                    elide(person.name.as_str())
-                        .size(theme.type_size("names", 14.0))
-                        .font(theme.font("names", MEDIUM))
-                        .color(faded(theme.text, opacity))
+                    elide(
+                        self.cx
+                            .layout
+                            .display_name(self.cx.state, &person.id, &person.name)
+                    )
+                    .size(theme.type_size("names", 14.0))
+                    .font(theme.font("names", MEDIUM))
+                    .color(faded(theme.text, opacity))
                 ),
             ]
             .spacing(8)
@@ -128,6 +132,7 @@ impl<'a> super::View<'a> {
         } else {
             theme.secondary
         };
+        // Still while they speak too, as in Discord's client.
         let avatar = self
             .cx
             .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);
@@ -284,11 +289,18 @@ impl<'a> super::View<'a> {
         // A click opens their card; pressed and moved, they're dragged
         // toward another voice channel, where their menu's Move to offers
         // one.
-        let drags = Drags::new(menu)
-            .click(Message::Call(crate::call::Event::Profile(user.clone())))
-            .drag(move |_| {
-                Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
-            });
+        let click = if marks.streaming
+            && !marks.elsewhere
+            && !live.is_some_and(|p| p.local)
+            && self.cx.state.discord_user.as_ref() != Some(&user)
+        {
+            crate::call::Event::ClickStreamer(room.clone(), user.clone())
+        } else {
+            crate::call::Event::Profile(user.clone())
+        };
+        let drags = Drags::new(menu).click(Message::Call(click)).drag(move |_| {
+            Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
+        });
         #[cfg(feature = "plugins")]
         if let Some(tip) = plugged.tip.filter(|_| !marks.elsewhere) {
             return tooltip(drags, controls::tip(theme, tip), tooltip::Position::Right)
@@ -396,9 +408,12 @@ pub(crate) fn person_name<'a>(
     };
     cx.cover(
         crate::privacy::Detail::DisplayNames,
-        elide(crate::fonts::shown_name(&person.name, own))
-            .size(NAME_SIZE)
-            .font(font)
-            .color(ink),
+        elide(crate::fonts::shown_name(
+            cx.layout.display_name(cx.state, &person.id, &person.name),
+            own,
+        ))
+        .size(NAME_SIZE)
+        .font(font)
+        .color(ink),
     )
 }

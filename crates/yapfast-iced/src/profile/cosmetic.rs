@@ -1,5 +1,6 @@
-//! A profile's effect and frame: the effect lies over the card, its still
-//! at rest and its layers while the pointer is on the card and pictures
+//! A profile's effect and frame: the effect lies over the card, the DM's
+//! panel and the account's popover, its still
+//! at rest and its layers while the pointer is on it and pictures
 //! play ([`pictures::plays`]), each layer from its start for its duration
 //! and again after its delay when it loops, until the last that doesn't
 //! loop ends; the frame's still layers lie round the card and past its
@@ -27,7 +28,7 @@ use crate::{
 
 /// How far a frame reaches past the card's sides: the card's and the full
 /// profile's.
-const FRAME_SIDE: f32 = 12.0;
+pub(super) const FRAME_SIDE: f32 = 12.0;
 const FRAME_SIDE_LARGE: f32 = 16.0;
 /// How much lower the full profile's top staple sits.
 const FRAME_TOP_SHIFT: f32 = 8.0;
@@ -35,18 +36,38 @@ const FRAME_TOP_SHIFT: f32 = 8.0;
 /// its frame, which then doesn't show, as Discord's.
 const FRAME_ROOM: f32 = 785.0;
 
-/// When the effect began to play on a card, by which card; ticks carry the
+/// Which profile surface's effect a pointer or a tick is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EffectPlace {
+    /// A card, or the full profile's left column.
+    Card,
+    /// The card beside a one-to-one DM.
+    Panel,
+    /// The account's own card in its popover.
+    Popover,
+}
+
+impl EffectPlace {
+    fn slot(self) -> usize {
+        match self {
+            EffectPlace::Card => 0,
+            EffectPlace::Panel => 1,
+            EffectPlace::Popover => 2,
+        }
+    }
+}
+
+/// When each effect began to play, by [`EffectPlace`]; ticks carry the
 /// generation they were asked in, so an old one does nothing.
 #[derive(Default)]
 pub struct EffectClock {
-    card: Option<Instant>,
-    panel: Option<Instant>,
+    since: [Option<Instant>; 3],
     /// When the pointer came onto each, which the wait for the layers
     /// counts from.
-    pointed: [Option<Instant>; 2],
+    pointed: [Option<Instant>; 3],
     /// When the pointer last came onto or left each, which its fade
     /// counts from.
-    turned: [Option<Instant>; 2],
+    turned: [Option<Instant>; 3],
     generation: u64,
 }
 
@@ -171,25 +192,29 @@ pub(super) fn frame_pictures(state: &AppState, shown: &Shown) -> Vec<String> {
 
 impl Profiles {
     /// The pointer came onto a card or left it: its effect starts from the
-    /// beginning, or stops. `panel` is the card beside a DM.
+    /// beginning, or stops. `place` is which card.
     pub(super) fn point_effect(
         &mut self,
-        panel: bool,
+        place: EffectPlace,
         pointed: bool,
+        reduced_motion: bool,
         state: &AppState,
     ) -> Task<Message> {
+        let slot = place.slot();
         let clock = &mut self.effect;
-        let since = if panel {
-            &mut clock.panel
-        } else {
-            &mut clock.card
-        };
-        if pointed == since.is_some() {
+        if pointed == clock.since[slot].is_some() {
             return Task::none();
         }
-        *since = pointed.then(Instant::now);
-        clock.pointed[usize::from(panel)] = *since;
-        clock.turned[usize::from(panel)] = Some(Instant::now());
+        let since = pointed.then(Instant::now);
+        clock.since[slot] = since;
+        clock.pointed[slot] = since;
+        // Reduce motion takes it there at once.
+        let turned = Instant::now();
+        clock.turned[slot] = if reduced_motion {
+            turned.checked_sub(FADE)
+        } else {
+            Some(turned)
+        };
         clock.generation += 1;
         let generation = clock.generation;
         self.effect_tick(generation, state)
@@ -199,8 +224,18 @@ impl Profiles {
     /// yet, so its effect rests until the pointer comes onto it.
     pub(super) fn unpoint_card(&mut self) {
         self.pointed = false;
-        self.effect.card = None;
+        self.effect.since[EffectPlace::Card.slot()] = None;
         self.effect.generation += 1;
+    }
+
+    /// The account's card closed: its effect stops, and a tick asked for it
+    /// does nothing. A generation already asked for stays valid for the
+    /// other cards' effects.
+    pub(super) fn unpoint_account(&mut self) {
+        let slot = EffectPlace::Popover.slot();
+        self.effect.since[slot] = None;
+        self.effect.pointed[slot] = None;
+        self.effect.turned[slot] = None;
     }
 
     /// A layer of a playing effect shows or goes now: the view takes it,
@@ -210,16 +245,28 @@ impl Profiles {
             return Task::none();
         }
         let now = Instant::now();
+        let Self {
+            shown,
+            panel,
+            account,
+            effect,
+            ..
+        } = self;
+        let account_shown = account.as_ref().map(|(_, shown)| shown);
         // As Discord's client, the clock waits until every layer has come,
         // or three seconds, so a layer that arrives late doesn't lose its
         // start; until then it starts again from now.
         let mut held = false;
-        let pointed = self.effect.pointed;
-        for (shown, since, pointed) in [
-            (self.shown.as_ref(), &mut self.effect.card, pointed[0]),
-            (self.panel.as_ref(), &mut self.effect.panel, pointed[1]),
+        for (shown, place) in [
+            (shown.as_ref(), EffectPlace::Card),
+            (panel.as_ref(), EffectPlace::Panel),
+            (account_shown, EffectPlace::Popover),
         ] {
-            let (Some(shown), Some(start), Some(pointed)) = (shown, since.as_mut(), pointed) else {
+            let slot = place.slot();
+            let pointed = effect.pointed[slot];
+            let (Some(shown), Some(start), Some(pointed)) =
+                (shown, effect.since[slot].as_mut(), pointed)
+            else {
                 continue;
             };
             let Some(effect) = worn_effect(state, shown) else {
@@ -242,9 +289,9 @@ impl Profiles {
         }
         // A fade under way is drawn frame by frame, for its 0.6 s only, on
         // a card that wears an effect.
-        let fading = [self.shown.as_ref(), self.panel.as_ref()]
+        let fading = [shown.as_ref(), panel.as_ref(), account_shown]
             .into_iter()
-            .zip(self.effect.turned)
+            .zip(effect.turned)
             .any(|(shown, turned)| {
                 shown.and_then(|shown| worn_effect(state, shown)).is_some()
                     && turned.is_some_and(|turned| now.duration_since(turned) < FADE)
@@ -255,10 +302,10 @@ impl Profiles {
                 Message::Profile(Event::EffectTick(generation)),
             );
         }
-        let clock = &self.effect;
         let next = [
-            (self.shown.as_ref(), clock.card),
-            (self.panel.as_ref(), clock.panel),
+            (shown.as_ref(), effect.since[EffectPlace::Card.slot()]),
+            (panel.as_ref(), effect.since[EffectPlace::Panel.slot()]),
+            (account_shown, effect.since[EffectPlace::Popover.slot()]),
         ]
         .into_iter()
         .filter_map(|(shown, since)| {
@@ -286,10 +333,11 @@ pub(super) fn dressed<'a>(
     width: f32,
     card: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let since = match mode {
-        Mode::Docked => ctx.profiles.effect.panel,
-        Mode::Card | Mode::Side => ctx.profiles.effect.card,
+    let slot = match mode {
+        Mode::Docked => EffectPlace::Panel.slot(),
+        Mode::Card | Mode::Side => EffectPlace::Card.slot(),
     };
+    let since = ctx.profiles.effect.since[slot];
     let card = if mode != Mode::Docked && !super::inks(ctx, &shown.look, mode).themed {
         crate::theme_art::surface_over(
             card,
@@ -308,7 +356,7 @@ pub(super) fn dressed<'a>(
             yapfast_core::themes::package::art::FoilSurface::Card,
         )
     };
-    let turned = ctx.profiles.effect.turned[usize::from(mode == Mode::Docked)];
+    let turned = ctx.profiles.effect.turned[slot];
     let opacity = effect_opacity(since.is_some(), turned, Instant::now());
     let card = match effect_view(ctx, shown, width, since, opacity) {
         Some(effect) => stack![card, effect].into(),
@@ -330,6 +378,44 @@ pub(super) fn dressed<'a>(
         }
         _ => card,
     }
+}
+
+/// The account's own card in its popover: `card`, `width` wide, with the
+/// account's effect over it and its frame round it, without a theme's card
+/// surfaces, which the popover draws in its own ground. The result is always
+/// a stack whose first child is `card`, so `Place::beside` finds the Switch
+/// Accounts row by the same layout path with or without cosmetics.
+pub(super) fn popover_dressed<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    shown: Option<&Shown>,
+    width: f32,
+    card: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let slot = EffectPlace::Popover.slot();
+    let since = ctx.profiles.effect.since[slot];
+    let turned = ctx.profiles.effect.turned[slot];
+    let opacity = effect_opacity(since.is_some(), turned, Instant::now());
+    let effect = shown.and_then(|shown| effect_view(ctx, shown, width, since, opacity));
+    let mut stack = stack![card];
+    if let Some(effect) = effect {
+        stack = stack.push(effect);
+    }
+    let card: Element<'a, Message> = stack.into();
+    let Some(shown) = shown else {
+        return card;
+    };
+    let layers = frame_art(ctx, shown, Mode::Card, width);
+    if layers.is_empty() {
+        card
+    } else {
+        Framed::new(card, layers, FRAME_SIDE, 0.0).into()
+    }
+}
+
+/// Whether the pointer is on the account's popover card, whose effect plays
+/// then.
+pub(super) fn popover_pointed(ctx: crate::ctx::Ctx<'_>) -> bool {
+    ctx.profiles.effect.pointed[EffectPlace::Popover.slot()].is_some()
 }
 
 /// The effect over a card `width` wide: its still at rest, its layers

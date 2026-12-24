@@ -118,8 +118,8 @@ fn a_line_that_doesn_t_check_out_is_dropped_and_the_marks_stand() {
 }
 
 /// A plugin that decorates messages and declares nothing else.
-const DECORATOR: &str = r#"{"api":1,"id":"com.example.chips","name":"Chips","version":"1.0.0",
-    "wasm":"plugin.wasm","activation":{"on":["decorate"]},"permissions":{"capabilities":[]}}"#;
+const DECORATOR: &str = r#"{"api":2,"id":"com.example.chips","name":"Chips","version":"1.0.0",
+    "script":"plugin.js","activation":{"on":["decorate"]},"permissions":{"capabilities":[]}}"#;
 
 /// Hands the bridge a decorator's answer with `reactions`, and returns what
 /// the interface was told to draw, if anything.

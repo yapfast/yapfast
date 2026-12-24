@@ -59,7 +59,52 @@ fn page_keys_scroll_the_messages_a_view_at_a_time() {
 }
 
 #[test]
-fn page_keys_step_a_view_through_the_messages_after_alt_up() {
+fn home_and_end_jump_to_the_edges_of_the_timeline() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    laid_out(&mut app);
+    press(&mut app, Named::Home, Modifiers::empty());
+    let top = app.timeline.total_height() - app.timeline.height;
+    assert!(top > 0.0);
+    assert!((app.timeline.from_end - top).abs() < 0.5);
+    assert!(!app.timeline.at_end);
+    press(&mut app, Named::End, Modifiers::empty());
+    assert_eq!(app.timeline.from_end, 0.0);
+    assert!(app.timeline.at_end);
+}
+
+#[test]
+fn empty_composer_lets_home_and_end_through_but_a_draft_keeps_them() {
+    let (mut app, _folder) = preview();
+    interact(&mut app, |ui| {
+        ui.click(Id::new(crate::composer::COMPOSER))
+            .expect("the composer");
+        assert_eq!(ui.tap_key(Named::Home), Status::Ignored);
+        assert_eq!(ui.tap_key(Named::End), Status::Ignored);
+        ui.typewrite("draft");
+        assert_eq!(ui.tap_key(Named::Home), Status::Captured);
+        assert_eq!(ui.tap_key(Named::End), Status::Captured);
+    });
+}
+
+#[test]
+fn end_returns_to_the_present_from_older_history() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    change(&mut app, |state| state.detached = true);
+    let room = app.client.state().selected.clone().expect("a conversation");
+    app.client.sent.clear();
+    press(&mut app, Named::End, Modifiers::empty());
+    assert!(
+        app.client
+            .sent
+            .iter()
+            .any(|command| matches!(command, Command::Present(id) if id == &room))
+    );
+}
+
+#[test]
+fn page_keys_step_a_view_through_the_messages_after_ctrl_up() {
     let (mut app, _folder) = preview();
     let items = long_history(&mut app, 80);
     laid_out(&mut app);

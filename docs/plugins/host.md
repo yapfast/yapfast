@@ -7,24 +7,20 @@ threads. [`crates/yapfast-plugin-host`](../../crates/yapfast-plugin-host) is the
 binary; [`crates/yapfast-plugin-api`](../../crates/yapfast-plugin-api) is the
 contract it shares with the parent, described in [the ABI](abi.md).
 
-It has four subcommands. `run` speaks the framed protocol on stdin and stdout,
+`run` speaks the framed protocol on stdin and stdout,
 which is what the parent starts. `fetch` reads a plugin out of its git
 repository, for seconds, and exits, taking `gix` with it. `catalog` reads a
 marketplace registry the same way, and `verify-entry` checks one of its entries
 against the repository it pins, which is what a registry's CI runs
-([`marketplace.md`](marketplace.md)).
+([`marketplace.md`](marketplace.md)). The SDK uses `check-manifest` to validate
+a local project before activating it in the worker.
 
-A separate process buys three things at once. Nothing of a plugin's outlives it,
-wasmtime's compile threads and a guest's linear memory included. A wasmtime or
-Cranelift bug takes the helper down and not the chat or the call. And the parent
-keeps the Discord token, the network stack and the consent dialogs, while the
-helper holds only WebAssembly and its scheduler, so no guest can reach what the
-parent never passes it. The parent starts the helper with an empty environment,
-because one `EXTISM_*` variable sends a guest's stdout to the helper's stdout,
-which is where the frames travel, and because an inherited environment would
-hand it the Discord token Yapfast was started with. Only what it needs is passed:
-`RAYON_NUM_THREADS=2`, so wasmtime's compile pool doesn't size itself to the
-machine, and `YAPFAST_LOG`, so its warnings land in the app's log.
+Each active plugin owns a QuickJS runtime, context and heap. The parent
+starts the worker with a cleared environment, owns credentials
+and authorizes requests. A crash ends the worker and its runtimes together.
+No plugin can import native bindings, read the environment or open a socket.
+The worker links the engine statically. Authors may use Bun to bundle source,
+while installed plugins need only Yapfast and its helper.
 
 ## Threads
 
@@ -33,24 +29,11 @@ machine, and `YAPFAST_LOG`, so its warnings land in the app's log.
 | Pipe reader | 1 | The helper |
 | Workers | 2, or 1 on a machine with two cores or fewer | The helper |
 | Watchdog | 1, asleep unless there is a deadline | The helper |
-| Extism's timer | 1 | The helper |
-| Load pool | up to 4, or the core count | Ends after a load batch |
-| Wasmtime's compile pool | 2 | From the first cold compile |
-| Wasmtime's cache worker | 1 per loaded module | While the module is loaded |
 
-The number of plugins doesn't change how many threads run their work. The one
-thread that comes with each loaded module is wasmtime's compile-cache worker,
-asleep unless the cache is written: Extism builds an engine, and with it a
-cache, for each compiled plugin, and offers no way to share one. There is no pool of
-instances per CPU: a pool multiplies exactly the memory this design is trying to
-keep down, and each instance would carry its own copy of the plugin's globals, so
-a plugin's own state would disagree with itself. Instead each plugin has one FIFO
-mailbox, a worker takes a plugin with work and runs one message, and a plugin is
-on at most one worker at a time, which is what makes the guest's
-single-threaded-ness safe. Calls for different plugins interleave on the workers,
-but they never overlap inside the runtime: one value behind one lock hands out
-the WebAssembly side, so a second worker waits for the first rather than running
-a second guest call at once.
+The scheduler serializes a plugin's callbacks, even when they move between
+workers. Each runtime has a separate interrupt flag, so the watchdog can stop
+a script without waiting on the lock held by that script. A worker can run
+a different plugin while another worker waits for a host reply.
 
 ## The two lanes
 
@@ -64,6 +47,11 @@ one lock per plugin rather than one for the whole thing, so a call on one plugin
 never waits for a call on another. That is what makes the lanes more than a queue
 order: two plugins run at once.
 
+The worker queues drawing requests as typed records. It serializes a record
+only when the plugin implements the requested handler and the job runs.
+The reply reuses the original identifiers. For code blocks, the worker
+checks each span against the original text before returning any colours.
+
 A plugin's background lane holds at most 1,024 jobs. A slow plugin on a busy
 server would otherwise grow it, and the helper's memory, for as long as the
 server talks; past the cap the oldest event, decoration, badge, identity or
@@ -71,12 +59,15 @@ colouring is answered as if the plugin had said nothing, which is what the row
 showed while it waited, and the helper logs it once. A hook is never dropped to
 make room, since one that says a message mustn't go without it has to be asked.
 
-Nothing blocks a worker either. An HTTP request, a storage write, a timer and a
-consent prompt are all requests the parent answers later, and a guest that wants
-to wait returns instead, getting its answer in a later batch. A worker is
-therefore never asleep inside a guest's call. Answers that arrive while the
-plugin is busy ride together: they join the answer already queued at the back of
-its interactive lane, so K answers cost one `yf_event` rather than K.
+The parent answers some calls immediately. A delayed answer reaches the
+plugin in a later batch. Answers that arrive while the plugin is busy can
+share one event. The worker mirrors confirmed storage writes. After a posted
+or pending mutation it asks the parent for reads until the next complete
+storage snapshot, so a failed write cannot leave a guessed value in the cache.
+
+A timer holds its instance in memory. Each named tick releases the matching
+one-shot before the callback runs, so the callback can rearm it. Repeating
+timers hold the instance until cancelled.
 
 ## Deadlines
 
@@ -97,9 +88,10 @@ now rather than from the last look.
 | `notification_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | `toast_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | A batch of events | Background | 250 ms |
+| Message decorations, member badges, identities and code colours | Background | 16 ms per callback |
 | A command | Interactive | 2 s |
-| Loading a module | Interactive | 20 s |
-| `yf_activate`, `yf_deactivate` | Interactive | 2 s |
+| Activation including compilation | Interactive | 2 s |
+| `yf_deactivate` | Interactive | 100 ms |
 
 A hook's chain is run one plugin at a time, and each plugin has its own
 deadline as well as the chain having one: the plugin gets the smaller of its own
@@ -107,21 +99,16 @@ budget and what is left of the chain's. That is what a hung plugin costs — its
 own 25 ms, not the chain's 100 and not an activation's two seconds — and a chain
 that has spent its budget stops before the plugins whose turn never came. A
 plugin that misses its own deadline is thrown away and left out of the answer,
-and the chain goes on with the subject as it was. Events and commands get a
-quarter of a second each, and a command was once reported as 250 ms here when
-the parent had given it two seconds: a command that is still running after it
-has missed its deadline is better reported than left to run. Instantiation and
-activation get two seconds because they are slow on a cold cache and a slow
-start isn't a plugin misbehaving. Every deadline is the plugin's own time: while a host
+and the chain goes on with the subject as it was. Events have a quarter
+of a second. A command has two seconds. While a host
 call it made waits for Yapfast's answer, its clock stops, and the deadline moves
 later by that wait, so Yapfast being slow to answer never faults a plugin.
 
-The parent's questions that only dress what is on screen (a message's
-decoration, a member badge, how someone looks, a code block's colours) have a
-quarter of a second too, but missing it is lateness, not a fault: the row shows
-plain until the answer comes, a late answer is still drawn, and the plugin is
-never faulted for it, so a cold start with many plugins waking together leaves
-none of them broken for the session (`session_drain::dresses`).
+The parent waits up to 250 ms for a drawing, including queueing and cold
+startup. It leaves the row plain while waiting and can still use a late reply.
+Missing this window alone costs no strike. Once the callback starts, the
+worker enforces its own 16 ms deadline. Exceeding that deadline discards
+the instance and counts as a fault.
 
 The parent holds a hook's whole-chain deadline too, and starts it when the
 person pressed send rather than when the helper had the frame: the helper's
@@ -129,11 +116,10 @@ start, the hello and a module's first compile all come out of the same 100 ms,
 so a slow start can't hold a message either. A chain whose budget is spent
 before the helper sees it is answered unchanged rather than given a fresh one.
 
-A cancel only lands while the runtime holds the call, so the watchdog fires a
-missed deadline again until the call comes back: within a millisecond at first,
-then at a quarter of how late it is, up to every 50 ms. A compile can't be
-interrupted at all, which is why loading has its own, longer budget rather than
-an activation's.
+The watchdog flags the runtime until the call returns. QuickJS checks
+that flag during execution. Native compilation and host work may delay an
+interrupt. Input sizes, host waits and the parent's worker timeout provide
+additional bounds. Each invocation also has a 30 second interrupt backstop.
 
 A missed deadline cancels the call at whatever point it reached, and the
 instance is therefore thrown away rather than reused: it stopped in the middle of
@@ -230,44 +216,35 @@ budget in force it evicts the least recently used idle instance or refuses with 
 notice that names that budget. Summing limits is deliberately pessimistic and
 costs nothing at run time; adding up what instances actually touch would need a
 reading every time, for a number nobody acts on. It counts the page limits of
-live instances only — not the helper's own memory, and not the compiled modules
-in its cache. The Plugins page shows the helper's actual total while it is
-open, sampled only then.
+live instances only. The Plugins page shows the helper's actual total
+while it is open.
 
-The page limit itself is a ceiling, not a reservation. Only the pages a guest
-touches cost anything, and WebAssembly can't shrink: an instance that reaches its
-limit traps, is discarded, and is replaced by a smaller fresh one, rather than
-holding the peak for the rest of the session. The limit is per instance, from the
-manifest, and defaults to 256 pages, 16 MiB.
-
-What one instance uses right now isn't shown anywhere, and can't be without
-changing Extism. The guest's linear memory lives in the wasmtime `Store` its
-`Plugin` owns, and Extism 1.41 keeps that store to itself: `store()` is a method
-of its crate-private `Internal` trait (`src/internal.rs`, `pub(crate) trait
-Internal`; `src/plugin.rs`, `impl Internal for Plugin`), and the memory limiter
-that counts growth is crate-private too (`MemoryLimiter` in
-`src/current_plugin.rs`). So the devtools on a plugin's page say its ceiling, the
-page limit above, and say that it is one; the helper's whole resident size is
-the number that is measured.
+Each unit of `memory_pages` sets 64 KiB of QuickJS allocator budget.
+The default is 16 MiB. The native stack limit for JavaScript is 256 KiB.
+The background worker samples QuickJS heap usage between jobs, after
+sending replies, at most once per second per plugin. It reserves the slot
+during the heap walk so the next callback's deadline starts after sampling.
+The watchdog never walks a heap to report usage.
+Native IPC buffers, shared code and scheduler overhead are outside that count.
+Eviction drops the runtime, including globals and compiled functions.
 
 ## The OS sandbox
 
-Wasmtime keeps a guest away from files and sockets; the OS sandbox is the wall
-behind it, for a wasmtime bug that lets guest code run as the helper. `run`
-applies it first thing, while it still has one thread, because Landlock binds
-only the calling thread and those it starts. The shape is the same on every
-platform: the helper may read `--store` (and `--dev`), read and write
-`--cache`, load the system's libraries, and nothing else; no socket, no second
-process, no reaching into another process.
+QuickJS receives no file, module loader, process or networking API. The OS
+also confines the worker in case of an engine fault. `run` applies restrictions
+before starting any threads so that its children inherit them. The worker
+needs read access to the store, development sources and system libraries.
 
 On Linux (the helper confines itself):
 
 - **Landlock** leaves the helper `--store` and the system's library folders
-  (`/usr`, `/lib`, `/lib64`, `/nix/store`) to read, `--cache` to read and
-  write, and `/dev/null` and `/dev/urandom`. Nothing may be executed. From
+  (`/usr`, `/lib`, `/lib64`, `/nix/store`) to read, along with `/dev/null`
+  and `/dev/urandom`. Nothing may be executed. From
   Landlock ABI 4 it refuses TCP bind and connect, and from ABI 6 signals and
   abstract Unix sockets outside the sandbox. The parent passes
-  `--store <data>/plugins/store`; a helper started without it skips Landlock.
+  `--store <data>/plugins/store`. If that directory disappears before startup,
+  the helper applies Landlock without granting access to the missing path.
+  Starting the helper without the `--store` option skips Landlock.
 - **seccomp** answers `EPERM` to `socket`, `ptrace`, `process_vm_readv`,
   `process_vm_writev`, `execve`, `execveat` and the io_uring calls, and kills
   the process on a syscall from a foreign architecture (`int 0x80`, x32).
@@ -284,8 +261,7 @@ suspended, puts it in its walls, then resumes it:
   also labelled Low so the Low-integrity token may write it), to the helper's
   package alone. An ACE for one specific package SID makes a file unreadable
   to a plain Low token (seen on Windows 10 22H2), so nothing a helper outside
-  the container reads carries one, and a cache every AppContainer app could
-  write would let one plant compiled code. The store and the cache get
+  the container reads carries one. The store and the scratch folder get
   Yapfast's own protected DACL (the person, SYSTEM, Administrators, and the
   grant), so ACEs the folders above hold (another app's package SID) don't
   reach them. The label is Yapfast's to put on, at Medium, before the helper
@@ -295,7 +271,7 @@ suspended, puts it in its walls, then resumes it:
   is made with the label in its security descriptor (no `WRITE_OWNER` needed
   for a label no higher than the maker's), one labelled already is left
   alone, and one that can't be labelled in place is moved aside, made again
-  with the label and the old one deleted (it only holds compiled modules). The user's profile, Yapfast's token file and the rest of its data
+  with the label and the old one deleted (it holds only scratch files). The user's profile, Yapfast's token file and the rest of its data
   are unreadable. No network capability is given, so every socket is refused,
   loopback included.
 - A **job object** with `KILL_ON_JOB_CLOSE` (Yapfast's handle is the helper's
@@ -313,14 +289,13 @@ suspended, puts it in its walls, then resumes it:
   without it every folder of a path is checked for the traverse right and the
   store can't be reached, error 5 even for the file's own security), and the
   **mitigation policies** no child process, no extension points, system and
-  Microsoft-signed images only, and no win32k system calls. Dynamic code (ACG)
-  stays off: Cranelift writes the code wasmtime runs.
+  Microsoft-signed images only, no win32k system calls and no dynamic
+  executable code. QuickJS interprets its own bytecode.
 - When the AppContainer can't be made (an older Windows, a folder whose ACL the
   person can't change), the helper is started the ordinary way and still put
   in the job after the fact; its first milliseconds run its own code, before
   any frame and so before any guest.
-- The helper loads no window code at start: `shell32`, `ole32` (which wasmtime's
-  cache links for a default folder the helper never asks for), `crypt32` and
+- The helper loads no window code at start. `shell32`, `ole32`, `crypt32` and
   `userenv` are delay-loaded (`crates/yapfast-plugin-host/build.rs`), as
   Chromium does in its sandboxed processes. Loaded at start, shell32 brings
   user32, whose start-up needs a window station and desktop; in the
@@ -351,18 +326,27 @@ reads with each token step tried on a copy; `tests/sandbox_check_text.rs`
 (`--ignored`, `YAPFAST_TEST_DATA_DIR`) prints the Sandbox check text for a
 real start without the app. macOS isn't supported.
 
-## The compile cache
+## Loading a bundle
 
-Compiled modules are cached under `plugins/cache/` in the data directory.
-Compiling a 1.87 MiB Rust module cold takes about 22 ms and loading it from the
-cache about 2.8 ms, which is the difference between a first trigger a person
-notices and one they don't. The cache is safe to delete: the worst it costs is
-one compile per module, so a cache directory that can't be created is worth a
-line in the log and nothing more.
+Git and local installs check the bundle's size and source encoding. The
+worker reports syntax errors at activation. Neither installer invokes QuickJS.
 
-Modules are loaded from their file rather than from bytes held in memory. Each
-cached module costs about 0.56 MiB per plugin that way, against 4.1 MiB when the
-bytes stay in the manifest, since every instance clones the manifest.
+After checking the pinned digest, `verify-entry` pipes those same bytes to a
+separate `check-script` process with an empty environment. It has ten seconds
+to compile the bundle under its declared memory limit and never executes it.
+On Linux it requires Landlock and seccomp and has no plugin directories. On
+Windows it requires Low integrity or an AppContainer and the privilege
+restrictions. The standalone checker lacks the app launcher's job and
+AppContainer setup. If confinement fails, the catalog check fails.
+
+On the first activation the parent sends the script path, SHA-256, memory
+limit, hook membership and any handoff state in one request. The worker keeps
+the package details across eviction. Each time it creates a runtime, it
+checks the bytes against the digest, compiles once and runs the result with
+the frozen SDK object under the activation deadline. There is no on-disk
+code cache. Windows uses a private scratch directory for sandbox setup.
+Opening the store removes obsolete Wasmtime cache entries and the API 1
+marketplace index. It keeps plugin packages, settings and storage.
 
 ## When it crashes, or isn't there
 
@@ -403,7 +387,7 @@ What it found comes back as **one JSON object on stdout**, tagged by `kind`:
 ```json
 {"kind":"plugin","source":"https://codeberg.org/ada/word-filter","path":"",
  "reference":"main","rev":"051b765b…","manifest":"{…}",
- "wasm":"/tmp/.yapfast-plugin-1-0/plugin.wasm","icon":null}
+ "script":"/tmp/.yapfast-plugin-1-0/plugin.js","icon":null}
 {"kind":"index","source":"https://codeberg.org/ada/plugins","paths":["plugins/word-filter"]}
 {"kind":"error","error":"That repository has no yapfast-plugin.json at its root."}
 ```
@@ -453,6 +437,11 @@ removing one asks the helper to stop and leaves the waiting to the application's
 runtime: up to three seconds for its plugins to save, then the store's flush. A
 helper the next plugin needs starts only after that, so two never run at once,
 and only the application's exit waits for it on its own thread.
+
+A picked local file is installed disabled, even when it replaces an enabled
+version. Its data and settings stay in place. A reviewed repository update
+preserves the switch. Updating a suspended API 1 package to API 2 restores its
+startup triggers, gateway subscriptions and declared network hosts immediately.
 
 ## Development reload
 

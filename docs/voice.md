@@ -188,19 +188,30 @@ v4l2 /dev/videoN` works as one.
 
 ## Sounds
 
-Yapfast plays its own short sounds when this account joins or leaves a call, and
-when others connect or go while it's there. It also plays them on mute, unmute,
-deafen and undeafen, and for messages that notify, with a brighter one for
-mentions. People arriving together make one sound. Reconnecting makes none, and
+Yapfast plays its own short sounds when this account joins or leaves a call or is
+moved to another, and when others connect or go while it's there. It also plays
+them on mute, unmute, deafen and undeafen, as this account's camera comes on or
+goes off, and for messages that notify, with a brighter one for mentions. People arriving together make one sound. Reconnecting makes none, and
 someone a DM call is ringing makes one only once they answer. Muting sounds as
 it's asked for, rather than once the call confirms it. Turning the microphone
 on as a call connects, for the unmute-on-join preference, makes no sound, since
-joining already did. While deafened, only deafening's own sounds play. A message
-in the conversation in front of you makes no sound, and nor does any on Do Not
-Disturb. Someone else starting or stopping watching this account's stream, or
+joining already did. While deafened, only deafening's own sounds and leaving
+play. A message in the conversation in front of you makes no sound unless
+Settings › Sounds asks for one, which is a quiet sound of its own for messages
+and mentions alike, as in Discord's client. None sounds on Do Not Disturb.
+A stream starting or stopping sounds, this account's own included, once others
+can watch it, and so does someone starting a Discord Activity in the call.
+Someone else starting or stopping watching this account's stream, or
 the one it watches, plays the call's join or leave an octave higher, quicker
 and quieter, as Discord's client sounds a stream's viewers; a call sound at the
 same moment wins, and a stream starting or ending makes no viewer sound.
+
+Discord's client is where most of these come from, and Yapfast sounds when it
+does. Its Invited to Speak and Activity sounds for those in an Activity have no
+place here, as Yapfast has neither. Some events had no sound of their own at
+first: leaving a call, being moved, and a message in the conversation in front.
+A theme, a plugin, a file or a volume set for the sound that played for them
+before (`Sound::follows`) still does until they're given their own.
 
 `sounds.rs` makes each sound as it plays. The six sets are New Kalimba, the
 default, Felt piano, Soft marimba, Mellow Rhodes, Glow and Flute, all in F
@@ -208,7 +219,9 @@ major pentatonic so any two sound well together. Felt piano, Soft marimba,
 Mellow Rhodes and Glow are synthesized; New Kalimba and Flute play the same
 notes on one recorded note each, made with ElevenLabs' sound generator and kept
 as 24 kHz samples in `assets/sounds/instruments/`, played faster or slower for
-each note. They play on the call's speakers through `audio_io.rs`, on Linux and
+each note. A sound is a few notes in `score`, so a new one costs no space and
+every set has it. The incoming call's ring and the ringback play in the set too
+(`render_ring`). They play on the call's speakers through `audio_io.rs`, on Linux and
 Windows, like ringing. Settings › Sounds chooses the set and the volume, from
 0% to 200%. A slider's percentage becomes a gain by its square, which spreads
 the quiet settings along more of it. At 100%, the default, the loudest sounds
@@ -217,6 +230,21 @@ have its own volume up to 100%, as a share of that one. `layout.json` remembers
 them. Desktop notifications ask the desktop to stay quiet, since Yapfast sounds
 itself; someone who had turned the desktop's sound off starts with messages and
 mentions at 0%.
+
+Discord's sounds can be the set too. Yapfast ships none of them. Download, under
+Discord's sounds in the same place, fetches its web client's files from
+`discord.com/assets` to this device, without the account's login, and chooses
+them as the set; Remove takes them away, and the instrument chosen before is
+back. As the set they come before a theme's sounds, which an instrument
+doesn't. `client_sounds.rs` lists the file for each sound, named by a hash of
+its contents, so a sound Discord changes needs its new name there (the web
+bundle has it by the sound's name). They're kept as loud as Discord's client
+plays them: 40% of the file for events, lowered where one would peak over
+Yapfast's own, and all of it for ringing, which repeats without a gap.
+
+Custom sound set, in the same place, plays the person's own files over any
+set's sounds. They and Discord's are kept decoded under `custom-sounds/` and
+read as they play, so none is held in memory between plays.
 
 WebRTC's PulseAudio devices report no GUID, and LiveKit selects devices only by
 GUID, which would always choose the first device. Yapfast names such devices

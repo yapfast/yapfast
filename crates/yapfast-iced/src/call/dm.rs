@@ -192,19 +192,23 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
         .center(92),
         theme.live,
         3.0,
+        !app.layout.reduced_motion(),
     );
     let answer = |accept: bool| Message::Call(Event::Answer(room.id.clone(), accept));
     let card = column![
         container(ring).center_x(Length::Fill),
         app.ctx().cover(
             crate::privacy::Detail::DisplayNames,
-            text(room.name.as_str())
-                .size(18)
-                .font(BOLD)
-                .color(theme.text)
-                .wrapping(text::Wrapping::None)
-                .width(Length::Fill)
-                .align_x(Alignment::Center)
+            text(room.person.as_deref().map_or(room.name.as_str(), |user| {
+                app.layout
+                    .display_name(app.client.state(), user, &room.name)
+            }))
+            .size(18)
+            .font(BOLD)
+            .color(theme.text)
+            .wrapping(text::Wrapping::None)
+            .width(Length::Fill)
+            .align_x(Alignment::Center)
         ),
         text(detail)
             .size(15)
@@ -316,6 +320,8 @@ pub fn switch_view(app: &App) -> Option<Element<'_, Message>> {
             column![
                 text(if joins {
                     tr("Watch stream?")
+                } else if app.client.state().pending_camera == app.client.state().switch_voice {
+                    tr("Switch with your camera on?")
                 } else {
                     tr("Switch voice channel?")
                 })
@@ -384,10 +390,12 @@ pub fn call_layers(app: &App) -> Vec<Element<'_, Message>> {
 
 /// A round ring of `color`, `width` px, under its child, its opacity
 /// pulsing between 0.05 and 0.85 once a second (`0.45 + 0.4 × sin`), drawn
-/// anew every [`PULSE_FRAME`] while it shows: a call ringing.
+/// anew every [`PULSE_FRAME`] while it shows: a call ringing. It stays at
+/// its brightest unless it `moves`.
 pub struct Pulse {
     color: Color,
     width: f32,
+    moves: bool,
 }
 
 impl Pulse {
@@ -395,14 +403,25 @@ impl Pulse {
         child: impl Into<Element<'a, Message>>,
         color: Color,
         width: f32,
+        moves: bool,
     ) -> Wrap<'a, Self, Message> {
-        Wrap::new(child, Self { color, width })
+        Wrap::new(
+            child,
+            Self {
+                color,
+                width,
+                moves,
+            },
+        )
     }
 }
 
 /// How often the ring is drawn anew: a fade over a second needs no more
 /// than 30 frames a second, whatever the screen's rate.
 const PULSE_FRAME: Duration = Duration::from_millis(33);
+
+/// The ring at its brightest.
+const PULSE_MOST: f32 = 0.85;
 
 /// When it began, and the time of the frame being drawn.
 #[derive(Default)]
@@ -428,7 +447,9 @@ impl Hooks<Message> for Pulse {
         shell: &mut Shell<'_, Message>,
         child: &mut Inner<'_, '_, Message>,
     ) {
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+        if self.moves
+            && let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+        {
             state.began.get_or_insert(*now);
             state.now = Some(*now);
             shell.request_redraw_at(*now + PULSE_FRAME);
@@ -444,9 +465,10 @@ impl Hooks<Message> for Pulse {
         child: &mut dyn FnMut(&mut Renderer),
     ) {
         use iced::advanced::Renderer as _;
-        let elapsed = match (state.began, state.now) {
-            (Some(began), Some(now)) => now.duration_since(began),
-            _ => Duration::ZERO,
+        let opacity = match (state.began, state.now) {
+            _ if !self.moves => PULSE_MOST,
+            (Some(began), Some(now)) => pulse_opacity(now.duration_since(began)),
+            _ => pulse_opacity(Duration::ZERO),
         };
         let bounds = at.bounds;
         renderer.fill_quad(
@@ -454,7 +476,7 @@ impl Hooks<Message> for Pulse {
                 bounds,
                 border: Border {
                     color: Color {
-                        a: self.color.a * pulse_opacity(elapsed),
+                        a: self.color.a * opacity,
                         ..self.color
                     },
                     width: self.width,

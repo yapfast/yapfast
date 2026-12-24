@@ -14,7 +14,7 @@ use yapfast_core::voice::SharePhase;
 
 use super::{
     Event,
-    stage::{CORNER, OWN_SCREEN, Pip, share_status},
+    stage::{CORNER, OWN_SCREEN, Pip, own_screen_status},
 };
 use crate::{
     app::{App, Message},
@@ -186,7 +186,12 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
                 .iter()
                 .find(|watching| watching.user == person.id)?;
             (
-                i18n::fill(tr("{}'s screen"), &[&watching.name]),
+                i18n::fill(
+                    tr("{}'s screen"),
+                    &[&app
+                        .layout
+                        .display_name(app.client.state(), &person.person, &watching.name)],
+                ),
                 crate::call::stage::watch_status(app, watching),
                 crate::call::stage::stream_key(&watching.user),
                 false,
@@ -206,7 +211,7 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
                     .as_deref()
                     .unwrap_or(tr("Your screen"))
                     .to_owned(),
-                share_status(voice).to_owned(),
+                own_screen_status(app).to_owned(),
                 OWN_SCREEN.to_owned(),
                 sharing.phase == SharePhase::Live,
                 Some((Icon::ScreenShareOff, tr("Stop sharing"), Event::StopSharing)),
@@ -216,7 +221,9 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
         Pip::Camera(index) => {
             let person = voice.participants.get(index)?;
             (
-                person.user.clone(),
+                app.layout
+                    .display_name(app.client.state(), &person.person, &person.user)
+                    .to_owned(),
                 String::new(),
                 person.id.clone(),
                 false,
@@ -230,13 +237,14 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
     // the picture is drawn square to its corners, and would spill past them
     // where the card's own are cut round.
     let corners = Some((RADIUS as u32, crate::theme::rgb(theme.chat)));
+    let hidden = pip == Pip::Shared && app.call.hide_own_screen;
     let content = crate::call::stage::frame(app, &key, corners).unwrap_or_else(|| {
         container(text(status).size(14).color(NOTE).align_x(Alignment::Center))
             .padding([0, 16])
             .center(Length::Fill)
             .into()
     });
-    let content = if pip == Pip::Shared && live && !app.shell.focused {
+    let content = if pip == Pip::Shared && live && !app.shell.focused && !hidden {
         crate::call::stage::paused_share_preview(content)
     } else {
         content
@@ -356,6 +364,23 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
     // right, the grip's when the picture sits top left) a press resizes,
     // as the pointer says, and doesn't stop the share.
     let held = crate::widgets::Grip::new(held, over, diagonal, Message::Call(Event::Grab));
+    let held: Element<'_, Message> = if pip == Pip::Shared
+        && let Some(room) = voice.room.clone()
+        && let Some(local) = voice.participants.iter().find(|person| person.local)
+    {
+        let user = local.id.clone();
+        crate::widgets::RightPress::new(held, move |at| {
+            Message::Call(Event::TileMenu(
+                room.clone(),
+                user.clone(),
+                super::Focus::OwnScreen,
+                at,
+            ))
+        })
+        .into()
+    } else {
+        held.into()
+    };
     Some(
         stack![pin(held).x(at.x).y(at.y)]
             .width(Length::Fill)

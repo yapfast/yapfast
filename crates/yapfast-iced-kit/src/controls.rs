@@ -353,6 +353,15 @@ pub fn field_style(
     ground: Color,
     enabled: bool,
 ) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + use<> {
+    field_style_with_border(theme, ground, enabled, None)
+}
+
+pub(crate) fn field_style_with_border(
+    theme: &Theme,
+    ground: Color,
+    enabled: bool,
+    outline: Option<Color>,
+) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + use<> {
     let (ink, hint, faint, accent, selection) = (
         theme.text,
         theme.token_colour("placeholder", theme.muted),
@@ -361,17 +370,23 @@ pub fn field_style(
         theme.token_colour("selection", theme.selection),
     );
     let radius = theme.surface_radius("field", 6.0);
-    let idle = theme.surface_border("field", 6.0, 0.0, Color::TRANSPARENT);
+    let focus_ink = Color { a: 0.8, ..accent };
+    let idle = theme.surface_border(
+        "field",
+        6.0,
+        f32::from(outline.is_some()),
+        outline.unwrap_or(focus_ink),
+    );
     move |_, status| text_input::Style {
         background: ground.into(),
-        border: Border {
-            color: Color { a: 0.8, ..accent },
-            width: if matches!(status, text_input::Status::Focused { .. }) {
-                1.0
-            } else {
-                idle.width
-            },
-            radius: radius.into(),
+        border: if matches!(status, text_input::Status::Focused { .. }) {
+            Border {
+                color: focus_ink,
+                width: 1.0,
+                radius: radius.into(),
+            }
+        } else {
+            idle
         },
         icon: ink,
         placeholder: if enabled { hint } else { faint },
@@ -1389,11 +1404,23 @@ pub fn count_pill<'a, M: Clone + 'a>(
     look: Count,
     ring: Option<Color>,
 ) -> Element<'a, M> {
-    let danger = theme.danger;
+    count_pill_in(theme, count, look, ring, theme.danger, theme.on_danger)
+}
+
+/// [`count_pill`] on `ground` with `ink`, for the colour a kind of mention
+/// asks of the theme.
+pub fn count_pill_in<'a, M: Clone + 'a>(
+    theme: &Theme,
+    count: &str,
+    look: Count,
+    ring: Option<Color>,
+    ground: Color,
+    ink: Color,
+) -> Element<'a, M> {
     let number = text(count.to_owned())
         .size(look.size)
         .font(theme.font("small", BOLD))
-        .color(theme.on_danger)
+        .color(ink)
         .wrapping(text::Wrapping::None);
     let pill = container(number)
         .padding([0.0, look.pad])
@@ -1406,7 +1433,7 @@ pub fn count_pill<'a, M: Clone + 'a>(
         pill
     };
     let radius = theme.surface_radius("chip", look.height / 2.0);
-    let pill = pill.style(move |_| rounded(danger, radius));
+    let pill = pill.style(move |_| rounded(ground, radius));
     match ring {
         Some(ring) => container(pill)
             .padding(3)

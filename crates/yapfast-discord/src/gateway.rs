@@ -474,7 +474,7 @@ impl Gateway {
             }
             tracing::trace!(
                 measured = measured.is_some(),
-                ?regions,
+                regions = regions.len(),
                 "preferring Discord voice regions"
             );
         };
@@ -776,7 +776,7 @@ impl Connection {
                     Some(Command::Send(PRESENCE_UPDATE, data)) => self.presence = Some(data),
                     Some(Command::Send(op, data)) => {
                         if free_at > Instant::now() {
-                            tracing::warn!("holding back a gateway command to stay under Discord's limit");
+                            tracing::debug!(op, "gateway command deferred");
                         }
                         *held = Some((op, data));
                     }
@@ -886,7 +886,11 @@ impl Connection {
         else {
             return Err(lost);
         };
-        tracing::info!(error = %lost, "resuming the Discord gateway session");
+        tracing::debug!(
+            close_code = lost.downcast_ref::<Closed>().map(|closed| closed.code),
+            failure = websocket::failure(&lost),
+            "resuming gateway session"
+        );
         let url = format!("{}{QUERY}", resume_url.trim_end_matches('/'));
         loop {
             if self.resumes >= RESUME_TRIES {
@@ -901,7 +905,11 @@ impl Connection {
             self.resumes += 1;
             match self.reconnect(&url, &session_id).await {
                 Ok(()) => return Ok(()),
-                Err(error) => tracing::warn!(%error, "could not resume the gateway session"),
+                Err(error) => tracing::debug!(
+                    attempt = self.resumes,
+                    failure = websocket::failure(&error),
+                    "gateway resume failed"
+                ),
             }
         }
     }
@@ -999,7 +1007,7 @@ impl Inflater {
             }
             &self.partial
         };
-        let inflated = inflate(&mut self.zlib, compressed, &mut self.inflated);
+        let inflated = inflate(&mut self.zlib, compressed, &mut self.inflated, MAX_PAYLOAD);
         let payload = inflated.and_then(|()| {
             serde_json::from_slice(&self.inflated).context("could not understand Discord's gateway")
         });
@@ -1015,13 +1023,21 @@ impl Inflater {
 }
 
 /// Inflates all of `compressed` into `out`.
-fn inflate(zlib: &mut flate2::Decompress, mut compressed: &[u8], out: &mut Vec<u8>) -> Result<()> {
+fn inflate(
+    zlib: &mut flate2::Decompress,
+    mut compressed: &[u8],
+    out: &mut Vec<u8>,
+    limit: usize,
+) -> Result<()> {
     loop {
         if out.len() == out.capacity() {
-            if out.len() >= MAX_PAYLOAD {
+            if out.len() >= limit {
                 bail!("Discord's gateway sent too much at once");
             }
-            out.reserve((compressed.len() * 4).clamp(16 << 10, MAX_PAYLOAD - out.len()));
+            let remaining = limit - out.len();
+            // Keep geometric growth, but never double past the payload limit.
+            let estimate = compressed.len().saturating_mul(4).max(16 << 10);
+            out.reserve_exact(out.len().max(estimate).min(remaining));
         }
         let (read, written) = (zlib.total_in(), out.len());
         zlib.decompress_vec(compressed, out, flate2::FlushDecompress::Sync)
@@ -1680,6 +1696,19 @@ mod tests {
             .unwrap();
         assert!(out.ends_with(&FLUSHED));
         out
+    }
+
+    #[test]
+    fn inflation_stops_at_the_limit_even_when_less_than_a_chunk_remains() {
+        let limit = 64 << 10;
+        for size in [limit - 1, limit + 1] {
+            let mut encoder = flate2::Compress::new(flate2::Compression::fast(), true);
+            let data = deflated(&mut encoder, &json!("a".repeat(size - 2)));
+            let mut out = Vec::with_capacity(limit - 4096);
+            let result = inflate(&mut flate2::Decompress::new(true), &data, &mut out, limit);
+            assert_eq!(result.is_ok(), size < limit);
+            assert_eq!(out.len(), size.min(limit));
+        }
     }
 
     #[test]

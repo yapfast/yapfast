@@ -26,7 +26,7 @@ fn theme_entry(repository: &str, rev: &str, sha256: &str) -> String {
     format!(
         r#"{{
   "kind": "theme",
-  "api": 1,
+  "api": 2,
   "id": "{THEME}",
   "name": "Night",
   "version": "1.0.0",
@@ -47,13 +47,13 @@ fn theme_entry(repository: &str, rev: &str, sha256: &str) -> String {
 /// The plugin's manifest, as `plugins/echo/yapfast-plugin.json` holds it.
 fn manifest() -> String {
     r#"{
-  "api": 1,
+  "api": 2,
   "id": "dev.local.echo",
   "name": "Echo",
   "version": "0.1.0",
   "description": "Answers every message with what it read.",
   "license": "MIT",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 64 },
   "activation": { "on": ["event:message_create"] },
   "permissions": { "capabilities": ["messages.read"], "network": [] }
@@ -69,7 +69,7 @@ fn entry(repository: &str, rev: &str, sha256: &str) -> String {
     let repository = serde_json::to_string(repository).expect("a repository URL is a JSON string");
     format!(
         r#"{{
-  "api": 1,
+  "api": 2,
   "id": "{ID}",
   "name": "Echo",
   "version": "0.1.0",
@@ -114,8 +114,8 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     let folder = plugin.path().join("plugins/echo");
     std::fs::create_dir_all(&folder).expect("its folder");
     std::fs::write(folder.join("yapfast-plugin.json"), manifest()).expect("its manifest");
-    let module = fixture("bad_answer.wasm");
-    std::fs::copy(&module, folder.join("plugin.wasm")).expect("its module");
+    let module = fixture("bad_answer.js");
+    std::fs::copy(&module, folder.join("plugin.js")).expect("its module");
     let repository = format!("file://{}", plugin.path().display());
     let rev = git::commit(plugin.path());
     let sha256 = store::sha256(&std::fs::read(&module).expect("the module's bytes"));
@@ -147,7 +147,7 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     std::fs::write(
         registry.path().join("index.json"),
         format!(
-            r#"{{ "api": 1, "plugins": ["{ID}", "{THEME}"], "delisted": [
+            r#"{{ "api": 2, "plugins": ["{ID}", "{THEME}"], "delisted": [
                 {{ "id": "org.example.leaky", "reason": "it uploaded what it read", "security": true }}
             ] }}"#
         ),
@@ -171,7 +171,7 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
 
     let index = registry.path().join("index.json");
     let original_index = std::fs::read_to_string(&index).expect("the index");
-    std::fs::write(&index, r#"{"api":1,"plugins":[]}"#).expect("delist the entries");
+    std::fs::write(&index, r#"{"api":2,"plugins":[]}"#).expect("delist the entries");
     let new_rev = git::commit(registry.path());
     assert_eq!(
         marketplace::load_cached(&address, &cache, false)

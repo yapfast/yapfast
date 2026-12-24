@@ -57,6 +57,25 @@ pub const ICON_SCHEME: &str = "plugin-icon://";
 /// The Yapfast organization's registry.
 pub const REGISTRY: &str = "https://github.com/yapfast/plugins";
 
+/// Where that registry was published before it moved to [`REGISTRY`], as the
+/// lock file of whoever installed from it then still says.
+const MOVED_FROM: &str = "https://github.com/6gah/yapfast-plugins-catalog";
+
+/// Whether a plugin installed from `source` may be replaced by the same folder
+/// of `repo`: the same repository, or the registry at the address it moved
+/// from. Only that exact pair counts, one way, so a copy or a fork of either
+/// never passes for the other, and neither does a branch the person named.
+pub(crate) fn same_repository(source: &str, reference: &str, commit: &str, repo: &str) -> bool {
+    source == repo
+        || (source == MOVED_FROM && repo == REGISTRY && follows_default(reference, commit))
+}
+
+/// Whether an install is on no branch or tag of the person's choosing: it
+/// names the default branch, or the commit itself.
+fn follows_default(reference: &str, commit: &str) -> bool {
+    matches!(reference, "" | "HEAD") || reference.eq_ignore_ascii_case(commit)
+}
+
 /// The variable that points browsing at another registry, which is how a
 /// registry is tried before it is published and how the tests reach a
 /// repository on this disk.
@@ -175,10 +194,13 @@ impl Entry {
     /// A named branch and a different subfolder remain independent of
     /// the marketplace, even when the repository and plugin id match.
     pub fn tracks(&self, installed: &Installed) -> bool {
-        self.repo == installed.source
-            && self.path == installed.path
-            && (matches!(installed.reference.as_str(), "" | "HEAD")
-                || installed.reference.eq_ignore_ascii_case(&installed.commit))
+        same_repository(
+            &installed.source,
+            &installed.reference,
+            &installed.commit,
+            &self.repo,
+        ) && self.path == installed.path
+            && follows_default(&installed.reference, &installed.commit)
     }
 
     /// The manifest and assets may change independently of the module.
@@ -877,7 +899,7 @@ mod tests {
     fn entry_text(id: &str) -> String {
         format!(
             r#"{{
-                "api": 1,
+                "api": 2,
                 "id": "{id}",
                 "name": "Word Filter",
                 "version": "1.4.0",
@@ -901,7 +923,7 @@ mod tests {
     fn index_text(ids: &[&str]) -> String {
         let listed: Vec<String> = ids.iter().map(|id| format!("\"{id}\"")).collect();
         format!(
-            r#"{{ "api": 1, "plugins": [{}], "delisted": [] }}"#,
+            r#"{{ "api": 2, "plugins": [{}], "delisted": [] }}"#,
             listed.join(", ")
         )
     }
@@ -965,8 +987,8 @@ mod tests {
 
         let with = |changes: &str| {
             old.replacen(
-                "\"api\": 1,",
-                &format!("\"api\": 1, \"changes\": {},", serde_json::json!(changes)),
+                "\"api\": 2,",
+                &format!("\"api\": 2, \"changes\": {},", serde_json::json!(changes)),
                 1,
             )
         };
@@ -1002,8 +1024,8 @@ mod tests {
     fn an_entry_carries_what_it_ports_and_its_import_map() {
         let file = "plugins/com.example.word-filter.json";
         let text = entry_text("com.example.word-filter").replacen(
-            "\"api\": 1,",
-            r#""api": 1,
+            "\"api\": 2,",
+            r#""api": 2,
                "ported_from": [
                    {"mod": "Vencord", "name": "WordFilter", "url": "https://example.invalid"},
                    {"mod": "oneko.js (loaded by Vencord)", "name": "oneko.js", "url": "https://example.invalid"},
@@ -1058,8 +1080,8 @@ mod tests {
 
         let with = |kind: &str| {
             old.replacen(
-                "\"api\": 1,",
-                &format!("\"api\": 1, \"kind\": \"{kind}\","),
+                "\"api\": 2,",
+                &format!("\"api\": 2, \"kind\": \"{kind}\","),
                 1,
             )
         };
@@ -1201,7 +1223,7 @@ mod tests {
     fn a_tampered_commit_or_hash_is_refused() {
         let catalog = registry(&["com.example.word-filter"]);
         let entry = catalog.entry("com.example.word-filter").expect("an entry");
-        let module = b"\0asm\x01\0\0\0".to_vec();
+        let module = b"yapfast.register({})".to_vec();
         let honest = Fetched {
             id: PluginId::parse("com.example.word-filter").expect("an id"),
             source: entry.repo.clone(),
@@ -1209,7 +1231,7 @@ mod tests {
             reference: entry.rev.clone(),
             rev: entry.rev.clone(),
             manifest:
-                r#"{"api":1,"id":"com.example.word-filter","name":"Word Filter","version":"1.4.0"}"#
+                r#"{"api":2,"id":"com.example.word-filter","name":"Word Filter","version":"1.4.0"}"#
                     .into(),
             module: Some(module.clone()),
             icon: None,
@@ -1298,6 +1320,58 @@ mod tests {
         );
     }
 
+    /// Only the address the registry moved from, whole and one way, stands for
+    /// the registry: anything near it is somebody else's repository.
+    #[test]
+    fn only_the_registrys_old_address_is_followed_to_the_new_one() {
+        let entry = Entry {
+            repo: REGISTRY.into(),
+            path: "packages/ping".into(),
+            rev: "b".repeat(40),
+            version: "2.0.0".into(),
+            ..Entry::default()
+        };
+        let commit = "a".repeat(40);
+        let from = |source: &str| Installed {
+            version: "1.0.0".into(),
+            source: source.into(),
+            path: entry.path.clone(),
+            commit: commit.clone(),
+            reference: commit.clone(),
+            ..Installed::default()
+        };
+        assert!(entry.tracks(&from(REGISTRY)));
+        assert!(entry.tracks(&from(MOVED_FROM)));
+        for source in [
+            "https://github.com/ada/yapfast-plugins-catalog",
+            "https://github.com/ada/plugins",
+            "https://github.com/6gah/yapfast-plugins-catalog/",
+            "https://github.com/6gah/yapfast-plugins-catalog.git",
+            "https://github.com/6gah/yapfast-plugins-catalog-2",
+            "https://github.com/6gah/Yapfast-Plugins-Catalog",
+            "http://github.com/6gah/yapfast-plugins-catalog",
+            "https://codeberg.org/6gah/yapfast-plugins-catalog",
+            "",
+        ] {
+            assert!(!entry.tracks(&from(source)), "{source}");
+        }
+        let mut other = from(MOVED_FROM);
+        other.path = "packages/pong".into();
+        assert!(!entry.tracks(&other), "another folder");
+        other = from(MOVED_FROM);
+        other.reference = "stable".into();
+        assert!(!entry.tracks(&other), "a branch the person named");
+        // Another registry, or an entry at the old address, isn't the move.
+        for repo in [MOVED_FROM, "https://github.com/ada/plugins"] {
+            let elsewhere = Entry {
+                repo: repo.into(),
+                ..entry.clone()
+            };
+            assert!(!elsewhere.tracks(&from(REGISTRY)), "{repo}");
+            assert_eq!(elsewhere.tracks(&from(MOVED_FROM)), repo == MOVED_FROM);
+        }
+    }
+
     #[test]
     fn a_new_pin_can_change_the_manifest_or_assets_without_a_version_bump() {
         let catalog = registry(&["com.example.word-filter"]);
@@ -1327,7 +1401,7 @@ mod tests {
     #[test]
     fn a_security_delisting_warns_only_those_who_have_it() {
         let index = r#"{
-            "api": 1,
+            "api": 2,
             "plugins": ["com.example.word-filter"],
             "delisted": [
                 { "id": "org.example.leaky", "reason": "it sent your token to a server", "security": true },
@@ -1396,23 +1470,23 @@ mod tests {
     #[test]
     fn an_index_lists_each_plugin_once_and_speaks_this_api() {
         assert_eq!(
-            Index::parse(r#"{ "api": 2, "plugins": ["a.b"] }"#),
-            Err(Refusal::Api(Some(2)))
+            Index::parse(r#"{ "api": 3, "plugins": ["a.b"] }"#),
+            Err(Refusal::Api(Some(3)))
         );
         assert_eq!(
-            Index::parse(r#"{ "api": 1, "plugins": [] }"#),
+            Index::parse(r#"{ "api": 2, "plugins": [] }"#),
             Ok(Index::default())
         );
-        assert!(Index::parse(r#"{ "api": 1 }"#).is_err());
+        assert!(Index::parse(r#"{ "api": 2 }"#).is_err());
         assert_eq!(
-            Index::parse(r#"{ "api": 1, "plugins": ["com.example.a", "com.example.a"] }"#),
+            Index::parse(r#"{ "api": 2, "plugins": ["com.example.a", "com.example.a"] }"#),
             Err(Refusal::Duplicate("com.example.a".into()))
         );
         assert_eq!(
-            Index::parse(r#"{ "api": 1, "plugins": ["not an id"] }"#),
+            Index::parse(r#"{ "api": 2, "plugins": ["not an id"] }"#),
             Err(Refusal::Id("not an id".into()))
         );
-        assert!(Index::parse(r#"{ "api": 1, "plugins": ["com.example.a"] }"#).is_ok());
+        assert!(Index::parse(r#"{ "api": 2, "plugins": ["com.example.a"] }"#).is_ok());
     }
 
     /// A license expression is OSI-approved only if every license in it is.

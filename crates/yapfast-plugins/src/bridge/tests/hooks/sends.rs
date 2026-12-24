@@ -1,8 +1,8 @@
 use super::*;
 
 /// Only a plugin that declares this policy can block a send.
-const BLOCKING_HOOK_MANIFEST: &str = r#"{"api":1,"id":"com.example.block","name":"Block","version":"1.0.0",
-        "wasm":"plugin.wasm",
+const BLOCKING_HOOK_MANIFEST: &str = r#"{"api":2,"id":"com.example.block","name":"Block","version":"1.0.0",
+        "script":"plugin.js",
         "on_failure":"block",
         "permissions":{"capabilities":["messages.intercept"]},
         "activation":{"on":["event:typing"]}}"#;
@@ -160,6 +160,20 @@ fn a_send_goes_out_unchanged_when_the_process_ends() {
         ToHelper::Activate { load: Some(_), .. }
     ));
     let _hook = next_frame(&written);
+
+    // Only the exit classification reaches the restart log.
+    let bye = Frame::new(
+        FrameKind::Bye,
+        0,
+        serde_json::to_vec(&FromHelper::Bye {
+            reason: "private details".into(),
+        })
+        .unwrap(),
+    );
+    assert!(matches!(
+        session.on_frame(&shared, bye),
+        Some(Ending::Gone("helper_exit"))
+    ));
 
     // The helper went away with the send still waiting: the message goes as
     // the person wrote it rather than never arriving.

@@ -23,6 +23,8 @@ pub mod camera;
 pub mod chat;
 pub mod cli;
 #[cfg(feature = "discord")]
+pub mod client_sounds;
+#[cfg(feature = "discord")]
 pub mod clip;
 pub mod clock;
 pub mod clock_format;
@@ -123,10 +125,32 @@ pub fn init_tls() -> anyhow::Result<()> {
 }
 
 /// Where Yapfast keeps its sessions and local settings unless given --data-dir.
+///
+/// A file named `portable.txt` beside the executable makes the copy portable:
+/// its data goes in `data` beside the executable instead of the platform's
+/// application-data folder.
 pub fn default_directory() -> anyhow::Result<std::path::PathBuf> {
+    if let Some(found) = portable_directory(std::env::current_exe().ok().as_deref(), |path| {
+        path.is_file()
+    }) {
+        return Ok(found);
+    }
     directories::ProjectDirs::from("io.github", "yapfast", "Yapfast")
         .map(|dirs| dirs.data_local_dir().to_owned())
         .context("could not find an application data directory; pass --data-dir")
+}
+
+/// The file beside the executable that makes a copy of Yapfast portable.
+const PORTABLE_MARKER: &str = "portable.txt";
+
+/// The data folder `executable`'s copy uses while `portable.txt` sits beside
+/// it: `data` in the executable's folder.
+fn portable_directory(
+    executable: Option<&std::path::Path>,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    let folder = executable?.parent()?;
+    exists(&folder.join(PORTABLE_MARKER)).then(|| folder.join("data"))
 }
 
 /// The person's Pictures folder, as the desktop names it: the XDG user
@@ -211,4 +235,26 @@ fn test_data_directory() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(".local")
+}
+
+#[cfg(test)]
+mod portable_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_portable_marker_beside_the_executable_keeps_data_there() {
+        let exe = Path::new("/opt/yapfast/yapfast");
+        let marker = PathBuf::from("/opt/yapfast/portable.txt");
+        assert_eq!(
+            portable_directory(Some(exe), |path| path == marker),
+            Some(PathBuf::from("/opt/yapfast/data"))
+        );
+        assert_eq!(portable_directory(Some(exe), |_| false), None);
+        assert_eq!(
+            portable_directory(None, |_| true),
+            None,
+            "without an executable there is no folder to keep the marker in"
+        );
+    }
 }

@@ -788,7 +788,14 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
                             {"id": "8", "name": "Feature", "emoji_id": null, "emoji_name": "✨"},
                         ],
                     },
-                    {"id": "16", "type": 16, "name": "showcase", "position": 3},
+                    {
+                        "id": "16", "type": 16, "name": "showcase", "position": 3,
+                        "default_tag_setting": "match_all",
+                        "available_tags": [
+                            {"id": "7", "name": "Bug", "emoji_id": null, "emoji_name": "🐛"},
+                            {"id": "8", "name": "Feature", "emoji_id": null, "emoji_name": "✨"},
+                        ],
+                    },
                 ],
                 "threads": [
                     {
@@ -845,13 +852,56 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     assert!(shows(&app, "Crash fix"));
     assert!(shows(&app, "Dark theme"));
 
-    // Sort & View menu switches sort order and gallery view.
+    // Sort & View menu switches sort order, gallery view, the tag setting
+    // and resets them.
     interact(&mut app, |ui| {
         ui.click("Sort & View").expect("Sort & View button");
     });
+    assert!(shows(&app, "SORT BY"));
     assert!(shows(&app, "Recently Active"));
     assert!(shows(&app, "Date Posted"));
+    assert!(shows(&app, "VIEW AS"));
+    assert!(shows(&app, "List View"));
     assert!(shows(&app, "Gallery View"));
+    assert!(shows(&app, "TAG MATCHING"));
+    assert!(shows(&app, "Match Some"));
+    assert!(shows(&app, "Match All"));
+    assert!(shows(&app, "Reset to default"));
+    interact(&mut app, |ui| {
+        ui.click("Match All").expect("Match All option");
+    });
+    assert!(app.client.state().forum().unwrap().list.match_all);
+    assert!(shows(&app, "Crash fix"));
+    assert!(shows(&app, "Dark theme"));
+
+    // With two tags picked, Match All keeps only posts with both: none
+    // here, until Match Some shows the posts with either.
+    interact(&mut app, |ui| {
+        ui.click("Bug").expect("Bug tag filter");
+        ui.click("Feature").expect("Feature tag filter");
+    });
+    assert!(!shows(&app, "Crash fix"));
+    assert!(!shows(&app, "Dark theme"));
+    interact(&mut app, |ui| {
+        ui.click("Sort & View").expect("Sort & View button");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Match Some").expect("Match Some option");
+    });
+    assert!(!app.client.state().forum().unwrap().list.match_all);
+    assert!(shows(&app, "Crash fix"));
+    assert!(shows(&app, "Dark theme"));
+
+    interact(&mut app, |ui| {
+        ui.click("Sort & View").expect("Sort & View button");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Date Posted").expect("Date Posted option");
+    });
+    assert!(app.client.state().forum().unwrap().by_creation);
+    interact(&mut app, |ui| {
+        ui.click("Sort & View").expect("Sort & View button");
+    });
     interact(&mut app, |ui| {
         ui.click("Gallery View").expect("Gallery View option");
     });
@@ -859,15 +909,60 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     assert!(shows(&app, "Crash fix"));
     assert!(shows(&app, "Dark theme"));
 
-    // Media channel opens in gallery view and only offers Sort (no List View).
+    // Reset puts back the forum's defaults and keeps the picked tags.
+    interact(&mut app, |ui| {
+        ui.click("Sort & View").expect("Sort & View button");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Reset to default").expect("Reset entry");
+    });
+    let forum = app.client.state().forum().unwrap();
+    assert!(!forum.by_creation && !forum.gallery && !forum.list.match_all);
+    assert_eq!(forum.tags(), ["7", "8"]);
+    assert!(shows(&app, "Crash fix"));
+    assert!(shows(&app, "Dark theme"));
+    assert!(shows(&app, "Clear"));
+    assert!(!shows(&app, "Match All"), "the menu closed");
+
+    // Media channel opens in gallery view and only offers Sort (no List View),
+    // with its tags' setting and Reset, which keeps gallery layout.
     app.client
         .dispatch(Action::SelectRoom("discord:10:16".into()));
     let _ = app.sync();
-    assert!(app.client.state().forum().unwrap().gallery);
+    let forum = app.client.state().forum().unwrap();
+    assert!(forum.gallery && forum.list.match_all && !forum.by_creation);
     assert!(shows(&app, "Screenshot"));
     interact(&mut app, |ui| {
         ui.click("Sort").expect("Sort button");
     });
+    interact(&mut app, |ui| {
+        ui.click("Date Posted").expect("Date Posted option");
+    });
+    assert!(app.client.state().forum().unwrap().by_creation);
+    interact(&mut app, |ui| {
+        ui.click("Sort").expect("Sort button");
+    });
+    assert!(shows(&app, "SORT BY"));
     assert!(shows(&app, "Date Posted"));
+    assert!(shows(&app, "TAG MATCHING"));
+    assert!(shows(&app, "Match Some"));
+    assert!(shows(&app, "Match All"));
+    assert!(shows(&app, "Reset to default"));
+    assert!(!shows(&app, "VIEW AS"));
     assert!(!shows(&app, "List View"));
+    assert!(!shows(&app, "Gallery View"));
+    interact(&mut app, |ui| {
+        ui.click("Match Some").expect("Match Some option");
+    });
+    assert!(!app.client.state().forum().unwrap().list.match_all);
+    interact(&mut app, |ui| {
+        ui.click("Sort").expect("Sort button");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Reset to default").expect("Reset entry");
+    });
+    let forum = app.client.state().forum().unwrap();
+    assert!(forum.gallery && forum.list.match_all && !forum.by_creation);
+    assert!(forum.tags().is_empty());
+    assert!(shows(&app, "Screenshot"));
 }

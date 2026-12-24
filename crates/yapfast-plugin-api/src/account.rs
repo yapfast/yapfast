@@ -36,19 +36,25 @@ pub const SEARCH_PAGE: usize = 25;
 
 /// The sound events a plugin may replace, by the names a manifest writes:
 /// including push-to-talk activation and release.
-pub const SOUND_EVENTS: [&str; 14] = [
+pub const SOUND_EVENTS: [&str; 20] = [
     "join",
     "leave",
+    "disconnect",
+    "moved",
     "mute",
     "unmute",
     "deafen",
     "undeafen",
+    "camera_on",
+    "camera_off",
     "message",
+    "current_channel",
     "mention",
     "viewer_join",
     "viewer_leave",
     "stream_start",
     "stream_stop",
+    "activity_start",
     "ptt_activate",
     "ptt_deactivate",
 ];
@@ -58,17 +64,18 @@ pub const SOUND_EVENTS: [&str; 14] = [
 /// `builtin` take beside those, so a port names a sound as its original did
 /// (`SoundUtils.playSound("stream_started")`). Discord's other sounds have no
 /// counterpart here, and are refused by name.
-pub const DISCORD_SOUNDS: [(&str, &str); 17] = [
+pub const DISCORD_SOUNDS: [(&str, &str); 21] = [
     ("user_join", "join"),
     ("user_leave", "leave"),
-    ("disconnect", "leave"),
+    ("disconnect", "disconnect"),
+    ("user_moved", "moved"),
     ("mute", "mute"),
     ("unmute", "unmute"),
     ("deafen", "deafen"),
     ("undeafen", "undeafen"),
     ("message1", "message"),
     ("message2", "message"),
-    ("message3", "message"),
+    ("message3", "current_channel"),
     ("mention1", "mention"),
     ("mention2", "mention"),
     ("mention3", "mention"),
@@ -76,6 +83,9 @@ pub const DISCORD_SOUNDS: [(&str, &str); 17] = [
     ("stream_user_left", "viewer_leave"),
     ("stream_started", "stream_start"),
     ("stream_ended", "stream_stop"),
+    ("activity_launch", "activity_start"),
+    ("ptt_start", "ptt_activate"),
+    ("ptt_stop", "ptt_deactivate"),
 ];
 
 /// The event of [`SOUND_EVENTS`] a sound's name is: one of those names, or

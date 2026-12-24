@@ -223,6 +223,8 @@ impl Application {
                 insert,
             }) => self.plugins_upload_finished(id, file, name, insert),
             News::Notice(Notice::Status { plugin, status }) => {
+                // A development reload can replace subscriptions without a page action.
+                self.watch_gateway(self.plugins_on());
                 let mut effects = vec![AppEffect::Plugin(Effect::Status { plugin, status })];
                 effects.extend(self.plugins_interface_moved());
                 effects
@@ -352,8 +354,8 @@ impl Application {
             }
             // The marketplace was read: its listings and their icons are held
             // until the page closes, which drops them.
-            News::Notice(Notice::Catalog { source, result }) => {
-                let mut effects = self.plugins_catalog_read(source, result);
+            News::Notice(Notice::Catalog { result, .. }) => {
+                let mut effects = self.plugins_catalog_read(result);
                 effects.push(AppEffect::Plugin(Effect::Page));
                 effects
             }

@@ -19,9 +19,17 @@ use crate::chat::{Permission, PlaceUses, Sticker, StickerCollection};
 /// A picture the picker shows, by its address.
 #[derive(Clone, Debug)]
 pub enum StickerPicture {
-    Loading,
+    Loading(tokio::sync::watch::Sender<bool>),
     Shown(Arc<Picture>),
     Failed,
+}
+
+impl StickerPicture {
+    fn cancel(&self) {
+        if let Self::Loading(cancel) = self {
+            cancel.send_replace(true);
+        }
+    }
 }
 
 /// A sticker this device sent, and how often, which Frequently Used lists.
@@ -412,6 +420,9 @@ impl Application {
     pub(super) fn close_stickers(&mut self) -> Vec<Effect> {
         let picker = &mut self.state.stickers;
         picker.open = false;
+        for preview in picker.pictures.values() {
+            preview.cancel();
+        }
         picker.pictures = HashMap::new();
         picker.servers = Vec::new();
         picker.unavailable = HashSet::new();
@@ -666,15 +677,24 @@ impl Application {
             return vec![];
         }
         let kept: HashSet<&str> = shown.iter().map(String::as_str).collect();
-        picker.pictures.retain(|url, _| kept.contains(url.as_str()));
+        picker.pictures.retain(|url, preview| {
+            let keep = kept.contains(url.as_str());
+            if !keep {
+                preview.cancel();
+            }
+            keep
+        });
         let mut effects = vec![];
         for url in shown {
             if url.is_empty() || picker.pictures.contains_key(&url) {
                 continue;
             }
-            picker.pictures.insert(url.clone(), StickerPicture::Loading);
+            let (cancel, cancelled) = tokio::sync::watch::channel(false);
+            picker
+                .pictures
+                .insert(url.clone(), StickerPicture::Loading(cancel));
             effects.push(Effect::Backend(Command::Discord(
-                DiscordCommand::StickerPicture { url },
+                DiscordCommand::StickerPicture { url, cancelled },
             )));
         }
         effects

@@ -11,16 +11,17 @@
 //! a key keeps its name and its meaning.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
     time::Duration,
 };
 
 use serde::Deserialize;
 use yapfast_core::discord_network::Network;
 use yapfast_core::{
-    application::{Application, StickerUse},
+    application::{AppState, Application, StickerUse},
     chat::Sticker,
     i18n::{Language, set_language},
     keybinds::{Binding, Shortcut},
@@ -71,6 +72,9 @@ pub struct Layout {
     pub sync_reduced_motion: bool,
     #[serde(skip)]
     pub system_reduced_motion: bool,
+    /// Whether the mouse wheel's notches glide, as Accessibility's Smooth
+    /// scrolling chose; unset, they do unless motion is reduced.
+    pub smooth_scroll: Option<bool>,
     /// Reduced motion came on and stilled GIFs, emoji and stickers, as
     /// Discord's client overrides its animation settings then; choosing
     /// when they play, or reduced motion going, lets go of it.
@@ -99,6 +103,8 @@ pub struct Layout {
     pub members_hidden: bool,
     /// Copy ID shows in menus, as Discord's Developer Mode.
     pub developer_mode: bool,
+    /// Private nicknames by account, then by network user ID.
+    pub user_nicknames: BTreeMap<String, BTreeMap<String, String>>,
     /// The plugin devtools show on each plugin's page (Settings → Plugins →
     /// Advanced); off until turned on.
     pub plugin_devtools: bool,
@@ -381,8 +387,11 @@ pub struct Prefs {
     /// turned off.
     pub boost_goal: Option<bool>,
     pub plain_folder_icons: bool,
+    /// Use the theme's colours for each kind of mention unless turned off.
+    pub mention_colours: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
+    pub split_long_messages: bool,
     pub share_typing: Option<bool>,
     pub animate: Animate,
     pub animate_gifs: Option<bool>,
@@ -410,6 +419,7 @@ pub struct Prefs {
     /// A theme's text glow: the soft edge it puts round text, which is
     /// drawing rather than a profile's cosmetic.
     pub text_glow: Option<bool>,
+    pub application_icon_follows_theme: Option<bool>,
     pub application_icon: crate::desktop::IconChoice,
     pub tray_icon: Option<crate::desktop::IconChoice>,
     pub tray_uses_application_icon: Option<bool>,
@@ -425,6 +435,8 @@ pub struct Prefs {
     pub notifications: Option<bool>,
     pub notification_text: Option<bool>,
     pub flash_taskbar: Option<bool>,
+    /// Messages in the conversation in front sound too.
+    pub sound_in_current_channel: bool,
     /// Advanced: rendering with the GPU from the next start, closing to the
     /// tray, starting another Yapfast rather than showing this one.
     pub gpu_rendering: bool,
@@ -440,6 +452,8 @@ pub struct Prefs {
     pub show_hidden_channels: bool,
     pub sync_discord_reads: Option<bool>,
     pub show_idle: Option<bool>,
+    /// Discord accounts that opted in to Recent Activity uploads here.
+    pub discord_activity_history: Arc<BTreeSet<String>>,
     /// Game Activity's own games: an executable and what to show for it.
     pub game_executables: Vec<(String, String)>,
     /// Programs and games never shown as the game played, while each is
@@ -542,6 +556,40 @@ pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
+    pub fn set_nickname(&mut self, root: &Path, state: &AppState, user: &str, text: &str) {
+        let Some(owner) = state.nickname_owner(user) else {
+            return;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            if let Some(people) = self.user_nicknames.get_mut(owner) {
+                people.remove(user);
+                if people.is_empty() {
+                    self.user_nicknames.remove(owner);
+                }
+            }
+        } else {
+            self.user_nicknames
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(user.to_owned(), text.to_owned());
+        }
+        store(root, "user_nicknames", &self.user_nicknames);
+    }
+
+    pub fn nickname(&self, state: &AppState, user: &str) -> Option<&str> {
+        // Timeline senders carry a discord: prefix. Person menus use raw IDs.
+        let user = yapfast_core::discord::sender_user(user).unwrap_or(user);
+        self.user_nicknames
+            .get(state.nickname_owner(user)?)?
+            .get(user)
+            .map(String::as_str)
+    }
+
+    pub fn display_name<'a>(&'a self, state: &AppState, user: &str, fallback: &'a str) -> &'a str {
+        self.nickname(state, user).unwrap_or(fallback)
+    }
+
     /// Whether motion is reduced: the system's wish while synced to it, the
     /// person's choice otherwise.
     pub fn reduced_motion(&self) -> bool {
@@ -550,6 +598,11 @@ impl Layout {
         } else {
             self.reduce_motion
         }
+    }
+
+    /// Whether the mouse wheel's notches glide.
+    pub fn smooth_scroll(&self) -> bool {
+        self.smooth_scroll.unwrap_or(!self.reduced_motion())
     }
 
     /// When GIFs, emoji and stickers play: never while reduced motion
@@ -628,14 +681,40 @@ impl Prefs {
         })
     }
 
-    pub fn tray_artwork(&self) -> (crate::desktop::IconTarget, &crate::desktop::IconChoice) {
+    pub(crate) fn application_icon_follows_theme(&self) -> bool {
+        // Older layouts have no switch. Keep a saved image or preset active.
+        self.application_icon_follows_theme
+            .unwrap_or(self.application_icon == crate::desktop::IconChoice::Default)
+    }
+
+    pub(crate) fn application_icon_theme(&self, theme: &str) -> Option<&'static str> {
+        self.application_icon_follows_theme()
+            .then(|| yapfast_core::theme::find(theme).map_or("yap", |preset| preset.id))
+    }
+
+    pub(crate) fn application_artwork(&self, theme: &str) -> Cow<'_, crate::desktop::IconChoice> {
+        use crate::desktop::IconChoice;
+        match self.application_icon_theme(theme) {
+            None => Cow::Borrowed(&self.application_icon),
+            Some("yap") => Cow::Owned(IconChoice::Default),
+            Some(id) => Cow::Owned(IconChoice::Theme(id.into())),
+        }
+    }
+
+    pub(crate) fn tray_artwork(
+        &self,
+        theme: &str,
+    ) -> (
+        crate::desktop::IconTarget,
+        Cow<'_, crate::desktop::IconChoice>,
+    ) {
         use crate::desktop::{IconChoice, IconTarget};
         if self.tray_uses_application_icon() {
-            (IconTarget::Application, &self.application_icon)
+            (IconTarget::Application, self.application_artwork(theme))
         } else {
             (
                 IconTarget::Tray,
-                self.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
+                Cow::Borrowed(self.tray_icon.as_ref().unwrap_or(&IconChoice::Default)),
             )
         }
     }
@@ -728,36 +807,112 @@ fn tray_icon_follows_matching_presets_and_preserves_separate_choices() {
     use serde_json::json;
 
     assert_eq!(
-        Prefs::default().tray_artwork(),
-        (IconTarget::Application, &IconChoice::Default)
+        Prefs::default().tray_artwork("yap"),
+        (IconTarget::Application, Cow::Borrowed(&IconChoice::Default))
     );
     let mut prefs: Prefs = serde_json::from_value(json!({
         "application_icon": {"theme": "dracula"},
         "tray_icon": {"theme": "dracula"}
     }))
     .unwrap();
-    assert_eq!(prefs.tray_artwork().0, IconTarget::Application);
+    assert_eq!(
+        prefs.tray_artwork("yap"),
+        (
+            IconTarget::Application,
+            Cow::Borrowed(&IconChoice::Theme("dracula".into()))
+        )
+    );
 
     let separate = IconChoice::Theme("nord".into());
     prefs.tray_icon = Some(separate.clone());
-    assert_eq!(prefs.tray_artwork(), (IconTarget::Tray, &separate));
+    assert_eq!(
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&separate))
+    );
 
     prefs.application_icon = IconChoice::Custom;
     prefs.tray_icon = Some(IconChoice::Custom);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Tray, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&IconChoice::Custom))
     );
     prefs.tray_uses_application_icon = Some(true);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Application, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Application, Cow::Borrowed(&IconChoice::Custom))
     );
     prefs.tray_uses_application_icon = Some(false);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Tray, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&IconChoice::Custom))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn new_and_stock_icons_follow_the_theme_unless_switched_off() {
+    use crate::desktop::IconChoice;
+    use serde_json::json;
+
+    let stock: Prefs = serde_json::from_value(json!({"application_icon": "default"})).unwrap();
+    for mut prefs in [Prefs::default(), stock] {
+        assert_eq!(
+            *prefs.application_artwork("nord"),
+            IconChoice::Theme("nord".into())
+        );
+        prefs.application_icon_follows_theme = Some(false);
+        assert_eq!(*prefs.application_artwork("nord"), IconChoice::Default);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
+    use crate::desktop::{IconChoice, IconTarget};
+    use serde_json::json;
+
+    let catppuccin = "catppuccin-latte";
+    let mut saved = json!({
+        "application_icon": "custom",
+        "tray_icon": {"theme": "nord"}
+    });
+    let mut prefs: Prefs = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
+
+    saved["application_icon_follows_theme"] = json!(true);
+    prefs = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(
+        *prefs.application_artwork(catppuccin),
+        IconChoice::Theme(catppuccin.into())
+    );
+    assert_eq!(
+        *prefs.application_artwork("dracula"),
+        IconChoice::Theme("dracula".into())
+    );
+    assert_eq!(*prefs.application_artwork("yap"), IconChoice::Default);
+    assert_eq!(
+        *prefs.application_artwork("installed:dev.example.custom"),
+        IconChoice::Default
+    );
+    assert_eq!(
+        prefs.tray_artwork(catppuccin),
+        (
+            IconTarget::Tray,
+            Cow::Borrowed(prefs.tray_icon.as_ref().unwrap())
+        )
+    );
+
+    prefs.tray_uses_application_icon = Some(true);
+    assert_eq!(
+        prefs.tray_artwork(catppuccin),
+        (
+            IconTarget::Application,
+            prefs.application_artwork(catppuccin)
+        )
+    );
+    saved["application_icon_follows_theme"] = json!(false);
+    prefs = serde_json::from_value(saved).unwrap();
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
 }
 
 /// Voice's settings in `layout.json`, which the core is told of as the
@@ -803,6 +958,9 @@ pub struct Voice {
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
+    /// Discord's sounds are the set, once downloaded, in place of the
+    /// instrument.
+    pub discord_sounds: bool,
     pub sound_volume: Option<u8>,
     pub adjust_each_sound: bool,
     pub each_sound: std::collections::BTreeMap<yapfast_core::sounds::Sound, u8>,
@@ -811,8 +969,7 @@ pub struct Voice {
     pub custom_sound_set: Option<bool>,
     /// Which sounds play their file; one with a file and no choice does.
     pub(crate) custom_sound_choices: BTreeMap<SoundSlot, Choice>,
-    /// The files, decoded, from this device's data folder; loaded only while
-    /// the custom set is on.
+    /// The files there are in this device's data folder.
     #[serde(skip)]
     pub(crate) custom_sounds: crate::custom_sounds::CustomSounds,
 }
@@ -886,13 +1043,21 @@ impl Voice {
     /// How loud one of Yapfast's sounds plays, as a gain.
     pub fn sound_gain(&self, sound: yapfast_core::sounds::Sound) -> f32 {
         use yapfast_core::sounds::gain;
-        let each = self
-            .each_sound
-            .get(&sound)
-            .copied()
-            .filter(|_| self.adjust_each_sound)
-            .unwrap_or(100);
+        let each = if self.adjust_each_sound {
+            self.each_volume(sound)
+        } else {
+            100
+        };
         gain(self.sound_volume.unwrap_or(100)) * gain(each)
+    }
+
+    /// A sound's own volume, as its slider's percentage; until it's set, one
+    /// that follows another has that one's.
+    pub(crate) fn each_volume(&self, sound: yapfast_core::sounds::Sound) -> u8 {
+        let kept = |sound| self.each_sound.get(&sound).copied();
+        kept(sound)
+            .or_else(|| kept(sound.follows()?))
+            .unwrap_or(100)
     }
 
     pub(crate) fn uses_custom_sounds(&self) -> bool {
@@ -900,24 +1065,39 @@ impl Voice {
     }
 
     pub(crate) fn sound_choice(&self, slot: SoundSlot) -> Choice {
-        let file = self.custom_sounds.contains_key(&slot);
-        match self.custom_sound_choices.get(&slot).copied() {
-            None if file => Choice::File,
-            Some(Choice::File) if !file => Choice::Default,
-            choice => choice.unwrap_or_default(),
+        let choice = self.custom_sound_choices.get(&slot).copied();
+        if self.custom_sounds.has_own(slot) {
+            choice.unwrap_or(Choice::File)
+        } else {
+            Choice::Default
         }
     }
 
+    /// Whether Discord's sounds are the set chosen.
+    pub(crate) fn plays_discords(&self) -> bool {
+        self.discord_sounds && self.custom_sounds.any_discords()
+    }
+
+    /// The user's own file `slot` plays.
+    fn own_file(&self, slot: SoundSlot) -> Option<std::path::PathBuf> {
+        let plays = self.uses_custom_sounds() && self.sound_choice(slot) == Choice::File;
+        plays.then(|| self.custom_sounds.own(slot)).flatten()
+    }
+
+    /// Discord's sound for `slot`, while they're the set.
+    pub(crate) fn discords_file(&self, slot: SoundSlot) -> Option<std::path::PathBuf> {
+        let plays = self.discord_sounds;
+        plays.then(|| self.custom_sounds.discords(slot)).flatten()
+    }
+
     pub(crate) fn apply_rings(&self) {
+        ring::set_sound_set(self.sound_set);
         ring::set_custom(Tone::ALL.map(|tone| {
-            if !self.uses_custom_sounds() {
-                return None;
-            }
             let slot = custom_sounds::ring_slot(tone);
-            match self.sound_choice(slot) {
-                Choice::Default => None,
-                Choice::File => self.custom_sounds.get(&slot).cloned(),
-            }
+            let custom = |gapless| move |file| ring::Custom { file, gapless };
+            // Discord's repeat on their own, as its client loops them.
+            (self.own_file(slot).map(custom(false)))
+                .or_else(|| self.discords_file(slot).map(custom(true)))
         }));
     }
 
@@ -947,27 +1127,32 @@ impl Voice {
         speaker: Option<&str>,
     ) {
         use yapfast_core::sounds;
-        if let Some(samples) = self.custom_file(sound) {
-            return sounds::play_decoded(samples.clone(), gain, speaker);
+        if let Some(file) = self.custom_file(sound) {
+            return sounds::play_file(file, gain, speaker);
         }
         sounds::play(self.sound_set, sound, gain, speaker);
     }
 
-    /// The person's own file for `sound` while the Custom sound set is on
-    /// and that sound plays its file (Settings → Sounds): what plays in
-    /// place of the theme's or the set's sound.
+    /// The file `sound` plays in place of the theme's sound or the
+    /// instrument's (Settings → Sounds): the person's own while the Custom
+    /// sound set is on, else Discord's while they're the set. One that
+    /// follows another plays the person's file for that one until it has a
+    /// choice or a file of its own.
     pub(crate) fn custom_file(
         &self,
         sound: yapfast_core::sounds::Sound,
-    ) -> Option<&std::sync::Arc<[i16]>> {
-        if !self.uses_custom_sounds() {
-            return None;
-        }
-        let slot = SoundSlot::of_sound(sound);
-        if self.sound_choice(slot) != Choice::File {
-            return None;
-        }
-        self.custom_sounds.get(&slot)
+    ) -> Option<std::path::PathBuf> {
+        let own = SoundSlot::of_sound(sound);
+        let slot = match sound.follows() {
+            Some(followed)
+                if !self.custom_sound_choices.contains_key(&own)
+                    && !self.custom_sounds.has_own(own) =>
+            {
+                SoundSlot::of_sound(followed)
+            }
+            _ => own,
+        };
+        self.own_file(slot).or_else(|| self.discords_file(own))
     }
 }
 
@@ -983,9 +1168,11 @@ impl Layout {
             Action::SetPinned(self.pinned.clone()),
             Action::ShowHiddenChannels(self.prefs.show_hidden_channels),
             Action::SyncDiscordReads(self.prefs.sync_discord_reads.unwrap_or(true)),
+            Action::ActivityHistory(self.prefs.discord_activity_history.clone()),
             Action::ReplyPing(self.prefs.reply_ping.unwrap_or(true)),
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
+            Action::SplitLongMessages(self.prefs.split_long_messages),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
         ]
     }
@@ -1113,9 +1300,7 @@ impl Layout {
     pub fn open(root: &Path, running: &str) -> Self {
         let fresh = !root.join(LAYOUT).exists();
         let mut layout = Self::read(root);
-        if layout.voice.uses_custom_sounds() {
-            layout.voice.custom_sounds = custom_sounds::load(root);
-        }
+        layout.voice.custom_sounds = custom_sounds::CustomSounds::open(root);
         if layout.first_version.is_none() {
             let first = yapfast_core::new_tags::first_version(fresh, running);
             if fresh {

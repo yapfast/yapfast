@@ -132,7 +132,7 @@ pub(super) fn command(
                 let found = match discord.search_members(&guild, &query).await {
                     Ok(found) => found,
                     Err(error) => {
-                        tracing::debug!(%error, "could not search Discord members");
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not search Discord members");
                         return;
                     }
                 };
@@ -239,7 +239,7 @@ pub(super) fn command(
                     let profile = match discord.profile(&guild, &user, kept).await {
                         Ok(profile) => profile,
                         Err(error) => {
-                            tracing::warn!(%error, "could not fetch a Discord profile");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not fetch a Discord profile");
                             let _ = events.send(Event::Profile {
                                 user,
                                 result: Err(error.to_string()),
@@ -274,7 +274,7 @@ pub(super) fn command(
                             }
                             Ok(None) => {}
                             Err(error) => {
-                                tracing::warn!(%error, "could not fetch a Discord profile effect");
+                                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not fetch a Discord profile effect");
                             }
                         }
                     };
@@ -309,7 +309,7 @@ pub(super) fn command(
                             }
                             Ok(None) => {}
                             Err(error) => {
-                                tracing::warn!(%error, "could not fetch a Discord profile frame");
+                                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not fetch a Discord profile frame");
                             }
                         }
                     };
@@ -356,7 +356,7 @@ pub(super) fn command(
                     };
                     if let Err(error) = result {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not change a friend request"
                         );
                         let _ = events.send(Event::Error(format!(
@@ -383,7 +383,7 @@ pub(super) fn command(
                         .map(|()| username)
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not send a friend request by username"
                             );
                             error.to_string()
@@ -431,7 +431,7 @@ pub(super) fn command(
                 tokio::spawn(async move {
                     let result = change.await.map_err(|error| {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not set the custom status"
                         );
                         error.to_string()
@@ -466,7 +466,7 @@ pub(super) fn command(
                         .await
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not change the soundboard volume"
                             );
                             error.to_string()
@@ -489,7 +489,7 @@ pub(super) fn command(
                         Ok(catalog) => Ok(catalog.groups(&discord.snapshots().borrow()).into()),
                         Err(error) => {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not list the soundboard's sounds"
                             );
                             Err(error.to_string())
@@ -517,7 +517,7 @@ pub(super) fn command(
                         .await
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not change the join sound"
                             );
                             error.to_string()
@@ -531,6 +531,12 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::ActivityHistory(user)) = command {
+        if let Ok(discord) = discord {
+            discord.set_activity_history(user);
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ShowGame(shown)) = command {
         match discord {
             Ok(discord) => {
@@ -539,7 +545,7 @@ pub(super) fn command(
                 tokio::spawn(async move {
                     let result = change.await.map_err(|error| {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not change sharing the game played"
                         );
                         error.to_string()
@@ -578,6 +584,30 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::EditFolder {
+        folder,
+        name,
+        color,
+        delete,
+    }) = command
+    {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .edit_folder(&folder, name.as_deref(), color, delete)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::FolderSaved(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::FolderSaved(Err(why.into())));
+            }
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::FavoriteChannel { room, favorite }) = command {
         match discord {
             Ok(discord) => {
@@ -606,7 +636,7 @@ pub(super) fn command(
                 let change = discord.set_status(status.as_wire());
                 tokio::spawn(async move {
                     let result = change.await.map_err(|error| {
-                        tracing::warn!(error = format!("{error:#}"), "could not set the status");
+                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not set the status");
                         error.to_string()
                     });
                     let _ = events.send(Event::StatusSet(result));
@@ -705,7 +735,7 @@ pub(super) fn command(
                     let pins = match discord.pins(&guild, &channel).await {
                         Ok(pins) => pins,
                         Err(error) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not list pins");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list pins");
                             let result = Err(error.to_string());
                             let _ = events.send(Event::Pins { room, result });
                             return;
@@ -745,7 +775,7 @@ pub(super) fn command(
                         Ok(messages) => Ok(mentioned(&discord, &messages)),
                         Err(error) => {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not list recent mentions"
                             );
                             Err(error.to_string())
@@ -808,7 +838,7 @@ pub(super) fn command(
                             Ok((threads, page.more))
                         }
                         Err(error) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not list threads");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list threads");
                             Err(format!("Couldn't load the threads: {error}"))
                         }
                     };
@@ -816,6 +846,7 @@ pub(super) fn command(
                         room,
                         query,
                         tags,
+                        match_all,
                         offset,
                         result,
                         starters,
@@ -827,6 +858,7 @@ pub(super) fn command(
                     room,
                     query,
                     tags,
+                    match_all,
                     offset,
                     result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
                     starters: vec![],
@@ -866,7 +898,7 @@ pub(super) fn command(
                         .map(|thread| discord::room_id(&guild, &thread))
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not start a thread"
                             );
                             format!("Couldn't start the thread: {error}")
@@ -912,7 +944,7 @@ pub(super) fn command(
                         .map(|post| discord::room_id(&guild, &post))
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not post in a forum"
                             );
                             format!("Couldn't create the post: {error}")
@@ -965,7 +997,7 @@ pub(super) fn command(
                                 .unwrap_or_default())
                         }
                         Err(error) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not load posts");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not load posts");
                             Err(format!("Couldn't load the posts: {error}"))
                         }
                     };
@@ -1046,7 +1078,7 @@ pub(super) fn command(
                             Ok(Searched::Indexing { again: false })
                         }
                         Err(error) => {
-                            tracing::warn!(error = format!("{error:#}"), "could not search");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not search");
                             Err(error.to_string())
                         }
                     };
@@ -1085,7 +1117,7 @@ pub(super) fn command(
                     .map(|channel| discord::room_id(yapfast_discord::ready::PRIVATE, &channel)),
             };
             let result = result.map_err(|error| {
-                tracing::warn!(error = format!("{error:#}"), "could not add to a group DM");
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not add to a group DM");
                 if room.is_some() {
                     format!("Could not add them: {error}")
                 } else {
@@ -1135,7 +1167,7 @@ pub(super) fn command(
                         )
                         .await
                         .map_err(|error| {
-                            tracing::warn!(error = format!("{error:#}"), "could not edit group DM");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not edit group DM");
                             format!("Could not update the group: {error}")
                         })
                 }
@@ -1189,7 +1221,7 @@ pub(super) fn command(
                 })
                 .map_err(|error| {
                     tracing::warn!(
-                        error = format!("{error:#}"),
+                        failure = ?yapfast_discord::api::request_failure(&error),
                         "could not load server discovery"
                     );
                     format!("Could not load discoverable servers: {error}")
@@ -1235,7 +1267,7 @@ pub(super) fn command(
                 .create_server(&name, encoded.as_deref())
                 .await
                 .map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not create server");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not create server");
                     format!("Could not create the server: {error}")
                 });
             let _ = events.send(Event::ServerCreated(result));
@@ -1245,7 +1277,7 @@ pub(super) fn command(
     if let Command::Discord(DiscordCommand::StartVoiceRecording { room, device }) = command {
         if let Err(error) = crate::voice_recorder::start(room, device, events.clone()) {
             tracing::warn!(
-                error = format!("{error:#}"),
+                failure = ?yapfast_discord::api::request_failure(&error),
                 "could not start voice recording"
             );
             let _ = events.send(Event::VoiceRecordingEnded(Err(format!(
@@ -1306,7 +1338,7 @@ pub(super) fn command(
                         .map(|_| ())
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not send voice message"
                             );
                             format!("Could not send voice message: {error}")
@@ -1336,7 +1368,7 @@ pub(super) fn command(
                         .await
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not remove member from group DM"
                             );
                             format!("Could not remove them from the group: {error}")
@@ -1364,7 +1396,7 @@ pub(super) fn command(
                     .await
                     .map_err(|error| {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not transfer group DM ownership"
                         );
                         format!("Could not transfer group ownership: {error}")
@@ -1391,7 +1423,7 @@ pub(super) fn command(
                         .await
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not make an invite"
                             );
                             format!("Could not make an invite: {error}")
@@ -1415,7 +1447,7 @@ pub(super) fn command(
                 let (discord, events) = (discord.clone(), events.clone());
                 tokio::spawn(async move {
                     let result = discord.send_invite(&user, &channel).await.map_err(|error| {
-                        tracing::warn!(error = format!("{error:#}"), "could not send an invite");
+                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not send an invite");
                         format!("Couldn't send the invite: {error}")
                     });
                     let _ = events.send(Event::InviteSent { user, room, result });
@@ -1431,6 +1463,35 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::SendInviteLink { user, server, code }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::InviteSent {
+                    user,
+                    room: server,
+                    result: Err(why.into()),
+                });
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = discord
+                .send_invite_link(&user, &code)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "could not send an invite");
+                    format!("Couldn't send the invite: {error}")
+                });
+            let _ = events.send(Event::InviteSent {
+                user,
+                room: server,
+                result,
+            });
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ResolveInvite { code, typed }) = command {
         match discord {
             Ok(discord) => {
@@ -1442,7 +1503,7 @@ pub(super) fn command(
                         .map(|preview| invite_preview(&preview))
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not look up an invite"
                             );
                             error.to_string()
@@ -1499,7 +1560,7 @@ pub(super) fn command(
                             form: joined.verification_form,
                         })
                         .map_err(|error| {
-                            tracing::warn!(error = format!("{error:#}"), "could not join a server");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not join a server");
                             format!("Couldn't join the server: {error}")
                         });
                     let _ = events.send(Event::ServerJoined { code, result });
@@ -1648,7 +1709,7 @@ pub(super) fn command(
                         .map(|preview| event_preview(&preview))
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not look up a scheduled event"
                             );
                             error.to_string()
@@ -1681,7 +1742,7 @@ pub(super) fn command(
                         .await
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not change event interest"
                             );
                             format!("Couldn't change your interest: {error}")
@@ -1714,7 +1775,7 @@ pub(super) fn command(
                         .map(gift_preview)
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not look up a gift"
                             );
                             error.to_string()
@@ -1744,7 +1805,7 @@ pub(super) fn command(
                         .redeem_gift(&code, channel.as_deref())
                         .await
                         .map_err(|error| {
-                            tracing::warn!(error = format!("{error:#}"), "could not redeem a gift");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not redeem a gift");
                             format!("Couldn't redeem the gift: {error}")
                         });
                     let _ = events.send(Event::GiftRedeemed { code, result });
@@ -1771,7 +1832,7 @@ pub(super) fn command(
                         .map(|preview| oauth_preview(&query, &preview, &request))
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not look up an authorization"
                             );
                             error.to_string()
@@ -1802,7 +1863,7 @@ pub(super) fn command(
                         .await
                         .map_err(|error| {
                             tracing::warn!(
-                                error = format!("{error:#}"),
+                                failure = ?yapfast_discord::api::request_failure(&error),
                                 "could not authorize an application"
                             );
                             format!("Couldn't authorize it: {error}")
@@ -1835,7 +1896,7 @@ pub(super) fn command(
                         .open_thread(&guild, &thread, listed, beside)
                         .await
                         .map_err(|error| {
-                            tracing::warn!(error = format!("{error:#}"), "could not open a thread");
+                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not open a thread");
                             format!("Couldn't open the thread: {error}")
                         });
                     let _ = events.send(Event::ThreadOpened { room, result });
@@ -1948,7 +2009,7 @@ fn leave(
             Some(silent) => (discord.leave_group(&id, silent).await, "group"),
         };
         let result = result.map_err(|error| {
-            tracing::warn!(error = format!("{error:#}"), what, "could not leave");
+            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), what, "could not leave");
             format!("Couldn't leave the {what}: {error}")
         });
         let _ = events.send(Event::Left { place, result });
@@ -1987,7 +2048,7 @@ fn set_server_privacy(
             .await
             .map_err(|error| {
                 tracing::warn!(
-                    error = format!("{error:#}"),
+                    failure = ?yapfast_discord::api::request_failure(&error),
                     guild,
                     "could not save server privacy settings"
                 );
@@ -2153,7 +2214,7 @@ fn manage_channel(
             _ => return,
         };
         let result = result.map_err(|error| {
-            tracing::warn!(error = format!("{error:#}"), "could not {what}");
+            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not {what}");
             format!("Couldn't {what}: {error}")
         });
         let _ = events.send(Event::ChannelSaved(result));
@@ -2331,7 +2392,7 @@ fn change_person(
                     (result, what)
                 } else {
                     if let Err(error) = &result {
-                        tracing::warn!(error = format!("{error:#}"), "could not {what}");
+                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(error), "could not {what}");
                     }
                     let result = result.map_err(|error| format!("Could not {what}: {error}"));
                     let _ = events.send(Event::PersonSaved(result));
@@ -2495,7 +2556,7 @@ fn change_person(
             _ => return,
         };
         if let Err(error) = result {
-            tracing::warn!(error = format!("{error:#}"), "could not {what}");
+            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not {what}");
             let _ = events.send(Event::Error(format!("Could not {what}: {error}")));
         }
     });
@@ -2647,11 +2708,12 @@ async fn activity_feed(discord: Discord, events: UnboundedSender<Event>) {
         match discord.activity_feed().await {
             Ok(feed) => break feed,
             Err(error) => {
-                tracing::warn!(%error, "could not fetch the Discord activity feed");
                 let Some(minutes) = retries.next() else {
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "activity feed unavailable");
                     let _ = events.send(Event::ActivityFeed(Arc::default()));
                     return;
                 };
+                tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), retry_in_min = minutes, "retrying activity feed");
                 tokio::time::sleep(Duration::from_secs(minutes * 60)).await;
             }
         }

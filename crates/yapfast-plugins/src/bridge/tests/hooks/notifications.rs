@@ -49,8 +49,8 @@ fn notifications_are_held_to_ten_in_ten_seconds() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.alerts","name":"Alerts","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":["notifications"]}}"#,
+        r#"{"api":2,"id":"com.example.alerts","name":"Alerts","version":"1.0.0",
+            "script":"plugin.js","permissions":{"capabilities":["notifications"]}}"#,
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -101,8 +101,8 @@ fn a_notification_answer_adds_the_plugins_buttons() {
     use crate::bridge::more_calls::{MoreNotice, Shown};
     use yapfast_plugin_api::call::NotifyButton;
     use yapfast_plugin_api::hook::NotificationPending;
-    const GATE: &str = r#"{"api":1,"id":"com.example.gate","name":"Gate",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const GATE: &str = r#"{"api":2,"id":"com.example.gate","name":"Gate",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["notifications.intercept"]}}"#;
     let pending = NotificationPending {
@@ -163,8 +163,8 @@ fn a_notification_answer_adds_the_plugins_buttons() {
 fn a_notification_is_rewritten_shown_or_kept_back() {
     use crate::bridge::more_calls::{MoreNotice, Shown};
     use yapfast_plugin_api::hook::NotificationPending;
-    const GATE: &str = r#"{"api":1,"id":"com.example.gate","name":"Gate",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const GATE: &str = r#"{"api":2,"id":"com.example.gate","name":"Gate",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["notifications.intercept"]}}"#;
     let pending = NotificationPending {
@@ -229,10 +229,10 @@ fn a_notification_is_rewritten_shown_or_kept_back() {
 #[test]
 fn another_plugins_toast_waits_on_the_plugin_that_gates_toasts() {
     use yapfast_plugin_api::hook::ToastPending;
-    const TIMER: &str = r#"{"api":1,"id":"com.example.timer","name":"Timer","version":"1.0.0",
-        "wasm":"plugin.wasm","permissions":{"capabilities":[]}}"#;
-    const GATE: &str = r#"{"api":1,"id":"com.example.gate","name":"Gate","version":"1.0.0",
-        "wasm":"plugin.wasm","activation":{"on":["event:app_focus"]},
+    const TIMER: &str = r#"{"api":2,"id":"com.example.timer","name":"Timer","version":"1.0.0",
+        "script":"plugin.js","permissions":{"capabilities":[]}}"#;
+    const GATE: &str = r#"{"api":2,"id":"com.example.gate","name":"Gate","version":"1.0.0",
+        "script":"plugin.js","activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["notifications.intercept"]}}"#;
     let directory = tempfile::tempdir().expect("a temporary directory");
     let [timer, gate]: [PluginId; 2] = install_all(directory.path(), &[TIMER, GATE])
@@ -412,8 +412,8 @@ fn another_plugins_toast_waits_on_the_plugin_that_gates_toasts() {
 fn a_plugins_notification_is_rewritten_dropped_or_shown_as_posted() {
     use crate::bridge::more_calls::{MoreNotice, ToastShown};
     use yapfast_plugin_api::hook::ToastPending;
-    const GATE: &str = r#"{"api":1,"id":"com.example.gate","name":"Gate","version":"1.0.0",
-        "wasm":"plugin.wasm","activation":{"on":["event:app_focus"]},
+    const GATE: &str = r#"{"api":2,"id":"com.example.gate","name":"Gate","version":"1.0.0",
+        "script":"plugin.js","activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["notifications.intercept"]}}"#;
     let pending = ToastPending {
         plugin: "com.example.timer".into(),

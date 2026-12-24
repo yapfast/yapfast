@@ -30,6 +30,7 @@ pub enum Message {
         crate::shortcuts::Shortcut,
         keyboard::key::Physical,
         keyboard::Modifiers,
+        iced::window::Id,
     ),
     Events(Batch),
     /// Whether someone is using the window.
@@ -217,7 +218,7 @@ pub enum Message {
     /// press, by the watch's count.
     Keybinds(u64, crate::keybinds::Told),
     /// A push-to-talk keybind went down or came up while in a call.
-    PushToTalk(bool),
+    TalkKey(yapfast_core::push_to_talk::Key),
     /// A key went down while a plugin's window keybind may run
     /// (`keybinds::window_keys`).
     WindowKey(iced::keyboard::key::Physical, iced::keyboard::Modifiers),

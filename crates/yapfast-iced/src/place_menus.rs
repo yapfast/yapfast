@@ -138,6 +138,9 @@ fn place_menu(
     } else {
         Vec::new()
     };
+    // A folder's settings come after its servers, as in Discord's menu.
+    let folder_settings = folder && choices.contains(&MenuChoice::FolderSettings);
+    choices.retain(|choice| *choice != MenuChoice::FolderSettings);
     let mut group = None;
     let mut rows: Vec<MenuRow> = choices
         .into_iter()
@@ -252,7 +255,7 @@ fn place_menu(
         });
     }
     if folder && !header {
-        rows.extend(folder_rows(app, id, &folder_known, twelve));
+        rows.extend(folder_rows(app, id, &folder_known, twelve, folder_settings));
     }
 
     // The rows plugins add to a place's menu, after its own.
@@ -520,6 +523,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
             })
         }
         MenuChoice::LeaveServer => Action::AskLeaveServer(place),
+        MenuChoice::FolderSettings => Action::OpenFolderSettings(place),
         MenuChoice::JoinThread | MenuChoice::LeaveThread => Action::JoinThread {
             room: place,
             join: choice == MenuChoice::JoinThread,
@@ -854,13 +858,15 @@ fn folder_muted_until(
 }
 
 /// A folder's menu's last rows: Servers, a list of its servers beside the
-/// menu, each saying how it notifies, which a click opens; and Close all
-/// folders while one is open, as in Discord.
+/// menu, each saying how it notifies, which a click opens; Folder settings,
+/// while Discord is connected; and Close all folders while one is open, as
+/// in Discord.
 fn folder_rows(
     app: &App,
     folder: &str,
     known: &[(String, Option<yapfast_core::chat::ServerNotifications>)],
     twelve: bool,
+    settings: bool,
 ) -> Vec<MenuRow> {
     let state = app.client.state();
     let servers: Vec<MenuRow> = state
@@ -910,6 +916,16 @@ fn folder_rows(
             ),
             submenu: servers,
             ..MenuRow::plain(MenuAct::Event, tr("Servers"))
+        });
+    }
+    if settings {
+        rows.push(MenuRow {
+            icon: Some(Icon::Settings),
+            separated: rows.is_empty(),
+            ..MenuRow::plain(
+                MenuAct::Place(MenuChoice::FolderSettings),
+                tr("Folder settings"),
+            )
         });
     }
     if !crate::sidebar::tree::folders_shown(app).is_empty() {
@@ -1100,7 +1116,8 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::CreateCategory
         | MenuChoice::EditChannel
         | MenuChoice::DuplicateChannel
-        | MenuChoice::EditGroup => 6,
+        | MenuChoice::EditGroup
+        | MenuChoice::FolderSettings => 6,
         MenuChoice::DeleteChannel | MenuChoice::LeaveServer | MenuChoice::LeaveGroup => 7,
         // A group of its own, as in Discord's menus.
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => 11,
@@ -1125,10 +1142,12 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::Pin | C::PinChannel => Icon::Pin,
         C::Unpin | C::UnpinChannel => Icon::PinOff,
         C::AddNote => Icon::StickyNote,
-        C::AddNickname | C::EditNickname => Icon::UserPen,
+        C::AddNickname | C::EditNickname | C::AddLocalNickname | C::EditLocalNickname => {
+            Icon::UserPen
+        }
         C::LeaveGroup | C::LeaveServer | C::LeaveThread => Icon::LogOut,
         C::Apps => Icon::Slash,
-        C::ServerSettings => Icon::Settings,
+        C::ServerSettings | C::FolderSettings => Icon::Settings,
         C::ServerBoost => Icon::Gem,
         C::Unfriend => Icon::UserMinus,
         C::Ignore | C::Unignore | C::HideMuted | C::RemoveFromChannelList | C::UnfollowCategory => {
@@ -1188,6 +1207,8 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::AddNote => tr("Add note"),
         MenuChoice::AddNickname => tr("Add friend nickname"),
         MenuChoice::EditNickname => tr("Change friend nickname"),
+        MenuChoice::AddLocalNickname => tr("Add nickname"),
+        MenuChoice::EditLocalNickname => tr("Change local nickname"),
         MenuChoice::CloseDm => tr("Close DM"),
         MenuChoice::LeaveGroup => tr("Leave group"),
         MenuChoice::EditGroup => tr("Edit group"),
@@ -1231,6 +1252,7 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::ServerPrivacy => tr("Privacy settings"),
         MenuChoice::MuteFolder => tr("Mute folder"),
         MenuChoice::UnmuteFolder => tr("Unmute folder"),
+        MenuChoice::FolderSettings => tr("Folder settings"),
         MenuChoice::ShowAllChannels => tr("Show all channels"),
         MenuChoice::HideMuted => tr("Hide muted channels"),
         MenuChoice::Invite => tr("Invite to channel"),

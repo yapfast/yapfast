@@ -1,10 +1,11 @@
-//! The dialogs a Discord server's, category's or channel's menu opens: the
-//! invite link, Join a Server and a clicked invite's, and making, copying
-//! or deleting a channel or category, which asks before leaving a server or
-//! group too, a group's Edit Group, and whether a channel dragged into a
-//! category takes its permissions. What each shows and does is the core's
-//! (`state.invite`, `state.join`, `state.channel_dialog`, `state.leave`,
-//! `state.group_edit`, `state.move_sync`);
+//! The dialogs a Discord server's, category's, channel's or rail folder's
+//! menu opens: the invite link, Join a Server and a clicked invite's, making,
+//! copying or deleting a channel or category, which asks before leaving a
+//! server or group too, a group's Edit Group, a folder's Folder Settings,
+//! and whether a channel dragged into a category takes its permissions. What
+//! each shows and does is the core's (`state.invite`, `state.join`,
+//! `state.channel_dialog`, `state.leave`, `state.group_edit`,
+//! `state.folder_settings`, `state.move_sync`);
 //! the dialogs keep only what's being chosen or typed in them
 //! ([`Dialogs`]), from when the core opens one to when it closes it. Each
 //! is drawn in `dialog::dialog`'s frame; Escape or a click outside closes
@@ -16,7 +17,7 @@ use iced::{
     widget::{Id, Space, button, column, container, operation, row, stack, text, tooltip},
 };
 use yapfast_core::{
-    application::{Action, AppState, ChannelAsk, INVITE_AGES, INVITE_USES},
+    application::{Action, AppState, ChannelAsk, FOLDER_COLORS, INVITE_AGES, INVITE_USES},
     chat::{ChannelKind, ChannelSettings, ServerPrivacy},
     i18n::{self, later, tr},
 };
@@ -41,7 +42,11 @@ const LINK: f32 = 44.0;
 const JOIN_FIELD: &str = "join-invite";
 const CREATE_SERVER_FIELD: &str = "create-server-name";
 const CHANNEL_FIELD: &str = "channel-name";
+const FOLDER_FIELD: &str = "folder-name";
 pub const GROUP_NAME_FIELD: &str = "group-edit-name";
+/// Folder Settings' colour swatches: their side, and the gap between them.
+const SWATCH: f32 = 28.0;
+const SWATCH_GAP: f32 = 8.0;
 /// Edit Group's icon, as Discord's dialog draws it, and the pencil on it.
 const GROUP_ICON: f32 = 120.0;
 const GROUP_PENCIL: f32 = 32.0;
@@ -79,6 +84,8 @@ pub struct Dialogs {
     create_shown: bool,
     /// Whether Edit Group showed at the last sync.
     group_shown: bool,
+    /// Whether Folder Settings showed at the last sync.
+    folder_shown: bool,
 }
 
 struct InviteChoice {
@@ -138,6 +145,13 @@ pub enum Event {
     CloseGroup,
     DiscardGroup,
     KeepEditingGroup,
+    /// Folder Settings: its name typed, a colour picked (none for Discord's
+    /// default), Done, Delete folder, or closed.
+    FolderName(String),
+    FolderColor(Option<u32>),
+    SaveFolder,
+    DeleteFolder,
+    CloseFolder,
 }
 
 fn message(event: Event) -> Message {
@@ -154,6 +168,7 @@ pub fn is_open(state: &AppState) -> bool {
         || state.server_privacy.is_some()
         || state.move_sync.is_some()
         || state.group_edit.is_some()
+        || state.folder_settings.is_some()
 }
 
 /// The pictures the dialogs show: the server an invite is to, and the
@@ -253,6 +268,11 @@ impl Dialogs {
             focus = Some(GROUP_NAME_FIELD);
         }
         local.group_shown = state.group_edit.is_some();
+        // Folder Settings' name field takes the keys too.
+        if state.folder_settings.is_some() && !local.folder_shown {
+            focus = Some(FOLDER_FIELD);
+        }
+        local.folder_shown = state.folder_settings.is_some();
         match focus {
             Some(id) => operation::focus(Id::new(id)),
             None => Task::none(),
@@ -425,6 +445,11 @@ impl Dialogs {
             Event::CloseGroup => Action::CloseGroupEdit,
             Event::DiscardGroup => Action::DiscardGroupEdit,
             Event::KeepEditingGroup => Action::KeepEditingGroup,
+            Event::FolderName(name) => Action::FolderSettingsName(name),
+            Event::FolderColor(color) => Action::FolderSettingsColor(color),
+            Event::SaveFolder => Action::SaveFolderSettings,
+            Event::DeleteFolder => Action::DeleteFolder,
+            Event::CloseFolder => Action::CloseFolderSettings,
         };
         cx.dispatch(action);
         if !is_open(cx.state()) {
@@ -437,7 +462,12 @@ impl Dialogs {
     /// a channel dialog or a leave without a field.
     pub fn key(&mut self, named: Option<key::Named>, cx: &mut Cx<'_>) -> Task<Message> {
         let state = cx.state();
-        let (close, enter) = if let Some(edit) = &state.group_edit {
+        let (close, enter) = if let Some(dialog) = &state.folder_settings {
+            (
+                Event::CloseFolder,
+                (!dialog.saving).then_some(Event::SaveFolder),
+            )
+        } else if let Some(edit) = &state.group_edit {
             if edit.discarding {
                 (Event::KeepEditingGroup, None)
             } else {
@@ -485,6 +515,9 @@ struct View<'a> {
 impl<'a> View<'a> {
     fn view(self) -> Option<Element<'a, Message>> {
         let state = self.cx.state;
+        if state.folder_settings.is_some() {
+            return self.folder_view();
+        }
         if state.group_edit.is_some() {
             return self.group_edit_view();
         }
@@ -862,6 +895,110 @@ impl<'a> View<'a> {
             body,
             NARROW,
             message(Event::CloseCreate),
+        ))
+    }
+
+    /// Folder Settings for a Discord rail folder: its name, its colour from
+    /// Discord's 21 swatches (the first is its default), Delete folder to
+    /// take it apart, Cancel and Done. A colour another client picked that
+    /// isn't one of the swatches shows as a swatch of its own after them.
+    fn folder_view(self) -> Option<Element<'a, Message>> {
+        let dialog = self.cx.state.folder_settings.as_ref()?;
+        let theme = self.cx.look.theme;
+        let ready = !dialog.saving;
+        let chosen = dialog.color.unwrap_or(FOLDER_COLORS[0]);
+        let own = dialog.color.filter(|color| !FOLDER_COLORS.contains(color));
+        let swatch = |rgb: u32, picked: bool, color: Option<u32>| -> Element<'a, Message> {
+            let face: Element<'a, Message> = if picked {
+                self.cx
+                    .look
+                    .glyph(Icon::Check, 14, iced::Color::WHITE)
+                    .into()
+            } else {
+                Space::new().into()
+            };
+            button(container(face).center_x(SWATCH).center_y(SWATCH))
+                .padding(0)
+                .width(SWATCH)
+                .height(SWATCH)
+                .on_press_maybe(ready.then(|| message(Event::FolderColor(color))))
+                .style(move |_, _| button::Style {
+                    background: Some(crate::style::hex(rgb).into()),
+                    border: crate::style::round(4),
+                    ..Default::default()
+                })
+                .into()
+        };
+        let mut colours: Vec<Element<'a, Message>> = FOLDER_COLORS
+            .iter()
+            .enumerate()
+            .map(|(index, rgb)| {
+                // The first swatch is Discord's default colour, which the
+                // settings leave out.
+                let color = (index > 0).then_some(*rgb);
+                swatch(*rgb, chosen == *rgb, color)
+            })
+            .collect();
+        if let Some(rgb) = own {
+            colours.push(swatch(rgb, true, Some(rgb)));
+        }
+        let swatches = iced::widget::Row::from_vec(colours)
+            .spacing(SWATCH_GAP)
+            .wrap()
+            .vertical_spacing(SWATCH_GAP);
+        let mut body = vec![
+            self.cx.look.dialog_head(
+                tr("Folder settings").to_owned(),
+                message(Event::CloseFolder),
+            ),
+            form::heading(theme, tr("FOLDER NAME")),
+            form::field(theme, FOLDER_FIELD, tr("Server Folder"), &dialog.name)
+                .padding([8.0, 10.0])
+                .on_input(|name| message(Event::FolderName(name)))
+                .on_submit(message(Event::SaveFolder))
+                .into(),
+            form::heading(theme, tr("FOLDER COLOR")),
+            swatches.into(),
+        ];
+        if dialog.saving {
+            body.push(form::note(theme, tr("Saving...")));
+        }
+        if let Some(error) = &dialog.error {
+            body.push(form::note_in(error.as_str(), theme.danger));
+        }
+        // Delete folder sits apart at the left; Cancel and Done at the right,
+        // as the dialog's other action.
+        body.push(
+            row![
+                action(
+                    theme,
+                    tr("Delete folder"),
+                    Kind::Danger,
+                    ready.then(|| message(Event::DeleteFolder)),
+                ),
+                Space::new().width(Length::Fill),
+                action(
+                    theme,
+                    tr("Cancel"),
+                    Kind::Ghost,
+                    Some(message(Event::CloseFolder)),
+                ),
+                action(
+                    theme,
+                    tr("Done"),
+                    Kind::Primary,
+                    ready.then(|| message(Event::SaveFolder)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        );
+        Some(crate::theme_art::framed_dialog(
+            self.cx,
+            body,
+            NARROW,
+            message(Event::CloseFolder),
         ))
     }
 

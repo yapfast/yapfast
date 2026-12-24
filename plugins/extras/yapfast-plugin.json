@@ -1,11 +1,11 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.extras",
   "name": "Extras",
   "version": "1.0.0",
   "description": "Opens Spotify and Steam links in their apps, keeps DMs first in the quick switcher, puts the start time in the title, says when friends come and go, and redraws a channel's welcome with a picture from the web.",
   "license": "GPL-3.0-or-later",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 128 },
   "activation": {
     "on": [
