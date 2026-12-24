@@ -81,8 +81,10 @@ no such dialog, and libwebrtc uses the portal only on Wayland, so elsewhere,
 as on Windows and in an X11 session such as XFCE's, the share menu lists the
 screens and windows libwebrtc's capturers find (`stream_worker::shareable`),
 and the worker captures the one picked by its id; see the
-[Windows guide](../windows-beta.md#go-live-on-windows). On X11 the capturers
-read the X server, and Yapfast's own windows are listed too. Libwebrtc
+[Windows guide](../windows-beta.md#go-live-on-windows). On Windows, if the
+preferred screen capturer misses active monitors, listing and capture fall
+back to GDI. On X11 the capturers read the X server, and Yapfast's own
+windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
 On Wayland, libwebrtc composites the cursor from PipeWire stream metadata.
 With Hide cursor when sharing enabled in Settings → Voice & Video, the
@@ -209,14 +211,20 @@ and 9 Mbit/s above, the cap op 12 announces, with the frame rate as its
 `max_framerate`. Discord's client allows accounts without Nitro 720p30, but
 trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
-encodes those; the preview is the same picture scaled down to the size the
-window draws it, at most 720p and 30 fps, or up to the stream's size and frame
-rate with "Enhanced live preview quality" in Settings, Voice & Video. The window
-takes preview frames only while the preview is on screen, and once one has
-waited untaken for a quarter of a second the worker makes no more until it's
-taken, so a share hidden behind a game costs no preview. The window also
-pauses it at once when its tile leaves the view, and while the window isn't
-focused, as Discord's client does by default
+encodes those. The share's own preview is made from the captured desktop's
+RGB pixels instead, as it may be on the screen being shared: each frame then
+shows the one before it, and a trip through YUV would shift the colours a
+little further every time. Its scaler (`picture/smooth.rs`) smooths as
+libyuv's does but leaves a flat colour exactly as it is, and the CPU renderer
+uses it too where the window shows the preview at another size. A shared
+camera's preview is the stream's picture. The preview is scaled down to the
+size the window draws it, at most 720p and 30 fps, or up to the stream's size
+and frame rate with "Enhanced live preview quality" in Settings, Voice &
+Video. The window takes preview frames only while the preview is on screen,
+and once one has waited untaken for a quarter of a second the worker makes no
+more until it's taken, so a share hidden behind a game costs no preview. The
+window also pauses it at once when its tile leaves the view, and while the
+window isn't focused, as Discord's client does by default
 (`pauseSelfStreamPreviewWhenUnfocused`): the tile keeps its last picture under
 Discord's "Your stream is still running!" and "We’ve paused this preview to
 save your resources." Discord's thumbnails go on being made.

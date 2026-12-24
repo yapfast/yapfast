@@ -251,7 +251,15 @@ server's name has Discord's green badge before it
 Community badge, and another at Boost level 1 to 3 has the level, its
 number in a scallop, before the name.
 
-The account's card (`account.rs`) spans the foot of both: the avatar with
+The home tile starts level with the sidebar. Its divider lines up with
+the bottom of the 50 px sidebar and chat headers. The default sidebar
+outline curves around the top left corner and continues across the chat.
+The title bar leaves 8 px between the back and forward buttons.
+
+The account's card (`account.rs`) spans the foot of both. The standard
+card is 58 px tall with a 6 px inset at the sides and bottom. Its fill
+distinguishes it from the rail. A theme can set the fill with `account`.
+It shows the avatar with
 its decoration and presence, in a green ring while the microphone carries
 voice in a call (without a Discord presence, in the preview or a Matrix
 build, a dot instead: the accent in the preview, green online, grey

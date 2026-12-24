@@ -475,6 +475,7 @@ impl Application {
         };
         let mut server = None;
         let text = match ask {
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => None,
             PersonAsk::Nickname => match friend {
                 Some(friend) => Some(friend.nickname.clone().unwrap_or_default()),
@@ -550,6 +551,7 @@ impl Application {
                 self.state.person_dialog = None;
                 return self.call_person(user);
             }
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => DiscordCommand::SetNote { user, note: text },
             PersonAsk::Nickname => DiscordCommand::SetNickname {
                 user,
@@ -1071,6 +1073,7 @@ impl Application {
         state.account_decoration = None;
         state.account_nameplate = None;
         state.account_profile = None;
+        state.account_card_open = false;
         state.discord_presence = None;
         state.pending_watch = None;
         state.pending_camera = None;

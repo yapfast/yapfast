@@ -76,8 +76,8 @@ pub struct VoiceMember {
     /// Muted or deafened by the server, which a moderator chose, and
     /// Discord's client shows in red.
     pub server_muted: bool,
-    /// The voice state's `suppress`: not allowed to speak here, from the
-    /// channel's permissions, the AFK channel or a stage's audience.
+    /// Suppressed by Discord (permissions, AFK or stage audience), or
+    /// still waiting to accept an invitation to speak on a stage.
     pub speaking_blocked: bool,
     pub server_deafened: bool,
     /// Sharing their screen with Go Live.
@@ -4096,11 +4096,26 @@ impl Discord {
     pub async fn send_invite(&self, user: &str, channel: &str) -> Result<()> {
         let code = self.api.create_invite_once(channel).await?;
         let dm = self.dm_with(user).await?;
-        let link = format!("https://discord.gg/{code}");
+        self.send_invite_message(&dm, &format!("https://discord.gg/{code}"))
+            .await
+    }
+
+    /// Invites `user` to a server with the vanity `code` as Discord's Invite
+    /// to Server does: sends `https://discord.gg/{code}` in a message to
+    /// their DM, which opening finds or starts, without making an invite.
+    /// The DM's and the message's gateway events show both.
+    pub async fn send_invite_link(&self, user: &str, code: &str) -> Result<()> {
+        let dm = self.dm_with(user).await?;
+        self.send_invite_message(&dm, &format!("https://discord.gg/{code}"))
+            .await
+    }
+
+    /// Sends an invite's link in a message to `dm`, as Invite to Server does.
+    async fn send_invite_message(&self, dm: &str, link: &str) -> Result<()> {
         let nonce = crate::message::nonce();
         let sent = self
             .api
-            .send_from("context_menu", &dm, &link, &nonce, false)
+            .send_from("context_menu", dm, link, &nonce, false)
             .await?;
         self.write_names().learn_message(None, &sent);
         Ok(())

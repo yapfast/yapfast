@@ -692,6 +692,8 @@ impl Tracker {
                 known.invites_paused_until = update.invites_paused_until;
                 known.rules_channel = update.rules_channel;
                 known.afk_channel = update.afk_channel;
+                // Null clears a vanity code, as removing it does.
+                known.vanity_url = update.vanity_url;
                 // A GUILD_UPDATE may leave these out; that isn't zero boosts.
                 if !data["premium_subscription_count"].is_null() {
                     known.boosts = update.boosts;
@@ -1332,7 +1334,10 @@ impl Tracker {
                         muted: flag("self_mute"),
                         deafened: flag("self_deaf"),
                         server_muted: flag("mute"),
-                        speaking_blocked: flag("suppress"),
+                        // Discord lifts suppression when it invites a listener.
+                        // The timestamp stays until the listener accepts.
+                        speaking_blocked: flag("suppress")
+                            || !state["request_to_speak_timestamp"].is_null(),
                         server_deafened: flag("deaf"),
                         streaming: flag("self_stream"),
                         video: flag("self_video"),
@@ -2374,7 +2379,16 @@ impl Tracker {
                         muted: false,
                         deafened: false,
                         server_muted: false,
-                        speaking_blocked: false,
+                        // The voice server confirms presence, never permission
+                        // to open this account's microphone on a stage.
+                        speaking_blocked: *user == self.me
+                            && heard.guild != PRIVATE
+                            && self
+                                .servers
+                                .iter()
+                                .find(|server| server.id == heard.guild)
+                                .and_then(|server| server.channel(&heard.channel))
+                                .is_none_or(|channel| channel.stage),
                         server_deafened: false,
                         streaming: false,
                         video: false,
@@ -2739,6 +2753,52 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_server_alone_cannot_make_me_a_stage_speaker() {
+        let ready = json!({
+            "guilds": [{"id": "10", "properties": {"name": "Test"}, "channels": [
+                {"id": "11", "name": "Stage", "type": 13, "position": 0},
+                {"id": "12", "name": "Lounge", "type": 2, "position": 1}
+            ]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        for (channel, blocked) in [("12", false), ("13", true), ("11", true)] {
+            tracker.hear(Some(Heard {
+                guild: "10".into(),
+                channel: channel.into(),
+                users: vec!["1".into()],
+            }));
+            assert_eq!(
+                tracker.snapshot().voice[channel][0].speaking_blocked,
+                blocked
+            );
+        }
+
+        let mut state =
+            json!({"guild_id": "10", "channel_id": "11", "user_id": "1", "suppress": false});
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
+        state["channel_id"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+    }
+
+    #[test]
+    fn a_stage_invitation_still_blocks_speaking_until_accepted() {
+        let ready = json!({"user": {"id": "1", "username": "me"}});
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let mut state = json!({
+            "guild_id": "10", "channel_id": "11", "user_id": "1",
+            "suppress": false, "request_to_speak_timestamp": "2026-03-31T18:45:31Z"
+        });
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+
+        state["request_to_speak_timestamp"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
+    }
+
+    #[test]
     fn tracks_voice_channels_and_names() {
         let ready = json!({
             "user": {"id": "1", "username": "me"},
@@ -2925,6 +2985,32 @@ mod tests {
             &json!({"id": "10", "name": "Test", "premium_tier": 2, "features": ["ROLE_ICONS"]}),
         );
         assert!(tracker.servers[0].role_icon(&mine).is_some());
+    }
+
+    #[test]
+    fn guild_updates_change_and_clear_a_servers_vanity_code() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "vanity_url_code": "test"}}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("test"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "renamed"}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("renamed"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": null}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url, None);
+        // GUILD_CREATE, which brings a server back after an outage, has it too.
+        tracker.apply(
+            &Event::GuildCreate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "back", "channels": []}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("back"));
     }
 
     #[test]
@@ -3130,12 +3216,14 @@ mod tests {
             &Event::CallCreate,
             &json!({"channel_id": "20", "message_id": "30", "region": "rotterdam",
             "ringing": ["1"], "voice_states": [
-                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true},
+                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true,
+                "self_video": true},
             ]}),
         );
         let snapshot = tracker.snapshot();
         let call = &snapshot.voice["20"];
         assert_eq!((call[0].name.as_str(), call[0].muted), ("Ann", true));
+        assert!(call[0].video, "their camera is on");
         assert!(call[0].avatar.ends_with("/avatars/2/abc.png?size=128"));
         let ringing: Vec<_> = snapshot.conversations[0]
             .ringing

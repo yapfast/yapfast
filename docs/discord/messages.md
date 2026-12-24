@@ -312,8 +312,11 @@ Yapfast is back, rather than showing an error.
   moment after sending, and the preview arrives in a message update. A card
   shows the site, author, title, description, fields and footer behind a bar
   of its colour, with its picture large for articles and videos and small
-  beside the text otherwise. In the iced client the card on a dark theme is a
-  darker ground (#242429) with a 1px line (#313137) round it that its 4px bar
+  beside the text otherwise. In an embed's description, field names and field
+  values, custom emoji appear as pictures. They keep their inline size even
+  when a field or description contains only emoji. In the iced client the
+  card on a dark theme is a darker ground (#242429) with a 1px line
+  (#313137) round it that its 4px bar
   covers at the left, the bar #3a3a40 when the embed gives no colour; the
   padding is 10px above, 16px below, 12px at the left and 16px at the right,
   the site 1px and the title 2px above what follows, the description, fields
@@ -517,8 +520,9 @@ Yapfast is back, rather than showing an error.
   on a file waiting in the composer marks it as a spoiler, which blurs its
   thumbnail; Yapfast uploads it as `SPOILER_` and its name, as Discord's client
   does. Matrix has no spoiler for a file, so its rooms don't offer the eye.
-- Custom emoji show as pictures: in messages, as reactions and in the emoji
-  picker, which lists them by server after the frequently used ones, the open
+- Custom emoji show as pictures: in messages, in embeds' descriptions and
+  fields, as reactions and in the emoji picker, which lists them by server
+  after the frequently used ones, the open
   server's first. In a message each is a run of its own in the text
   (`markdown::with_emoji`), which keeps the picture's room on the line, so
   the text wraps and selects round it, and the picture is drawn there; a copy

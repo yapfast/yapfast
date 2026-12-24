@@ -1885,7 +1885,7 @@ impl OpenChannel {
         let embeds = message
             .embeds
             .iter()
-            .map(|embed| chat_embed(discord, server, embed))
+            .map(|embed| chat_embed(&snapshot.names.read(), server, embed))
             .collect();
         let cards = message
             .components
