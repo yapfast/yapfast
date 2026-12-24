@@ -283,6 +283,8 @@ pub enum PersonAsk {
     Note,
     /// The nickname this account gives a friend.
     Nickname,
+    /// A private nickname kept by the client.
+    LocalNickname,
     Unfriend,
     Block,
     /// Make another member of the open Discord group DM its owner.
@@ -1919,6 +1921,17 @@ impl AppState {
             && self.writable(room)
     }
 
+    /// The account that can name this person locally. A linked Discord
+    /// account and a Matrix account can be active at the same time.
+    pub fn nickname_owner(&self, user: &str) -> Option<&str> {
+        let owner = if user.starts_with('@') {
+            self.account.as_deref()
+        } else {
+            self.discord_user.as_deref()
+        }?;
+        (user != owner).then_some(owner)
+    }
+
     /// How this Discord account stands with a Discord user.
     pub fn relation(&self, user: &str) -> Relation {
         if self.discord_user.as_deref() == Some(user) {
@@ -2934,6 +2947,11 @@ pub enum Action {
         user: String,
         ask: PersonAsk,
         location: &'static str,
+    },
+    AskLocalNickname {
+        user: String,
+        name: String,
+        nickname: String,
     },
     AnswerPerson(String),
     /// Take someone out of the open Discord group DM this account owns, at
@@ -4493,6 +4511,26 @@ impl Application {
 
     fn dispatch_action(&mut self, action: Action) -> Vec<Effect> {
         match action {
+            Action::AskLocalNickname {
+                user,
+                name,
+                nickname,
+            } => {
+                if self.state.nickname_owner(&user).is_some() {
+                    self.state.person_dialog = Some(PersonDialog {
+                        user,
+                        name,
+                        ask: PersonAsk::LocalNickname,
+                        location: "",
+                        text: Some(nickname),
+                        saving: false,
+                        error: None,
+                        server: None,
+                        choice: 0,
+                    });
+                }
+                vec![]
+            }
             Action::UseButton { item, custom_id } => self.use_button(item, custom_id),
             Action::OpenSelect { item, custom_id } => self.open_select(item, custom_id),
             Action::OpenModalSelect(index) => self.open_modal_select(index),

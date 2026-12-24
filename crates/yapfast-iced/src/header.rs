@@ -312,10 +312,17 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         head = head.push(ctx.look.glyph(icon, ROOM_ICON, theme.channel_read));
     }
     let fills = header.topic.is_none() && header.activity.is_empty();
+    let display_name = ctx
+        .state
+        .selected_room()
+        .and_then(|room| room.person.as_deref())
+        .map_or(header.name.as_str(), |user| {
+            ctx.layout.display_name(ctx.state, user, &header.name)
+        });
     let header_name = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Header,
-        &header.name,
+        display_name,
     );
     let name = container(crate::theme_effects::slot(
         crate::theme_effects::label(

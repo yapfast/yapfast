@@ -579,7 +579,8 @@ pub fn message_content<'a>(
                     ctx.themes.marked(
                         &theme.id,
                         yapfast_core::themes::chrome::Place::Author,
-                        message.author.as_str(),
+                        ctx.layout
+                            .display_name(ctx.state, &message.sender, &message.author),
                     ),
                     crate::people::NameInk::new(
                         14.0,
@@ -1712,7 +1713,8 @@ fn author_name_line<'a>(
     let author = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Author,
-        &message.author,
+        ctx.layout
+            .display_name(ctx.state, &message.sender, &message.author),
     );
     let shown_author = shown_name(
         &author,
