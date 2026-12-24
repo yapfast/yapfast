@@ -22,7 +22,9 @@ pub fn run(root: &Path, launch: impl FnOnce() -> anyhow::Result<()>) -> anyhow::
         }
         if let Some(location) = info.location() {
             tracing::error!(
-                file = location.file(),
+                file = Path::new(location.file())
+                    .file_name()
+                    .and_then(|name| name.to_str()),
                 line = location.line(),
                 "thread panicked"
             );

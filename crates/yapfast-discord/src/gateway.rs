@@ -474,7 +474,7 @@ impl Gateway {
             }
             tracing::trace!(
                 measured = measured.is_some(),
-                ?regions,
+                regions = regions.len(),
                 "preferring Discord voice regions"
             );
         };
@@ -775,7 +775,7 @@ impl Connection {
                 command = commands.recv(), if held.is_none() => match command {
                     Some(Command::Send(PRESENCE_UPDATE, data)) => self.presence = Some(data),
                     Some(Command::Send(op, data)) => {
-                        if held.is_none() && free_at > Instant::now() {
+                        if free_at > Instant::now() {
                             tracing::debug!(op, "gateway command deferred");
                         }
                         *held = Some((op, data));
