@@ -541,6 +541,16 @@ impl<'a> Ctx<'a> {
         words: &str,
         child: impl Into<Element<'a, Message>>,
     ) -> Element<'a, Message> {
+        self.cover_message(self.cover_plain(words, child))
+    }
+
+    /// The same invite and name covers for a plain line inside a message
+    /// that already has its own Messages cover.
+    pub fn cover_plain(
+        self,
+        words: &str,
+        child: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let mut child = child.into();
         if self.privacy.covers(Detail::Invites) && contains_invite(words) {
             child = self.cover(Detail::Invites, child);
@@ -548,7 +558,7 @@ impl<'a> Ctx<'a> {
         if self.privacy.covers(Detail::DisplayNames) && words.contains('@') {
             child = self.cover(Detail::DisplayNames, child);
         }
-        self.cover_message(child)
+        child
     }
 
     /// The editor holds the original message, including any invite codes.

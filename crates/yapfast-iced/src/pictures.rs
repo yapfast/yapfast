@@ -1141,7 +1141,9 @@ impl<'a> crate::ctx::Ctx<'a> {
         )
     }
 
-    fn avatar_drawn(
+    /// Draws a face without the personal avatar cover. Server icons use
+    /// the separate privacy setting for servers.
+    pub(crate) fn avatar_drawn(
         self,
         url: Option<&str>,
         name: &str,

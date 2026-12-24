@@ -400,11 +400,12 @@ impl StreamZoom {
 
     /// A large tile's stream, taking the wheel and, while it's closer,
     /// the drags.
-    pub fn view<'a, M: 'a>(
+    pub fn view<'a, M: Clone + 'a>(
         self,
         frame: impl Into<iced::Element<'a, M>>,
         wheel: impl Fn(f32, Vector) -> M + 'a,
         pan: impl Fn(Vector) -> M + 'a,
+        click: Option<M>,
     ) -> iced::Element<'a, M> {
         Wrap::new(
             frame,
@@ -412,6 +413,7 @@ impl StreamZoom {
                 zoomed: self.zoomed(),
                 wheel: Box::new(wheel),
                 pan: Box::new(pan),
+                click,
             },
         )
         .into()
@@ -429,13 +431,14 @@ struct StreamArea<'a, M> {
     zoomed: bool,
     wheel: Box<dyn Fn(f32, Vector) -> M + 'a>,
     pan: Box<dyn Fn(Vector) -> M + 'a>,
+    click: Option<M>,
 }
 
 /// Where the pointer was last while the left button is down on it.
 #[derive(Default)]
-struct Dragged(Option<Point>);
+struct Dragged(Option<Point>, bool);
 
-impl<M> Hooks<M> for StreamArea<'_, M> {
+impl<M: Clone> Hooks<M> for StreamArea<'_, M> {
     type State = Dragged;
 
     fn update(
@@ -455,14 +458,29 @@ impl<M> Hooks<M> for StreamArea<'_, M> {
         match event {
             // Not taken: the tile's double click still goes full screen.
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                state.0 = at.cursor.position_over(at.bounds);
+                state.0 = at
+                    .cursor
+                    .position_over(at.bounds)
+                    .filter(|_| !shell.is_event_captured());
+                state.1 = false;
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => state.0 = None,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if state.0.take().is_some()
+                    && !state.1
+                    && !shell.is_event_captured()
+                    && at.cursor.is_over(at.bounds)
+                    && let Some(click) = &self.click
+                {
+                    shell.publish(click.clone());
+                    shell.capture_event();
+                }
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let (Some(last), Some(point)) = (state.0.as_mut(), at.cursor.position()) {
                     let by = point - *last;
                     *last = point;
                     if self.zoomed && by != Vector::ZERO {
+                        state.1 = true;
                         shell.publish((self.pan)(part(by)));
                     }
                 }
@@ -604,6 +622,7 @@ mod tests {
 
     #[derive(Clone, Debug, PartialEq)]
     enum Heard {
+        Collapse,
         Wheel(f32, Vector),
         Pan(Vector),
         Double,
@@ -620,6 +639,7 @@ mod tests {
             iced::widget::Space::new().width(200).height(100),
             Heard::Wheel,
             Heard::Pan,
+            None,
         );
         let tile = iced::widget::mouse_area(stream).on_double_click(Heard::Double);
         let mut ui = iced_test::Simulator::with_size(
@@ -630,6 +650,43 @@ mod tests {
         ui.point_at(at);
         act(&mut ui);
         ui.into_messages().collect()
+    }
+
+    #[test]
+    fn clicking_a_zoomed_stream_collapses_it_but_dragging_does_not() {
+        use iced::{Event, mouse};
+        let mut zoom = StreamZoom::default();
+        zoom.set(2.0);
+        let stream = zoom.view(
+            iced::widget::Space::new().width(200).height(100),
+            Heard::Wheel,
+            Heard::Pan,
+            Some(Heard::Collapse),
+        );
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(200.0, 100.0),
+            stream,
+        );
+        let left = mouse::Button::Left;
+        ui.point_at(Point::new(100.0, 50.0));
+        ui.simulate([
+            Event::Mouse(mouse::Event::ButtonPressed(left)),
+            Event::Mouse(mouse::Event::ButtonReleased(left)),
+            Event::Mouse(mouse::Event::ButtonPressed(left)),
+        ]);
+        let to = Point::new(110.0, 50.0);
+        ui.point_at(to);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: to }),
+            Event::Mouse(mouse::Event::ButtonReleased(left)),
+        ]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert_eq!(
+            messages.iter().filter(|m| **m == Heard::Collapse).count(),
+            1
+        );
+        assert!(messages.iter().any(|m| matches!(m, Heard::Pan(_))));
     }
 
     #[test]

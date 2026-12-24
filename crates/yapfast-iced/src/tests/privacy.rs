@@ -668,6 +668,43 @@ fn search_pins_and_inbox_hide_the_author_and_body_independently() {
 }
 
 #[test]
+fn found_embeds_cover_invites_and_mentions_even_with_messages_visible() {
+    use yapfast_core::chat::{ChatMessage, Embed};
+
+    let (mut app, _folder) = preview();
+    set(&mut app, Change::Level(Level::Redacted));
+    privacy(&mut app, Event::Toggle);
+    let render = |app: &App, title: &str, author: &str| {
+        let found = crate::found::found(
+            app,
+            Arc::new(ChatMessage {
+                item: "result".into(),
+                embeds: vec![Embed {
+                    title: format!("https://discord.gg/{title}"),
+                    author: format!("@{author}"),
+                    description: format!("Reply to @{author}"),
+                    fields: vec![yapfast_core::chat::EmbedField {
+                        name: "Winner".into(),
+                        value: format!("@{author}"),
+                        inline: false,
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        );
+        pixels(crate::found::found_words(app.ctx(), &found, None, f32::MAX).into())
+    };
+    let visible = render(&app, ORIGINAL, ORIGINAL);
+    assert!(visible == render(&app, CHANGED, ORIGINAL));
+    assert!(visible != render(&app, ORIGINAL, CHANGED));
+    set(&mut app, Change::Cover(Detail::DisplayNames, true));
+    assert!(render(&app, ORIGINAL, ORIGINAL) == render(&app, CHANGED, CHANGED));
+    set(&mut app, Change::Cover(Detail::Invites, false));
+    assert!(render(&app, ORIGINAL, ORIGINAL) != render(&app, CHANGED, ORIGINAL));
+}
+
+#[test]
 fn edits_keep_multiline_invites_private_even_with_messages_visible() {
     let (mut app, _folder) = preview();
     set(&mut app, Change::Level(Level::Redacted));
