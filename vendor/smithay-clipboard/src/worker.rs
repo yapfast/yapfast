@@ -32,6 +32,7 @@ pub enum Command {
     Store(String),
     /// Store data to a primary selection.
     StorePrimary(String),
+    DragLink(usize, String),
     /// Load data from a clipboard.
     Load,
     /// Load primary selection.
@@ -69,6 +70,9 @@ fn worker_impl(
                     },
                     Command::Store(contents) => {
                         state.store_selection(SelectionTarget::Clipboard, contents);
+                    },
+                    Command::DragLink(surface, link) => {
+                        state.drag_link(surface, link);
                     },
                     Command::Load if state.data_device_manager_state.is_some() => {
                         if let Err(err) = state.load_selection(SelectionTarget::Clipboard) {

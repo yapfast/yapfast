@@ -279,6 +279,9 @@ slash command, where one may write, is written in the composer
   A right click on a link in its text adds Copy Link and Open Link, with
   the web address the link goes to, which a masked link's words don't say;
   a mention or one of Yapfast's own links adds none.
+  On Windows and Linux (Wayland or X11), drag an HTTP or HTTPS link from the
+  message text onto a browser's tab strip or address bar, including a private
+  window. A click still opens the link as usual.
   View Reactions opens who reacted (`reactions.rs`): the reactions down
   the left, the most first, and the people with the one chosen, a page at
   a time as the list nears its end; one's own reaction, or as a moderator

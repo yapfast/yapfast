@@ -105,6 +105,8 @@ pub enum Message {
     ),
     /// A link in the timeline's text, and where the pointer is.
     Link(String, Point),
+    #[cfg(any(windows, target_os = "linux"))]
+    DragLink(String),
     /// The member list and its Activity panel (`members.rs`).
     Members(crate::members::Event),
     /// The server rail, the sidebar, the account's card.

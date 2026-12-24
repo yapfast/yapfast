@@ -1947,6 +1947,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                 )
                 .spot(self.link_spot)
                 .link_menu(|link| Message::Timeline(crate::timeline::Event::RowLink(link)));
+            #[cfg(any(windows, target_os = "linux"))]
+            let piece = piece.link_drag(crate::menus::web_address, Message::DragLink);
             let shown: Element<'c, Message> = if part.shape == Shape::Code {
                 let surface = yapfast_core::themes::package::art::ArtSurface::Code;
                 let decorated = self.themes.decorates(&theme.id, surface)

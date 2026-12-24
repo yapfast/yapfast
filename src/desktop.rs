@@ -3,7 +3,8 @@
 //! instance (`instance`), starting at sign-in (`autostart`), Discord's links
 //! (`protocol`), copied pictures (`copy`), pasted files and pictures
 //! (`paste`), keybinds (`keybinds`), the window's icon (`icon`), files
-//! dragged over it on Wayland (`drop`), its place on Windows
+//! dragged over it on Wayland (`drop`), outgoing links (`link_drag` and
+//! `link_drag_linux`), its place on Windows
 //! (`window_place`) and updates (`update`).
 
 use std::{
@@ -383,6 +384,20 @@ impl yapfast_iced::Desktop for Shell {
 
     fn copy_picture(&self, bytes: Vec<u8>) {
         crate::copy::picture(bytes);
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn drag_link(&self, window: &dyn yapfast_iced::Window, link: &str) {
+        #[cfg(windows)]
+        let result = {
+            let _ = window;
+            crate::link_drag::start(link).map_err(anyhow::Error::from)
+        };
+        #[cfg(target_os = "linux")]
+        let result = crate::link_drag_linux::start(window, link);
+        if let Err(error) = result {
+            tracing::debug!(%error, "could not drag the link");
+        }
     }
 
     fn release_memory(&self) {
