@@ -218,7 +218,14 @@ fn text_card<'a>(
         );
     }
     if !embed.title.is_empty() {
-        let title = text(theme.heading(&embed.title))
+        // A found card's plain title has no control to reveal a spoiler.
+        let heading = theme.heading(&embed.title);
+        let heading = if !link_title && heading.contains("||") {
+            std::borrow::Cow::Owned(yapfast_core::spoiler::hide(&heading))
+        } else {
+            heading
+        };
+        let title = text(heading)
             .size(theme.type_size("headings", 16.0))
             .font(theme.font("headings", SEMIBOLD));
         card = card.push(

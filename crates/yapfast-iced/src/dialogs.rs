@@ -465,7 +465,7 @@ impl DeletePreview {
         let message = item.and_then(|item| state.message(item));
         use crate::theme::rgb;
         self.embeds = message
-            .map(|message| crate::timeline::embed_text(message, rgb(theme.mention)))
+            .map(|message| crate::timeline::embed_text(message, rgb(theme.mention), |_| false))
             .unwrap_or_default();
         self.body = message.map(|message| {
             crate::timeline::message_body(

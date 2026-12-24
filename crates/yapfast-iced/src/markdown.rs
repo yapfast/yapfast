@@ -842,6 +842,19 @@ pub fn parse(
     item: &str,
     revealed: impl Fn(usize) -> bool,
 ) -> Body {
+    parse_from(markdown, mentions, link_color, item, &mut 0, revealed)
+}
+
+/// Continue numbering spoilers across separate bodies, such as the fields
+/// and descriptions in a message's embeds.
+pub(crate) fn parse_from(
+    markdown: &str,
+    mentions: &[Mentioned],
+    link_color: u32,
+    item: &str,
+    spoilers: &mut usize,
+    revealed: impl Fn(usize) -> bool,
+) -> Body {
     let split = blocks::split(markdown).unwrap_or_else(|| {
         vec![Block {
             kind: Kind::Text,
@@ -849,7 +862,6 @@ pub fn parse(
             runs: std::iter::once(0..markdown.len()).collect(),
         }]
     });
-    let mut spoilers = 0;
     let mut parts = Vec::with_capacity(split.len());
     for (index, block) in split.iter().enumerate() {
         let typed = block.text(markdown);
@@ -876,8 +888,8 @@ pub fn parse(
                 })
                 .collect();
             let linked = mention::linked(&typed, &here, link_color);
-            let marked = spoiler::mark(&linked, item, spoilers, &revealed);
-            spoilers += spoiler::count(&linked);
+            let marked = spoiler::mark(&linked, item, *spoilers, &revealed);
+            *spoilers += spoiler::count(&linked);
             inline(&links::mark_masked(&links::linkify(&marked)))
         };
         let (margin, padding) = spacing(&split, index);

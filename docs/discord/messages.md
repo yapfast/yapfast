@@ -362,7 +362,9 @@ Yapfast is back, rather than showing an error.
   bar, site, author, title, description, fields and footer, with no pictures;
   turning off link previews hides those too. If a spoiler hides a link,
   the timeline and found cards omit the message's embed cards until the
-  link is revealed. Hovering
+  link is revealed. Spoilers in embed descriptions and fields each have
+  their own cover. A found card reflects reveals when it is rebuilt and
+  shows `(spoiler)` for hidden text in its plain title. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its

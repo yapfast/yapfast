@@ -756,6 +756,49 @@ fn a_link_in_a_spoiler_keeps_its_embed_out_of_pins_until_revealed() {
 }
 
 #[test]
+fn a_found_embeds_spoilers_stay_covered_until_individually_revealed() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{Embed, EmbedField};
+    let (mut app, _folder) = preview();
+    let message = Arc::new(ChatMessage {
+        formatted: true,
+        embeds: vec![Embed {
+            title: "Game ||result||".into(),
+            description: "||Score||".into(),
+            fields: vec![EmbedField {
+                name: "||Winner||".into(),
+                value: "||Sam||".into(),
+                inline: false,
+            }],
+            ..Default::default()
+        }],
+        ..said("p0", "||Tournament||")
+    });
+    app.timeline.revealed.insert("p0/0".into());
+    let found = crate::found::found(&app, Arc::clone(&message));
+    let embed = &found.body.embeds[0];
+    let (name, value) = &embed.fields[0];
+    assert!(embed.description.parts[0].runs[0].hidden);
+    assert!(name.parts[0].runs[0].hidden);
+    let winner = &value.parts[0].runs[0];
+    assert!(winner.hidden);
+    let _ = crate::links::follow_link(
+        &mut app,
+        winner.link.as_deref().unwrap(),
+        iced::Point::ORIGIN,
+    );
+    let found = crate::found::found(&app, message);
+    let embed = &found.body.embeds[0];
+    let (name, value) = &embed.fields[0];
+    assert!(embed.description.parts[0].runs[0].hidden);
+    assert!(name.parts[0].runs[0].hidden);
+    assert!(!value.parts[0].runs[0].hidden);
+    let card = crate::found::found_view(app.ctx(), &found, Message::Nothing);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, card);
+    assert!(ui.find("Game (spoiler)").is_ok());
+}
+
+#[test]
 fn search_results_show_their_embeds_as_text_cards() {
     use yapfast_core::chat::{Embed, EmbedField};
     let (mut app, _folder) = in_general();
