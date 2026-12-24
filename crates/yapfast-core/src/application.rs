@@ -2633,6 +2633,12 @@ pub enum Action {
     SetForumSort(bool),
     /// Switch the forum on screen between gallery grid (`true`) and list (`false`).
     SetForumGallery(bool),
+    /// Keep the forum's posts with all of the picked tags (`true`) or some
+    /// (`false`), as its Sort & View menu does.
+    SetForumMatchAll(bool),
+    /// Restore the forum's default sort, layout and tag matching. The
+    /// selected tags stay in place until the member clears them.
+    ResetForumView,
     /// The forum's list of posts scrolled near its end: load more of them.
     MorePosts,
     /// Open the form for a post in the forum on screen.
@@ -5080,6 +5086,8 @@ impl Application {
                 self.set_forum_gallery(gallery);
                 vec![]
             }
+            Action::SetForumMatchAll(match_all) => self.set_forum_match_all(match_all),
+            Action::ResetForumView => self.reset_forum_view(),
             Action::MorePosts => self.more_posts(),
             Action::NewPost => {
                 self.open_new_post();
@@ -6287,10 +6295,20 @@ impl Application {
                 room,
                 query,
                 tags,
+                match_all,
                 offset,
                 result,
                 starters,
-            } => return self.threads_came(room, query, tags, offset, result, starters),
+            } => {
+                let page = threads::ThreadPage {
+                    room,
+                    query,
+                    tags,
+                    match_all,
+                    offset,
+                };
+                return self.threads_came(page, result, starters);
+            }
             Event::Posts { room, result } => return self.posts_came(room, result),
             Event::ThreadStarted { room, result } => return self.thread_started(room, result),
             Event::ForumPosted { room, result } => return self.forum_posted(room, result),

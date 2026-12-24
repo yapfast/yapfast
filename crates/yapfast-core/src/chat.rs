@@ -5513,6 +5513,8 @@ pub enum Event {
         room: String,
         query: Option<String>,
         tags: Vec<String>,
+        /// The tag setting the page was asked with.
+        match_all: bool,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         /// In a forum, its posts' first messages.
