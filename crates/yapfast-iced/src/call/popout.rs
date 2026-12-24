@@ -278,10 +278,9 @@ pub fn view(app: &App, id: window::Id) -> Element<'_, Message> {
         && let Some(menu) = crate::menus::view(menu, app.ctx())
     {
         layers = layers
-            .push(crate::controls::outside(
-                Message::Menu(crate::menus::Event::Close),
-                false,
-            ))
+            .push(crate::controls::outside_menu(Message::Menu(
+                crate::menus::Event::Close,
+            )))
             .push(menu);
     }
     layers.width(Length::Fill).height(Length::Fill).into()

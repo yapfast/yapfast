@@ -72,6 +72,10 @@ and the app uses them with its one `Message`, so nothing is mapped:
   layout, so the menu never moves.
 - `controls::outside`: the full-window layer under an overlay that takes
   a click outside it, clear, or dimmed under a dialog.
+- `controls::outside_menu`: the same under a context menu. A right click
+  outside the menu closes it and goes on to what's under the layer
+  (`widgets::RightThrough`), so right-clicking something else opens its
+  menu in the old one's place.
 - `widgets::Below`: its child laid out, drawn and pointed at in the room
   under the window's own title bar as if that were the whole window, and
   told to operations as a scrollable that can't scroll, so what they find

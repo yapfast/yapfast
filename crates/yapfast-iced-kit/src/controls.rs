@@ -487,8 +487,8 @@ pub fn tip_style(theme: &Theme) -> impl Fn(&iced::Theme) -> container::Style + u
 }
 
 /// A full-window layer under an overlay that takes a click outside it, so
-/// nothing under it gets one: clear under a menu, the picker or the card,
-/// dimmed by [`DIM`] under a dialog.
+/// nothing under it gets one: clear under the picker or the card, dimmed by
+/// [`DIM`] under a dialog. A context menu's is [`outside_menu`].
 pub fn outside<'a, M: Clone + 'a>(message: M, dim: bool) -> Element<'a, M> {
     if dim {
         return dimmed(message, DIM);
@@ -497,6 +497,15 @@ pub fn outside<'a, M: Clone + 'a>(message: M, dim: bool) -> Element<'a, M> {
         .width(Length::Fill)
         .height(Length::Fill);
     opaque(mouse_area(layer).on_press(message))
+}
+
+/// [`outside`]'s clear layer under a context menu: a right click outside it
+/// closes it too, and goes on to what's under it, which may open its own.
+pub fn outside_menu<'a, M: Clone + 'a>(message: M) -> Element<'a, M> {
+    let layer = container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fill);
+    crate::widgets::RightThrough::new(mouse_area(layer).on_press(message.clone()), message).into()
 }
 
 /// The id of every dimmed layer, by which the tests tell what's under one.
