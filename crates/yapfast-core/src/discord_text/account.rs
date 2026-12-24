@@ -840,6 +840,7 @@ pub(super) fn command(
                         room,
                         query,
                         tags,
+                        match_all,
                         offset,
                         result,
                         starters,
@@ -851,6 +852,7 @@ pub(super) fn command(
                     room,
                     query,
                     tags,
+                    match_all,
                     offset,
                     result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
                     starters: vec![],
@@ -1453,6 +1455,35 @@ pub(super) fn command(
                 });
             }
         }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::SendInviteLink { user, server, code }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::InviteSent {
+                    user,
+                    room: server,
+                    result: Err(why.into()),
+                });
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = discord
+                .send_invite_link(&user, &code)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "could not send an invite");
+                    format!("Couldn't send the invite: {error}")
+                });
+            let _ = events.send(Event::InviteSent {
+                user,
+                room: server,
+                result,
+            });
+        });
         return None;
     }
     if let Command::Discord(DiscordCommand::ResolveInvite { code, typed }) = command {

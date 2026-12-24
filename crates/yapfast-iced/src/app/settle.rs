@@ -242,6 +242,7 @@ impl App {
                         // They cover the signal, whose touch says nothing
                         // as it's covered.
                         self.call.details.pointed = false;
+                        crate::playback::close_volume_popups(self);
                     }
                     Request::Focus(to) => {
                         self.focus_asked = true;

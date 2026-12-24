@@ -173,11 +173,8 @@ const INSERTION_LINE: f32 = 2.0;
 const ABOVE: f32 = (GAP + INSERTION_LINE) / 2.0;
 /// Room below the tile for its badge.
 const BELOW: f32 = 4.0;
-/// The room over the home tile, so it starts a tile's gap under the
-/// window's top or the title bar, as the gaps between the tiles.
-const TOP: f32 = GAP;
-/// Where the servers' list starts: under the home tile and its line.
-const LIST_TOP: f32 = TOP + TILE + 2.0 * GAP + 1.0;
+/// The home tile starts flush with the sidebar. Their dividers line up.
+const LIST_TOP: f32 = crate::sidebar::HEADER + GAP;
 const DROP_EDGE: f32 = 6.0;
 /// How opaque the dragged tile's face is.
 const DRAGGED: f32 = 0.5;
@@ -1466,9 +1463,8 @@ impl<'a> View<'a> {
             }
             None => {
                 let line = container(bar(theme.outline, 32, 1)).center_x(rail_width);
-                column![self.home_tile(), line, list]
-                    .spacing(GAP)
-                    .width(rail_width)
+                let home = container(self.home_tile()).height(crate::header::HEIGHT - GAP);
+                column![home, line, list].spacing(GAP).width(rail_width)
             }
         };
         #[cfg(feature = "plugins")]
@@ -1551,7 +1547,7 @@ impl<'a> View<'a> {
             }
         });
         let content: Element<'a, Message> = container(items.padding(Padding {
-            top: if tiles.is_some() { inset } else { TOP },
+            top: if tiles.is_some() { inset } else { 0.0 },
             bottom: 12.0_f32.max(inset),
             ..Padding::ZERO
         }))

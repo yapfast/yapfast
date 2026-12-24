@@ -844,6 +844,128 @@ fn the_account_card_keeps_the_main_profile_not_a_servers() {
 
 #[cfg(feature = "discord")]
 #[test]
+fn the_account_cards_profile_asks_for_its_effect_and_frame_as_their_switches_say() {
+    let mut app = discord_server();
+    app.state.discord_user = Some("1".into());
+    let asked = |app: &mut Application| {
+        app.dispatch(Action::LoadOwnProfile)
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::Backend(Command::Discord(DiscordCommand::Profile {
+                    user,
+                    effect,
+                    frame,
+                    badges,
+                    ..
+                })) if user == "1" => Some((effect, frame, badges)),
+                _ => None,
+            })
+            .expect("the account's profile is asked for")
+    };
+    assert_eq!(asked(&mut app), (true, true, true));
+    app.dispatch(Action::SetCosmetics(Cosmetics {
+        effects: false,
+        frames: false,
+        badges: false,
+        ..Cosmetics::default()
+    }));
+    assert_eq!(asked(&mut app), (false, false, false));
+    app.dispatch(Action::SetCosmetics(Cosmetics {
+        effects: false,
+        ..Cosmetics::default()
+    }));
+    assert_eq!(asked(&mut app), (false, true, true));
+    app.dispatch(Action::SetCosmetics(Cosmetics {
+        frames: false,
+        ..Cosmetics::default()
+    }));
+    assert_eq!(asked(&mut app), (true, false, true));
+    assert!(app.state.account_card_open);
+    app.dispatch(Action::CloseOwnProfile);
+    assert!(!app.state.account_card_open);
+}
+
+#[test]
+fn the_account_cards_frame_and_badge_levels_reach_it() {
+    use crate::chat::{ProfileBadge, ProfileBadgeLevel, ProfileFrameLayer};
+    let mut app = Application::default();
+    app.state.discord_user = Some("1".into());
+    let kept_frame: Arc<[ProfileFrameLayer]> = Arc::from([ProfileFrameLayer {
+        src: "kept-frame".into(),
+        kind: "border".into(),
+        anchor: "top".into(),
+        front: false,
+    }]);
+    app.apply(Event::Profile {
+        user: "1".into(),
+        result: Ok(Profile {
+            id: "1".into(),
+            effect: Some("9".into()),
+            frame: kept_frame.clone(),
+            ..Default::default()
+        }),
+    });
+    fn kept(app: &Application) -> &Profile {
+        app.state.account_profile.as_deref().expect("kept")
+    }
+    assert_eq!(
+        kept(&app).effect.as_deref(),
+        Some("9"),
+        "its effect stays named"
+    );
+    assert_eq!(
+        &*kept(&app).frame,
+        &*kept_frame,
+        "a frame that came with the card is kept"
+    );
+    let frame: Arc<[ProfileFrameLayer]> = Arc::from([ProfileFrameLayer {
+        src: "frame-staple".into(),
+        kind: "staple".into(),
+        anchor: "top".into(),
+        front: true,
+    }]);
+    app.apply(Event::ProfileFrame {
+        user: "2".into(),
+        frame: frame.clone(),
+    });
+    assert_eq!(
+        &*kept(&app).frame,
+        &*kept_frame,
+        "someone else's frame leaves it be"
+    );
+    app.apply(Event::ProfileFrame {
+        user: "1".into(),
+        frame: frame.clone(),
+    });
+    assert_eq!(&*kept(&app).frame, &*frame);
+    let badges = vec![ProfileBadge {
+        description: "Quest".into(),
+        icon: "badge-icon".into(),
+        link: None,
+        level: Some(ProfileBadgeLevel {
+            kind: Some("Quest".into()),
+            title: "Level 2".into(),
+            progress: "2 of 3".into(),
+            picture: "badge-level".into(),
+        }),
+    }];
+    app.apply(Event::BadgeLevels {
+        user: "2".into(),
+        badges: badges.clone(),
+    });
+    assert!(
+        kept(&app).badges.is_empty(),
+        "someone else's levels leave it be"
+    );
+    app.apply(Event::BadgeLevels {
+        user: "1".into(),
+        badges: badges.clone(),
+    });
+    assert_eq!(kept(&app).badges, badges);
+}
+
+#[cfg(feature = "discord")]
+#[test]
 fn the_wishlist_is_asked_for_only_when_its_tab_opens() {
     let mut app = discord_server();
     app.dispatch(Action::EditProfile);
