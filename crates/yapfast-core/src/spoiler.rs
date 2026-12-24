@@ -60,6 +60,18 @@ pub fn any(markdown: &str) -> bool {
     !spans(markdown).is_empty()
 }
 
+/// Discord covers the message's embeds when a spoiler contains a link.
+/// Check the original Markdown as a masked link's label can omit its address.
+pub fn hides_link(markdown: &str, revealed: impl Fn(usize) -> bool) -> bool {
+    markdown.contains("||")
+        && spans(markdown)
+            .into_iter()
+            .enumerate()
+            .any(|(index, span)| {
+                !revealed(index) && !crate::links::addresses(&markdown[span]).is_empty()
+            })
+}
+
 /// How many spoilers `markdown` has.
 pub fn count(markdown: &str) -> usize {
     spans(markdown).len()

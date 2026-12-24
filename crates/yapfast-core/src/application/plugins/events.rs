@@ -354,8 +354,8 @@ impl Application {
             }
             // The marketplace was read: its listings and their icons are held
             // until the page closes, which drops them.
-            News::Notice(Notice::Catalog { source, result }) => {
-                let mut effects = self.plugins_catalog_read(source, result);
+            News::Notice(Notice::Catalog { result, .. }) => {
+                let mut effects = self.plugins_catalog_read(result);
                 effects.push(AppEffect::Plugin(Effect::Page));
                 effects
             }
