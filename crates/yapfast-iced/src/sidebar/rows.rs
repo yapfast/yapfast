@@ -212,6 +212,7 @@ impl SideRow {
 pub struct SideHeader {
     /// The open server, by id; none on the DM home.
     pub server: Option<String>,
+    pub icon: Option<String>,
     pub name: String,
     pub community: bool,
     /// Verified or partnered: Discord's green badge before its name.
@@ -249,6 +250,7 @@ pub fn side_header(app: &Application) -> SideHeader {
             .find(|server| &server.id == id)
             .map_or_else(SideHeader::default, |server| SideHeader {
                 server: Some(server.id.clone()),
+                icon: server.icon.clone(),
                 name: server.name.clone(),
                 community: server.community,
                 verified: server.verified,
