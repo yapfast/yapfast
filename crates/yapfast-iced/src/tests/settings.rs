@@ -530,7 +530,7 @@ fn appearance_filters_the_tiles_and_opens_the_import_menu() {
 fn ctrl_shift_t(app: &mut App) {
     let _ = app.update(Message::Key(
         Key::Character("t".into()),
-        iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT,
+        iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
     ));
 }
 
@@ -2507,9 +2507,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
         ui.click("Sync with computer setting").expect("the switch");
     });
     assert!(app.layout.sync_reduced_motion);
-    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
-        true,
-    ))));
+    let _ = app.update(Message::Shell(crate::shell::Event::Heard(
+        crate::desktop::Heard::SystemMotion(true),
+    )));
     assert!(app.layout.reduced_motion());
     assert_eq!(app.layout.animate(), Animate::Never);
     // Unsynced, the choice is what the desktop last said.
@@ -3196,23 +3196,22 @@ fn a_search_finds_a_setting_and_opens_its_page_at_it() {
     change(&mut app, |state| state.discord_linked = true);
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search(
-        "packet priority".into(),
+        "microphone boost".into(),
     )));
     assert!(shows(&app, "Search results"));
-    assert!(shows(&app, "Quality of Service high packet priority"));
+    assert!(shows(&app, "Microphone boost"));
     assert!(
         !shows(&app, "Noise suppression"),
         "only what matches is listed"
     );
     interact(&mut app, |ui| {
-        ui.click("Quality of Service high packet priority")
-            .expect("the result");
+        ui.click("Microphone boost").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Voice);
     assert_eq!(
         settings.found,
-        Some(crate::settings::Found::Setting(Key::PacketPriority))
+        Some(crate::settings::Found::Setting(Key::MicrophoneBoost))
     );
     assert!(settings.query.is_empty(), "the search is over");
     assert!(

@@ -1,7 +1,7 @@
 # The tray
 
 Closing the window leaves Yapfast running in the system tray: the session, a call, notifications, ringing and sounds go on. The
-tray icon is Yapfast's logo in Yap's marigold, with a red dot cut into its
+tray icon on Linux and Windows is Yapfast's logo in Yap's marigold, with a red dot cut into its
 corner while a mention or a DM waits unread, as Discord counts them. Clicking
 it opens the window. Its menu has Open Yapfast, Disconnect during a call,
 Check for updates, Restart Yapfast and Quit; Discord's has Open Discord,
@@ -12,10 +12,22 @@ release, and not one that was skipped. Restart Yapfast does what Settings →
 Advanced's button does: it leaves any call and opens a new Yapfast window
 with the saved settings.
 
+On macOS, the menu bar status item shows the number of unread mentions and
+DMs beside its icon. The count disappears when those messages are read and
+shows `99+` from 100 onward. Open Yapfast in the status item's menu brings
+the window back; clicking the Dock icon reopens a window closed to the menu
+bar, and Window → Close Window (⌘W) closes the window as its red button does.
+The Window icon choices update the Dock icon and the menu bar status item
+while Yapfast runs.
+
+The packaged macOS app sends alerts to Notification Center. macOS asks for
+permission on the first eligible alert. Clicking an alert opens its
+conversation when Yapfast is using the data folder that posted it.
+
 Settings → Window uses the application icon's choice in the tray by
 default, including when the application icon follows the theme. Turn off
 “Use the application icon in the tray” to choose a
-separate icon while Yapfast runs. A custom image keeps the unread dot in
+separate icon while Yapfast runs. On Linux and Windows, a custom image keeps the unread dot in
 its lower-right corner. On Windows and Linux, a connected call replaces the
 tray artwork with a green ring while silent, a filled green circle while
 speaking, a crossed-out microphone while muted or blocked, or crossed-out
@@ -44,7 +56,7 @@ another `--data-dir` always starts. The preview never asks.
 
 The first start holds a lock on `instance.lock` in the folder, which the
 system lets go of when the process ends, so a crash leaves nothing to clean
-up. It listens on `instance.socket` beside it on Linux; on Windows on a
+up. It listens on `instance.socket` beside it on Linux and macOS. On Windows it uses a
 named event, `Local\yapfast-` and a hash of the folder's path. A later start
 that finds the lock taken asks for the window there, trying for 5 seconds
 while the first may still be starting or restarting with another renderer,
@@ -59,7 +71,7 @@ a new first start clears any left there by one that has gone.
 
 ## Links from other apps
 
-The desktop hands Yapfast a link after `--open-link`: Windows runs
+Windows and Linux hand Yapfast a link after `--open-link`. Windows runs
 `"…\yapfast.exe" --open-link "%1"`, and the desktop entry
 `yapfast --open-link %u`. Windows puts the link into that command line as it
 comes, quotes included, so one link can split into several arguments. Nothing
@@ -78,10 +90,9 @@ swaps what an Authorize, Redeem or Join click is for. The restart a changed rend
 makes doesn't open it again; the one after a failed GPU start does, as nothing
 opened it yet.
 
-Settings → Advanced → "Open Discord links in Yapfast" claims `discord://`
-for this Yapfast, and its own `yapfast://` with it; turning it off gives each
-back as it was (`src/protocol.rs`). Showing the switch reads a file or the
-registry and starts no process.
+Settings → Advanced → "Open Discord links in Yapfast" changes the handler
+for `discord:`. Each platform handles the association and restoration
+through its own desktop integration (`src/protocol.rs`).
 
 - **Windows**: the switch is the current user's
   `Software\Classes\discord` command. The one there before is kept, in its
@@ -101,6 +112,13 @@ registry and starts no process.
   `x-scheme-handler/yapfast`. gio and xdg-open follow a default to an entry
   that doesn't declare the scheme, so the claim works, and without a Discord
   app installed the desktop doesn't fall back to Yapfast for Discord's links.
+- **macOS**: the packaged `Yapfast.app` registers `yapfast:` and declares
+  `discord:` as an alternative handler with Launch Services. The switch
+  only changes the default `discord:` handler, which
+  macOS may ask you to confirm. Turning it off restores the previous app if
+  it is still installed, or selects another installed handler if available.
+  URLs handed to Yapfast by macOS open through the same route as command-line
+  links, including when Yapfast starts from the link.
 
 ## Starting at sign-in
 
@@ -125,12 +143,16 @@ each time Settings reads one that's on, so one Task Manager turned off comes
 back as it was. The Windows installer's "Start Yapfast
 automatically when Windows starts" writes the same value, and uninstalling removes it.
 
+On macOS the switch writes Yapfast's plist in `~/Library/LaunchAgents` for
+the next sign-in. The entry opens the app bundle and passes the saved
+`--data-dir` and minimized option. Turning the switch off removes the plist.
+
 `--background` restores the saved session and goes to the tray without
 showing the window, or shows it when there's no session to restore, since
-signing in needs it, and when the start brings a link to open. Windows knows at once whether the icon went into the
-notification area; without it the window shows. On Linux the bus says a
-moment later, and a tray that's missing, or goes while the window is closed,
-opens the window. The renderer starts with the first window, so one made
+signing in needs it, and when the start brings a link to open. Windows and
+macOS know at once whether the icon went into the notification area or menu
+bar; without it the window shows. On Linux the bus says a moment later, and a
+tray that's missing, or goes while the window is closed, opens the window. The renderer starts with the first window, so one made
 late, from the tray, with a GPU that fails ends Yapfast as a first window's
 does, and Yapfast starts again on the CPU with its window showing
 ([renderers](client/window.md#building-and-running)).
@@ -231,6 +253,50 @@ The registry side is checked under Wine: `autostart::windows::tests`, ignored
 since it writes the current user's Run key, passes with a throwaway
 `WINEPREFIX`, and the installer installs, updates over Task Manager's "off",
 and uninstalls under `xvfb-run` in one, leaving the data folder.
+
+## macOS
+
+The icon is an `NSStatusItem` from AppKit, in `src/tray/macos.rs` and
+`src/tray/status-item-macos.m`, made on the main thread when the tray starts
+and removed when it drops. The status item's menu is the same as the other
+platforms' (`Open Yapfast`, `Disconnect` during a call, `Check for updates`,
+`Restart Yapfast`, `Quit`), and its title shows the unread count beside the
+icon.
+
+The icon is built at 36 pixels for an 18-point item, so it is crisp on a
+Retina display.
+
+`src/main.rs` calls `tray::install_window_menu` before the event loop runs.
+winit sets the main menu once as AppKit finishes launching, and has no Window
+menu, so a Window menu with Close Window (⌘W) is added on the first turn after
+`NSApplicationDidFinishLaunchingNotification`.
+Close Window sends the key window the same close as its red button: it closes
+to the menu bar, or quits when "Close to tray" is off.
+
+The tray starts before the event loop, and macOS sets its own reopen handling
+as it finishes launching. The Dock's reopen event (`reopen:withReplyEvent:`,
+installed on the first run-loop turn after launch and removed when the tray
+drops) opens the window, so clicking the Dock icon brings a window closed to
+the menu bar back.
+
+To check on a Mac:
+
+- the logo shows in the menu bar, crisp on a Retina display, and the unread
+  count shows beside it and disappears when the messages are read, with `99+`
+  from 100 onward;
+- Open Yapfast in the status item's menu brings the window back;
+- closing the window with the red button or Window → Close Window (⌘W) closes
+  it to the menu bar, or quits with "Close to tray" off, and clicking the Dock
+  icon reopens it;
+- Check for updates starts a check while the window stays closed, and a newer
+  release shows a notification; Restart Yapfast in the menu and in Settings →
+  Advanced each open a new window;
+- a call keeps going with the window closed, Disconnect shows in the menu and
+  ends it;
+- the icon goes when Yapfast quits;
+- with "Start when you sign in" on, signing in starts Yapfast in the menu bar
+  with no window, and a start with `--background` makes the icon before the
+  window would show.
 
 ## Testing
 

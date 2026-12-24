@@ -2,8 +2,7 @@
 //! with computer setting: what Chromium reads for `prefers-reduced-motion`,
 //! as Discord's client follows it. On Linux, the desktop portal's settings:
 //! GNOME's (and GTK's) `enable-animations`, then KDE's animation speed, off
-//! at 0; on Windows, the system's "Show animations in Windows". Elsewhere,
-//! or where the desktop doesn't say, none.
+//! at 0; on Windows, "Show animations in Windows"; on macOS, Reduce Motion.
 
 /// Whether the desktop asks for reduced motion. It may wait on D-Bus.
 pub fn reduced() -> Option<bool> {
@@ -11,8 +10,34 @@ pub fn reduced() -> Option<bool> {
     return linux::reduced();
     #[cfg(windows)]
     return windows::reduced();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    // SAFETY: the native function reads the preference on AppKit's thread.
+    return Some(unsafe { yapfast_reduced_motion() });
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     None
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_reduced_motion() -> bool;
+    fn yapfast_watch_reduced_motion(callback: extern "C" fn(bool));
+}
+
+#[cfg(target_os = "macos")]
+pub fn watch(tell: yapfast_iced::Tell) {
+    static TELL: std::sync::OnceLock<yapfast_iced::Tell> = std::sync::OnceLock::new();
+
+    extern "C" fn changed(reduced: bool) {
+        if let Some(tell) = TELL.get() {
+            tell(yapfast_iced::Heard::SystemMotion(reduced));
+        }
+    }
+
+    // SAFETY: the observer has a static callback and is installed on the UI thread.
+    unsafe {
+        let _ = TELL.set(tell);
+        yapfast_watch_reduced_motion(changed);
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -103,7 +103,7 @@ one goes on. The encoder takes the new size on the same connection.
 `YAPFAST_STREAM_TEST_PATTERN=1` shares moving colour bars instead of a screen.
 
 A camera can be shared too, such as OBS's virtual camera (v4l2loopback on
-Linux, its DirectShow filter on Windows). The share menu lists the cameras
+Linux, DirectShow on Windows and AVFoundation on macOS). The share menu lists the cameras
 [the call's camera](voice.md#camera-video) lists, under CAMERAS, after the
 screens and windows; on Wayland, where the portal picks a screen or window, a
 "Screen or window" choice comes first. The menu stays available while live
@@ -121,8 +121,8 @@ there (`yapfast_discord::stream_connection`). The connection is a call's
 heartbeats acknowledge the last sequence number, and binary DAVE messages start
 with one. It identifies with the stream's RTC server and `video: true`,
 discovers its address, then uses `aead_aes256_gcm_rtpsize` transport
-encryption. Yapfast offers H264, and AV1 then H265 before it where the GPU
-encodes them ([Encoding on the GPU](#encoding-on-the-gpu)), and announces its
+encryption. Yapfast offers H264 and puts available advanced codecs before it
+([Encoding on the GPU](#encoding-on-the-gpu)). It announces its
 size with op 12, again whenever someone connects. H264 frames come from x264 (`vendor/x264-src`,
 built from source) through `native/h264.c`, with a keyframe at least every 3 s
 and whenever RTCP asks for one, at most one a half second: every viewer who
@@ -299,7 +299,8 @@ Unavailable application and the stream sends no sound.
 
 Windows selects an application by window title. It captures
 the window's owning process and its child processes using WASAPI's include
-process-tree mode. This shares an application's audio, not an individual browser
+process-tree mode. macOS also selects an application by window title and uses a
+ScreenCaptureKit filter for the owning application. This shares an application's audio, not an individual browser
 tab or one window within the same process. A closed or unsupported window gives
 an audio error and keeps the video running without falling back to all applications.
 Choosing No audio stops and releases capture; choosing another source opens a
@@ -338,8 +339,10 @@ as plain Opus RTP on the stream's audio SSRC, DAVE-encrypted, with sender
 reports, and op 5 marks them as shared sound (speaking flag 2). Nothing is
 sent while no application plays. On Windows, WASAPI's process loopback hears
 everything but Yapfast's own process tree as one stream, from Windows 10's 2004
-update on; it can't leave other Discord clients out. Other systems share
-video only for now, and so does the test pattern. The ignored Linux capture tests use a private PulseAudio server
+update on; it can't leave other Discord clients out. On macOS, ScreenCaptureKit
+captures a stereo mix and excludes Yapfast and known Discord clients running when
+capture starts. macOS asks for Screen & System Audio Recording permission.
+The test pattern shares video only. The ignored Linux capture tests use a private PulseAudio server
 and a quiet tone. They check that another process is heard, Yapfast's own
 sound is excluded, and stopping a chosen player leaves the other one out.
 
@@ -395,8 +398,9 @@ keyframe through RTCP.
 Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
-connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
-only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
+connects as a viewer, offers AV1, H264 and VP8 for decoding, and asks for
+video with op 15. It also offers H265 on macOS and builds with FFmpeg's
+HEVC assembly. On macOS, VideoToolbox decodes both H264 and H265. The worker
 learns the streamer's SSRCs and codec from op 12 and op 14, taking the RTX
 SSRC from the entry in `streams` that matches the advertised video SSRC.
 The first media packet starts the sequence. Padding can't start it, and
@@ -517,6 +521,11 @@ With "Encode streams with the GPU" in Settings, Voice & Video, on unless turned 
 a stream's H264 goes to the graphics card's encoder where it has one:
 `native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
+On macOS `native/hwenc-macos.c` uses VideoToolbox for hardware H.264 and
+HEVC encoding, with x264 as the software H.264 fallback.
+With GPU encoding enabled, macOS offers hardware HEVC first when available,
+then software AV1 through WebRTC's libaom, then H.264. With GPU encoding
+disabled, Go Live offers software H.264.
 It's on by default because it takes almost no processor time and looks better
 than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
 The setting lives in `layout.json` and reaches the worker with each
@@ -561,19 +570,16 @@ quality preset and VA-API for compression level 1, and opens the usual preset
 where that fails. NVENC's slowest preset looked no better than p4; p5 hasn't
 been compared.
 
-Where the GPU's encoder encodes AV1 or H265, the stream offers them too,
-first, AV1 before H265, as Discord's client orders them: each looks better
-than the one after it at the same bitrate. When the stream starts, the
-worker opens each to see that it opens, closes it, and then opens the first
-again: an encoder FFmpeg has isn't enough, the GPU and its driver must
-encode the codec. One GPU encoder is open at a time, here and when the
+On Linux and Windows, the stream offers hardware AV1 before hardware H265
+when available. The worker probes the advanced codecs in the platform's
+order, closes each encoder before probing the next, and opens the first
+working codec again. One GPU encoder is open at a time, here and when the
 codec or the size changes, where the running one closes before the next
 opens: NVIDIA's driver (595.104) keeps a thread that reads the process's
 first encoding session every ten seconds, and goes on reading it once it's
 closed while a later one is open, which ended the worker with a
-segmentation fault some seconds after a switch. There
-is no AV1 encoder on the processor, so with "Encode streams with the GPU"
-off, the stream offers H264 alone. Discord picks the codec Yapfast offers
+segmentation fault some seconds after a switch. With "Encode streams with
+the GPU" off, the stream offers H264 alone. Discord picks the codec Yapfast offers
 first that every viewer's client decodes (op 4's `video_codec`), and when
 someone who can't decode it starts watching, switches the stream with op
 14; Yapfast then opens the other encoder and starts it with a keyframe,

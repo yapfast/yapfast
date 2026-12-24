@@ -121,15 +121,18 @@ connection, so closing the window to the tray releases the device and
 reopening makes a new one. File lists are read without blocking the
 clipboard worker.
 
-- The tray (`shell.rs`): its icon, with the unread dot for a mention or an
-  unread DM, and Disconnect in its menu during a call; Open Yapfast, and a
-  click on it, brings the window back with the click's activation token.
+- The tray (`shell.rs`): the icon shows a dot on Linux and Windows and
+  a count in the macOS menu bar for unread mentions and DMs. Its menu
+  offers Disconnect during a call. Open Yapfast brings the window back,
+  using the click's activation token on Wayland.
   Closing to it closes Settings as their own button does, and the call's
   popup with the microphone its level reads; the call's cameras make no
   frames and its clocks don't tick until the window is back.
   Closing the window goes to the tray when Close to tray is on and a tray
   shows the icon, and quits otherwise; with the tray gone, a closed window
-  opens again. The window's memory is given back half a second after it
+  opens again. On macOS the Window menu's Close Window (⌘W) closes the window
+  as its red button does, and clicking the Dock icon reopens a closed window.
+  The window's memory is given back half a second after it
   closes. A window closed while earlier messages were read opens on them
   again: the row at the view's top is kept (`Timeline::left_at`), and the
   new window's list goes back to it as it first says where it is, before
@@ -248,11 +251,11 @@ clipboard worker.
   sums or at the pointer needn't know it's there, and `App::window` is
   that room's size. Alt+Left and Alt+Right, and the mouse's back and
   forward buttons, go back and forward too, whichever bar there is.
-- Zoom: Ctrl with + or - steps through the core's `zoom` levels, no
-  further in than the window's room allows, and Ctrl+0 goes back to 100%;
-  Ctrl and the wheel step too (a notch, or 60 px of a touchpad), taken
-  round the whole window (`widgets::CtrlWheel`) so nothing under the
-  pointer scrolls;
+- Zoom: Ctrl with + or - (⌘ on macOS) steps through the core's `zoom`
+  levels, no further in than the window's room allows, and Ctrl+0 (⌘0 on
+  macOS) goes back to 100%; Ctrl and the wheel step too (the wheel keeps
+  Control on macOS; a notch, or 60 px of a touchpad), taken round the whole
+  window (`widgets::CtrlWheel`) so nothing under the pointer scrolls;
   the level is kept in `layout.json` and shows a moment at the top, also
   after a step that couldn't change it. iced
   scales the whole window by it. The window opens at its size in the

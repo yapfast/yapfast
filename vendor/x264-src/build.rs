@@ -1,8 +1,8 @@
 //! Builds x264's encoder library from x264/: 8-bit 4:2:0 video only, without
 //! its command-line tool or OpenCL, as x264's configure and Makefile would
 //! with `--disable-cli --bit-depth=8 --chroma-format=420 --disable-opencl`.
-//! The configuration configure would detect is written here, for Linux and
-//! Windows; x86-64 gets x264's assembly, which nasm assembles ($NASM, or
+//! The configuration configure would detect is written here for Linux,
+//! Windows and macOS; x86-64 gets x264's assembly, which nasm assembles ($NASM, or
 //! nasm on the PATH), and other processors its plain C.
 
 use std::{
@@ -150,10 +150,10 @@ fn build(root: &Path, include: &Path, target: &Target, per_depth: bool) -> cc::B
 fn assemble(root: &Path, out: &Path, target: &Target) -> Vec<PathBuf> {
     let nasm = env::var_os("NASM").unwrap_or_else(|| "nasm".into());
     let x86 = root.join("common/x86");
-    let format = if target.os == "windows" {
-        "win64"
-    } else {
-        "elf64"
+    let format = match target.os.as_str() {
+        "windows" => "win64",
+        "macos" => "macho64",
+        _ => "elf64",
     };
     let files =
         std::iter::once(("cpu-a.asm", false)).chain(X86_ASM.iter().map(|file| (*file, true)));
@@ -168,6 +168,10 @@ fn assemble(root: &Path, out: &Path, target: &Target) -> Vec<PathBuf> {
             .args(["-DARCH_X86_64=1", "-DSTACK_ALIGNMENT=16", "-f", format]);
         if target.os != "windows" {
             command.arg("-DPIC");
+        }
+        if target.os == "macos" {
+            // The app targets macOS 15 and newer.
+            command.args(["-DPREFIX", "--pragma", "macho build_version macos,15,0"]);
         }
         if per_depth {
             command.args(["-DBIT_DEPTH=8", "-Dprivate_prefix=x264_8"]);
@@ -215,6 +219,7 @@ impl Target {
             ("HAVE_MMX", u8::from(self.x86_64)),
             ("ARCH_X86_64", u8::from(self.x86_64)),
             ("SYS_LINUX", u8::from(linux)),
+            ("SYS_MACOSX", u8::from(self.os == "macos")),
             ("SYS_WINDOWS", u8::from(windows)),
             ("HAVE_POSIXTHREAD", u8::from(!windows)),
             ("HAVE_WIN32THREAD", u8::from(windows)),

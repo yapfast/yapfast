@@ -10,7 +10,9 @@
 //! its script's font lack (𝔟, ⓒ, ⠃: often the Common script's, which no
 //! script asks for) loads the system's font for that character the first
 //! time the shaper can't draw it ([`load_wanted`]). fontdb maps system font
-//! files rather than reading them, so nothing is copied.
+//! files rather than reading them, so nothing is copied. On macOS the
+//! database indexes the fonts shipped with the OS directly, leaving out faces
+//! whose outlines the renderer can't draw.
 
 use std::{
     borrow::Cow,
@@ -130,29 +132,74 @@ pub fn install(twemoji: &'static [u8]) {
     if !twemoji.is_empty() {
         db.load_font_source(cosmic_text::fontdb::Source::Binary(Arc::new(twemoji)));
     }
-    let found = monospace_file();
-    if let Some(path) = &found
-        && let Err(error) = db.load_font_file(path)
+    #[cfg(target_os = "macos")]
     {
-        tracing::warn!(%error, path, "could not load the monospace font");
+        db.load_fonts_dir("/System/Library/Fonts");
+        // Drop every system face without a drawable outline table, so
+        // fallback moves on to a font that draws. On macOS 27.3 this removes
+        // only `Supplemental/NISC18030.ttf`, a bitmap-only (`bdat`) face
+        // that has 忍 but would draw it blank.
+        let undrawable: Vec<_> = db
+            .faces()
+            .filter(|face| file_of(&face.source).is_some())
+            .filter(|face| !db.with_face_data(face.id, drawable).unwrap_or(false))
+            .map(|face| face.id)
+            .collect();
+        for id in undrawable {
+            db.remove_face(id);
+        }
+        db.set_monospace_family("Menlo");
     }
-    let mono = db
-        .faces()
-        .find(|face| face.monospaced)
-        .map(|face| face.families[0].0.clone());
-    tracing::info!(?found, ?mono, faces = db.len(), "fonts");
-    if let Some(mono) = mono {
-        db.set_monospace_family(mono);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let found = monospace_file();
+        if let Some(path) = &found
+            && let Err(error) = db.load_font_file(path)
+        {
+            tracing::warn!(%error, path, "could not load the monospace font");
+        }
+        let mono = db
+            .faces()
+            .find(|face| face.monospaced)
+            .map(|face| face.families[0].0.clone());
+        tracing::info!(?found, ?mono, faces = db.len(), "fonts");
+        if let Some(mono) = mono {
+            db.set_monospace_family(mono);
+        }
     }
     db.set_sans_serif_family(FAMILY);
-    let fallback = Fallback(&[FAMILY, TWEMOJI]);
+    let locale = if cfg!(target_os = "macos") {
+        sys_locale::get_locale().unwrap_or_else(|| "en-US".into())
+    } else {
+        "en-US".into()
+    };
     let mut system = font_system().write().expect("font system");
-    *system.raw() =
-        cosmic_text::FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, fallback);
+    let fallback: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            FAMILY,
+            TWEMOJI,
+            "Helvetica",
+            "Arial",
+            "Apple Symbols",
+            "Hiragino Sans",
+            "Hiragino Sans GB",
+            "Apple SD Gothic Neo",
+            "Heiti SC",
+            "Heiti TC",
+            "Arial Unicode MS",
+        ]
+    } else {
+        &[FAMILY, TWEMOJI]
+    };
+    *system.raw() = cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(
+        locale,
+        db,
+        Fallback(fallback),
+    );
 }
 
 /// The system's monospace face, as fontconfig ranks them.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn monospace_file() -> Option<String> {
     fc_match(&["-f", "%{file}", "monospace"]).filter(|path| !path.is_empty())
 }
@@ -218,6 +265,9 @@ impl cosmic_text::Fallback for Fallback {
     }
 
     fn forbidden_fallback(&self) -> &[&'static str] {
+        if cfg!(target_os = "macos") {
+            return cosmic_text::PlatformFallback.forbidden_fallback();
+        }
         &[]
     }
 
@@ -226,7 +276,51 @@ impl cosmic_text::Fallback for Fallback {
     /// outside the shaper's lock. The answer names the alias that font's
     /// face will have, so the script's text takes it ahead of any font
     /// chosen for single characters.
-    fn script_fallback(&self, script: unicode_script::Script, _locale: &str) -> &[&'static str] {
+    fn script_fallback(&self, script: unicode_script::Script, locale: &str) -> &[&'static str] {
+        if cfg!(target_os = "macos") {
+            use unicode_script::Script;
+            // macOS's own script fallbacks (cosmic-text's `PlatformFallback`)
+            // name PingFang, which isn't loaded: PingFangUI lives in a
+            // private framework, not `/System/Library/Fonts`. Han, kana and
+            // hangul are pointed at Hiragino, Apple SD Gothic Neo, Heiti and
+            // Arial Unicode instead.
+            return match script {
+                Script::Han => match han_language(locale) {
+                    "ja" => &[
+                        "Hiragino Sans",
+                        "Hiragino Sans GB",
+                        "Heiti SC",
+                        "Arial Unicode MS",
+                    ],
+                    "ko" => &[
+                        "Apple SD Gothic Neo",
+                        "Hiragino Sans GB",
+                        "Heiti SC",
+                        "Arial Unicode MS",
+                    ],
+                    "zh-tw" => &[
+                        "Heiti TC",
+                        "Hiragino Sans GB",
+                        "Heiti SC",
+                        "Arial Unicode MS",
+                    ],
+                    _ => &["Hiragino Sans GB", "Heiti SC", "Arial Unicode MS"],
+                },
+                Script::Hiragana | Script::Katakana => &[
+                    "Hiragino Sans",
+                    "Hiragino Sans GB",
+                    "Heiti SC",
+                    "Arial Unicode MS",
+                ],
+                Script::Hangul => &[
+                    "Apple SD Gothic Neo",
+                    "Hiragino Sans",
+                    "Hiragino Sans GB",
+                    "Arial Unicode MS",
+                ],
+                _ => cosmic_text::PlatformFallback.script_fallback(script, locale),
+            };
+        }
         let Some(language) = script_language(script) else {
             return &[];
         };
@@ -239,7 +333,7 @@ impl cosmic_text::Fallback for Fallback {
     /// cluster DM Sans, Twemoji and the script's font lack, every time it
     /// shapes one, and tries the families named here next.
     fn missing(&self, cluster: &str, families: &mut Vec<&'static str>) {
-        if ask(cluster, families) {
+        if !cfg!(target_os = "macos") && ask(cluster, families) {
             wake();
         }
     }
@@ -748,6 +842,20 @@ fn file_of(source: &cosmic_text::fontdb::Source) -> Option<&std::path::Path> {
         Source::File(path) | Source::SharedFile(path, _) => Some(path),
         Source::Binary(_) => None,
     }
+}
+
+/// Whether face `index` of font file `data` has a table swash draws:
+/// `glyf`, `CFF `, `CFF2`, `sbix` or `CBDT`. A face without one would draw
+/// blank; on macOS 27.3, `install` drops only `Supplemental/NISC18030.ttf`,
+/// a bitmap-only (`bdat`) face.
+#[cfg(target_os = "macos")]
+fn drawable(data: &[u8], index: u32) -> bool {
+    let Ok(face) = ttf_parser::RawFace::parse(data, index) else {
+        return false;
+    };
+    [b"glyf", b"CFF ", b"CFF2", b"sbix", b"CBDT"]
+        .into_iter()
+        .any(|tag| face.table(ttf_parser::Tag::from_bytes(tag)).is_some())
 }
 
 /// Whether face `id` has a glyph for each of `chars`, from its character
@@ -1323,6 +1431,7 @@ mod tests {
 
     /// Each glyph of `text` in DM Sans at `weight`, upright or italic: its
     /// glyph id, and its face's file.
+    #[cfg(not(target_os = "macos"))]
     fn shape(text: &str, weight: u16, italic: bool) -> Vec<(u16, Option<std::path::PathBuf>)> {
         let mut system = font_system().write().expect("font system");
         let raw = system.raw();
@@ -1345,6 +1454,7 @@ mod tests {
     }
 
     /// How many faces the font system holds from `file`.
+    #[cfg(not(target_os = "macos"))]
     fn faces_from(file: &std::path::Path) -> usize {
         let mut system = font_system().write().expect("font system");
         system
@@ -1358,6 +1468,7 @@ mod tests {
     /// A character none of the window's own fonts has (Fraktur, of the
     /// Common script) gets the system's font for it, loaded once, and
     /// draws in it at every weight and in italics.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_character_no_font_has_gets_the_systems_font_once() {
         let _fonts = fonts_guard();
@@ -1554,6 +1665,56 @@ mod tests {
             ("", "zh-cn"),
         ] {
             assert_eq!(han_language(locale), language, "{locale}");
+        }
+    }
+
+    /// Each glyph of `text` shaped in DM Sans at normal weight: its glyph id
+    /// and the face it drew in.
+    #[cfg(target_os = "macos")]
+    fn shape_ids(text: &str) -> Vec<(u16, cosmic_text::fontdb::ID)> {
+        use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
+        let mut system = font_system().write().expect("font system");
+        let raw = system.raw();
+        let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
+        let attrs = Attrs::new().family(cosmic_text::Family::Name(FAMILY));
+        buffer.set_text(raw, text, &attrs, Shaping::Advanced, None);
+        buffer
+            .layout_runs()
+            .flat_map(|run| {
+                run.glyphs
+                    .iter()
+                    .map(|glyph| (glyph.glyph_id, glyph.font_id))
+            })
+            .collect()
+    }
+
+    /// ︱, Han and Thai fall back to a macOS face the renderer draws with a
+    /// glyph for every character. macOS's own script fallbacks name
+    /// PingFang, which `install` doesn't load, and the one face it drops
+    /// (`Supplemental/NISC18030.ttf`) has 忍 only as a bitmap.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_fallback_faces_draw_and_have_the_glyphs() {
+        crate::testing::install_fonts();
+        for text in ["│", "┃", "｜", "︱", "忍", "ภาษาไทย"] {
+            let glyphs = shape_ids(text);
+            assert!(!glyphs.is_empty(), "{text} shaped to nothing");
+            let chars: Vec<char> = text.chars().collect();
+            let mut system = font_system().write().expect("font system");
+            let db = system.raw().db();
+            for (glyph, id) in glyphs {
+                assert_ne!(glyph, 0, "{text} drew a missing glyph");
+                assert!(
+                    db.with_face_data(id, drawable).unwrap_or(false),
+                    "{text} went to a face with no drawable outlines: {:?}",
+                    db.face(id).map(|face| &face.families)
+                );
+                assert!(
+                    has_chars(db, id, &chars),
+                    "{text} went to a face without all its characters: {:?}",
+                    db.face(id).map(|face| &face.families)
+                );
+            }
         }
     }
 

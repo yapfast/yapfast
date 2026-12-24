@@ -40,7 +40,7 @@ pub(crate) fn start(
     snapshots: watch::Receiver<Arc<Snapshot>>,
     mut shown: watch::Receiver<bool>,
 ) -> watch::Receiver<Activity> {
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     let _ = snapshots;
     let (activity, receiver) = watch::channel(None);
     tokio::spawn(async move {
@@ -48,9 +48,9 @@ pub(crate) fn start(
             if *shown.borrow_and_update() {
                 let (rescan, requests) = mpsc::unbounded_channel();
                 let detected = crate::game_detection::start(api.clone(), requests);
-                #[cfg(any(target_os = "linux", windows))]
+                #[cfg(any(target_os = "linux", target_os = "macos", windows))]
                 let rpc = crate::rpc::start(api.clone(), snapshots.clone());
-                #[cfg(not(any(target_os = "linux", windows)))]
+                #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
                 let rpc = watch::channel(None).1;
                 tokio::select! {
                     () = combine(rpc, detected, activity.clone(), rescan) => return,
