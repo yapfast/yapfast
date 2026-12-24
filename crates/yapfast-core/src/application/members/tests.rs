@@ -431,7 +431,7 @@ fn invite_to_server_lists_where_one_may_invite_but_the_server_theyre_shown_in() 
     assert_eq!(names(app.invite_servers("4")), ["Test", "Club"]);
     assert_eq!(
         app.person_choices("4"),
-        [Message, InviteToServer, Block, CopyId],
+        [Profile, Message, InviteToServer, Block, CopyId],
         "a friend's"
     );
 }
