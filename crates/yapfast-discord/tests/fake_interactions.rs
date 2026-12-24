@@ -115,24 +115,69 @@ impl Fixture {
 
     /// A click on the deploy message's control `custom_id`, of `kind`.
     fn click(&self, nonce: &str, kind: u64, custom_id: &str) -> Interaction {
+        self.click_on(&self.deploy, nonce, kind, custom_id)
+    }
+
+    /// A click on `message`'s control `custom_id`, of `kind`.
+    fn click_on(&self, message: &Message, nonce: &str, kind: u64, custom_id: &str) -> Interaction {
         Interaction::Component {
             nonce: nonce.into(),
             guild: Some(self.guild.clone()),
-            channel: self.deploy.channel_id.clone(),
-            message: self.deploy.id.clone(),
-            message_flags: self.deploy.flags,
+            channel: message.channel_id.clone(),
+            message: message.id.clone(),
+            message_flags: message.flags,
             // Discord leaves a bot's own message without one: its author's
             // id, which a bot's user shares with its app, stands for it.
-            application: self.deploy.author_id.clone(),
+            application: message.author_id.clone(),
             component_type: kind,
             custom_id: custom_id.into(),
             values: None,
         }
     }
 
+    /// Posts Status Bot's deploy message in `channel`, as
+    /// `/_control/components?channel=ID` does, and returns it.
+    async fn deploy_in(&self, channel: &str) -> Message {
+        let mut live = self.discord.live();
+        control(
+            self.server,
+            "POST",
+            &format!("/_control/components?channel={channel}"),
+            "",
+        );
+        live_where(&mut live, |live| match live {
+            Live::Created(message) if message.content.starts_with("Deploy") => Some(message),
+            _ => None,
+        })
+        .await
+    }
+
     /// The bodies Alice sent to POST /interactions, oldest first.
     fn sent(&self) -> Vec<Value> {
         serde_json::from_str(&control(self.server, "GET", "/_control/interactions", "")).unwrap()
+    }
+
+    /// Each PATCH of a thread, oldest first: its id and the body sent.
+    fn thread_edits(&self) -> Vec<Value> {
+        serde_json::from_str(&control(self.server, "GET", "/_control/thread-edits", "")).unwrap()
+    }
+
+    /// The id of the server thread named `name`.
+    async fn thread(&self, name: &str) -> String {
+        let snapshot = snapshot_where(&self.discord, |snapshot| {
+            snapshot.servers[0]
+                .threads
+                .iter()
+                .any(|thread| thread.name == name)
+        })
+        .await;
+        snapshot.servers[0]
+            .threads
+            .iter()
+            .find(|thread| thread.name == name)
+            .unwrap()
+            .id
+            .clone()
     }
 }
 
@@ -282,6 +327,135 @@ async fn a_failed_interaction_says_why() {
     let error = fixture.discord.interact(&unknown).await.unwrap_err();
     assert_eq!(error.to_string(), "Discord doesn't know that application.");
     assert_eq!(fixture.sent().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn a_control_in_an_archived_thread_opens_it_first() {
+    let fixture = Fixture::start("a_control_in_an_archived_thread_opens_it_first").await;
+    let discord = &fixture.discord;
+    let server = fixture.server;
+    // A control in #general, which isn't a thread, edits no thread.
+    assert!(
+        discord
+            .interact(&fixture.click("9200", 2, "ok"))
+            .await
+            .unwrap()
+    );
+    assert!(fixture.thread_edits().is_empty());
+    // Status Bot's deploy message in the "Plans" thread, which is archived.
+    let plans = fixture.thread("Plans").await;
+    let deploy = fixture.deploy_in(&plans).await;
+    control(server, "POST", "/_control/thread-archive", "");
+    let archived = |snapshot: &Snapshot| {
+        snapshot.servers[0]
+            .server
+            .channel(&plans)
+            .and_then(|channel| channel.thread.as_deref())
+            .is_some_and(|thread| thread.archived)
+    };
+    snapshot_where(discord, |snapshot| archived(snapshot)).await;
+    // Using a control in it opens the thread again first, as Discord's
+    // client does, then sends the interaction.
+    let click = fixture.click_on(&deploy, "9201", 2, "ok");
+    assert!(discord.interact(&click).await.unwrap());
+    assert_eq!(
+        fixture.thread_edits(),
+        [json!({"thread": plans, "body": {"archived": false}})]
+    );
+    let sent = fixture.sent();
+    assert_eq!(sent.last().unwrap()["nonce"], "9201");
+    assert_eq!(sent.last().unwrap()["channel_id"], plans.as_str());
+    snapshot_where(discord, |snapshot| !archived(snapshot)).await;
+    // Open again, a control sends without another edit.
+    let click = fixture.click_on(&deploy, "9202", 2, "ok");
+    assert!(discord.interact(&click).await.unwrap());
+    assert_eq!(fixture.thread_edits().len(), 1);
+    // A form opened there submits the same way when the thread is archived.
+    let mut live = discord.live();
+    let click = fixture.click_on(&deploy, "9203", 2, "form");
+    assert!(discord.interact(&click).await.unwrap());
+    let form = live_where(&mut live, |live| match live {
+        Live::InteractionModal(form) if form["nonce"] == "9203" => Some(form),
+        _ => None,
+    })
+    .await;
+    control(server, "POST", "/_control/thread-archive", "");
+    snapshot_where(discord, |snapshot| archived(snapshot)).await;
+    let submit = Interaction::Modal {
+        nonce: "9204".into(),
+        guild: Some(fixture.guild.clone()),
+        channel: plans.clone(),
+        application: form["application"]["id"].as_str().unwrap().into(),
+        id: form["id"].as_str().unwrap().into(),
+        custom_id: form["custom_id"].as_str().unwrap().into(),
+        components: json!([
+            {"type": 18, "component": {"type": 4, "custom_id": "summary", "value": "Faster start"}},
+            {"type": 18, "component": {"type": 3, "custom_id": "environment", "values": ["production"]}},
+        ]),
+        files: Vec::new(),
+    };
+    assert!(discord.submit_form(&submit, Vec::new()).await.unwrap());
+    assert_eq!(
+        fixture.thread_edits(),
+        [
+            json!({"thread": plans, "body": {"archived": false}}),
+            json!({"thread": plans, "body": {"archived": false}}),
+        ]
+    );
+    assert_eq!(fixture.sent().last().unwrap()["nonce"], "9204");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn a_locked_archived_thread_keeps_the_interaction_unsent() {
+    let fixture = Fixture::start("a_locked_archived_thread_keeps_the_interaction_unsent").await;
+    let discord = &fixture.discord;
+    let server = fixture.server;
+    // Alice may reopen an unlocked thread, but not a locked one without
+    // Manage Threads, which she lacks.
+    let plans = fixture.thread("Plans").await;
+    let deploy = fixture.deploy_in(&plans).await;
+    control(server, "POST", "/_control/thread-archive?locked", "");
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0]
+            .server
+            .channel(&plans)
+            .and_then(|channel| channel.thread.as_deref())
+            .is_some_and(|thread| thread.archived && thread.locked)
+    })
+    .await;
+    let click = fixture.click_on(&deploy, "9210", 2, "ok");
+    let error = discord.interact(&click).await.unwrap_err();
+    assert_eq!(
+        error
+            .downcast_ref::<yapfast_discord::api::DiscordError>()
+            .map(|refusal| refusal.code),
+        Some(50013)
+    );
+    // So the existing interaction failure path says "This interaction
+    // failed", as Discord's client does for a refused request.
+    assert!(
+        error
+            .downcast_ref::<yapfast_discord::api::Refused>()
+            .is_some()
+    );
+    assert_eq!(
+        fixture.thread_edits(),
+        [json!({"thread": plans, "body": {"archived": false}})]
+    );
+    assert!(
+        fixture.sent().is_empty(),
+        "a refused unarchive sends no interaction"
+    );
+    let snapshot = discord.snapshots().borrow().clone();
+    assert!(
+        snapshot.servers[0]
+            .server
+            .channel(&plans)
+            .and_then(|channel| channel.thread.as_deref())
+            .is_some_and(|thread| thread.archived && thread.locked)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1459,6 +1459,61 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "discord")]
+    fn a_control_in_an_archived_thread_is_sent_and_failure_leaves_it_retryable() {
+        use yapfast_discord::{
+            marked::MarkedServer,
+            ready::{self, permission},
+            service::{Snapshot, Status},
+        };
+        let mut server = ready::server(&json!({
+            "id": "10", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0,
+                       "permissions": (permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                           | permission::SEND_MESSAGES_IN_THREADS).to_string()}],
+            "channels": [{"id": "15", "type": 0, "name": "chat"}],
+        }))
+        .unwrap();
+        server.put_thread(&json!({
+            "id": "45", "type": 11, "name": "Plans", "parent_id": "15",
+            "guild_id": "10", "thread_metadata": {"archived": true, "locked": false}
+        }));
+        let mut app = Application::default();
+        app.apply(Event::Discord(Arc::new(Snapshot {
+            status: Status::Online,
+            user_id: Some("12".into()),
+            servers: vec![MarkedServer::from(server)],
+            ..Default::default()
+        })));
+        assert_eq!(app.thread_state("discord:10:45"), Some((false, true)));
+        app.state.selected = Some("discord:10:45".into());
+        app.state.messages = Arc::new(vec![bot_message("d:1", None)]);
+        let sent = click(&mut app, "d:1").expect("a click in an archived thread goes to Discord");
+        let Interaction::Component { guild, channel, .. } = &sent else {
+            panic!("a component");
+        };
+        assert_eq!(guild.as_deref(), Some("10"));
+        assert_eq!(channel, "45");
+        let nonce = sent.nonce().to_owned();
+        // A refused unarchive arrives as the control's failure, shown under
+        // its message; the interaction isn't sent again on its own.
+        app.apply(Event::InteractionFailed {
+            nonce: nonce.clone(),
+            reason: "This interaction failed".into(),
+        });
+        assert_eq!(
+            app.state.interaction_failed,
+            Some(("d:1".into(), "This interaction failed".into()))
+        );
+        assert!(app.state.interactions.pending.is_empty());
+        app.apply(Event::InteractionSettled(nonce));
+        assert!(app.state.interactions.pending.is_empty());
+        // Only using the control again sends another.
+        assert!(click(&mut app, "d:1").is_some());
+        assert_eq!(app.state.interactions.pending.len(), 1);
+    }
+
+    #[test]
     fn a_form_takes_the_server_of_the_control_that_asked_for_it() {
         let mut app = with_messages(vec![bot_message("d:1", None)]);
         let nonce = nonce_of(click(&mut app, "d:1"));

@@ -120,6 +120,21 @@ impl Interaction {
         }
     }
 
+    /// The server it's used in; none in a DM or group DM.
+    pub fn guild(&self) -> Option<&str> {
+        match self {
+            Self::Component { guild, .. } | Self::Modal { guild, .. } => guild.as_deref(),
+            Self::Command(run) | Self::Autocomplete(run) => run.guild.as_deref(),
+        }
+    }
+
+    /// Whether Discord's client opens an archived thread again before using
+    /// it: a message's component or a form in the thread. Commands aren't
+    /// used in archived threads, and an autocomplete is only a command's.
+    pub fn unarchives_thread(&self) -> bool {
+        matches!(self, Self::Component { .. } | Self::Modal { .. })
+    }
+
     /// The names of the files it carries, to upload before it's sent.
     pub fn files(&self) -> &[String] {
         match self {
@@ -387,6 +402,33 @@ mod tests {
         assert_eq!(failure_reason(2), "The application did not respond");
         assert_eq!(failure_reason(1), "This interaction failed");
         assert_eq!(failure_reason(17), "This interaction failed");
+    }
+
+    #[test]
+    fn only_controls_and_forms_open_an_archived_thread_first() {
+        let mut click = click(None);
+        assert_eq!(click.guild(), Some("1"));
+        assert!(click.unarchives_thread());
+        if let Interaction::Component { guild, .. } = &mut click {
+            *guild = None;
+        }
+        // A DM has no server and so no thread.
+        assert_eq!(click.guild(), None);
+        let form = Interaction::Modal {
+            nonce: "5".into(),
+            guild: Some("1".into()),
+            channel: "2".into(),
+            application: "9".into(),
+            id: "11".into(),
+            custom_id: "notes".into(),
+            components: json!([]),
+            files: Vec::new(),
+        };
+        assert_eq!(form.guild(), Some("1"));
+        assert!(form.unarchives_thread());
+        let run = echo(json!([]), &[]);
+        assert!(!Interaction::Command(run.clone()).unarchives_thread());
+        assert!(!Interaction::Autocomplete(run).unarchives_thread());
     }
 
     #[test]

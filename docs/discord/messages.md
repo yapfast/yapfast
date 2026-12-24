@@ -843,9 +843,13 @@ click or a submit sends one, and none is sent again on its own.
   their alt text (`description`), as an attached picture's is.
 - An app that answers with a web page in a window
   (INTERACTION_IFRAME_MODAL_CREATE) says to use Discord for it.
-- Yapfast doesn't unarchive a thread before a control in it is used, as
-  Discord's client does, and doesn't count a bot's reply carrying the nonce
-  as its answer; Discord sends `INTERACTION_SUCCESS` as well.
+- Using a control or submitting a form in an archived thread opens the thread
+  again first, as Discord's client does: `PATCH /channels/{thread}` with
+  `{"archived": false}`. If Discord refuses it (a locked thread without Manage
+  Threads, say), the interaction isn't sent and the control says it failed, as
+  any other refused interaction does.
+- Yapfast doesn't count a bot's reply carrying the nonce as its answer;
+  Discord sends `INTERACTION_SUCCESS` as well.
 - An app's answer only this account sees (message flag EPHEMERAL, `1 << 6`)
   shows "Only you can see this · Dismiss message" under it, and can't be
   replied to, reacted to, pinned, deleted or forwarded. Discord sends it to

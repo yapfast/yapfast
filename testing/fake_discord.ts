@@ -184,10 +184,10 @@
 // POST /_control/components makes Discord's own account write Alice a
 // notice made of components (IS_COMPONENTS_V2), as it writes its notices:
 // a container with a heading, a picture, sections beside a thumbnail and a
-// link button, gaps and buttons. Status Bot posts in #general a message with
-// buttons and a menu under its text, and one of components outside a
-// container, with a gallery of its attachments and a file. It answers with
-// the notice's id.
+// link button, gaps and buttons. Status Bot posts in #general (with
+// ?channel=ID, in that channel or thread) a message with buttons and a menu
+// under its text, and one of components outside a container, with a gallery
+// of its attachments and a file. It answers with the notice's id.
 // POST /_control/unlooked-reply?channel=ID&to=ID makes Bob reply to a message
 // in a channel, live and in its history without `referenced_message`, as when
 // Discord didn't look the original up, and answers with the reply's id.
@@ -344,7 +344,10 @@
 // autocompletes (type 4) get APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE with
 // the choices that start with the focused value, a second late for "sl".
 // GET /_control/interactions lists each body Alice sent, oldest first, with
-// the files a command carried as `files`.
+// the files a command carried as `files`. An interaction whose channel is an
+// archived thread is refused with 50083 "Thread is archived" unless the
+// thread is open again first, as Discord's client does with PATCH
+// /channels/{id} {"archived": false} before it sends one.
 // Apps' commands are in three indexes (see "Commands"): "Server"'s, GET
 // /guilds/{id}/application-command-index, lists Status Bot's /ping, /echo
 // (text, times 1-5), /pick (colour, from choices), /find (query, which
@@ -416,10 +419,13 @@
 // in and has read. POST /_control/thread-reply makes Carol write in it; POST
 // /_control/thread-start makes Bob start "Movie night" without a message,
 // which Alice isn't in, with its notice in #general and his first message in
-// it; POST /_control/thread-archive archives "Plans", and with ?open opens it
-// again. Writing in a thread adds Alice to it, as Discord does. #general has
-// other threads too: "Book club", which Alice isn't in, a private one she
-// can't see, and 30 older, archived ones. Subscribing to the server with
+// it; POST /_control/thread-archive archives "Plans", with ?open opens it
+// again, and with ?locked or ?unlocked locks or unlocks it. Each PATCH
+// /channels/{id} of a thread is recorded with its body, as GET
+// /_control/thread-edits lists them, oldest first. Writing in a thread adds
+// Alice to it, as Discord does. #general has other threads too: "Book club",
+// which Alice isn't in, a private one she can't see, and 30 older, archived
+// ones. Subscribing to the server with
 // `threads` sends THREAD_LIST_SYNC with its active threads and each one's
 // newest message, and GET /channels/{id}/threads/search lists a channel's
 // threads, as Discord's list of threads asks; GET /_control/thread-searches
@@ -2196,6 +2202,9 @@ const threadMemberRequests: string[] = [];
 /** Each thread Alice started: the channel, the message, if any, and the body
  *  she sent, as GET /_control/thread-creates lists them. */
 const threadCreates: Record<string, unknown>[] = [];
+/** Each PATCH of a thread: its id and the body sent, as
+ *  GET /_control/thread-edits lists them, oldest first. */
+const threadEdits: { thread: string; body: unknown }[] = [];
 
 /** Discord's answer to a thread name that's empty or longer than 100. */
 /** A message's `attachments` as the files uploaded for them, which leave
@@ -7924,6 +7933,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     }
     if (method === "PATCH") {
       const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+      threadEdits.push({ thread: thread.id, body });
       const { name, applied_tags: tags, archived } = body;
       if (("name" in body && (typeof name !== "string" || !name.trim() || [...name.trim()].length > 100)) ||
         ("archived" in body && typeof archived !== "boolean") ||
@@ -8577,6 +8587,9 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       return json({ message: "Invalid Form Body", code: 50035 }, 400);
     }
     const body: any = await req.json().catch(() => ({}));
+    if (threads.get(body.channel_id)?.archived) {
+      return json({ message: "Thread is archived", code: 50083 }, 400);
+    }
     const files = new Map<string, Blob>();
     for (const file of body.data?.attachments ?? []) {
       const upload = uploads.get(file.uploaded_filename);
@@ -9019,7 +9032,7 @@ function unfurled(file: File, origin: string) {
   };
 }
 
-function postComponents(origin: string): string {
+function postComponents(origin: string, target = GENERAL): string {
   const now = Date.now();
   if (!privates.has(DM_SYSTEM)) {
     const channel: Private = { type: 1, recipients: [discordSystem] };
@@ -9060,7 +9073,7 @@ function postComponents(origin: string): string {
     ],
   });
   dispatch("MESSAGE_CREATE", dispatched(notice, origin));
-  const deployed = post(GENERAL, statusBot, "Deploy **v2.4** finished.", now + 1, {
+  const deployed = post(target, statusBot, "Deploy **v2.4** finished.", now + 1, {
     components: () => [
       {
         type: 1, id: 1,
@@ -9106,13 +9119,13 @@ function postComponents(origin: string): string {
   const shots = (["before.png", "after.png"] as const).map((filename, index) => {
     const tint = index ? [90, 200, 140] : [220, 110, 90];
     const draw = (w: number, h: number) => png(w, h, (x, y) => [tint[0]! * x / w, tint[1]!, tint[2]! * y / h, 255].map(Math.round));
-    return addFile({ id: snowflake(now + 2, 1 + index), channel: GENERAL, filename, contentType: "image/png", data: draw(640, 400), width: 640, height: 400, draw });
+    return addFile({ id: snowflake(now + 2, 1 + index), channel: target, filename, contentType: "image/png", data: draw(640, 400), width: 640, height: 400, draw });
   });
   const notes = addFile({
-    id: snowflake(now + 2, 3), channel: GENERAL, filename: "release-notes.txt", contentType: "text/plain",
+    id: snowflake(now + 2, 3), channel: target, filename: "release-notes.txt", contentType: "text/plain",
     data: new TextEncoder().encode("Faster start, fewer bugs.\n"),
   });
-  const report = post(GENERAL, statusBot, "", now + 2, {
+  const report = post(target, statusBot, "", now + 2, {
     files: [...shots, notes],
     flags: IS_COMPONENTS_V2,
     components: (origin) => [
@@ -9164,7 +9177,7 @@ const GENERIC_CONTROLS = new Set([
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
   "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec",
   "drop-stream-codec-update", "reactor-pages",
-  "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
+  "reactor-removals", "thread-searches", "thread-creates", "thread-edits", "thread-members", "typed", "acks", "invites",
   "invite-joins", "invite-captcha", "invite-form", "event-interest", "gift-redeems", "oauth-authorizations", "mfa", "soundboard-sends", "custom-call-sounds",
 ]);
 
@@ -10349,7 +10362,7 @@ const server = Bun.serve<SocketData>({
       return new Response("voice message posted\n");
     }
     if (req.method === "POST" && path === "/_control/components") {
-      return new Response(`${postComponents(origin)}\n`);
+      return new Response(`${postComponents(origin, url.searchParams.get("channel") ?? GENERAL)}\n`);
     }
     if (req.method === "POST" && path === "/_control/webhook") {
       const speak = (username: string, avatar: string, text: string) => {
@@ -10478,6 +10491,9 @@ const server = Bun.serve<SocketData>({
     if (req.method === "GET" && path === "/_control/thread-creates") {
       return Response.json(threadCreates);
     }
+    if (req.method === "GET" && path === "/_control/thread-edits") {
+      return Response.json(threadEdits);
+    }
     if (req.method === "GET" && path === "/_control/thread-members") {
       return Response.json(threadMemberRequests);
     }
@@ -10501,6 +10517,8 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "POST" && path === "/_control/thread-archive") {
       plans.archived = !url.searchParams.has("open");
+      if (url.searchParams.has("locked")) plans.locked = true;
+      if (url.searchParams.has("unlocked")) plans.locked = false;
       plans.archiveChanged = Date.now();
       dispatch("THREAD_UPDATE", wireThread(plans));
       return new Response("ok\n");
