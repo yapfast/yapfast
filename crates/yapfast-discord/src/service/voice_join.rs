@@ -150,8 +150,13 @@ impl VoiceJoin {
                         .map(str::to_owned);
                     waiting.in_channel = true;
                 } else {
-                    waiting.session_id = None;
-                    waiting.server = None;
+                    // Once in the channel, another one means someone moved
+                    // this account on, as a bot that makes rooms does, and
+                    // the server still to come is that channel's.
+                    if data["channel_id"].is_null() || !waiting.in_channel {
+                        waiting.session_id = None;
+                        waiting.server = None;
+                    }
                     waiting.elsewhere += 1;
                 }
             }
@@ -285,6 +290,32 @@ mod tests {
             ("new", "new", "new")
         );
         assert!(!join.waiting());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn moved_on_before_the_server_comes_the_join_still_answers() -> Result<()> {
+        let tracker = Tracker::from_ready(
+            "1".into(),
+            &json!({"user": {"id": "1"}, "session_id": "here"}),
+            Default::default(),
+        );
+        let state = |channel: &str| Dispatch {
+            event: Event::VoiceStateUpdate,
+            data: json!({"guild_id": "10", "user_id": "1", "session_id": "here", "channel_id": channel}),
+        };
+        let server = |endpoint: Value| Dispatch {
+            event: Event::VoiceServerUpdate,
+            data: json!({"guild_id": "10", "token": "token", "endpoint": endpoint}),
+        };
+        let mut join = VoiceJoin::new();
+        let (reply, answer) = oneshot::channel();
+        join.start("10".into(), "11".into(), reply);
+        join.apply(&tracker, &state("11"));
+        join.apply(&tracker, &server(Value::Null));
+        join.apply(&tracker, &state("12"));
+        join.apply(&tracker, &server(json!("next")));
+        assert_eq!(answer.await??.endpoint, "next");
         Ok(())
     }
 
