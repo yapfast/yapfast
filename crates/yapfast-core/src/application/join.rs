@@ -303,7 +303,7 @@ impl Application {
                     dialog.creating = false;
                     dialog.error = Some(error);
                 } else {
-                    self.state.notice = Some(error);
+                    self.state.notice = Some(Notice::Error(error));
                 }
                 vec![]
             }
