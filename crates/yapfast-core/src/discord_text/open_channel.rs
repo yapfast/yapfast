@@ -2018,6 +2018,7 @@ impl OpenChannel {
         // Discord's client: Discord has no copy to reply to, react to, pin
         // or delete.
         let shared = !message.ephemeral;
+        let mention_kind = message.ping_kind(me, marks).map(Into::into);
         let has_embeds = !message.embeds.is_empty()
             || message.components.iter().any(|card| card.from_embed)
             || message
@@ -2095,7 +2096,8 @@ impl OpenChannel {
             deleted: false,
             blocked: snapshot.blocked.contains(&message.author_id),
             ignored: snapshot.ignored.contains(&message.author_id),
-            mentions_me: message.highlights_me(me, marks),
+            mentions_me: mention_kind.is_some() || (own && message.highlights_me(me, marks)),
+            mention_kind,
             replies_to_me: message.replies_to(me),
             delivery: Delivery::Sent,
             reply,

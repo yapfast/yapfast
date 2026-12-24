@@ -413,7 +413,16 @@ impl Tracker {
 
     /// Applies one dispatched event; returns whether anything visible changed.
     pub(super) fn apply(&mut self, event: &Event, data: &Value) -> bool {
-        let unreads = self.unreads.apply(event, data, &self.me, &self.my_roles);
+        // Where a message came decides whether it counts for little.
+        let muted = matches!(event, Event::MessageCreate)
+            && (data["mention_everyone"] == true
+                || data["mention_roles"]
+                    .as_array()
+                    .is_some_and(|roles| !roles.is_empty()))
+            && self.muted_place(data);
+        let unreads = self
+            .unreads
+            .apply(event, data, &self.me, &self.my_roles, muted);
         self.apply_servers(event, data) || unreads
     }
 
@@ -1590,20 +1599,7 @@ impl Tracker {
             return false;
         }
         let channel = message["channel_id"].as_str().unwrap_or_default();
-        let server = message["guild_id"]
-            .as_str()
-            .and_then(|guild| self.servers.iter().find(|server| server.id == guild));
-        let known = server.and_then(|server| server.channel(channel));
-        let thread = known.and_then(|known| known.thread.as_deref());
-        // A thread notifies as its channel does, unless it says otherwise.
-        let place = match (thread, known) {
-            (Some(_), Some(known)) => known.parent.as_deref().unwrap_or(channel),
-            _ => channel,
-        };
-        let category = server
-            .and_then(|server| server.channel(place))
-            .filter(|known| known.thread.is_none())
-            .and_then(|known| known.parent.as_deref());
+        let (place, category, thread) = self.place_of(message);
         let author = message["author"]["id"].as_str().unwrap_or_default();
         let unwanted = self
             .blocked
@@ -1618,6 +1614,44 @@ impl Tracker {
             && self
                 .unreads
                 .notifies(message, &self.me, &self.my_roles, place, category, thread)
+    }
+
+    /// Where a message came, as notification settings see it: its channel,
+    /// or a thread's parent, which a thread notifies as unless it says
+    /// otherwise, with that channel's category and the thread, if it came
+    /// to one.
+    fn place_of<'a>(
+        &'a self,
+        message: &'a Value,
+    ) -> (&'a str, Option<&'a str>, Option<&'a ready::Thread>) {
+        let channel = message["channel_id"].as_str().unwrap_or_default();
+        let server = message["guild_id"]
+            .as_str()
+            .and_then(|guild| self.servers.iter().find(|server| server.id == guild));
+        let known = server.and_then(|server| server.channel(channel));
+        let thread = known.and_then(|known| known.thread.as_deref());
+        let place = match (thread, known) {
+            (Some(_), Some(known)) => known.parent.as_deref().unwrap_or(channel),
+            _ => channel,
+        };
+        let category = if thread.is_some() {
+            server.and_then(|server| server.channel(place))
+        } else {
+            known
+        }
+        .filter(|known| known.thread.is_none())
+        .and_then(|known| known.parent.as_deref());
+        (place, category, thread)
+    }
+
+    /// Whether a server's message came to a place this account muted: the
+    /// server, its channel or category, or the thread.
+    fn muted_place(&self, message: &Value) -> bool {
+        let Some(guild) = message["guild_id"].as_str() else {
+            return false;
+        };
+        let (place, category, thread) = self.place_of(message);
+        self.unreads.muted_in(guild, place, category, thread)
     }
 
     /// Learns the status from settings, all or some of them, in base64.

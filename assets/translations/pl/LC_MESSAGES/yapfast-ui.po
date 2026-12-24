@@ -2061,6 +2061,10 @@ msgstr "Skróć długie wiadomości"
 msgid "Colour"
 msgstr "Kolor"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Koloruj odznaki według rodzaju wzmianki"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Kolory i efekty nie są widoczne w serwerach i mogą wyglądać inaczej w Discordzie."
@@ -8641,6 +8645,10 @@ msgstr "Wyłącz odbijanie szumów"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Wyłącz temat"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Wyłącz, aby wszystkie liczniki wzmianek były czerwone."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

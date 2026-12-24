@@ -1222,6 +1222,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             // is unread rather than how much; encrypted mentions are found the same way.
             unread: room.num_unread_messages(),
             mentions: room.num_unread_mentions(),
+            mention_kinds: Default::default(),
             muted: false,
             last_read: room
                 .read_receipts()

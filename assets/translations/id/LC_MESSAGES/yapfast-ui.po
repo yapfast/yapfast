@@ -2057,6 +2057,10 @@ msgstr "Rangkum pesan panjang"
 msgid "Colour"
 msgstr "Warna"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Warnai lencana berdasarkan jenis sebutan"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Warna dan efek tidak muncul di server, dan mungkin terlihat berbeda di Discord."
@@ -8631,6 +8635,10 @@ msgstr "Matikan pengurangan kebisingan"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Matikan tema"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Nonaktifkan untuk menampilkan semua jumlah sebutan dalam warna merah."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

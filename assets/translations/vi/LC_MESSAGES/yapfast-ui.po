@@ -2057,6 +2057,10 @@ msgstr "Nhấn gọn các tin nhắn dài"
 msgid "Colour"
 msgstr "Màu sắc"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Tô màu huy hiệu theo loại lượt nhắc"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Màu sắc và hiệu ứng không hiển thị trên các server, và có thể trông khác nhau trên Discord."
@@ -8631,6 +8635,10 @@ msgstr "Tắt xử lý tiếng ồn"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Tắt chủ đề"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Tắt để hiển thị tất cả số lượt nhắc bằng màu đỏ."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

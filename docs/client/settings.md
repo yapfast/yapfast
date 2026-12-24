@@ -352,6 +352,9 @@ place leads to the page and no further.
   server previews in closed folders with a single icon in each folder's
   colour. This setting applies to the [server rail](navigation.md) on
   this device.
+  **Colour badges by mention type** is on by default. Turn it off to
+  show all server, folder and channel counts in the theme's red.
+  The totals stay the same.
   Other people's profiles lists the profile switches, which the core is
   told of. The last, "Show connections on profile cards" (off by
   default), is the window's alone: the floating card lists the

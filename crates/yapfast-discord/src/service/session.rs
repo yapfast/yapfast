@@ -669,6 +669,7 @@ impl Session<'_> {
                 sync,
             } => {
                 self.tracker.unreads.mark_unread(&channel, last, mentions);
+                let mentions = mentions.total();
                 self.publisher.changed();
                 // A read on its way would read it again.
                 self.acks.forget(&channel);

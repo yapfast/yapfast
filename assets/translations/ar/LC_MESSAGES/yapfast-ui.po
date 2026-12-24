@@ -2067,6 +2067,10 @@ msgstr "تقليل الرسائل الطويلة"
 msgid "Colour"
 msgstr "اللون"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "تلوين الشارات حسب نوع الإشارة"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "لا تظهر الألوان والتأثيرات في الخوادم، وقد تبدو مختلفة في Discord."
@@ -8656,6 +8660,10 @@ msgstr "إيقاف تقليل الضوضاء"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "إيقاف المظهر"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "عطّل هذا الخيار لعرض جميع أعداد الإشارات باللون الأحمر."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

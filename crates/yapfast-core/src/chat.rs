@@ -109,6 +109,9 @@ pub struct ChatRoom {
     pub members: u64,
     pub unread: u64,
     pub mentions: u64,
+    /// How many of `mentions` are of each kind, which a badge's colour
+    /// shows; see [`Self::mention_kinds`].
+    pub mention_kinds: crate::mention::MentionKinds,
     /// Muted in the network's notification settings: a Discord DM.
     pub muted: bool,
     /// The timeline item of the last message this account read here, which
@@ -212,6 +215,13 @@ pub struct ChatRoom {
 }
 
 impl ChatRoom {
+    /// The kinds of its mentions: as the network counted them, or all direct
+    /// where it gave a count without, as Discord's read states do and Matrix
+    /// always.
+    pub fn mention_kinds(&self) -> crate::mention::MentionKinds {
+        self.mention_kinds.matching(self.mentions)
+    }
+
     /// It has messages: every room but a Matrix voice room, as a Discord
     /// voice channel has a chat beside its call.
     pub fn has_text(&self) -> bool {
@@ -2405,6 +2415,10 @@ pub struct ChatMessage {
     /// Mentions this account or a group it's in, other than as a reply to
     /// its message, or is its own naming it. The timeline highlights it.
     pub mentions_me: bool,
+    /// How it calls on this account, if it does: what a Discord message
+    /// that `mentions_me` is, so Mark Unread counts the kinds of the
+    /// mentions it leaves. Other messages that `mentions_me` count as direct.
+    pub mention_kind: Option<crate::mention::MentionKind>,
     /// Replies to this account's message, which the timeline highlights
     /// while it's new; see [`Self::highlighted`].
     pub replies_to_me: bool,
@@ -3885,7 +3899,7 @@ pub enum DiscordCommand {
     MarkUnread {
         room: String,
         last: u64,
-        mentions: u64,
+        mentions: crate::mention::MentionKinds,
         sync: bool,
     },
     /// Join a Discord thread, by its room id, or leave it with `join`

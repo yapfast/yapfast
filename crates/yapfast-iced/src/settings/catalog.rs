@@ -376,6 +376,8 @@ catalog! {
         later("The server's boost progress bar over its channels."), "", "boosts progress";
     PlainFolderIcons in Sidebar: later("Use plain folder icons"),
         later("Replace server previews in closed folders with a single coloured icon."), "", "server list rail";
+    MentionColours in Sidebar: later("Colour badges by mention type"),
+        later("Turn off to show all mention counts in red."), "", "colors notifications server channel role";
     ActivityCards in Sidebar: later("Show activity cards"),
         later("What people in the server are playing, above its member list."),
         later("Off, only the Activity heading stays, and its eye shows them again."), "";
@@ -855,6 +857,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::DockPeople if layout.dock_people => call(Voice::DockPeople(false)),
         Key::BoostGoal => back_on(prefs.boost_goal, Pref::BoostGoal),
         Key::PlainFolderIcons => back_off(prefs.plain_folder_icons, Pref::PlainFolderIcons),
+        Key::MentionColours => back_on(prefs.mention_colours, Pref::MentionColours),
         Key::ActivityCards if state.activity_cards_hidden => {
             look(Look::Profile(Cosmetic::MemberActivity, true))
         }

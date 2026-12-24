@@ -2059,6 +2059,10 @@ msgstr "کوتاه کردن پیام‌های طولانی"
 msgid "Colour"
 msgstr "رنگ"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "رنگ نشان‌ها بر اساس نوع اشاره"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "رنگ‌ها و اثرات در سرورها نمایش داده نمی‌شوند و ممکن است در Discord متفاوت باشند."
@@ -8636,6 +8640,10 @@ msgstr "خاموش کردن فیلتر نویز"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "غیرفعال کردن تیم"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "برای نمایش همهٔ شمارنده‌های اشاره به رنگ قرمز، این گزینه را خاموش کنید."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

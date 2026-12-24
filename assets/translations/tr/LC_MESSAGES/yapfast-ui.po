@@ -2059,6 +2059,10 @@ msgstr "Uzun mesajları kısalt"
 msgid "Colour"
 msgstr "Renk"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Rozetleri bahsetme türüne göre renklendir"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Renkler ve etkiler sunucularda görünmez ve Discord'ta farklı görülebilir."
@@ -8636,6 +8640,10 @@ msgstr "Gürültü gidermesini kapat"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Temayı kapat"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Tüm bahsetme sayılarını kırmızı göstermek için bu seçeneği kapat."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

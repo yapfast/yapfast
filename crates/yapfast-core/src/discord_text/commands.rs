@@ -54,7 +54,7 @@ pub fn command(
     }) = &command
     {
         if let (Ok(discord), Some((_, channel))) = (discord, discord::parse_room(room)) {
-            discord.mark_unread(channel, *last, *mentions, *sync);
+            discord.mark_unread(channel, *last, (*mentions).into(), *sync);
         }
         return;
     }

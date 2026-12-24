@@ -2059,6 +2059,10 @@ msgstr "Kort maken van lang berichten"
 msgid "Colour"
 msgstr "Kleur"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Badges kleuren op basis van het type vermelding"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Kleuren en effecten tonen niet in servers en kunnen anders uitzien in Discord."
@@ -8636,6 +8640,10 @@ msgstr "Geluiddrukvermindering uitschakelen"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Thema uitschakelen"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Schakel dit uit om alle vermeldingstellers in het rood weer te geven."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"
