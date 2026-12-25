@@ -444,11 +444,14 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
     if let Some(viewers) = viewers {
         tile = tile.top_right(viewers);
     }
-    // Under the pointer, as Discord's: a stream's zoom, Stay On Top and
-    // Return.
-    if popout.pointed {
+    // Under the pointer, as Discord's: a stream's volume, its zoom, Stay On
+    // Top and Return.
+    let held = streamer.is_some_and(|person| stage::volume_open(app, &person.person));
+    if popout.pointed || held {
         if let Some(person) = streamer {
-            tile = tile.top_right(stage::stream_mute_button(app, &person.person));
+            let room = size.width - 140.0;
+            let pointed = popout.pointed;
+            tile = tile.top_right(stage::volume_control(app, &person.person, room, pointed));
         }
         if zooms {
             tile = tile.top_right(stage::zoom_controls(app, popout.zoom, Some(id)));

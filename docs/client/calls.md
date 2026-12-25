@@ -38,6 +38,10 @@ The call's views and what they do are in `call/`.
   tile, with its own Stop watching under the pointer, and its pictures are
   looked for only while the tile is in sight. A watched one shows large
   with Stop watching, Mute Stream and the full-screen button under the pointer.
+  Beside Mute Stream is the stream's volume (`stage::volume_control`), on the
+  voice menu's scale: a slider, on a small tile only while the pointer is over
+  the button, and the wheel over either changes it by 5%. Changing it unmutes
+  the stream.
   A double click on a streaming participant in the sidebar watches their
   stream. A single click opens their profile after 300 ms, even if the
   list changes order during that time.
