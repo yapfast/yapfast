@@ -190,6 +190,18 @@ pub struct Call {
     pub screen: Option<(iced::window::Id, bool)>,
     /// The tiles popped out, each in a window of its own.
     pub popouts: Vec<popout::Popout>,
+    /// The stream whose volume the pointer is over, or holds.
+    pub stream_volume: Option<StreamVolume>,
+}
+
+/// A stream's volume on its tile, while the pointer is over it or its Mute
+/// Stream, or holds its slider.
+#[derive(Clone, Debug)]
+pub struct StreamVolume {
+    /// Whose stream, by the id volumes are kept by.
+    pub person: String,
+    pub over: bool,
+    pub held: bool,
 }
 
 /// The corner picture's grip held: where the pointer took it, and how wide
@@ -278,6 +290,13 @@ pub enum Event {
     /// Someone's voice or stream volume in their menu, and whether it's the
     /// drag's last.
     Volume(yapfast_core::volume::Kind, u32, bool),
+    /// The pointer onto Mute Stream on someone's stream, or its slider, or
+    /// off them; by the id volumes are kept by, as the next two.
+    StreamVolumeOver(String, bool),
+    /// The slider beside it, and whether it's the drag's last.
+    StreamVolume(String, u32, bool),
+    /// The wheel over them, in notches.
+    StreamVolumeWheel(String, f32),
     /// Someone in a call right clicked, by the call's room and their id,
     /// where in the window.
     Person(String, String, Point),
@@ -461,6 +480,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.call.pointed = Some(place);
             } else if app.call.pointed == Some(place) {
                 app.call.pointed = None;
+                stage::leave_volume(app);
             }
             return Task::none();
         }
@@ -547,9 +567,46 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::PopoutReturn(id) => return popout::close(app, id),
         Event::PopoutOnTop(id) => return popout::on_top(app, id),
+        Event::StreamVolumeOver(person, true) => {
+            let held = (app.call.stream_volume.as_ref())
+                .is_some_and(|open| open.held && open.person == person);
+            app.call.stream_volume = Some(StreamVolume {
+                person,
+                over: true,
+                held,
+            });
+            return Task::none();
+        }
+        Event::StreamVolumeOver(person, false) => {
+            if stage::volume_open(app, &person) {
+                stage::leave_volume(app);
+            }
+            return Task::none();
+        }
+        Event::StreamVolume(person, value, done) => {
+            if let Some(open) = &mut app.call.stream_volume {
+                open.held = !done;
+                if done && !open.over {
+                    app.call.stream_volume = None;
+                }
+            }
+            stage::change_volume(app, person, value, done);
+            return Task::none();
+        }
+        Event::StreamVolumeWheel(person, notches) => {
+            let now = stage::stream_volume(&person);
+            let to = stage::wheel_volume(now, notches);
+            if to != now {
+                stage::change_volume(app, person, to, true);
+            }
+            return Task::none();
+        }
         Event::PopoutPoint(id, pointed) => {
             if let Some(popout) = popout::find_mut(app, id) {
                 popout.pointed = pointed;
+            }
+            if !pointed {
+                stage::leave_volume(app);
             }
             return Task::none();
         }

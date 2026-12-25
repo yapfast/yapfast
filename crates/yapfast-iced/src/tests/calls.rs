@@ -2526,6 +2526,92 @@ fn several_streams_watched_share_the_stage_and_only_those_in_sight_decode() {
     assert_eq!(app.call.focus, None, "the grid, with Cy's in it");
 }
 
+/// The volume beside Mute Stream on a watched stream's tile: it shows with
+/// the pointer on the tile, the wheel over it changes and keeps it, a change
+/// unmutes the stream, and none of it is a click on the tile.
+#[test]
+fn a_streams_volume_changes_from_its_tile() {
+    use crate::call::stage::{STREAM_VOLUME, stream_volume, wheel_volume};
+    use iced::{Event as Input, mouse, widget::Id};
+    use yapfast_core::volume::{Kind, muted};
+    let (mut app, folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "volume-bob";
+    super::change(&mut app, |state| {
+        for (id, name) in [(bob, "Bob"), ("volume-cy", "Cy")] {
+            let mut person = state.voice.participants[0].clone();
+            (person.id, person.person, person.user) = (id.into(), id.into(), name.into());
+            (person.local, person.streaming, person.video) = (false, true, None);
+            state.voice.participants.push(person);
+            state.voice.watching.push(voice::Watching {
+                user: id.into(),
+                name: name.into(),
+                opening: false,
+                frames: None,
+                viewers: vec![],
+            });
+        }
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(&mut app);
+    let stored = || crate::layout::Layout::read(folder.path()).voice;
+    // At the group's right end, where the button is, open or not.
+    let over = |app: &mut App, input: Vec<Input>| {
+        interact(app, |ui| {
+            let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+            let bounds = group.visible_bounds().expect("in view");
+            let at = Point::new(bounds.x + bounds.width - 16.0, bounds.center_y());
+            ui.point_at(at);
+            let moved = Input::Mouse(mouse::Event::CursorMoved { position: at });
+            let _ = ui.simulate(std::iter::once(moved).chain(input));
+        });
+    };
+    let wheel = |y| {
+        Input::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y },
+        })
+    };
+
+    interact(&mut app, |ui| {
+        assert!(ui.find(Id::new(STREAM_VOLUME)).is_err(), "nothing pointed");
+    });
+    let _ = crate::call::update(&mut app, Event::Point(1, true));
+    assert_eq!(stream_volume(bob), 54, "Discord's default");
+    assert!(shows(&app, "54%"), "its slider shows");
+    over(&mut app, vec![wheel(-2.0)]);
+    assert_eq!(stream_volume(bob), 44);
+    assert!(shows(&app, "44%"));
+    let kept = stored().stream_volumes.get(bob).copied().expect("kept");
+    assert_eq!(stream_volume("volume-cy"), 54, "Cy's is Cy's");
+
+    // The button mutes, leaving the volume and the tiles as they are, and a
+    // change of volume is heard.
+    let focus = app.call.focus.clone();
+    over(&mut app, iced_test::simulator::click().collect());
+    assert!(muted(Kind::Stream, bob));
+    assert_eq!(stream_volume(bob), 44);
+    assert_eq!(app.call.focus, focus);
+    over(&mut app, vec![wheel(1.0)]);
+    assert!(!muted(Kind::Stream, bob) && stored().muted_streams.is_empty());
+    assert_eq!(stream_volume(bob), 49);
+
+    // A drag that leaves the slider holds it open until it's let go.
+    let kept_now = stored().stream_volumes.get(bob).copied();
+    assert_ne!(kept_now, Some(kept));
+    let person = || bob.to_owned();
+    let _ = crate::call::update(&mut app, Event::StreamVolume(person(), 150, false));
+    let _ = crate::call::update(&mut app, Event::Point(1, false));
+    assert!(app.call.stream_volume.is_some() && shows(&app, "150%"));
+    assert_eq!(stored().stream_volumes.get(bob).copied(), kept_now);
+    let _ = crate::call::update(&mut app, Event::StreamVolume(person(), 150, true));
+    assert!(app.call.stream_volume.is_none());
+    assert_eq!(stream_volume(bob), 150);
+    assert_ne!(stored().stream_volumes.get(bob).copied(), kept_now);
+
+    assert_eq!(wheel_volume(398, 1.0), 400);
+    assert_eq!(wheel_volume(3, -1.0), 0);
+}
+
 /// Someone with their camera on, Bob, beside this account in the
 /// preview's call, which shows on a 1400 by 760 window.
 fn with_bob(app: &mut App) -> yapfast_core::picture::Feed {

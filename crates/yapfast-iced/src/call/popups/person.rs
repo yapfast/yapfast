@@ -44,13 +44,25 @@ pub(in crate::call) fn person_volume(app: &mut App, kind: Kind, value: u32, done
     };
     let value = value.min(u32::from(MAX_PERCENT));
     row.act = MenuAct::Volume(kind, value);
+    let person = person.clone();
+    set_volume(app, kind, person, value, done);
+}
+
+/// Plays someone's voice or stream at a slider's `value`, kept once `done`.
+pub(in crate::call) fn set_volume(
+    app: &mut App,
+    kind: Kind,
+    person: String,
+    value: u32,
+    done: bool,
+) {
     let default = kind.default_gain();
     let gain = if (value as f32 - volume::to_slider(default)).abs() < 1.0 {
         default
     } else {
         volume::from_slider(value as f32)
     };
-    volume::set(kind, person, gain);
+    volume::set(kind, &person, gain);
     if done {
         let voice = &mut app.layout.voice;
         let (kept, key) = if kind == Kind::Stream {
@@ -59,9 +71,9 @@ pub(in crate::call) fn person_volume(app: &mut App, kind: Kind, value: u32, done
             (&mut voice.volumes, "volumes")
         };
         if gain == default {
-            kept.remove(person);
+            kept.remove(&person);
         } else {
-            kept.insert(person.clone(), gain);
+            kept.insert(person, gain);
         }
         crate::layout::store(app.client.root(), key, &*kept);
     }
