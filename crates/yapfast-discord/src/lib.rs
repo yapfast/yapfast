@@ -52,6 +52,7 @@ pub mod ready;
 pub mod remote_auth;
 #[cfg(any(target_os = "linux", windows))]
 mod rpc;
+pub mod rpc_client;
 pub mod rtp;
 pub mod scheduled_event;
 pub mod search;

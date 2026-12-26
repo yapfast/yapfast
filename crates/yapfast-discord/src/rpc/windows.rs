@@ -142,6 +142,7 @@ mod tests {
     async fn switches_while_loading(close: bool) {
         use crate::{
             api::Api,
+            rpc_client::Host,
             service::{Snapshot, Status},
         };
         use serde_json::{Value, json};
@@ -200,7 +201,8 @@ mod tests {
         }));
         let (shown, mut activity) = watch::channel(None);
         let server = tokio::spawn(async move {
-            super::super::serve(socket, Arc::new(api), snapshots, &shown).await;
+            let host = Arc::new(Host::fixture(api, snapshots));
+            super::super::serve(socket, host, watch::channel(true).1, &shown).await;
         });
 
         async fn command(

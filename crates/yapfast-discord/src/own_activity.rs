@@ -1,8 +1,8 @@
 //! The game this account shares: what a game says over Rich Presence, or
 //! else the game detection finds. The account's `show_current_game` setting
-//! turns both on and off; the custom status stays apart from them.
+//! says whether it shows; the custom status stays apart from it.
 
-use crate::{api::Api, service::Snapshot};
+use crate::rpc_client::Host;
 use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -33,27 +33,27 @@ impl Playing {
     }
 }
 
-/// Runs detection and Rich Presence while `shown` holds, and gives the
-/// activity they make, until the receiver goes.
+/// Runs the RPC server, and detection while `shown` holds, and gives the
+/// activity they make then, until the receiver goes.
 pub(crate) fn start(
-    api: Arc<Api>,
-    snapshots: watch::Receiver<Arc<Snapshot>>,
+    host: Arc<Host>,
     mut shown: watch::Receiver<bool>,
 ) -> watch::Receiver<Activity> {
-    #[cfg(not(any(target_os = "linux", windows)))]
-    let _ = snapshots;
     let (activity, receiver) = watch::channel(None);
     tokio::spawn(async move {
+        // Apps do more over it than show a game.
+        #[cfg(any(target_os = "linux", windows))]
+        let rpc = crate::rpc::start(host.clone(), shown.clone());
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let rpc = watch::channel(None).1;
         loop {
             if *shown.borrow_and_update() {
                 let (rescan, requests) = mpsc::unbounded_channel();
-                let detected = crate::game_detection::start(api.clone(), requests);
-                #[cfg(any(target_os = "linux", windows))]
-                let rpc = crate::rpc::start(api.clone(), snapshots.clone());
-                #[cfg(not(any(target_os = "linux", windows)))]
-                let rpc = watch::channel(None).1;
+                let detected = crate::game_detection::start(host.api.clone(), requests);
+                let mut rich = rpc.clone();
+                rich.mark_unchanged();
                 tokio::select! {
-                    () = combine(rpc, detected, activity.clone(), rescan) => return,
+                    () = combine(rich, detected, activity.clone(), rescan) => return,
                     () = hidden(&mut shown) => {}
                 }
                 activity.send_replace(None);

@@ -44,6 +44,10 @@ pub(super) struct Shared {
     pub(super) presence: Value,
     /// The game this account plays, as Rich Presence or detection says.
     pub(super) activity: watch::Receiver<Option<Arc<Value>>>,
+    /// Where RPC clients follow gateway events.
+    pub(super) tap: crate::rpc_client::Tap,
+    /// The servers whose messages RPC clients follow.
+    pub(super) followed: watch::Receiver<crate::rpc_client::Followed>,
     /// Whether the account shares it, which runs or stops what finds it.
     pub(super) show_game: watch::Sender<bool>,
     /// The song this account plays, from what follows its linked Spotify,
@@ -485,7 +489,7 @@ impl Session<'_> {
         self.ask_previews();
         self.shared
             .lists
-            .connect(&self.tracker, &mut self.gateway)
+            .connect(&self.tracker, &mut self.gateway, &mut self.shared.followed)
             .await
     }
 
@@ -584,6 +588,9 @@ impl Session<'_> {
                     self.publisher.changed();
                     self.mutes_changed();
                     Ok(())
+                }
+                () = activity_changed(&mut self.shared.followed) => {
+                    self.shared.lists.follow(&mut self.gateway, &mut self.shared.followed).await
                 }
                 () = self.shared.lists.went_stale(), if self.shared.lists.unsent() => {
                     // The list on screen went stale without Discord sending it.
@@ -1010,10 +1017,8 @@ impl Session<'_> {
         if previewed {
             self.publisher.changed();
         }
-        if *event == Event::MessageCreate
-            && self.tracker.notifies(data)
-            && let Some(message) = message
-        {
+        let notifies = *event == Event::MessageCreate && self.tracker.notifies(data);
+        if notifies && let Some(message) = message {
             let guild = data["guild_id"].as_str().map(str::to_owned);
             let _ = self.shared.live.send(Live::Notify { guild, message });
         }
@@ -1067,6 +1072,9 @@ impl Session<'_> {
                 self.streams.voice_changed(&self.tracker);
             }
         }
+        self.shared
+            .tap
+            .tell(dispatch.event, dispatch.data, notifies);
         Ok(())
     }
 
@@ -1330,6 +1338,8 @@ mod tests {
             lists: MemberLists::new(vec![], live, names, Presence::Online),
             presence,
             activity,
+            tap: crate::rpc_client::Tap::default(),
+            followed: watch::channel(Default::default()).1,
             show_game,
             music: music_seen,
             history_user: None,

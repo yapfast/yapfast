@@ -216,22 +216,11 @@ async fn plays_through_rpc(discord: &Discord, server: &str, directory: &std::pat
                 .is_some_and(|a| a.len() == 1 && a[0]["type"] == 4)
         })
         .await;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        while directory.join("discord-ipc-0").exists() {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "disabled RPC must release its socket"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        let mut byte = [0];
-        assert_eq!(
-            timeout(Duration::from_secs(5), disabled_client.read(&mut byte))
-                .await
-                .unwrap()
-                .unwrap(),
-            0
-        );
+        // Apps do more over RPC than show a game, so they stay connected.
+        send(&mut disabled_client, 1, json!({"cmd":"SET_ACTIVITY","nonce":"hidden","args":{"pid":44,"activity":{"details":"While hidden"}}})).await;
+        let answer = receive(&mut disabled_client).await;
+        assert!(answer.to_string().contains("While hidden"), "{answer:?}");
+        drop(disabled_client);
         snapshot_where(discord, |snapshot| {
             !snapshot.show_game && snapshot.playing.is_none()
         })

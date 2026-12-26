@@ -1,12 +1,15 @@
 //! Discord RPC over local IPC, for games and tools using discord-rpc/arRPC.
 //! Protocol: https://docs.discord.food/topics/rpc#ipc-transport.
-//! Only local Rich Presence is exposed; account/voice control needs OAuth2
-//! and is deliberately unsupported here.
+//! Any program of this user may show Rich Presence; reading and controlling
+//! the account needs a token the person authorized (`rpc/control.rs`).
 
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -19,10 +22,13 @@ use tokio::{
     task::JoinSet,
 };
 
-use crate::{
-    api::Api,
-    service::{Snapshot, Status},
-};
+use crate::{api::Api, rpc_client::Host, service::Status};
+
+mod control;
+mod grant;
+mod shapes;
+mod topics;
+use control::{Control, Frame};
 
 #[cfg(target_os = "linux")]
 #[path = "rpc/linux.rs"]
@@ -38,15 +44,20 @@ const MAX_PACKET: usize = 64 * 1024;
 const KEPT_IMAGES: usize = 32;
 const MAX_CLIENTS: usize = 16;
 const WAIT: Duration = Duration::from_secs(15);
+/// The next client's number, unique through the run: another account's
+/// listener mustn't reuse a number whose last asks may be on their way.
+static NEXT_CLIENT: AtomicU64 = AtomicU64::new(1);
 
 enum Update {
     Activity(Option<Arc<Value>>),
     Images(Arc<Value>),
 }
 
+/// Serves RPC until the receiver of the clients' activity goes or the account
+/// stops; `shown` says whether the account shares its game.
 pub(crate) fn start(
-    api: Arc<Api>,
-    snapshots: watch::Receiver<Arc<Snapshot>>,
+    host: Arc<Host>,
+    shown: watch::Receiver<bool>,
 ) -> watch::Receiver<Option<Arc<Value>>> {
     let (activity, receiver) = watch::channel(None);
     tokio::spawn(async move {
@@ -60,9 +71,8 @@ pub(crate) fn start(
             match Socket::bind(&directory).await {
                 Ok(socket) => {
                     tracing::info!(path = %socket.path.display(), "Discord RPC listening");
-                    serve(socket, api, snapshots, &activity).await;
+                    serve(socket, host, shown, &activity).await;
                     activity.send_replace(None);
-                    return;
                 }
                 Err(error) => tracing::warn!(
                     directory = %directory.display(),
@@ -72,7 +82,7 @@ pub(crate) fn start(
             }
         }
         // Keep the sender alive without work until the service drops its
-        // receiver. No retry timer or extra thread when RPC is disabled.
+        // receiver. No retry timer or extra thread when RPC is off or ended.
         activity.closed().await;
     });
     receiver
@@ -80,19 +90,21 @@ pub(crate) fn start(
 
 async fn serve(
     mut socket: Socket,
-    api: Arc<Api>,
-    snapshots: watch::Receiver<Arc<Snapshot>>,
+    host: Arc<Host>,
+    shown: watch::Receiver<bool>,
     activity: &watch::Sender<Option<Arc<Value>>>,
 ) {
     let (updates, mut incoming) = mpsc::channel(MAX_CLIENTS);
     let mut clients = JoinSet::new();
     let mut connected = HashSet::new();
-    let mut next = 0_u64;
     let mut active = Vec::<(u64, Arc<Value>)>::new();
+    let mut stopped = host.stopped.subscribe();
     loop {
         let removed = tokio::select! {
             biased;
             () = activity.closed() => break,
+            // Its guard mustn't outlive the wait, as the task moves between threads.
+            () = async { drop(stopped.wait_for(|stopped| *stopped).await) } => break,
             Some(done) = clients.join_next(), if !clients.is_empty() => done.ok(),
             accepted = socket.accept(), if clients.len() < MAX_CLIENTS => {
                 let Ok(stream) = accepted else {
@@ -100,14 +112,13 @@ async fn serve(
                     tokio::time::sleep(Duration::from_millis(500)).await;
                     continue;
                 };
-                next += 1;
-                let id = next;
+                let id = NEXT_CLIENT.fetch_add(1, Ordering::Relaxed);
                 connected.insert(id);
-                let api = api.clone();
-                let snapshots = snapshots.clone();
+                let host = host.clone();
+                let shown = shown.clone();
                 let updates = updates.clone();
                 clients.spawn(async move {
-                    if let Err(error) = connection(stream, api, snapshots, updates, id).await {
+                    if let Err(error) = connection(stream, host, shown, updates, id).await {
                         tracing::debug!(%error, "Discord RPC client ended");
                     }
                     id
@@ -212,8 +223,8 @@ async fn send(stream: &mut (impl AsyncWrite + Unpin), value: Value) -> Result<()
 
 async fn connection(
     mut stream: Stream,
-    api: Arc<Api>,
-    snapshots: watch::Receiver<Arc<Snapshot>>,
+    host: Arc<Host>,
+    mut shown: watch::Receiver<bool>,
     updates: mpsc::Sender<(u64, Update)>,
     id: u64,
 ) -> Result<()> {
@@ -237,23 +248,23 @@ async fn connection(
     drop(payload);
     // A game that retries while Discord is offline must not cost an API call each time.
     ensure!(
-        snapshots.borrow().status == Status::Online,
+        host.snapshots.borrow().status == Status::Online,
         "Discord is not connected"
     );
-    let application = tokio::time::timeout(WAIT, api.rpc_application(&client)).await??;
-    let name = application["name"]
-        .as_str()
-        .context("RPC application has no name")?
-        .to_owned();
-    drop(application);
+    // Discord learns which application connects only once the account shares
+    // its game.
+    let mut name = if *shown.borrow() {
+        Some(registered_name(&host.api, &client).await?)
+    } else {
+        None
+    };
     let user = {
-        let snapshot = snapshots.borrow();
+        let snapshot = host.snapshots.borrow();
         ensure!(
             snapshot.status == Status::Online,
             "Discord is not connected"
         );
-        json!({"id": snapshot.user_id, "username": snapshot.account.as_ref().map(|a| a.name.as_str()),
-            "discriminator": "0", "avatar": null, "bot": false})
+        shapes::own_user(&snapshot)
     };
     send(&mut stream, json!({"cmd":"DISPATCH", "evt":"READY", "nonce":null,
         "data":{"v":1,"config":{"cdn_host":"cdn.discordapp.com","api_endpoint":"//discord.com/api","environment":"production"},"user":user}})).await?;
@@ -261,16 +272,81 @@ async fn connection(
     let mut images = Assets::new();
     let (mut input, mut output) = tokio::io::split(stream);
     let mut loading: Option<BoxFuture<'_, LoadedImages>> = None;
+    let mut naming: Option<BoxFuture<'_, Result<String>>> = None;
+    // An activity came while the name was looked up: a failed lookup is
+    // asked again for it.
+    let mut newer = false;
+    // The activity and its pictures while its name or images aren't found
+    // yet. Discord is asked for them only while the account shares its game.
+    let mut waiting: Option<(Arc<Value>, Value)> = None;
+    let mut control = Control::new(id, client.clone(), host.clone());
     loop {
         let (opcode, payload) = tokio::select! {
             received = packets.read(&mut input) => received?,
-            Some(LoadedImages { base, pictures, named, external }) = async {
+            frame = control.next() => {
+                match frame {
+                    Frame::Answer(value) => send(&mut output, value).await?,
+                    Frame::Close(reason) => {
+                        write(&mut output, 2, &serde_json::to_vec(&reason)?).await?;
+                        return Ok(());
+                    }
+                }
+                continue;
+            }
+            Ok(()) = shown.changed(), if waiting.is_some() => {
+                if !*shown.borrow_and_update() {
+                    naming = None;
+                    newer = false;
+                    loading = None;
+                } else if name.is_none() {
+                    if naming.is_none() {
+                        naming = Some(Box::pin(registered_name(&host.api, &client)));
+                    }
+                } else if loading.is_none() {
+                    loading = look_up_images(&host.api, &client, &mut waiting, assets.as_ref(), &images);
+                }
+                continue;
+            }
+            Some(named) = async {
+                Some(naming.as_mut()?.as_mut().await)
+            }, if naming.is_some() => {
+                naming = None;
+                let registered = match named {
+                    Ok(registered) => registered,
+                    Err(error) => {
+                        // Not shown, it's asked for again with the next activity.
+                        tracing::debug!(%error, "Discord RPC application unavailable");
+                        if std::mem::take(&mut newer) {
+                            naming = Some(Box::pin(registered_name(&host.api, &client)));
+                        } else {
+                            waiting = None;
+                        }
+                        continue;
+                    }
+                };
+                newer = false;
+                if let Some((base, _)) = &mut waiting {
+                    if base["name"] == "" {
+                        Arc::make_mut(base)["name"] = json!(registered.as_str());
+                    }
+                    updates.send((id, Update::Activity(Some(base.clone())))).await?;
+                    if *shown.borrow() {
+                        loading = look_up_images(&host.api, &client, &mut waiting, assets.as_ref(), &images);
+                    }
+                }
+                name = Some(registered);
+                continue;
+            }
+            Some(LoadedImages { named, external }) = async {
                 Some(loading.as_mut()?.as_mut().await)
             }, if loading.is_some() => {
                 loading = None;
                 if let Some(named) = named {
                     assets = Some(named);
                 }
+                let Some((base, pictures)) = waiting.take() else {
+                    continue;
+                };
                 if let Some(external) = external {
                     remember_images(&mut images, external, &pictures);
                 }
@@ -298,12 +374,7 @@ async fn connection(
         let cmd = packet["cmd"].as_str().unwrap_or_default();
         let nonce = &packet["nonce"];
         if cmd != "SET_ACTIVITY" {
-            send(
-                &mut output,
-                json!({"cmd":cmd,"nonce":nonce,"evt":"ERROR",
-                "data":{"code":4002,"message":"Only SET_ACTIVITY is supported"}}),
-            )
-            .await?;
+            control.command(cmd, &packet);
             continue;
         }
         let result = (|| {
@@ -318,27 +389,56 @@ async fn connection(
             if activity.is_null() {
                 return Ok(None);
             }
-            normalize(activity, &client, &name, assets.as_ref(), &images)
-                .map(|value| Some(Arc::new(value)))
+            // Until Discord names the application, an activity without a
+            // name of its own has an empty one.
+            normalize(
+                activity,
+                &client,
+                name.as_deref().unwrap_or_default(),
+                assets.as_ref(),
+                &images,
+            )
+            .map(|value| Some(Arc::new(value)))
         })();
         match result {
             Ok(value) => {
                 // Dropping the old future cancels its HTTP work and discards any late result.
                 loading = None;
-                updates.send((id, Update::Activity(value.clone()))).await?;
+                waiting = None;
+                control.activity(value.as_deref());
+                // Nothing shows before Discord names the application.
+                if name.is_some() {
+                    updates.send((id, Update::Activity(value.clone()))).await?;
+                }
                 send(
                     &mut output,
                     json!({"cmd":cmd,"nonce":nonce,"evt":null,"data":value}),
                 )
                 .await?;
                 if let Some(base) = value {
-                    let pictures = packet["args"]["activity"]["assets"].take();
-                    let (named, addresses) = missing_images(&pictures, assets.as_ref(), &images);
-                    if named || !addresses.is_empty() {
-                        loading = Some(Box::pin(load_images(
-                            &api, &client, base, pictures, named, addresses,
-                        )));
+                    waiting = Some((base, packet["args"]["activity"]["assets"].take()));
+                    if *shown.borrow_and_update() {
+                        if name.is_some() {
+                            loading = look_up_images(
+                                &host.api,
+                                &client,
+                                &mut waiting,
+                                assets.as_ref(),
+                                &images,
+                            );
+                        } else if naming.is_some() {
+                            // The lookup under way serves the newest activity.
+                            newer = true;
+                        } else {
+                            naming = Some(Box::pin(registered_name(&host.api, &client)));
+                        }
+                    } else {
+                        naming = None;
+                        newer = false;
                     }
+                } else {
+                    naming = None;
+                    newer = false;
                 }
             }
             Err(error) => {
@@ -351,6 +451,16 @@ async fn connection(
             }
         }
     }
+}
+
+/// The name Discord has for an application, which shows for an activity
+/// without one of its own.
+async fn registered_name(api: &Api, client: &str) -> Result<String> {
+    let application = tokio::time::timeout(WAIT, api.rpc_application(client)).await??;
+    application["name"]
+        .as_str()
+        .map(str::to_owned)
+        .context("RPC application has no name")
 }
 
 fn missing_images(
@@ -380,20 +490,28 @@ fn missing_images(
 }
 
 struct LoadedImages {
-    base: Arc<Value>,
-    pictures: Value,
     named: Option<Assets>,
     external: Option<Assets>,
 }
 
-async fn load_images(
-    api: &Api,
-    client: &str,
-    base: Arc<Value>,
-    pictures: Value,
-    named: bool,
-    addresses: Vec<String>,
-) -> LoadedImages {
+/// Looks up the images the waiting activity names that aren't known yet;
+/// with none, it waits no more.
+fn look_up_images<'a>(
+    api: &'a Api,
+    client: &'a str,
+    waiting: &mut Option<(Arc<Value>, Value)>,
+    assets: Option<&Assets>,
+    images: &Assets,
+) -> Option<BoxFuture<'a, LoadedImages>> {
+    let (named, addresses) = missing_images(&waiting.as_ref()?.1, assets, images);
+    if !named && addresses.is_empty() {
+        *waiting = None;
+        return None;
+    }
+    Some(Box::pin(load_images(api, client, named, addresses)) as BoxFuture<'a, _>)
+}
+
+async fn load_images(api: &Api, client: &str, named: bool, addresses: Vec<String>) -> LoadedImages {
     let application = async {
         if !named {
             return Ok(None);
@@ -418,8 +536,6 @@ async fn load_images(
             .flatten()
     };
     LoadedImages {
-        base,
-        pictures,
         named: log_failure(application),
         external: log_failure(external),
     }
@@ -670,7 +786,7 @@ mod tests {
     use crate::own_activity::merge;
 
     #[cfg(target_os = "linux")]
-    use {std::os::unix::fs::PermissionsExt, tokio::net::UnixListener};
+    use {crate::service::Snapshot, std::os::unix::fs::PermissionsExt, tokio::net::UnixListener};
 
     #[cfg(target_os = "linux")]
     struct Directory(PathBuf);
@@ -996,7 +1112,9 @@ mod tests {
         }));
         let (updates, mut published) = mpsc::channel(32);
         let (mut app, served) = UnixStream::pair().unwrap();
-        let server = tokio::spawn(connection(served, Arc::new(api), snapshots, updates, 1));
+        let host = Arc::new(Host::fixture(api, snapshots));
+        let (share, shown) = watch::channel(false);
+        let server = tokio::spawn(connection(served, host, shown, updates, 1));
 
         let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
         write(&mut app, 0, &handshake).await.unwrap();
@@ -1020,6 +1138,16 @@ mod tests {
         )
         .await
         .unwrap();
+        // Discord hears nothing of an activity the account doesn't share.
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(100),
+                lookup_started.wait_for(|started| *started),
+            )
+            .await
+            .is_err()
+        );
+        share.send_replace(true);
         tokio::time::timeout(
             Duration::from_secs(1),
             lookup_started.wait_for(|started| *started),
@@ -1063,5 +1191,487 @@ mod tests {
             .unwrap()
             .ok();
         http_worker.abort();
+    }
+
+    /// Discord's API, answering each request by its first line with a status
+    /// and a body, and the first lines asked.
+    #[cfg(target_os = "linux")]
+    async fn fake_api(
+        reply: impl Fn(&str) -> (u16, &'static str) + Send + 'static,
+    ) -> (
+        Api,
+        mpsc::UnboundedReceiver<String>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let http = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut api = Api::anonymous().unwrap();
+        api.base = format!("http://{}", http.local_addr().unwrap());
+        let (asked, asks) = mpsc::unbounded_channel();
+        let worker = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = http.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                let request = String::from_utf8(request).unwrap();
+                let line = request.lines().next().unwrap().to_owned();
+                let (status, body) = reply(&line);
+                asked.send(line).unwrap();
+                let head = format!(
+                    "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                if stream.write_all(head.as_bytes()).await.is_ok() {
+                    let _ = stream.write_all(body.as_bytes()).await;
+                }
+            }
+        });
+        (api, asks, worker)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn online() -> (watch::Sender<Arc<Snapshot>>, watch::Receiver<Arc<Snapshot>>) {
+        watch::channel(Arc::new(Snapshot {
+            status: Status::Online,
+            user_id: Some("42".into()),
+            ..Default::default()
+        }))
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn answer(app: &mut tokio::net::UnixStream) -> Value {
+        let (_, payload) = tokio::time::timeout(Duration::from_secs(2), read(app))
+            .await
+            .expect("the app gets an answer")
+            .expect("the connection stays open");
+        serde_json::from_slice(&payload).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_activity(nonce: &str, activity: Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({"cmd":"SET_ACTIVITY","nonce":nonce,
+            "args":{"pid":2,"activity":activity}}))
+        .unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_hidden_game_is_named_to_discord_only_once_it_shows() {
+        use tokio::net::UnixStream;
+
+        let (api, mut asked, http_worker) = fake_api(|line| {
+            if line.starts_with("POST /applications/22/external-assets ") {
+                (
+                    200,
+                    r#"[{"url":"https://example.com/cover.png","external_asset_path":"external/cover"}]"#,
+                )
+            } else {
+                (200, r#"{"name":"Fixture"}"#)
+            }
+        })
+        .await;
+        let (updates, mut published) = mpsc::channel(32);
+        let (mut app, served) = UnixStream::pair().unwrap();
+        let (_snapshots, snapshots) = online();
+        let host = Arc::new(Host::fixture(api, snapshots));
+        let (share, shown) = watch::channel(false);
+        let server = tokio::spawn(connection(served, host, shown, updates, 1));
+
+        let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
+        write(&mut app, 0, &handshake).await.unwrap();
+        assert_eq!(answer(&mut app).await["evt"], "READY");
+        let activity = json!({"details":"Level 1",
+            "assets":{"large_image":"https://example.com/cover.png"}});
+        write(&mut app, 1, &set_activity("hidden", activity))
+            .await
+            .unwrap();
+        assert_eq!(answer(&mut app).await["data"]["details"], "Level 1");
+        assert!(asked.try_recv().is_err(), "Discord heard of the game");
+        assert!(published.try_recv().is_err());
+
+        share.send_replace(true);
+        assert!(
+            asked
+                .recv()
+                .await
+                .unwrap()
+                .starts_with("GET /oauth2/applications/22/rpc ")
+        );
+        let Some((_, Update::Activity(Some(activity)))) = published.recv().await else {
+            panic!("expected the activity");
+        };
+        assert_eq!(activity["name"], "Fixture");
+        assert_eq!(activity["details"], "Level 1");
+        let Some((_, Update::Images(activity))) = published.recv().await else {
+            panic!("expected its images");
+        };
+        assert_eq!(activity["name"], "Fixture");
+        assert_eq!(activity["assets"]["large_image"], "mp:external/cover");
+        drop(app);
+        server.await.unwrap().ok();
+        http_worker.abort();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_game_discord_cant_name_is_asked_about_again_with_its_next_activity() {
+        use tokio::net::UnixStream;
+
+        let lookups = std::sync::atomic::AtomicUsize::new(0);
+        let (api, mut asked, http_worker) = fake_api(move |_| {
+            // The first lookup fails.
+            if lookups.fetch_add(1, Ordering::Relaxed) == 0 {
+                (404, r#"{"message":"Unknown Application","code":10002}"#)
+            } else {
+                (200, r#"{"name":"Fixture"}"#)
+            }
+        })
+        .await;
+        let (updates, mut published) = mpsc::channel(32);
+        let (mut app, served) = UnixStream::pair().unwrap();
+        let (_snapshots, snapshots) = online();
+        let host = Arc::new(Host::fixture(api, snapshots));
+        let (share, shown) = watch::channel(false);
+        let server = tokio::spawn(connection(served, host, shown, updates, 1));
+
+        let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
+        write(&mut app, 0, &handshake).await.unwrap();
+        assert_eq!(answer(&mut app).await["evt"], "READY");
+        write(
+            &mut app,
+            1,
+            &set_activity("first", json!({"details":"first"})),
+        )
+        .await
+        .unwrap();
+        answer(&mut app).await;
+        share.send_replace(true);
+        assert!(
+            asked
+                .recv()
+                .await
+                .unwrap()
+                .starts_with("GET /oauth2/applications/22/rpc ")
+        );
+        // The connection still answers, and nothing shows.
+        write(&mut app, 3, b"{}").await.unwrap();
+        assert_eq!(read(&mut app).await.unwrap(), (4, b"{}".to_vec()));
+        assert!(published.try_recv().is_err());
+
+        // The next activity asks again.
+        write(
+            &mut app,
+            1,
+            &set_activity("second", json!({"details":"second"})),
+        )
+        .await
+        .unwrap();
+        answer(&mut app).await;
+        assert!(
+            asked
+                .recv()
+                .await
+                .unwrap()
+                .starts_with("GET /oauth2/applications/22/rpc ")
+        );
+        let Some((_, Update::Activity(Some(activity)))) = published.recv().await else {
+            panic!("expected the activity");
+        };
+        assert_eq!(activity["details"], "second");
+        assert_eq!(activity["name"], "Fixture");
+        drop(app);
+        server.await.unwrap().ok();
+        http_worker.abort();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn hiding_the_game_drops_its_lookups_until_it_shows_again() {
+        use tokio::net::{TcpListener, UnixStream};
+
+        // Discord holds the first lookup of each kind, as its rate limits may,
+        // until Yapfast lets it go, and answers the next at once.
+        let http = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut api = Api::anonymous().unwrap();
+        api.base = format!("http://{}", http.local_addr().unwrap());
+        let (asked, mut asks) = mpsc::unbounded_channel();
+        let (dropped, mut drops) = mpsc::unbounded_channel();
+        let http_worker = tokio::spawn(async move {
+            let mut held = HashSet::new();
+            loop {
+                let (mut stream, _) = http.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                let line = String::from_utf8(request)
+                    .unwrap()
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .to_owned();
+                asked.send(line.clone()).unwrap();
+                if held.insert(line.clone()) {
+                    let dropped = dropped.clone();
+                    tokio::spawn(async move {
+                        let mut rest = [0; 256];
+                        while stream.read(&mut rest).await.is_ok_and(|read| read > 0) {}
+                        let _ = dropped.send(line);
+                    });
+                    continue;
+                }
+                let body = if line.starts_with("POST /applications/22/external-assets ") {
+                    r#"[{"url":"https://example.com/cover.png","external_asset_path":"external/cover"}]"#
+                } else {
+                    r#"{"name":"Fixture"}"#
+                };
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(head.as_bytes()).await.unwrap();
+                stream.write_all(body.as_bytes()).await.unwrap();
+            }
+        });
+        let (updates, mut published) = mpsc::channel(32);
+        let (mut app, served) = UnixStream::pair().unwrap();
+        let (_snapshots, snapshots) = online();
+        let host = Arc::new(Host::fixture(api, snapshots));
+        let (share, shown) = watch::channel(false);
+        let server = tokio::spawn(connection(served, host, shown, updates, 1));
+        let soon = Duration::from_secs(5);
+
+        let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
+        write(&mut app, 0, &handshake).await.unwrap();
+        assert_eq!(answer(&mut app).await["evt"], "READY");
+        let activity = json!({"details":"Level 1",
+            "assets":{"large_image":"https://example.com/cover.png"}});
+        write(&mut app, 1, &set_activity("cover", activity))
+            .await
+            .unwrap();
+        answer(&mut app).await;
+        share.send_replace(true);
+        // The name's lookup, then once Discord names it, the images'.
+        for lookup in [
+            "GET /oauth2/applications/22/rpc ",
+            "POST /applications/22/external-assets ",
+        ] {
+            assert!(asks.recv().await.unwrap().starts_with(lookup));
+            share.send_replace(false);
+            let gone = tokio::time::timeout(soon, drops.recv()).await;
+            assert!(
+                gone.unwrap().unwrap().starts_with(lookup),
+                "the lookup goes on"
+            );
+            write(&mut app, 3, b"{}").await.unwrap();
+            assert_eq!(read(&mut app).await.unwrap(), (4, b"{}".to_vec()));
+            assert!(asks.try_recv().is_err(), "Discord is asked while hidden");
+            share.send_replace(true);
+            assert!(asks.recv().await.unwrap().starts_with(lookup));
+        }
+        let Some((_, Update::Activity(Some(activity)))) = published.recv().await else {
+            panic!("expected the activity");
+        };
+        assert_eq!(activity["name"], "Fixture");
+        let Some((_, Update::Images(activity))) = published.recv().await else {
+            panic!("expected its images");
+        };
+        assert_eq!(activity["name"], "Fixture");
+        assert_eq!(activity["assets"]["large_image"], "mp:external/cover");
+        drop(app);
+        server.await.unwrap().ok();
+        http_worker.abort();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_game_updating_while_discord_names_it_shows_its_newest_activity() {
+        use tokio::net::{TcpListener, UnixStream};
+
+        // Discord answers the name's lookup only once let go.
+        let http = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut api = Api::anonymous().unwrap();
+        api.base = format!("http://{}", http.local_addr().unwrap());
+        let (asked, mut asks) = mpsc::unbounded_channel();
+        let (release, released) = watch::channel(false);
+        let http_worker = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = http.accept().await.unwrap();
+                let (asked, mut released) = (asked.clone(), released.clone());
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"\r\n\r\n") {
+                        request.push(stream.read_u8().await.unwrap());
+                    }
+                    let _ = asked.send(String::from_utf8(request).unwrap());
+                    released.wait_for(|go| *go).await.unwrap();
+                    let body = r#"{"name":"Fixture"}"#;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    if stream.write_all(head.as_bytes()).await.is_ok() {
+                        let _ = stream.write_all(body.as_bytes()).await;
+                    }
+                });
+            }
+        });
+        let (updates, mut published) = mpsc::channel(32);
+        let (mut app, served) = UnixStream::pair().unwrap();
+        let (_snapshots, snapshots) = online();
+        let host = Arc::new(Host::fixture(api, snapshots));
+        let (share, shown) = watch::channel(false);
+        let server = tokio::spawn(connection(served, host, shown, updates, 1));
+
+        let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
+        write(&mut app, 0, &handshake).await.unwrap();
+        assert_eq!(answer(&mut app).await["evt"], "READY");
+        share.send_replace(true);
+        for details in ["first", "second", "third"] {
+            write(
+                &mut app,
+                1,
+                &set_activity(details, json!({"details":details})),
+            )
+            .await
+            .unwrap();
+            answer(&mut app).await;
+        }
+        assert!(
+            asks.recv()
+                .await
+                .unwrap()
+                .starts_with("GET /oauth2/applications/22/rpc ")
+        );
+        release.send_replace(true);
+        let Some((_, Update::Activity(Some(activity)))) = published.recv().await else {
+            panic!("expected the activity");
+        };
+        assert_eq!(activity["details"], "third");
+        assert_eq!(activity["name"], "Fixture");
+        assert!(asks.try_recv().is_err(), "the name was asked for again");
+        drop(app);
+        server.await.unwrap().ok();
+        http_worker.abort();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_stopped_account_ends_its_server_while_the_host_lives() {
+        use tokio::net::UnixStream;
+
+        let directory = Directory::new();
+        let (_snapshots, snapshots) = online();
+        let host = Arc::new(Host::fixture(Api::anonymous().unwrap(), snapshots));
+        let (_share, shown) = watch::channel(false);
+        let socket = Socket::bind(&directory.0).await.unwrap();
+        let path = socket.path.clone();
+        let listener = tokio::spawn({
+            let host = host.clone();
+            async move {
+                let (activity, _shown) = watch::channel(None);
+                serve(socket, host, shown, &activity).await;
+            }
+        });
+        let mut app = UnixStream::connect(&path).await.unwrap();
+        let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
+        write(&mut app, 0, &handshake).await.unwrap();
+        assert_eq!(answer(&mut app).await["evt"], "READY");
+
+        host.stopped.send_replace(true);
+        let ended = tokio::time::timeout(Duration::from_secs(2), read(&mut app))
+            .await
+            .expect("the server ends the connection");
+        assert!(ended.is_err());
+        tokio::time::timeout(Duration::from_secs(2), listener)
+            .await
+            .expect("the server ends")
+            .unwrap();
+        // The next account's server takes the same place.
+        let next = Socket::bind(&directory.0).await.unwrap();
+        assert_eq!(next.path, path);
+    }
+
+    /// The clients of the voice settings' asks.
+    #[cfg(target_os = "linux")]
+    #[derive(Default)]
+    struct Asks(std::sync::Mutex<Vec<u64>>);
+
+    #[cfg(target_os = "linux")]
+    impl crate::rpc_client::Application for Asks {
+        fn voice(&self) -> crate::rpc_client::Voice {
+            crate::rpc_client::Voice::default()
+        }
+
+        fn person(&self, _: &str) -> crate::rpc_client::Person {
+            crate::rpc_client::Person {
+                volume: 100.0,
+                muted: false,
+                pan: [1.0, 1.0],
+            }
+        }
+
+        fn pings(&self) -> Vec<u16> {
+            Vec::new()
+        }
+
+        fn devices(&self) -> BoxFuture<'static, crate::rpc_client::Devices> {
+            Box::pin(async { crate::rpc_client::Devices::default() })
+        }
+
+        fn changes(&self) -> futures_util::stream::BoxStream<'static, ()> {
+            Box::pin(futures_util::stream::pending())
+        }
+
+        fn authorize(&self, _: String) -> BoxFuture<'static, Result<String, String>> {
+            Box::pin(async { Err("not in this test".into()) })
+        }
+
+        fn ask(&self, ask: crate::rpc_client::Ask) -> BoxFuture<'static, Result<(), String>> {
+            if let crate::rpc_client::Ask::Certified { client, .. } = ask {
+                self.0.lock().unwrap().push(client);
+            }
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn another_listener_numbers_its_clients_apart() {
+        use tokio::net::UnixStream;
+
+        let (_snapshots, snapshots) = online();
+        let host = Arc::new(Host::fixture(Api::anonymous().unwrap(), snapshots));
+        let asks = Arc::new(Asks::default());
+        let _ = host.application.set(asks.clone());
+        let (_share, shown) = watch::channel(false);
+        let directories = [Directory::new(), Directory::new()];
+        let mut listeners = Vec::new();
+        for directory in &directories {
+            let socket = Socket::bind(&directory.0).await.unwrap();
+            let path = socket.path.clone();
+            let (host, shown) = (host.clone(), shown.clone());
+            let listener = tokio::spawn(async move {
+                let (activity, _shown) = watch::channel(None);
+                serve(socket, host, shown, &activity).await;
+            });
+            let mut app = UnixStream::connect(path).await.unwrap();
+            let handshake = serde_json::to_vec(&json!({"v":1,"client_id":"22"})).unwrap();
+            write(&mut app, 0, &handshake).await.unwrap();
+            assert_eq!(answer(&mut app).await["evt"], "READY");
+            let certify = json!({"cmd":"SET_CERTIFIED_DEVICES","nonce":"1","args":{"devices":[]}});
+            write(&mut app, 1, &serde_json::to_vec(&certify).unwrap())
+                .await
+                .unwrap();
+            assert!(answer(&mut app).await["evt"].is_null());
+            listeners.push(listener);
+        }
+        let clients = asks.0.lock().unwrap().clone();
+        assert_eq!(clients.len(), 2);
+        assert_ne!(clients[0], clients[1]);
+        for listener in listeners {
+            listener.abort();
+        }
     }
 }
