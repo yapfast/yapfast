@@ -3,7 +3,13 @@
 //! `layout.json`, and tells the modules that use each; this holds those no
 //! other module needs, and ticks when any changes.
 
-use std::sync::{LazyLock, RwLock};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        LazyLock, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use tokio::sync::watch;
 
@@ -14,6 +20,7 @@ static NEXT_CALL: RwLock<NextCall> = RwLock::new(NextCall {
     muted: false,
     deafened: false,
 });
+static UNDOES_APPS: AtomicBool = AtomicBool::new(true);
 static TALK_KEYS: RwLock<Option<Shortcut>> = RwLock::new(None);
 
 /// How the next call starts: out of a call, this account's mute and deafening.
@@ -53,6 +60,57 @@ pub struct PersonChange {
     pub person: String,
     pub volume: Option<u16>,
     pub muted: Option<bool>,
+}
+
+/// A setting an app changed: how it was before, and how the app left it.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct Lent<T> {
+    pub was: T,
+    pub set: T,
+}
+
+/// The voice settings an app changed over Discord's RPC, to put back once it
+/// disconnects, or at the next start if Yapfast ends first.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Borrowed {
+    pub microphone: Option<Lent<String>>,
+    pub speaker: Option<Lent<String>>,
+    pub microphone_volume: Option<Lent<u16>>,
+    pub speaker_volume: Option<Lent<u16>>,
+    pub suppress_noise: Option<Lent<bool>>,
+    /// The suppressor that was on before the app turned noise suppression
+    /// off, which the window may not know after a restart.
+    pub suppressor: Option<Suppressor>,
+    pub gain_control: Option<Lent<bool>>,
+    pub priority: Option<Lent<bool>>,
+    pub push_to_talk: Option<Lent<bool>>,
+    pub sensitivity: Option<Lent<i32>>,
+    pub release_delay: Option<Lent<u32>>,
+    pub mute_next: Option<Lent<bool>>,
+    pub deafen_next: Option<Lent<bool>>,
+    /// The call's own, which end with it.
+    #[serde(skip)]
+    pub muted: Option<Lent<bool>>,
+    #[serde(skip)]
+    pub deafened: Option<Lent<bool>>,
+    /// People's own, by user id.
+    pub volumes: BTreeMap<String, Lent<u16>>,
+    pub mutes: BTreeMap<String, Lent<bool>>,
+    /// These end with Yapfast.
+    #[serde(skip)]
+    pub pans: BTreeMap<String, Lent<[f32; 2]>>,
+}
+
+/// Whether what an app changes goes back once it disconnects; it does unless
+/// this says otherwise.
+pub fn set_undoes_apps(on: bool) {
+    UNDOES_APPS.store(on, Ordering::Relaxed);
+}
+
+#[cfg(feature = "discord")]
+pub(crate) fn undoes_apps() -> bool {
+    UNDOES_APPS.load(Ordering::Relaxed)
 }
 
 /// Notes that a voice setting changed.
@@ -98,6 +156,7 @@ pub(crate) struct Alone(
 #[cfg(all(test, feature = "discord"))]
 impl Drop for Alone {
     fn drop(&mut self) {
+        set_undoes_apps(true);
         set_next_call(NextCall::default());
         crate::noise::set(Suppressor::default());
         crate::leveling::set_gain_control(true);

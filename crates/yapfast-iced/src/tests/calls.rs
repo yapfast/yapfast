@@ -1200,8 +1200,39 @@ fn voice_settings_changed_from_outside_the_window_are_kept_and_answered() {
     crate::call::choose_input_mode(&mut app, InputMode::VoiceActivity);
 }
 
-/// An app over RPC asks `ask` of the core, which the window doesn't take in
-/// yet.
+/// Yapfast ended while an app over RPC had it muted and quieter.
+#[test]
+fn what_an_app_left_changed_goes_back_as_the_window_starts() {
+    let _held = crate::layout::tests::hold_volumes();
+    let folder = tempfile::tempdir_in(super::local()).expect("test folder");
+    let left = serde_json::json!({
+        "unmute_on_join": false,
+        "speaker_volume": 30,
+        "borrowed_voice": {
+            "mute_next": {"was": false, "set": true},
+            "speaker_volume": {"was": 100, "set": 30},
+        },
+    });
+    std::fs::write(folder.path().join("layout.json"), left.to_string()).expect("the layout");
+    let mut app = super::start(&folder, true);
+    let voice = app.client.state().voice.clone();
+    app.client.apply(yapfast_core::chat::Event::Voice(voice));
+    let _ = app.sync();
+    assert_eq!(app.layout.unmute_on_join, Some(true));
+    assert_eq!(app.layout.voice.speaker_volume, Some(100));
+    let kept = crate::layout::Layout::read(folder.path());
+    assert_eq!(kept.unmute_on_join, Some(true));
+    assert_eq!(kept.voice.borrowed_voice, None);
+}
+
+/// An app over RPC asks `ask` of the core, which the window then takes in.
+fn app_asks(app: &mut App, ask: Ask) {
+    app_asks_only(app, ask);
+    let _ = app.sync();
+    let _ = app.settle();
+}
+
+/// The same, but the window doesn't take it in yet.
 fn app_asks_only(app: &mut App, ask: Ask) {
     let (reply, _) = tokio::sync::oneshot::channel();
     app.client.apply(yapfast_core::chat::Event::Rpc {
@@ -1209,6 +1240,116 @@ fn app_asks_only(app: &mut App, ask: Ask) {
         reply,
         stopped: Default::default(),
     });
+}
+
+const APP_GONE: Ask = Ask::Gone {
+    client: 1,
+    ended: false,
+};
+
+/// An app mutes the next call; what the person then chooses for it with the
+/// account's toggles stays once the app disconnects, even where it's the
+/// app's again.
+#[test]
+fn the_persons_choice_for_the_next_call_outlasts_the_app() {
+    let toggle = |app: &mut App, event: crate::account::Event| {
+        let _ = app.update(crate::app::Message::Account(event));
+        let _ = app.settle();
+    };
+    let mutes = Change {
+        muted: Some(true),
+        ..Default::default()
+    };
+    let _held = crate::layout::tests::hold_volumes();
+    for deafen in [false, true] {
+        let (mut app, _folder) = preview();
+        let _ = app.settle();
+        app_asks(
+            &mut app,
+            Ask::Voice {
+                client: 1,
+                change: mutes.clone(),
+            },
+        );
+        assert_eq!(app.layout.unmute_on_join, Some(false), "the app's");
+        if deafen {
+            toggle(&mut app, crate::account::Event::Deafen);
+        } else {
+            toggle(&mut app, crate::account::Event::Mute);
+            toggle(&mut app, crate::account::Event::Mute);
+        }
+        app_asks(&mut app, APP_GONE);
+        assert_eq!(app.layout.unmute_on_join, Some(false), "deafen: {deafen}");
+        assert_eq!(app.layout.deafen_on_join, deafen);
+        app.layout.unmute_on_join = None;
+        app.layout.deafen_on_join = false;
+        crate::call::tell_settings(&app.layout);
+    }
+}
+
+/// Push to talk an app turned on, which the person then turned off and on
+/// again in Settings, stays on once the app disconnects.
+#[test]
+fn push_to_talk_the_person_chose_outlasts_the_app() {
+    use crate::{layout::InputMode, settings::voice::Event as Voice};
+    let (mut app, _folder) = preview();
+    app_asks(
+        &mut app,
+        Ask::Voice {
+            client: 1,
+            change: Change {
+                push_to_talk: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    assert_eq!(app.layout.voice.input_mode, InputMode::PushToTalk);
+    let _ = app.open_settings(crate::settings::Section::Voice);
+    for push in [false, true] {
+        let event = crate::settings::Event::Voice(Voice::InputMode(push));
+        let _ = app.update(crate::app::settings(event));
+    }
+    app_asks(&mut app, APP_GONE);
+    assert_eq!(app.layout.voice.input_mode, InputMode::PushToTalk);
+    crate::call::choose_input_mode(&mut app, InputMode::VoiceActivity);
+}
+
+/// Someone's volume an app set, which the person then changed away and back
+/// from their tile, stays once the app disconnects.
+#[test]
+fn a_volume_the_person_chose_outlasts_the_app() {
+    use yapfast_core::volume::{self, Kind};
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut kept = state.voice.participants[0].clone();
+        kept.id = "preview-rpc-kept".into();
+        kept.person = "rpc-kept".into();
+        kept.user = "Kept".into();
+        kept.local = false;
+        state.voice.participants.push(kept);
+    });
+    app_asks(
+        &mut app,
+        Ask::Person {
+            client: 1,
+            user: "rpc-kept".into(),
+            volume: Some(150),
+            muted: None,
+            pan: None,
+        },
+    );
+    let slider = || volume::to_slider(volume::get(Kind::Voice, "rpc-kept")).round();
+    assert_eq!(slider(), 150.0, "the app's");
+    let _ = crate::call::update(
+        &mut app,
+        Event::Person(room, "rpc-kept".into(), Point::new(400.0, 300.0)),
+    );
+    for value in [50, 150] {
+        let _ = crate::call::update(&mut app, Event::Volume(Kind::Voice, value, true));
+    }
+    app_asks(&mut app, APP_GONE);
+    assert_eq!(slider(), 150.0);
+    volume::set(Kind::Voice, "rpc-kept", Kind::Voice.default_gain());
 }
 
 /// An app mutes the next call in the same batch as the call connects: the

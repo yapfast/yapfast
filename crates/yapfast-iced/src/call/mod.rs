@@ -516,6 +516,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Action::SoundboardVolume(draft.take().unwrap_or(value) as f32)
         }
         Event::Suppressor(suppressor) => {
+            let chosen = noise_chosen(suppressor);
+            app.client.dispatch(Action::VoiceChosen(Box::new(chosen)));
             choose_suppressor(app, suppressor);
             return Task::none();
         }
@@ -979,6 +981,12 @@ pub fn toggle_on_join(app: &mut App, deafen: bool) {
     let root = app.client.root();
     crate::layout::store(root, "deafen_on_join", app.layout.deafen_on_join);
     crate::layout::store(root, "unmute_on_join", app.layout.unmute_on_join);
+    let chosen = yapfast_core::voice_settings::Change {
+        mute_next: Some(!app.layout.unmute_on_join.unwrap_or(true)),
+        deafen_next: Some(app.layout.deafen_on_join),
+        ..Default::default()
+    };
+    app.client.dispatch(Action::VoiceChosen(Box::new(chosen)));
     play(app, sound);
 }
 
@@ -1026,7 +1034,20 @@ fn toggle_noise(app: &mut App) {
     } else {
         Suppressor::Off
     };
+    let chosen = noise_chosen(next);
+    app.client.dispatch(Action::VoiceChosen(Box::new(chosen)));
     choose_suppressor(app, next);
+}
+
+/// The person chose noise suppression `suppressor`, for the core to know.
+pub(crate) fn noise_chosen(
+    suppressor: yapfast_core::noise::Suppressor,
+) -> yapfast_core::voice_settings::Change {
+    yapfast_core::voice_settings::Change {
+        suppressor: Some(suppressor),
+        suppress_noise: Some(suppressor != yapfast_core::noise::Suppressor::Off),
+        ..Default::default()
+    }
 }
 
 pub(crate) fn choose_suppressor(app: &mut App, suppressor: yapfast_core::noise::Suppressor) {

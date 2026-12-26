@@ -47,9 +47,29 @@ pub(in crate::call) fn person_volume(app: &mut App, kind: Kind, value: u32, done
     let gain = gain_of(kind, value);
     volume::set(kind, person, gain);
     let person = person.clone();
+    if kind == Kind::Voice {
+        voice_chosen(app, person.clone(), Some(value as u16), None);
+    }
     if done {
         keep_volume(app, kind, person, gain);
     }
+}
+
+/// The person themselves set how someone's voice plays, for the core to know.
+fn voice_chosen(app: &mut App, person: String, volume: Option<u16>, muted: Option<bool>) {
+    use yapfast_core::voice_settings::{Change, PersonChange};
+    let chosen = Change {
+        person: Some(PersonChange {
+            person,
+            volume,
+            muted,
+        }),
+        ..Default::default()
+    };
+    app.client
+        .dispatch(yapfast_core::application::Action::VoiceChosen(Box::new(
+            chosen,
+        )));
 }
 
 fn gain_of(kind: Kind, value: u32) -> f32 {
@@ -314,6 +334,7 @@ pub fn choose_voice(
     };
     let action = match (choice, ticked) {
         (MenuChoice::LocalMute, Some(muted)) => {
+            voice_chosen(app, user.clone(), None, Some(muted));
             set_voice_muted(app, user, muted);
             None
         }

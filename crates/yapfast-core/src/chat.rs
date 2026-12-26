@@ -6844,6 +6844,8 @@ pub async fn run(
         ));
         return;
     };
+    // The window hears which devices are chosen before anything changes them.
+    voice.states.mark_changed();
     #[cfg(feature = "discord")]
     if let Some(discord) = &mut discord {
         discord.serve_rpc(&voice, &events);

@@ -113,6 +113,15 @@ pub(super) fn device_label(name: &str) -> String {
 /// kept as the drag lets go.
 pub(in crate::call) fn device_volume(app: &mut App, input: bool, value: u32, done: bool) {
     let value = value.min(u32::from(MAX_PERCENT)) as u16;
+    let chosen = yapfast_core::voice_settings::Change {
+        microphone_volume: input.then_some(value),
+        speaker_volume: (!input).then_some(value),
+        ..Default::default()
+    };
+    app.client
+        .dispatch(yapfast_core::application::Action::VoiceChosen(Box::new(
+            chosen,
+        )));
     let voice = &mut app.layout.voice;
     let (kept, key) = if input {
         (&mut voice.microphone_volume, "microphone_volume")

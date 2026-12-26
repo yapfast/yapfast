@@ -208,6 +208,14 @@ fn toggled(app: &mut App, action: Action) -> Task<Message> {
                 InputMode::PushToTalk => InputMode::VoiceActivity,
                 InputMode::VoiceActivity => InputMode::PushToTalk,
             };
+            let chosen = yapfast_core::voice_settings::Change {
+                push_to_talk: Some(mode == InputMode::PushToTalk),
+                ..Default::default()
+            };
+            app.client
+                .dispatch(yapfast_core::application::Action::VoiceChosen(Box::new(
+                    chosen,
+                )));
             crate::call::choose_input_mode(app, mode);
             Task::none()
         }

@@ -323,6 +323,9 @@ impl Client {
                 // The window asks first (`dialogs::leaving_view`).
                 Effect::AskToOpen(link) => self.leaving = Some(link),
                 Effect::VoiceSettings { change, done } => self.voice_changes.push((change, done)),
+                Effect::KeepBorrowed(kept) => {
+                    crate::layout::store(&self.root, "borrowed_voice", kept);
+                }
                 Effect::ShowWindow => self.show_window = true,
                 // The preview's device lists and camera come with the parts
                 // of the window that use them.

@@ -160,7 +160,7 @@ impl Application for Rpc {
     }
 
     fn ask(&self, ask: Ask) -> BoxFuture<'static, Result<(), String>> {
-        // An app's end is told even after its account stopped.
+        // What an app borrowed goes back even after its account stopped.
         let ask = match ask {
             // Its account stopping ends the connection, not the app.
             Ask::Gone { client, ended } => Ask::Gone {

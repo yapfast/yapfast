@@ -3121,6 +3121,10 @@ pub enum Action {
     DeafenOnJoin {
         unmuted: bool,
     },
+    /// The person changed the voice settings whose fields are `Some`
+    /// themselves, whatever their values: an app that changed them before
+    /// no longer undoes them.
+    VoiceChosen(Box<crate::voice_settings::Change>),
     /// List Discord channels this account can't see, locked.
     ShowHiddenChannels(bool),
     /// Whether new replies notify the person they reply to.
@@ -3280,6 +3284,9 @@ pub enum Effect {
         change: crate::voice_settings::Change,
         done: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     },
+    /// Keep this across starts until it's replaced: what an app changed of the
+    /// voice settings.
+    KeepBorrowed(Option<Box<crate::voice_settings::Borrowed>>),
     /// Bring the window to the front, for a question that can't wait there.
     ShowWindow,
     /// Film for a preview call with the camera with this id, or the first,
@@ -5965,7 +5972,18 @@ impl Application {
             Action::Voice(voice::Command::Join(id)) => self.dispatch(Action::RequestJoinVoice(id)),
             Action::Voice(voice::Command::Watch(user)) => self.watch(user, false),
             Action::Voice(voice::Command::Leave) => self.leave_voice(),
+            #[cfg(feature = "discord")]
+            Action::Voice(command) => {
+                let mut effects = self.rpc_command_chosen(&command);
+                effects.extend(self.voice_command(command));
+                effects
+            }
+            #[cfg(not(feature = "discord"))]
             Action::Voice(command) => self.voice_command(command),
+            #[cfg(feature = "discord")]
+            Action::VoiceChosen(change) => self.rpc_voice_chosen(&change),
+            #[cfg(not(feature = "discord"))]
+            Action::VoiceChosen(_) => vec![],
             Action::WatchAlongside(user) => self.watch(user, true),
             // An app that muted or deafened this call since it started decides.
             #[cfg(feature = "discord")]
@@ -6115,7 +6133,7 @@ impl Application {
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
                 #[cfg(feature = "discord")]
-                self.rpc_microphone_changed();
+                effects.extend(self.rpc_call_changed());
                 return effects;
             }
             Event::Connected {

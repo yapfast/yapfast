@@ -765,6 +765,8 @@ impl Application {
                 suppressor,
                 ..Default::default()
             };
+            // As the person's own, an app's change of the same goes back no more.
+            effects.extend(self.dispatch(AppAction::VoiceChosen(Box::new(change.clone()))));
             effects.push(AppEffect::VoiceSettings { change, done: None });
         }
         (effects, HostReturn::Ok(serde_json::Value::Bool(true)))

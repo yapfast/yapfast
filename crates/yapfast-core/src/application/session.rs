@@ -149,7 +149,14 @@ impl Application {
         let people_changes = self.state.people_changes.wrapping_add(1);
         let reaction_uses = std::mem::take(&mut self.reaction_uses);
         let pinned = std::mem::take(&mut self.state.pinned);
+        #[cfg(feature = "discord")]
+        let mut rpc = std::mem::take(&mut self.rpc);
         *self = Self::default();
+        #[cfg(feature = "discord")]
+        {
+            rpc.signed_out();
+            self.rpc = rpc;
+        }
         self.reaction_uses = reaction_uses;
         self.state.pinned = pinned;
         self.state.selection_version = selection_version;

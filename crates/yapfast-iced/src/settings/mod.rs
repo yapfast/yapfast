@@ -1203,7 +1203,9 @@ impl<'a> Page<'a> {
             | Key::SyncReads
             | Key::ShowIdle
             | Key::HideBlocked => linked,
-            Key::PacketPriority => linked && cfg!(any(windows, target_os = "linux")),
+            Key::PacketPriority | Key::UndoAppVoice => {
+                linked && cfg!(any(windows, target_os = "linux"))
+            }
             Key::WindowsEffects => linked && cfg!(windows),
             Key::MicTest => yapfast_core::discord_audio::AVAILABLE,
             Key::FlashTaskbar => cfg!(windows),

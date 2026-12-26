@@ -926,6 +926,10 @@ pub struct Voice {
     /// or lowers the microphone by itself; evening out turned on again in
     /// Settings brings it back.
     pub gain_control: Option<bool>,
+    /// What an app changes over Discord's RPC goes back once it disconnects;
+    /// on unless turned off. Below, what one left changed as Yapfast ended.
+    pub undo_app_voice: Option<bool>,
+    pub borrowed_voice: Option<yapfast_core::voice_settings::Borrowed>,
     pub noise_suppression: yapfast_core::noise::Suppressor,
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
@@ -993,6 +997,7 @@ impl Voice {
         use yapfast_core::{leveling, noise, push_to_talk, volume};
         leveling::set_enabled(self.level_voice.unwrap_or(true));
         leveling::set_gain_control(self.gain_control.unwrap_or(true));
+        yapfast_core::voice_settings::set_undoes_apps(self.undo_app_voice.unwrap_or(true));
         noise::set(self.noise_suppression);
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);
@@ -1189,6 +1194,7 @@ impl Layout {
     /// kept.
     pub fn remember(&self, app: &mut Application) {
         app.remember_channels(self.channels.clone());
+        app.remember_borrowed_voice(self.voice.borrowed_voice.clone().unwrap_or_default());
         app.remember_reaction_uses(self.reactions.clone());
         app.remember_sticker_favorites(
             self.sticker_favorites
