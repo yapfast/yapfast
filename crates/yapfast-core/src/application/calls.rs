@@ -414,8 +414,8 @@ impl Application {
                 return effects;
             }
             voice::Command::Devices => return vec![Effect::ListDevices],
-            voice::Command::Microphone(id) => self.state.voice.microphone = Some(id),
-            voice::Command::Speaker(id) => self.state.voice.speaker = Some(id),
+            voice::Command::Microphone(id) => self.state.voice.microphone = id,
+            voice::Command::Speaker(id) => self.state.voice.speaker = id,
             voice::Command::Camera(id) => self.state.voice.camera = Some(id),
             voice::Command::StreamAudio(audio) => self.state.voice.share_audio(audio),
             voice::Command::Mute(muted) => {

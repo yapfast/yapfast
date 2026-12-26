@@ -435,8 +435,10 @@ fn the_preview_lists_and_chooses_real_devices_across_calls() {
         cameras: vec![device("camera-a"), device("camera-b")],
     }));
     assert!(
-        app.dispatch(Action::Voice(voice::Command::Microphone("mic-b".into())))
-            .is_empty()
+        app.dispatch(Action::Voice(voice::Command::Microphone(Some(
+            "mic-b".into()
+        ))))
+        .is_empty()
     );
     app.dispatch(Action::Voice(voice::Command::Camera("camera-b".into())));
     app.dispatch(Action::RequestJoinVoice("lounge".into()));

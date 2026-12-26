@@ -743,10 +743,15 @@ impl Application {
                 .extend(self.dispatch(AppAction::Voice(crate::voice::Command::Deafen(deafened))));
         }
         if let Some(id) = set.microphone {
-            effects.extend(self.dispatch(AppAction::Voice(crate::voice::Command::Microphone(id))));
+            effects.extend(
+                self.dispatch(AppAction::Voice(crate::voice::Command::Microphone(Some(
+                    id,
+                )))),
+            );
         }
         if let Some(id) = set.speaker {
-            effects.extend(self.dispatch(AppAction::Voice(crate::voice::Command::Speaker(id))));
+            effects
+                .extend(self.dispatch(AppAction::Voice(crate::voice::Command::Speaker(Some(id)))));
         }
         let suppressor = set.noise_suppression.as_deref().map(|name| match name {
             "rnnoise" => crate::noise::Suppressor::RNNoise,

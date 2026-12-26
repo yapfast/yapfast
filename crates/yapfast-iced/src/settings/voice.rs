@@ -209,8 +209,8 @@ impl Settings {
                     return;
                 };
                 let command = match drop {
-                    Drop::Microphone => Command::Microphone(id),
-                    Drop::Speaker => Command::Speaker(id),
+                    Drop::Microphone => Command::Microphone(Some(id)),
+                    Drop::Speaker => Command::Speaker(Some(id)),
                     _ => Command::Camera(id),
                 };
                 cx.dispatch(Action::Voice(command));

@@ -138,8 +138,8 @@ async fn joining(
                         cancel.send_replace(true);
                     }
                     // Saved once the call connects.
-                    Some(Command::Microphone(id)) => state.microphone = Some(id),
-                    Some(Command::Speaker(id)) => state.speaker = Some(id),
+                    Some(Command::Microphone(id)) => state.microphone = id,
+                    Some(Command::Speaker(id)) => state.speaker = id,
                     Some(Command::Camera(id)) => state.camera = Some(id),
                     Some(Command::Devices) => { let _ = devices(state); }
                     _ => {}
@@ -253,11 +253,12 @@ fn call_options(room: &Room) -> Result<CallOptions> {
     })
 }
 
-/// Chooses a microphone by Yapfast's device id, reopening capture if it was running.
-fn use_microphone(audio: &PlatformAudio, id: &str) -> Result<()> {
+/// Chooses a microphone by Yapfast's device id, reopening capture if it was
+/// running. None is the system's own, which WebRTC lists first.
+fn use_microphone(audio: &PlatformAudio, id: Option<&str>) -> Result<()> {
     let index = audio
         .recording_devices()
-        .find(|device| device_id(device.id.as_str(), &device.name) == id)
+        .find(|device| id.is_none_or(|id| device_id(device.id.as_str(), &device.name) == id))
         .and_then(|device| u16::try_from(device.index).ok())
         .context("Selected microphone is unavailable. Choose another device.")?;
     let runtime = LkRuntime::instance();
@@ -272,11 +273,11 @@ fn use_microphone(audio: &PlatformAudio, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Chooses speakers by Yapfast's device id, reopening playout if it was running.
-fn use_speakers(audio: &PlatformAudio, id: &str) -> Result<()> {
+/// Chooses speakers, as [`use_microphone`] does a microphone.
+fn use_speakers(audio: &PlatformAudio, id: Option<&str>) -> Result<()> {
     let index = audio
         .playout_devices()
-        .find(|device| device_id(device.id.as_str(), &device.name) == id)
+        .find(|device| id.is_none_or(|id| device_id(device.id.as_str(), &device.name) == id))
         .and_then(|device| u16::try_from(device.index).ok())
         .context("Selected speakers are unavailable. Choose another device.")?;
     let runtime = LkRuntime::instance();
@@ -306,10 +307,10 @@ async fn connected(
         ensure!(!state.speakers.is_empty(), "No speakers found. Connect an audio output and retry.");
         // A remembered device may be unplugged; the system default stands in
         // for it, and the choice is kept for when it returns.
-        if let Some(id) = &state.microphone && let Err(error) = use_microphone(&audio, id) {
+        if let Some(id) = &state.microphone && let Err(error) = use_microphone(&audio, Some(id)) {
             tracing::warn!(%error, "using the default microphone");
         }
-        if let Some(id) = &state.speaker && let Err(error) = use_speakers(&audio, id) {
+        if let Some(id) = &state.speaker && let Err(error) = use_speakers(&audio, Some(id)) {
             tracing::warn!(%error, "using the default speakers");
         }
         Chosen::write(remembered, state);
@@ -462,8 +463,8 @@ async fn connected(
                         state.cameras = crate::camera::list();
                     }
                     Some(Command::Microphone(id)) => {
-                        match use_microphone(&audio, &id) {
-                            Ok(()) => { state.microphone = Some(id); state.error = None; Chosen::write(remembered, state); },
+                        match use_microphone(&audio, id.as_deref()) {
+                            Ok(()) => { state.microphone = id; state.error = None; Chosen::write(remembered, state); },
                             Err(_) => {
                                 set_muted(&call, &audio, &mut microphone, true).await?;
                                 state.muted = true;
@@ -472,8 +473,8 @@ async fn connected(
                         }
                     }
                     Some(Command::Speaker(id)) => {
-                        match use_speakers(&audio, &id) {
-                            Ok(()) => { state.speaker = Some(id); state.error = None; Chosen::write(remembered, state); },
+                        match use_speakers(&audio, id.as_deref()) {
+                            Ok(()) => { state.speaker = id; state.error = None; Chosen::write(remembered, state); },
                             Err(_) => state.error = Some("Could not switch speakers. Refresh devices and choose another.".into()),
                         }
                     }
@@ -914,8 +915,8 @@ mod tests {
             .expect("run scripts/test-voice to create virtual speakers")
             .id
             .clone();
-        controller.command(Command::Microphone(microphone.clone()));
-        controller.command(Command::Speaker(speaker.clone()));
+        controller.command(Command::Microphone(Some(microphone.clone())));
+        controller.command(Command::Speaker(Some(speaker.clone())));
         wait(controller, |state| {
             state.microphone.as_ref() == Some(&microphone)
                 && state.speaker.as_ref() == Some(&speaker)

@@ -492,8 +492,8 @@ pub(crate) async fn call(
                 command = commands.recv() => {
                     match command {
                         None | Some(Command::Leave) => return Ok(()),
-                        Some(Command::Microphone(id)) => state.microphone = Some(id),
-                        Some(Command::Speaker(id)) => state.speaker = Some(id),
+                        Some(Command::Microphone(id)) => state.microphone = id,
+                        Some(Command::Speaker(id)) => state.speaker = id,
                         Some(Command::Camera(id)) => state.camera = Some(id),
                         Some(command) if state.phase == Phase::Reconnecting => {
                             mute_while_reconnecting(state, &command);
@@ -574,8 +574,14 @@ async fn attempt(
                     return Ok(());
                 }
                 // Used once the call connects.
-                Some(Command::Microphone(id)) => state.microphone = Some(id),
-                Some(Command::Speaker(id)) => state.speaker = Some(id),
+                Some(Command::Microphone(id)) => {
+                    state.microphone = id;
+                    snapshots.send_replace(state.clone());
+                }
+                Some(Command::Speaker(id)) => {
+                    state.speaker = id;
+                    snapshots.send_replace(state.clone());
+                }
                 Some(Command::Camera(id)) => state.camera = Some(id),
                 Some(Command::Devices) => { let _ = devices(state); }
                 Some(command) if returning => {
@@ -874,7 +880,7 @@ async fn attempt(
                         }
                         Some(Command::Devices) => { let _ = devices(state); }
                         Some(Command::Microphone(id)) => {
-                            state.microphone = Some(id);
+                            state.microphone = id;
                             Chosen::write(remembered, state);
                             if capture.take().is_some() {
                                 match open_discord_microphone(state, &reverse, &microphone, &track, &microphone_thread) {
@@ -887,7 +893,7 @@ async fn attempt(
                             }
                         }
                         Some(Command::Speaker(id)) => {
-                            state.speaker = Some(id);
+                            state.speaker = id;
                             Chosen::write(remembered, state);
                             speakers = None;
                             match open_discord_speakers(state, &played, &hearing) {

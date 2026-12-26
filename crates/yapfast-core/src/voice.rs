@@ -479,8 +479,9 @@ pub enum Command {
     /// unmuted starts: the microphone stays off until undeafened.
     DeafenUnmuted,
     Devices,
-    Microphone(String),
-    Speaker(String),
+    /// None for the system's own.
+    Microphone(Option<String>),
+    Speaker(Option<String>),
     /// Film with the camera with this id from now on.
     Camera(String),
     /// Turn this account's camera on or off in the call.
@@ -678,11 +679,11 @@ async fn worker(
                 Err(error) => state.error = Some(error.to_string()),
             },
             Command::Microphone(id) => {
-                state.microphone = Some(id);
+                state.microphone = id;
                 Chosen::write(remembered.as_deref(), &state);
             }
             Command::Speaker(id) => {
-                state.speaker = Some(id);
+                state.speaker = id;
                 Chosen::write(remembered.as_deref(), &state);
             }
             Command::StreamAudio(audio) => {

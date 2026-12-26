@@ -490,9 +490,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.call.meter = Some(InputMeter::start(Some(&id)));
             }
             Action::Voice(if input {
-                Command::Microphone(id)
+                Command::Microphone(Some(id))
             } else {
-                Command::Speaker(id)
+                Command::Speaker(Some(id))
             })
         }
         Event::CameraDevice(index) => {
