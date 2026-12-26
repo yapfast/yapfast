@@ -1165,3 +1165,142 @@ fn switching_to_a_video_call_keeps_the_camera_request_only_for_a_confirmed_join(
     )));
     assert!(app.state.pending_camera.is_none());
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn ringing_in_a_group_dm_call_rings_chosen_people_and_stops_ringing_them() {
+    use yapfast_discord::service::{Conversation, Snapshot, Status, VoiceMember};
+    let person = |id: &str, name: &str| VoiceMember {
+        joined: None,
+        user_id: id.into(),
+        name: name.into(),
+        avatar: format!("{id}.png"),
+        muted: false,
+        deafened: false,
+        streaming: false,
+        video: false,
+        elsewhere: false,
+        server_muted: false,
+        speaking_blocked: false,
+        server_deafened: false,
+        style: None,
+        tag: None,
+    };
+    let snapshot = |ringing: Vec<VoiceMember>, in_call: Vec<VoiceMember>| Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        conversations: vec![Arc::new(Conversation {
+            id: "50".into(),
+            name: "Weekend plans".into(),
+            group: true,
+            people: 3,
+            members: vec!["2".into(), "3".into()],
+            ringing,
+            ..Default::default()
+        })],
+        voice: [("50".to_owned(), in_call)].into(),
+        ..Default::default()
+    };
+    let mut app = Application::default();
+    app.apply(discord_event(snapshot(vec![], vec![])));
+    let group = "discord:@me:50".to_owned();
+    app.dispatch(Action::SelectRoom(group.clone()));
+    assert_eq!(app.state.selected.as_deref(), Some(group.as_str()));
+
+    // Starting the call rings only the people chosen, before joining.
+    let effects = app.dispatch(Action::RequestJoinVoiceRinging {
+        room: group.clone(),
+        recipients: vec!["2".into()],
+    });
+    assert!(
+        matches!(
+            effects.as_slice(),
+            [
+                Effect::Backend(Command::Voice(voice::Command::Ring(Some(recipients)))),
+                Effect::Backend(Command::Voice(voice::Command::Join(room))),
+            ] if recipients.as_slice() == ["2"] && *room == group
+        ),
+        "rings the chosen people before joining"
+    );
+    assert!(
+        app.state.pending_ring.is_none(),
+        "the choice went with the join"
+    );
+    let mut calling = in_call("2", false, false);
+    calling.problem = Some("Calling...".into());
+    calling.connected = false;
+    app.apply(call(
+        Phase::Connected,
+        &group,
+        vec![in_call("1", true, false), calling],
+    ));
+
+    // In the call, ringing again names who to ring, or everyone not in it.
+    assert!(matches!(
+        app.dispatch(Action::RingCall {
+            room: group.clone(),
+            recipients: Some(vec!["3".into()]),
+        })
+        .as_slice(),
+        [Effect::Backend(Command::Voice(voice::Command::Ring(Some(recipients))))]
+            if recipients.as_slice() == ["3"]
+    ));
+    assert!(matches!(
+        app.dispatch(Action::RingCall {
+            room: group.clone(),
+            recipients: None,
+        })
+        .as_slice(),
+        [Effect::Backend(Command::Voice(voice::Command::Ring(None)))]
+    ));
+    assert!(matches!(
+        app.dispatch(Action::StopRingingCall {
+            room: group.clone(),
+            recipients: vec!["3".into()],
+        })
+        .as_slice(),
+        [Effect::Backend(Command::Voice(voice::Command::StopRinging(recipients)))]
+            if recipients.as_slice() == ["3"]
+    ));
+    assert!(
+        app.dispatch(Action::RingCall {
+            room: "lounge".into(),
+            recipients: None,
+        })
+        .is_empty(),
+        "a server's voice channel doesn't ring"
+    );
+    assert!(
+        app.dispatch(Action::StopRingingCall {
+            room: group.clone(),
+            recipients: vec![],
+        })
+        .is_empty(),
+        "nobody to stop ringing"
+    );
+
+    // The member list's menu offers ringing someone not in the call, and
+    // stopping the ring of someone being rung.
+    assert!(app.person_choices("2").contains(&MenuChoice::Ring));
+    assert!(!app.person_choices("2").contains(&MenuChoice::StopRinging));
+    app.apply(discord_event(snapshot(
+        vec![person("2", "Bob")],
+        vec![person("1", "Me")],
+    )));
+    assert!(app.person_choices("2").contains(&MenuChoice::StopRinging));
+    assert!(!app.person_choices("2").contains(&MenuChoice::Ring));
+    assert!(
+        app.voice_person_choices(&group, "2")
+            .contains(&MenuChoice::StopRinging)
+    );
+    app.apply(discord_event(snapshot(
+        vec![],
+        vec![person("1", "Me"), person("2", "Bob")],
+    )));
+    assert!(!app.person_choices("2").contains(&MenuChoice::Ring));
+    assert!(!app.person_choices("2").contains(&MenuChoice::StopRinging));
+    assert!(
+        !app.voice_person_choices(&group, "2")
+            .contains(&MenuChoice::StopRinging)
+    );
+}

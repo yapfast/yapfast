@@ -3340,6 +3340,21 @@ impl Discord {
     /// Discord's client does: in a DM, a friend at once, and anyone else only
     /// if Discord says they may be rung. Returns whether it rang.
     pub async fn ring(&self, channel: &str) -> Result<bool> {
+        self.ring_recipients(channel, None).await
+    }
+
+    /// Rings `recipients` in a DM or group DM call, or everyone not in it
+    /// when none are named. In a one-to-one DM, a friend is rung at once
+    /// and anyone else only if Discord says they may be rung, as `ring`
+    /// does. Returns whether it rang.
+    pub async fn ring_recipients(
+        &self,
+        channel: &str,
+        recipients: Option<Vec<String>>,
+    ) -> Result<bool> {
+        if recipients.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(true);
+        }
         let stranger = {
             let snapshot = self.snapshots.borrow();
             snapshot
@@ -3352,8 +3367,18 @@ impl Discord {
         if stranger && !self.api.ringable(channel).await? {
             return Ok(false);
         }
-        self.api.ring(channel).await?;
+        self.api.ring(channel, recipients.as_deref()).await?;
         Ok(true)
+    }
+
+    /// Stops ringing `recipients` in a DM or group DM call; this account's
+    /// own id declines it.
+    pub async fn stop_ringing_recipients(
+        &self,
+        channel: &str,
+        recipients: &[String],
+    ) -> Result<()> {
+        self.api.stop_ringing(channel, recipients).await
     }
 
     /// Ends this login's session on Discord; the token stops working.
@@ -4954,7 +4979,7 @@ impl Discord {
     /// Declines a call ringing this account; the call goes on without it.
     pub async fn decline(&self, channel: &str) -> Result<()> {
         let me = self.snapshots.borrow().user_id.clone().unwrap_or_default();
-        self.api.stop_ringing(channel, &me).await
+        self.api.stop_ringing(channel, &[me]).await
     }
 
     /// Uploads the preview Discord shows of this account's live stream: a

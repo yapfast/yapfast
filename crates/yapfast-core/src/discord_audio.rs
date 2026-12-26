@@ -1681,6 +1681,7 @@ mod tests {
                 &mut received,
                 &snapshots,
                 None,
+                None,
             );
             let speak = async {
                 let connected = tokio::time::timeout(

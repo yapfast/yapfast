@@ -610,13 +610,18 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
                 .can_join
                 .then(|| Message::Call(crate::call::Event::Start(video)))
         };
-        buttons.push(header_icon_button(
-            ctx,
-            Icon::Phone,
-            label,
-            call(false),
-            false,
-        ));
+        let phone = header_icon_button(ctx, Icon::Phone, label, call(false), false);
+        // A group DM's call button right-clicked opens the menu to pick
+        // who the call rings.
+        let phone: Element<'_, Message> = if header.direct && !header.one_to_one {
+            crate::widgets::RightPress::new(phone, |at| {
+                Message::Call(crate::call::Event::RingMenu(at))
+            })
+            .into()
+        } else {
+            phone
+        };
+        buttons.push(phone);
         let video = match (header.call_going, header.call_video) {
             (true, false) => None,
             (true, true) => Some(tr("Join Video Call")),

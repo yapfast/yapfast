@@ -327,6 +327,12 @@ pub enum Event {
     Answer(String, bool),
     /// The open DM's call started, with the camera or without.
     Start(bool),
+    /// Ring everyone not in the open DM or group DM call, from the line
+    /// over its stage.
+    Ring,
+    /// A group DM's call button right clicked: the menu to pick who the
+    /// call rings, at the pointer.
+    RingMenu(Point),
     /// Switching calls confirmed, or not.
     Switch(bool),
     /// The corner picture pressed, its grip's or elsewhere; the pointer
@@ -672,6 +678,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 Action::RequestJoinVoice(room)
             }
         }
+        Event::Ring => {
+            let Some(room) = app.client.state().selected.clone() else {
+                return Task::none();
+            };
+            Action::RingCall {
+                room,
+                recipients: None,
+            }
+        }
+        Event::RingMenu(at) => return crate::call::popups::person::ring_menu(app, at),
         Event::Switch(true) => Action::ConfirmVoiceSwitch,
         Event::Switch(false) => Action::CancelVoiceSwitch,
         Event::Grab => {

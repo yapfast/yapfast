@@ -513,6 +513,12 @@ pub enum Command {
     Watch(String),
     /// Stop watching the stream of the participant with this id.
     StopWatching(String),
+    /// Ring the others in a DM or group DM call: `recipients` names them,
+    /// or none rings everyone not in it. Sent before `Join`, it is the
+    /// choice for the call's first ring; in a call, it rings them again.
+    Ring(Option<Vec<String>>),
+    /// Stop ringing these people in a DM or group DM call.
+    StopRinging(Vec<String>),
     /// Remove memberships this device left in voice channels, for example
     /// after Yapfast was killed. Ignored during a call.
     LeaveStale,
@@ -646,6 +652,9 @@ async fn worker(
     mut state: State,
     remembered: Option<PathBuf>,
 ) {
+    // Who the next call rings, when chosen before joining: none rings
+    // everyone not in it, as a call started from its button does.
+    let mut pending_ring: Option<Vec<String>> = None;
     while let Some(command) = commands.recv().await {
         match command {
             Command::Join(id) => {
@@ -664,6 +673,7 @@ async fn worker(
                     &mut commands,
                     &snapshots,
                     remembered.as_deref(),
+                    pending_ring.take(),
                 )
                 .await;
                 if let Err(error) = result {
@@ -673,6 +683,7 @@ async fn worker(
                 state.disconnected();
                 trim_after_call();
             }
+            Command::Ring(recipients) => pending_ring = recipients,
             Command::Devices => match devices(&mut state) {
                 Ok(()) => state.error = None,
                 Err(error) => state.error = Some(error.to_string()),
@@ -731,6 +742,7 @@ async fn join(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     snapshots: &watch::Sender<State>,
     remembered: Option<&Path>,
+    ring: Option<Vec<String>>,
 ) -> Result<()> {
     #[cfg(feature = "discord")]
     if crate::network::Network::of(&id) == crate::network::Network::Discord {
@@ -738,7 +750,7 @@ async fn join(
         return match (discord, crate::discord::parse_room(&id)) {
             (Some(discord), Some((guild, channel))) => {
                 crate::discord_voice::call(
-                    &discord, guild, channel, state, commands, snapshots, remembered,
+                    &discord, guild, channel, state, commands, snapshots, remembered, ring,
                 )
                 .await
             }
@@ -746,8 +758,16 @@ async fn join(
         };
     }
     #[cfg(feature = "matrix")]
-    return crate::matrix_voice::call(&calls.session, id, state, commands, snapshots, remembered)
-        .await;
+    return crate::matrix_voice::call(
+        &calls.session,
+        id,
+        state,
+        commands,
+        snapshots,
+        remembered,
+        ring,
+    )
+    .await;
     #[cfg(not(feature = "matrix"))]
     Err(anyhow::anyhow!(
         "This build of Yapfast has no Matrix voice."

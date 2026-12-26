@@ -763,6 +763,8 @@ fn voice_row(choice: MenuChoice) -> bool {
             | MenuChoice::ServerMute
             | MenuChoice::ServerDeafen
             | MenuChoice::Disconnect
+            | MenuChoice::Ring
+            | MenuChoice::StopRinging
     )
 }
 
@@ -826,6 +828,8 @@ pub(crate) fn acts(choice: MenuChoice) -> bool {
             | MenuChoice::Mention
             | MenuChoice::CopyLink
             | MenuChoice::CopyId
+            | MenuChoice::Ring
+            | MenuChoice::StopRinging
     )
 }
 
@@ -909,6 +913,7 @@ pub(crate) fn discord_rank(choice: MenuChoice) -> u8 {
         MenuChoice::Mention => 2,
         MenuChoice::Message => 3,
         MenuChoice::Call => 4,
+        MenuChoice::Ring | MenuChoice::StopRinging => 4,
         MenuChoice::AddNote => 5,
         MenuChoice::AddNickname
         | MenuChoice::EditNickname

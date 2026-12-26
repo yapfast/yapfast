@@ -2919,3 +2919,203 @@ fn a_speaking_avatar_on_the_stage_plays_on_through_new_views() {
     super::redraw(&app);
     assert_eq!(on_stage(&app), None);
 }
+
+/// The preview in "Friday crew", a group DM whose other members are Riley
+/// and Sam, with a call it can start.
+fn group_dm() -> (App, tempfile::TempDir) {
+    let (mut app, folder) = preview();
+    super::change(&mut app, |state| {
+        let party = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "party")
+            .expect("Friday crew");
+        let party = std::sync::Arc::make_mut(party);
+        party.capabilities.dm_calls = true;
+        party.recipients = vec!["@riley:preview.local".into(), "@sam:preview.local".into()];
+    });
+    app.client.dispatch(Action::Open("party".into()));
+    let _ = app.sync();
+    (app, folder)
+}
+
+/// Who "Friday crew"'s call is ringing, by id.
+fn ringing(app: &App) -> Vec<String> {
+    app.client
+        .state()
+        .rooms
+        .iter()
+        .find(|room| room.id == "party")
+        .expect("Friday crew")
+        .ringing
+        .iter()
+        .map(|person| person.id.clone())
+        .collect()
+}
+
+#[test]
+fn a_group_dm_call_rings_everyone_not_in_it_and_the_ring_button_rings_again() {
+    let (mut app, _folder) = group_dm();
+    app.client
+        .dispatch(Action::RequestJoinVoice("party".into()));
+    let _ = app.sync();
+    assert_eq!(
+        ringing(&app),
+        ["@riley:preview.local", "@sam:preview.local"],
+        "starting the call rings the others"
+    );
+    assert!(shows(&app, "Calling Riley, Sam..."));
+    assert!(shows(&app, "Calling..."), "their tiles say so");
+    assert!(
+        shows(&app, "Ring"),
+        "the call panel offers ringing them again"
+    );
+
+    // Stopping Riley's ring leaves Sam's.
+    app.client.dispatch(Action::StopRingingCall {
+        room: "party".into(),
+        recipients: vec!["@riley:preview.local".into()],
+    });
+    let _ = app.sync();
+    assert_eq!(ringing(&app), ["@sam:preview.local"]);
+    assert!(shows(&app, "Calling Sam..."));
+
+    // Ringing again rings everyone not in the call: Riley comes back.
+    click_last(&mut app, "Ring");
+    assert_eq!(
+        ringing(&app),
+        ["@sam:preview.local", "@riley:preview.local"],
+        "the Ring button rings everyone not in the call"
+    );
+
+    // Once everyone is in the call, there's no one to ring.
+    super::change(&mut app, |state| {
+        let party = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "party")
+            .expect("Friday crew");
+        let party = std::sync::Arc::make_mut(party);
+        party.ringing.clear();
+        party.people = vec![
+            yapfast_core::chat::VoicePerson {
+                id: "@riley:preview.local".into(),
+                name: "Riley".into(),
+                ..Default::default()
+            },
+            yapfast_core::chat::VoicePerson {
+                id: "@sam:preview.local".into(),
+                name: "Sam".into(),
+                ..Default::default()
+            },
+        ];
+    });
+    assert!(!shows(&app, "Ring"), "everyone's in the call");
+}
+
+#[test]
+fn a_ringing_persons_tile_menu_stops_ringing_them() {
+    let (mut app, _folder) = group_dm();
+    app.client
+        .dispatch(Action::RequestJoinVoice("party".into()));
+    let _ = app.sync();
+    let riley = app
+        .client
+        .state()
+        .voice
+        .participants
+        .iter()
+        .find(|person| person.person == "@riley:preview.local")
+        .expect("Riley is being rung")
+        .id
+        .clone();
+    let _ = crate::call::update(
+        &mut app,
+        Event::TileMenu(
+            "party".into(),
+            riley.clone(),
+            crate::call::stage::Focus::Person(riley),
+            Point::new(400.0, 300.0),
+        ),
+    );
+    assert!(shows(&app, "Stop Ringing"));
+    assert!(!shows(&app, "Ring to Call"), "they're being rung already");
+    click_last(&mut app, "Stop Ringing");
+    assert_eq!(ringing(&app), ["@sam:preview.local"]);
+    assert!(shows(&app, "Calling Sam..."));
+    assert!(
+        app.client
+            .state()
+            .voice
+            .participants
+            .iter()
+            .all(|person| person.person != "@riley:preview.local"),
+        "Riley's tile goes"
+    );
+}
+
+#[test]
+fn a_group_dms_call_button_menu_picks_who_the_call_rings() {
+    let (mut app, _folder) = group_dm();
+    // Right-clicking the header's call button opens the menu.
+    let open = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let left = crate::rail::WIDTH + crate::sidebar::width(&app.layout, &app.theme);
+        let mut at = None;
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            if let iced_test::selector::Candidate::Text {
+                content,
+                visible_bounds: Some(bounds),
+                ..
+            } = candidate
+                && content == "Friday crew"
+                && bounds.x > left
+            {
+                at = Some(bounds.center_y());
+            }
+            None::<()>
+        });
+        let y = at.expect("the header names Friday crew");
+        let mut x = left;
+        while x < app.shell.frame.width {
+            ui.point_at(Point::new(x, y));
+            ui.simulate([
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Right,
+                )),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Right,
+                )),
+            ]);
+            x += 4.0;
+        }
+        ui.into_messages()
+            .find(|message| matches!(message, crate::app::Message::Call(Event::RingMenu(_))))
+    };
+    let open = open.expect("the call button's menu");
+    let _ = app.update(open);
+    assert!(shows(&app, "Riley") && shows(&app, "Sam"));
+    assert!(shows(&app, "Start Call"));
+
+    // Unticking Sam leaves only Riley to ring.
+    click_last(&mut app, "Sam");
+    assert!(shows(&app, "Start Call"), "the menu stays open");
+    click_last(&mut app, "Start Call");
+    assert_eq!(
+        app.client.state().voice.room.as_deref(),
+        Some("party"),
+        "Start Call joins the call"
+    );
+    assert_eq!(ringing(&app), ["@riley:preview.local"]);
+    assert!(shows(&app, "Calling Riley..."));
+    assert!(
+        app.client
+            .state()
+            .voice
+            .participants
+            .iter()
+            .all(|person| person.person != "@sam:preview.local"),
+        "Sam isn't rung"
+    );
+}

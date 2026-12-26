@@ -139,6 +139,7 @@ async fn a_call_that_cant_connect_says_why() {
             &mut received,
             &snapshots,
             None,
+            None,
         ),
     )
     .await;
@@ -185,6 +186,7 @@ async fn undeafening_leaves_the_mute_as_it_was() {
         &mut state,
         &mut received,
         &snapshots,
+        None,
         None,
     );
     let steps = async {
@@ -320,6 +322,7 @@ async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> R
             &mut received,
             &snapshots,
             None,
+            None,
         );
         tokio::pin!(active);
         let steps = async {
@@ -428,6 +431,7 @@ async fn a_voice_call_moved_shows_the_people_there_at_once() {
         &mut received,
         &snapshots,
         None,
+        None,
     );
     let others = |state: &State| state.participants.iter().any(|person| !person.local);
     let steps = async {
@@ -473,6 +477,7 @@ async fn join_then_leave(discord: &Discord, guild: &str, channel: &str, what: &s
         &mut state,
         &mut received,
         &snapshots,
+        None,
         None,
     );
     let steps = async {
@@ -624,6 +629,7 @@ async fn after_bob_hangs_up(
         &mut state,
         &mut received,
         &snapshots,
+        None,
         None,
     );
     tokio::pin!(call);
@@ -828,6 +834,7 @@ async fn a_stages_audience_opens_no_microphone() {
         &mut state,
         &mut received,
         &snapshots,
+        None,
         None,
     );
     let steps = async {

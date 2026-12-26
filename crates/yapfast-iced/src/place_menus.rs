@@ -1099,7 +1099,9 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::SoundboardMute
         | MenuChoice::DisableVideo
         | MenuChoice::SelfMute
-        | MenuChoice::SelfDeafen => 8,
+        | MenuChoice::SelfDeafen
+        | MenuChoice::Ring
+        | MenuChoice::StopRinging => 8,
         MenuChoice::ServerMute
         | MenuChoice::ServerDeafen
         | MenuChoice::Disconnect
@@ -1133,7 +1135,8 @@ pub fn icon(choice: MenuChoice) -> Icon {
     match choice {
         C::AddFavorite | C::RemoveFavorite => Icon::Star,
         C::MarkRead => Icon::Check,
-        C::JoinVoice | C::Call => Icon::Phone,
+        C::JoinVoice | C::Call | C::Ring => Icon::Phone,
+        C::StopRinging => Icon::PhoneOff,
         C::OpenChat => Icon::ForumPost,
         C::Profile => Icon::User,
         C::Message => Icon::Dm,
@@ -1204,6 +1207,8 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::Pin => tr("Pin"),
         MenuChoice::Unpin => tr("Unpin"),
         MenuChoice::Call => tr("Start call"),
+        MenuChoice::Ring => tr("Ring to Call"),
+        MenuChoice::StopRinging => tr("Stop Ringing"),
         MenuChoice::AddNote => tr("Add note"),
         MenuChoice::AddNickname => tr("Add friend nickname"),
         MenuChoice::EditNickname => tr("Change friend nickname"),

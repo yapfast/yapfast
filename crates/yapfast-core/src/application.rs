@@ -129,7 +129,7 @@ pub use threads::{
 
 use calls::call_sounds;
 use compose::has_markdown;
-use preview::{preview_members, sample_actions};
+use preview::{preview_members, preview_name, sample_actions};
 use profiles::{dm_profile, keep_board, names_games, same_board};
 
 /// How many people the composer suggests for an `@` word, and how many roles
@@ -914,6 +914,9 @@ pub struct AppState {
     pub pending_watch: Option<(String, String)>,
     /// A video call's room: the camera goes on once its call connects.
     pub pending_camera: Option<String>,
+    /// Who the call about to start rings, when chosen before joining: none
+    /// rings everyone not in it, as a call started from its button does.
+    pub pending_ring: Option<Vec<String>>,
     /// The places visited before this one, newest last, and those stepped
     /// back from, for the title bar's back and forward arrows.
     pub nav_back: Vec<HistoryPlace>,
@@ -2423,6 +2426,23 @@ pub enum Action {
     Logout,
     Preview,
     RequestJoinVoice(String),
+    /// Start a room's call ringing only these people, as the group DM's
+    /// call button's menu asks; none rings nobody.
+    RequestJoinVoiceRinging {
+        room: String,
+        recipients: Vec<String>,
+    },
+    /// Ring these people in the DM or group DM call this account is in, or
+    /// everyone not in it when none are named.
+    RingCall {
+        room: String,
+        recipients: Option<Vec<String>>,
+    },
+    /// Stop ringing these people in the DM or group DM call this account is in.
+    StopRingingCall {
+        room: String,
+        recipients: Vec<String>,
+    },
     /// Join a room's call with the camera on, as Discord's video call button does.
     StartVideoCall(String),
     /// Go back to the conversation visited before this one, as Discord's
@@ -5043,6 +5063,13 @@ impl Application {
             Action::Logout => self.logout(),
             Action::Preview => self.start_preview(),
             Action::RequestJoinVoice(id) => self.request_join_voice(id),
+            Action::RequestJoinVoiceRinging { room, recipients } => {
+                self.request_join_voice_ringing(room, recipients)
+            }
+            Action::RingCall { room, recipients } => self.ring_call(room, recipients),
+            Action::StopRingingCall { room, recipients } => {
+                self.stop_ringing_call(room, recipients)
+            }
             Action::StartVideoCall(id) => self.request_video_call(id),
             Action::NavigateBack => self.walk_history(true),
             Action::NavigateForward => self.walk_history(false),
@@ -5809,6 +5836,7 @@ impl Application {
                 self.state.switch_voice = None;
                 self.state.pending_watch = None;
                 self.state.pending_camera = None;
+                self.state.pending_ring = None;
                 vec![]
             }
             Action::ShowVoicePerson { room, user } => self.show_voice_person(room, user),

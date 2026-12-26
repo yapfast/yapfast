@@ -542,6 +542,15 @@ ringback while nobody has come. People
 being rung show in the call faded, "Calling...", until they answer or Discord
 stops ringing them.
 
+In a DM or group DM call, the call panel's Ring button rings everyone not in
+it again. Right-clicking a group DM's call button in its header opens a menu
+of the other members, each ticked, and Start Call rings only those left
+ticked. Someone being rung has Stop Ringing in their tile's menu, and someone
+not in the call has Ring to Call in the member list's and the DM's menu; both
+post `POST /channels/{id}/call/ring` or `POST /channels/{id}/call/stop-ringing`
+with just them as `recipients`. Ringing someone already in the call does
+nothing, and a ring Discord refuses shows its error over the call.
+
 A call ringing this account shows a card at the top of the window with the
 DM's picture, Decline and Accept, and Yapfast rings: a rising arpeggio
 in the sound set chosen (`ring.rs`), played through `audio_io.rs` on the call's

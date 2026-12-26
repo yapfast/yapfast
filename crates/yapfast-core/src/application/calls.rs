@@ -145,6 +145,22 @@ impl Application {
             return vec![];
         }
         self.state.pending_camera = None;
+        self.state.pending_ring = None;
+        self.join_or_switch(id)
+    }
+
+    /// Starts a room's call ringing only `recipients`, as the group DM's
+    /// call button's menu asks; none rings nobody.
+    pub(super) fn request_join_voice_ringing(
+        &mut self,
+        id: String,
+        recipients: Vec<String>,
+    ) -> Vec<Effect> {
+        if !self.state.can_join_voice(&id) {
+            return vec![];
+        }
+        self.state.pending_camera = None;
+        self.state.pending_ring = Some(recipients);
         self.join_or_switch(id)
     }
 
@@ -155,7 +171,12 @@ impl Application {
             }
             vec![]
         } else {
-            self.voice_command(voice::Command::Join(id))
+            let mut effects = vec![];
+            if let Some(recipients) = self.state.pending_ring.take() {
+                effects.extend(self.voice_command(voice::Command::Ring(Some(recipients))));
+            }
+            effects.extend(self.voice_command(voice::Command::Join(id)));
+            effects
         }
     }
 
@@ -173,7 +194,44 @@ impl Application {
             return vec![];
         }
         self.state.pending_camera = Some(id.clone());
+        self.state.pending_ring = None;
         self.join_or_switch(id)
+    }
+
+    /// Rings `recipients` in the DM or group DM call this account is in, or
+    /// everyone not in it when none are named.
+    pub(super) fn ring_call(
+        &mut self,
+        room: String,
+        recipients: Option<Vec<String>>,
+    ) -> Vec<Effect> {
+        if !self.in_dm_call(&room) {
+            return vec![];
+        }
+        self.voice_command(voice::Command::Ring(recipients))
+    }
+
+    /// Stops ringing `recipients` in the DM or group DM call this account is in.
+    pub(super) fn stop_ringing_call(
+        &mut self,
+        room: String,
+        recipients: Vec<String>,
+    ) -> Vec<Effect> {
+        if !self.in_dm_call(&room) || recipients.is_empty() {
+            return vec![];
+        }
+        self.voice_command(voice::Command::StopRinging(recipients))
+    }
+
+    /// Whether this account is in `room`'s call, a Discord DM or group DM
+    /// where ringing rings the others.
+    fn in_dm_call(&self, room: &str) -> bool {
+        let voice = &self.state.voice;
+        voice.active()
+            && voice.room.as_deref() == Some(room)
+            && self.state.rooms.iter().any(|known| {
+                known.id == room && known.direct && known.capabilities.dm_calls && !known.request
+            })
     }
 
     /// Turns the camera on for the call [`AppState::pending_camera`] waits
@@ -213,6 +271,7 @@ impl Application {
         // Leaving clears both requests. Keep the camera request only for
         // the call the user confirms they want to join.
         let camera = self.state.pending_camera.take().filter(|room| room == &id);
+        let ring = self.state.pending_ring.take();
         if !self.state.can_join_voice(&id) {
             self.state.pending_watch = None;
             return vec![];
@@ -225,6 +284,9 @@ impl Application {
         };
         self.state.pending_watch = watch;
         self.state.pending_camera = camera;
+        if let Some(recipients) = ring {
+            effects.extend(self.voice_command(voice::Command::Ring(Some(recipients))));
+        }
         effects.extend(self.voice_command(voice::Command::Join(id)));
         effects.extend(self.watch_when_connected());
         effects.extend(self.film_when_connected());
@@ -348,6 +410,7 @@ impl Application {
             self.state.switch_voice = None;
             self.state.pending_watch = None;
             self.state.pending_camera = None;
+            self.state.pending_ring = None;
         }
         if !self.state.preview {
             return vec![Effect::Backend(Command::Voice(command))];
@@ -355,16 +418,21 @@ impl Application {
         let before = self.state.voice.clone();
         match command {
             voice::Command::Join(id) => {
-                if let Some(room) = self
+                let joinable = self
                     .state
                     .rooms
                     .iter()
-                    .find(|room| room.id == id && room.voice)
-                {
+                    .find(|room| {
+                        room.id == id
+                            && (room.voice
+                                || (room.direct && room.capabilities.dm_calls && !room.request))
+                    })
+                    .map(|room| (room.name.clone(), room.direct));
+                if let Some((name, direct)) = joinable {
                     self.state.voice = voice::State {
                         phase: Phase::Connected,
-                        room: Some(id),
-                        name: room.name.clone(),
+                        room: Some(id.clone()),
+                        name,
                         participants: vec![voice::Participant {
                             id: "preview-you".into(),
                             user: "You".into(),
@@ -385,6 +453,24 @@ impl Application {
                         can_film: true,
                         ..self.preview_voice()
                     };
+                    if direct {
+                        let ring = self.state.pending_ring.take();
+                        self.preview_ring(&id, ring);
+                    }
+                }
+            }
+            voice::Command::Ring(recipients) => {
+                if self.state.voice.active() {
+                    if let Some(id) = self.state.voice.room.clone() {
+                        self.preview_ring(&id, recipients);
+                    }
+                } else {
+                    self.state.pending_ring = recipients;
+                }
+            }
+            voice::Command::StopRinging(recipients) => {
+                if let Some(id) = self.state.voice.room.clone() {
+                    self.preview_stop_ringing(&id, &recipients);
                 }
             }
             voice::Command::Leave => {
@@ -443,8 +529,85 @@ impl Application {
             _ => {}
         }
         for participant in &mut self.state.voice.participants {
-            participant.muted = self.state.voice.muted;
+            if participant.connected {
+                participant.muted = self.state.voice.muted;
+            }
         }
         call_sounds(&before, &self.state.voice)
+    }
+
+    /// Rings `recipients` in a preview DM call, or everyone in it not yet
+    /// in the call when none are named, as Discord's snapshot shows them.
+    fn preview_ring(&mut self, id: &str, recipients: Option<Vec<String>>) {
+        let Some(room) = self.state.rooms.iter().find(|room| room.id == id) else {
+            return;
+        };
+        let targets: Vec<String> = match recipients {
+            Some(recipients) => recipients,
+            None => match &room.person {
+                Some(person) => vec![person.clone()],
+                None => room.recipients.clone(),
+            },
+        };
+        let in_call: Vec<String> = room.people.iter().map(|person| person.id.clone()).collect();
+        let me = self.state.discord_user.clone();
+        let targets: Vec<String> = targets
+            .into_iter()
+            .filter(|user| Some(user) != me.as_ref() && !in_call.contains(user))
+            .collect();
+        let Some(room) = self.state.rooms.iter_mut().find(|room| room.id == id) else {
+            return;
+        };
+        let room = Arc::make_mut(room);
+        for user in &targets {
+            if !room.ringing.iter().any(|person| &person.id == user) {
+                room.ringing.push(crate::chat::VoicePerson {
+                    id: user.clone(),
+                    name: preview_name(id, user),
+                    ..Default::default()
+                });
+            }
+        }
+        for user in &targets {
+            if !self
+                .state
+                .voice
+                .participants
+                .iter()
+                .any(|person| &person.person == user)
+            {
+                self.state.voice.participants.push(voice::Participant {
+                    id: user.clone(),
+                    user: preview_name(id, user),
+                    person: user.clone(),
+                    local: false,
+                    muted: false,
+                    deafened: false,
+                    server_muted: false,
+                    speaking_blocked: false,
+                    server_deafened: false,
+                    speaking: false,
+                    connected: false,
+                    problem: Some("Calling...".into()),
+                    avatar: None,
+                    streaming: false,
+                    video: None,
+                });
+            }
+        }
+    }
+
+    /// Stops ringing `recipients` in a preview DM call: they leave the
+    /// call's ringing list and the stage.
+    fn preview_stop_ringing(&mut self, id: &str, recipients: &[String]) {
+        let Some(room) = self.state.rooms.iter_mut().find(|room| room.id == id) else {
+            return;
+        };
+        let room = Arc::make_mut(room);
+        room.ringing
+            .retain(|person| !recipients.contains(&person.id));
+        self.state.voice.participants.retain(|person| {
+            person.local || person.connected || !recipients.contains(&person.person)
+        });
     }
 }

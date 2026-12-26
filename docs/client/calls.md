@@ -211,6 +211,12 @@ The call's views and what they do are in `call/`.
   once the new call connects. When switching calls, the confirmation asks
   whether to switch with the camera on. Both buttons are greyed while the
   call can't be joined (Discord offline, another call joining or leaving).
+  Right-clicking a group DM's call button opens a menu of its other
+  members, each ticked, and Start Call rings only those left ticked. In a
+  DM or group DM call, the line over the stage offers Ring while someone
+  isn't in it, which rings everyone not in the call again; someone being
+  rung has Stop Ringing in their tile's menu, and someone not in the call
+  has Ring to Call in the member list's and the DM's menu.
   Settings → Sounds can play files of the user's own for the ring and the
   ringback.
 - While the call isn't on screen, the stream watched last, this account's

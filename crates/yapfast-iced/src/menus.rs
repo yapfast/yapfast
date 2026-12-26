@@ -359,6 +359,11 @@ pub enum MenuAct {
     /// A call tile popped out into a window of its own, the tile by its
     /// row's `key` (`call::popout::key`).
     PopOut,
+    /// A person the call button's menu rings, by their id in the row's
+    /// `key`: its checkbox turns the ring on or off, and the menu stays.
+    RingPick,
+    /// Start the call ringing the people ticked in its menu.
+    RingStart,
 }
 
 #[derive(Clone)]
@@ -1143,6 +1148,25 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             yapfast_core::themes::media::SoundSlot::ToggleOff
         });
     }
+    // Who the call button's menu rings, as its Start Call row finds them.
+    let picked: Vec<String> = if matches!(row.act, MenuAct::RingStart) {
+        app.win
+            .menu
+            .as_ref()
+            .map(|menu| {
+                menu.rows
+                    .iter()
+                    .filter(|row| {
+                        matches!(row.act, MenuAct::RingPick)
+                            && matches!(row.check, crate::controls::Check::Box(true))
+                    })
+                    .map(|row| row.key.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let Some(menu) = (if stays {
         app.win.menu.as_ref().map(Menu::context)
     } else {
@@ -1312,6 +1336,17 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
                 focus,
                 crate::call::update(app, crate::call::Event::PopOut(tile)),
             ]),
+            None => focus,
+        },
+        MenuAct::RingPick => focus,
+        MenuAct::RingStart => match menu.place {
+            Some(room) => {
+                app.client.dispatch(Action::RequestJoinVoiceRinging {
+                    room,
+                    recipients: picked,
+                });
+                Task::batch([focus, app.sync()])
+            }
             None => focus,
         },
         act => {
@@ -1595,6 +1630,8 @@ pub fn act(
         | MenuAct::ChangeStream
         | MenuAct::StreamAudio
         | MenuAct::PopOut
+        | MenuAct::RingPick
+        | MenuAct::RingStart
         | MenuAct::Notify(_)
         | MenuAct::MuteDm(_)
         | MenuAct::ShowAll

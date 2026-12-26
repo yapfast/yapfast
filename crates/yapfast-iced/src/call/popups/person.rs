@@ -245,6 +245,59 @@ pub(in crate::call) fn open_voice_menu(
     operation::focus(NOBODY)
 }
 
+/// The name a group DM's member goes by in the ring menu: the member
+/// list's, when it has them, else a nickname or their id.
+fn member_name(app: &App, user: &str) -> String {
+    let state = app.client.state();
+    let listed = state
+        .members
+        .as_ref()
+        .and_then(|members| members.as_ref().ok())
+        .and_then(|members| members.iter().find(|member| member.id == user));
+    match listed {
+        Some(member) => app
+            .layout
+            .display_name(state, user, &member.name)
+            .to_owned(),
+        None => app.layout.display_name(state, user, user).to_owned(),
+    }
+}
+
+/// The menu a right click on a group DM's call button opens: the people
+/// the call can ring, each ticked, and Start Call.
+pub(in crate::call) fn ring_menu(app: &mut App, at: Point) -> Task<Message> {
+    let Some(room) = app.client.state().selected_room() else {
+        return Task::none();
+    };
+    let (id, recipients) = (room.id.clone(), room.recipients.clone());
+    let group = room.direct && room.person.is_none() && room.capabilities.dm_calls && !room.request;
+    if !group || !app.client.state().can_join_voice(&id) {
+        return Task::none();
+    }
+    let mut rows: Vec<MenuRow> = recipients
+        .iter()
+        .map(|user| {
+            let name = member_name(app, user);
+            MenuRow {
+                check: Check::Box(true),
+                ..MenuRow::plain(MenuAct::RingPick, name).key(user.clone())
+            }
+        })
+        .collect();
+    if rows.is_empty() {
+        return Task::none();
+    }
+    rows.push(MenuRow {
+        separated: true,
+        ..MenuRow::new(MenuAct::RingStart, tr("Start Call"), Icon::Phone)
+    });
+    app.win.menu = Some(Menu {
+        place: Some(id),
+        ..Menu::new(at, rows).width(crate::menus::FIELD_WIDTH)
+    });
+    operation::focus(NOBODY)
+}
+
 pub(in crate::call) fn set_stream_muted(app: &mut App, person: String, muted: bool) {
     volume::mute(Kind::Stream, &person, muted);
     let people = &mut app.layout.voice.muted_streams;
@@ -339,6 +392,14 @@ pub fn choose_voice(
         (MenuChoice::ServerMute, Some(mute)) => Some(member(MemberChange::ServerMute(mute))),
         (MenuChoice::ServerDeafen, Some(deaf)) => Some(member(MemberChange::ServerDeafen(deaf))),
         (MenuChoice::Disconnect, _) => Some(member(MemberChange::Move(None))),
+        (MenuChoice::Ring, _) => Some(Action::RingCall {
+            room: room.clone(),
+            recipients: Some(vec![user.clone()]),
+        }),
+        (MenuChoice::StopRinging, _) => Some(Action::StopRingingCall {
+            room: room.clone(),
+            recipients: vec![user.clone()],
+        }),
         _ => {
             return crate::person_menu::choose_person(
                 app,

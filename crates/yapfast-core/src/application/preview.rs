@@ -234,6 +234,15 @@ pub(super) fn preview_room(id: &str, name: &str, direct: bool, members: u64) -> 
     }
 }
 
+/// The name a preview room's member goes by, or their id when the room
+/// doesn't list them.
+pub(super) fn preview_name(room: &str, id: &str) -> String {
+    preview_members(room)
+        .into_iter()
+        .find(|member| member.id == id)
+        .map_or_else(|| id.to_owned(), |member| member.name)
+}
+
 /// Sample members whose names match the preview's messages.
 pub(super) fn preview_members(room: &str) -> Vec<ChatMember> {
     use Role::{Admin, Member, Moderator};

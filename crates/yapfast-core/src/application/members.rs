@@ -132,7 +132,16 @@ impl Application {
                 .iter()
                 .any(|person| !person.local && (person.person == user || person.id == user));
         if in_active_call {
-            return vec![MenuChoice::LocalMute, MenuChoice::DisableVideo];
+            let mut choices = vec![MenuChoice::LocalMute, MenuChoice::DisableVideo];
+            let ringing = self
+                .state
+                .selected_room()
+                .filter(|selected| selected.id == room)
+                .is_some_and(|selected| selected.ringing.iter().any(|person| person.id == user));
+            if ringing {
+                choices.push(MenuChoice::StopRinging);
+            }
+            return choices;
         }
         vec![]
     }

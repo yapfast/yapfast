@@ -550,7 +550,14 @@ pub fn call_panel(app: &App) -> Element<'_, Message> {
             words.align_x(Alignment::Center).width(Length::Fill).into()
         }
     };
-    let line = container(words)
+    let line: Element<'_, Message> = match ring_button(app) {
+        Some(ring) => row![words, ring]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        None => words,
+    };
+    let line = container(line)
         .align_x(Alignment::Center)
         .width(Length::Fill)
         .padding(Padding {
@@ -592,6 +599,70 @@ pub fn call_panel(app: &App) -> Element<'_, Message> {
     column![line, stage, call_controls(app)]
         .height(Length::Fill)
         .into()
+}
+
+/// The Ring button over a DM or group DM call's stage: it rings everyone
+/// not in the call, while someone it can ring isn't in it.
+fn ring_button(app: &App) -> Option<Element<'_, Message>> {
+    let state = app.client.state();
+    let room = crate::call::dm::dm_call(app)?;
+    if !voice_here(app) {
+        return None;
+    }
+    let me = state.discord_user.as_deref();
+    let others: Vec<&str> = match &room.person {
+        Some(person) => vec![person.as_str()],
+        None => room
+            .recipients
+            .iter()
+            .map(String::as_str)
+            .filter(|user| Some(*user) != me)
+            .collect(),
+    };
+    let someone_out = others
+        .iter()
+        .any(|user| !room.people.iter().any(|person| person.id == *user));
+    if !someone_out {
+        return None;
+    }
+    let theme = &app.theme;
+    let (rest, lit) = if theme.bonfire {
+        (hex(0x2c2d32), hex(0x38393b))
+    } else {
+        (theme.button_default, theme.button_default_hover)
+    };
+    let face = container(
+        row![
+            app.look().glyph(Icon::Phone, 16, theme.text),
+            text(tr("Ring"))
+                .size(13)
+                .font(crate::fonts::BOLD)
+                .color(theme.text),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .height(28)
+    .padding(Padding {
+        left: 10.0,
+        right: 12.0,
+        ..Padding::ZERO
+    })
+    .align_y(Alignment::Center);
+    let ring = button(face)
+        .padding(0)
+        .height(28)
+        .on_press(Message::Call(Event::Ring))
+        .style(controls::lit_style(Some(rest), lit, 14.0));
+    Some(
+        iced::widget::tooltip(
+            ring,
+            controls::tip(theme, tr("Ring everyone not in the call")),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(6)
+        .into(),
+    )
 }
 
 /// The line over a DM's call, and a voice channel's, once others are in

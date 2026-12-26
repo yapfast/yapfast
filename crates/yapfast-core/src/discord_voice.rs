@@ -432,6 +432,10 @@ fn mute_while_reconnecting(state: &mut State, command: &Command) {
 
 /// A Discord voice call, from asking Discord to join until leaving. Commands
 /// stay responsive throughout, as in a Matrix call.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call's parts, each its own, as it starts"
+)]
 pub(crate) async fn call(
     discord: &Discord,
     guild: &str,
@@ -440,6 +444,7 @@ pub(crate) async fn call(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     snapshots: &watch::Sender<State>,
     remembered: Option<&Path>,
+    ring: Option<Vec<String>>,
 ) -> Result<()> {
     let mut target = channel.to_owned();
     let mut gateway = discord.snapshots();
@@ -450,7 +455,15 @@ pub(crate) async fn call(
         // Drop the entire attempt (including its media, listeners and
         // credentials) before asking the gateway for a new assignment.
         let Err(error) = attempt(
-            discord, guild, &target, state, commands, snapshots, remembered, !retried,
+            discord,
+            guild,
+            &target,
+            state,
+            commands,
+            snapshots,
+            remembered,
+            !retried,
+            ring.clone(),
         )
         .await
         else {
@@ -532,6 +545,7 @@ async fn attempt(
     snapshots: &watch::Sender<State>,
     remembered: Option<&Path>,
     renews: bool,
+    ring: Option<Vec<String>>,
 ) -> Result<()> {
     let returning = state.phase == Phase::Reconnecting;
     ensure!(
@@ -668,6 +682,8 @@ async fn attempt(
             let _ = events.send(SoundEvent::Favorites(discord.favorite_sounds().await));
         });
     }
+    // What ringing or stopping a ring in the call heard back, when it failed.
+    let (ring_events, mut rings) = mpsc::unbounded_channel::<String>();
     // The join sound plays once its sound has come, as the call connects,
     // with Nitro, outside stage channels, as Discord's client does; it gives
     // up after a while.
@@ -715,8 +731,10 @@ async fn attempt(
         }));
         if guild == PRIVATE && !returning && alone(&discord_states.borrow(), &channel, &me) {
             // Starting a DM call, rather than joining one, rings the others,
-            // once Discord has the call: it rings only in one.
+            // once Discord has the call: it rings only in one. The choice
+            // made before starting names who to ring; none rings everyone.
             let (discord, channel) = (discord.clone(), channel.clone());
+            let recipients = ring.clone();
             ringing = Some(Box::pin(async move {
                 let mut states = discord.snapshots();
                 let started = states.wait_for(|snapshot| {
@@ -725,7 +743,7 @@ async fn attempt(
                 if tokio::time::timeout(Duration::from_secs(5), started).await.is_err() {
                     tracing::warn!("Discord hasn't reported the DM call; ringing anyway");
                 }
-                discord.ring(&channel).await
+                discord.ring_recipients(&channel, recipients).await
             }));
         }
         // Who the voice server says is connected goes to the gateway's
@@ -1000,6 +1018,36 @@ async fn attempt(
                                 watches.remove(at).stop(discord, state);
                             }
                         }
+                        // Ringing again, or stopping a ring, in a DM or group
+                        // DM call this account is in.
+                        Some(Command::Ring(recipients)) => {
+                            if guild == PRIVATE {
+                                let (discord, channel, events) = (discord.clone(), channel.clone(), ring_events.clone());
+                                tokio::spawn(async move {
+                                    match discord.ring_recipients(&channel, recipients).await {
+                                        Ok(true) => {}
+                                        Ok(false) => {
+                                            let _ = events.send("Discord doesn't let you ring them.".into());
+                                        }
+                                        Err(error) => {
+                                            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not ring the DM call");
+                                            let _ = events.send(format!("Couldn't ring them: {error}"));
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        Some(Command::StopRinging(recipients)) => {
+                            if guild == PRIVATE {
+                                let (discord, channel, events) = (discord.clone(), channel.clone(), ring_events.clone());
+                                tokio::spawn(async move {
+                                    if let Err(error) = discord.stop_ringing_recipients(&channel, &recipients).await {
+                                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not stop ringing the DM call");
+                                        let _ = events.send(format!("Couldn't stop ringing them: {error}"));
+                                    }
+                                });
+                            }
+                        }
                         // Played here at once, as Discord's client does,
                         // which leaves out the effect Discord sends back.
                         Some(Command::Soundboard(id)) => {
@@ -1198,6 +1246,10 @@ async fn attempt(
                             snapshots.send_replace(state.clone());
                         }
                     }
+                }
+                Some(error) = rings.recv() => {
+                    state.error = Some(error);
+                    snapshots.send_replace(state.clone());
                 }
                 Ok(()) = volumes.changed() => Watch::volume(&mut watches),
                 (at, event) = watch_event(&mut watches) => {

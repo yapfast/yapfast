@@ -1903,6 +1903,100 @@ async fn calls_in_dms() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn rings_chosen_people_in_a_group_dm_call() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        snapshot,
+        bob,
+        ..
+    } = Fixture::start("rings_chosen_people_in_a_group_dm_call").await;
+    let weekend = snapshot
+        .conversations
+        .iter()
+        .find(|conversation| conversation.name == "Weekend plans")
+        .expect("the group DM");
+    let group = weekend.id.clone();
+    let carol = weekend
+        .members
+        .iter()
+        .find(|member| **member != bob)
+        .cloned()
+        .expect("Carol");
+    let ringing = |snapshot: &Snapshot| -> Vec<String> {
+        snapshot
+            .conversations
+            .iter()
+            .find(|conversation| conversation.id == group)
+            .map(|conversation| {
+                conversation
+                    .ringing
+                    .iter()
+                    .map(|person| person.user_id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let assigned = discord.join(PRIVATE, &group).await.unwrap();
+    let mut call = timeout(
+        WAIT,
+        Call::connect(&assigned, PRIVATE, &group, std::sync::Arc::new(Quiet)),
+    )
+    .await
+    .expect("timed out connecting to the group DM call")
+    .unwrap();
+    snapshot_where(&discord, |snapshot| ringing(snapshot).is_empty()).await;
+
+    // Ringing only Bob leaves Carol out of it.
+    assert!(
+        discord
+            .ring_recipients(&group, Some(vec![bob.clone()]))
+            .await
+            .unwrap()
+    );
+    snapshot_where(&discord, |snapshot| ringing(snapshot) == [bob.clone()]).await;
+    // Stopping his ring leaves nobody rung.
+    discord
+        .stop_ringing_recipients(&group, std::slice::from_ref(&bob))
+        .await
+        .unwrap();
+    snapshot_where(&discord, |snapshot| ringing(snapshot).is_empty()).await;
+    // Ringing only Carol rings her; ringing nobody leaves her ringing.
+    assert!(
+        discord
+            .ring_recipients(&group, Some(vec![carol.clone()]))
+            .await
+            .unwrap()
+    );
+    snapshot_where(&discord, |snapshot| ringing(snapshot) == [carol.clone()]).await;
+    assert!(
+        discord
+            .ring_recipients(&group, Some(Vec::new()))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        ringing(&discord.snapshots().borrow()),
+        std::slice::from_ref(&carol)
+    );
+    // Ringing everyone rings both of them.
+    assert!(discord.ring(&group).await.unwrap());
+    snapshot_where(&discord, |snapshot| {
+        let mut rung = ringing(snapshot);
+        rung.sort();
+        let mut both = vec![bob.clone(), carol.clone()];
+        both.sort();
+        rung == both
+    })
+    .await;
+    call.leave();
+    discord.leave(PRIVATE);
+    post_control(server, "/_control/hang-up", "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn lists_who_the_voice_server_says_is_in_the_call() {
     let fixture = Fixture::start("lists_who_the_voice_server_says_is_in_the_call").await;
     let (discord, server, guild, lounge) = (

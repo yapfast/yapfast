@@ -26,6 +26,11 @@ pub enum MenuChoice {
     RemoveFavorite,
     /// Start a DM's call, or join the one going on.
     Call,
+    /// Ring someone in the DM or group DM call this account is in, who
+    /// isn't in it yet.
+    Ring,
+    /// Stop ringing someone in the DM or group DM call this account is in.
+    StopRinging,
     /// Write this account's note on a Discord DM's other person, or the
     /// nickname it gives them as a friend.
     AddNote,
@@ -241,6 +246,20 @@ impl AppState {
         if !me && self.can_message(user) {
             choices.push(MenuChoice::Message);
         }
+        // In a group DM call this account is in, someone who isn't in it
+        // can be rung, or someone being rung stopped.
+        if let Some(room) = self.selected_room().filter(|room| {
+            room.direct && room.person.is_none() && room.capabilities.dm_calls && !room.request
+        }) && self.voice.active()
+            && self.voice.room.as_deref() == Some(room.id.as_str())
+            && room.recipients.iter().any(|recipient| recipient == user)
+        {
+            if room.ringing.iter().any(|person| person.id == user) {
+                choices.push(MenuChoice::StopRinging);
+            } else if !room.people.iter().any(|person| person.id == user) {
+                choices.push(MenuChoice::Ring);
+            }
+        }
         // Matrix IDs start with `@`; Discord user ids are numbers.
         if !me && !self.preview && !user.starts_with('@') && self.discord_user.is_some() {
             let blocked = self.is_blocked(user);
@@ -333,6 +352,20 @@ impl AppState {
         }
         if room.direct && !connected && self.can_join_voice(id) {
             choices.push(MenuChoice::Call);
+        }
+        // In a one-to-one DM's call this account is in, the other person
+        // can be rung again, or the ring stopped.
+        if connected
+            && room.direct
+            && room.capabilities.dm_calls
+            && !room.request
+            && let Some(person) = &room.person
+        {
+            if room.ringing.iter().any(|ringing| &ringing.id == person) {
+                choices.push(MenuChoice::StopRinging);
+            } else if !room.people.iter().any(|present| &present.id == person) {
+                choices.push(MenuChoice::Ring);
+            }
         }
         let discord = room.network == Network::Discord
             && room.direct
