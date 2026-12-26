@@ -230,6 +230,12 @@ impl AppState {
                 lines.push(format!("- Bot permissions: {}", permission_names(bits)));
             }
             match preview.redirect.as_deref() {
+                _ if dialog.app.is_some() => lines.push(format!(
+                    "A program on this device asks for this as {}. Yapfast can't tell \
+                     whether it is, so authorize it only if you just asked it to connect. \
+                     Discord's answer goes to that program.",
+                    preview.name
+                )),
                 Some(url) if links::openable(url) => {
                     let host = url
                         .split_once("://")
@@ -285,7 +291,7 @@ impl AppState {
             && preview.is_some_and(|preview| preview.guild_install && addable.is_empty())
         {
             "You don't manage any server it can be added to."
-        } else if preview.is_some_and(|preview| preview.authorized) {
+        } else if dialog.app.is_none() && preview.is_some_and(|preview| preview.authorized) {
             "You've authorized this before. Authorizing again is fine."
         } else {
             ""

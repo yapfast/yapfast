@@ -218,11 +218,15 @@ pub(crate) struct Chat {
     /// The voice message playing, or paused, in the open channel or the
     /// thread beside it.
     voice_message: Option<crate::voice_message::Player>,
+    /// What serves the account's apps over Discord's RPC.
+    rpc: Option<Arc<crate::discord_rpc::Rpc>>,
 }
 
 impl Drop for Chat {
     /// What changed since the last save goes to disk before Yapfast closes.
     fn drop(&mut self) {
+        // A Matrix sign-out ends this one without stopping it first.
+        self.stop_rpc();
         for channel in self
             .channels
             .open
@@ -271,11 +275,32 @@ impl Chat {
             video: None,
             video_sound: (1.0, false),
             voice_message: None,
+            rpc: None,
         }))
     }
 
     pub(crate) fn service(&self) -> Discord {
         self.discord.clone()
+    }
+
+    /// Serves the account's apps over Discord's RPC until [`Self::stop_rpc`].
+    pub(crate) fn serve_rpc(
+        &mut self,
+        voice: &crate::voice::Controller,
+        events: &UnboundedSender<Event>,
+    ) {
+        let rpc = crate::discord_rpc::Rpc::new(voice, events);
+        self.discord.serve_rpc(rpc.clone());
+        self.rpc = Some(rpc);
+    }
+
+    /// Refuses what the account's apps ask from now on, and what they asked
+    /// that the window hasn't taken yet.
+    pub(crate) fn stop_rpc(&self) {
+        if let Some(rpc) = &self.rpc {
+            rpc.stop();
+        }
+        self.discord.stop_rpc();
     }
 
     pub(crate) fn command(&mut self, command: Command, events: &UnboundedSender<Event>) {

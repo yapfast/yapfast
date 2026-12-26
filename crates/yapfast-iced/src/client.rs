@@ -60,6 +60,8 @@ pub struct Client {
     /// Voice settings changed by a plugin or over RPC, for the window to keep,
     /// each with whom to tell once it did.
     voice_changes: Vec<VoiceChange>,
+    /// The core asked for the window in front.
+    show_window: bool,
     /// Others see when this account types, as Messages' settings say; off,
     /// the core's typing commands go nowhere.
     pub share_typing: bool,
@@ -96,6 +98,7 @@ impl Client {
             copied_picture: None,
             leaving: None,
             voice_changes: Vec::new(),
+            show_window: false,
             share_typing: true,
             #[cfg(test)]
             sent: Vec::new(),
@@ -238,6 +241,11 @@ impl Client {
         std::mem::take(&mut self.voice_changes)
     }
 
+    /// Whether the core asked for the window since this was last asked.
+    pub fn take_show_window(&mut self) -> bool {
+        std::mem::take(&mut self.show_window)
+    }
+
     /// Whether linking stopped since this was last asked.
     pub fn link_stopped(&mut self) -> bool {
         std::mem::take(&mut self.link_stopped)
@@ -315,6 +323,7 @@ impl Client {
                 // The window asks first (`dialogs::leaving_view`).
                 Effect::AskToOpen(link) => self.leaving = Some(link),
                 Effect::VoiceSettings { change, done } => self.voice_changes.push((change, done)),
+                Effect::ShowWindow => self.show_window = true,
                 // The preview's device lists and camera come with the parts
                 // of the window that use them.
                 _ => {}

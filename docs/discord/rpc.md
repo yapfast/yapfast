@@ -66,6 +66,6 @@ ACTIVITY_JOIN and ACTIVITY_SPECTATE can be subscribed to, as games do when they 
 
 `rpc.rs` in `crates/yapfast-discord` holds the socket, the frames and Rich Presence. `rpc/control.rs` is one client's other commands and events, `rpc/topics.rs` lists the events with their scopes, and `rpc/shapes.rs` makes Discord's objects. Messages and other gateway events are copied to RPC clients (`Tap`) only while one follows them.
 
-That crate knows nothing of the call or the window, so `rpc_client.rs` has the trait `Application` for both.
+That crate knows nothing of the call or the window, so `rpc_client.rs` has the trait `Application` for both, which the core's `discord_rpc.rs` implements. It reads the call and the settings where they are, without the window's thread. What changes something goes to `application/rpc.rs` as `Event::Rpc` or `Event::RpcAuthorize`, and settings the window keeps go on to it as `Effect::VoiceSettings`, which plugins' `voice.set` uses too. The app gets its answer once the window kept them.
 
 `scripts/test-fake-discord over_rpc` runs an app against [the fake](../../testing/fake_discord.ts).

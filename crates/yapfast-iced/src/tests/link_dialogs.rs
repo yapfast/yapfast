@@ -17,6 +17,102 @@ fn press(app: &mut App, named: key::Named) {
     ));
 }
 
+/// The dialog of the app's request numbered `request`, looked up.
+fn apps_request(request: u64) -> OAuthDialog {
+    OAuthDialog {
+        query: Some("q".into()),
+        app: Some(request),
+        preview: Some(OAuthPreview {
+            query: "q".into(),
+            name: "Alien App".into(),
+            about: None,
+            icon: None,
+            bot: None,
+            wants: vec!["Interface with your Discord client"],
+            permissions: None,
+            controls_client: true,
+            authorized: true,
+            redirect: None,
+            guild_install: false,
+            guild_locked: false,
+            wanted_guild: None,
+            guilds: vec![],
+        }),
+        ..Default::default()
+    }
+}
+
+fn authorizing(app: &App) -> bool {
+    app.client.state().oauth.as_ref().unwrap().authorizing
+}
+
+fn click_authorize(app: &mut App) {
+    interact(app, |ui| {
+        ui.click("Authorize").expect("the button");
+    });
+}
+
+/// Moves the shown request's clock a second back, as if it waited.
+fn wait_a_second(app: &mut App) {
+    let (_, shown) = app.link_dialogs.offered.as_mut().expect("its clock runs");
+    *shown = shown
+        .checked_sub(std::time::Duration::from_secs(1))
+        .expect("a second ago");
+}
+
+/// An app over RPC opens the dialog by itself, so a click meant for what was
+/// there doesn't authorize it.
+#[test]
+fn an_apps_request_takes_no_click_as_it_opens() {
+    use crate::link_dialogs::Event;
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    change(&mut app, |state| {
+        state.preview = false;
+        state.oauth = Some(apps_request(1));
+    });
+    assert!(shows(&app, "Authorize Alien App"));
+    click_authorize(&mut app);
+    let _ = app.update(Message::LinkDialog(Event::Authorize));
+    assert!(!authorizing(&app));
+    wait_a_second(&mut app);
+    click_authorize(&mut app);
+    assert!(authorizing(&app));
+    // The next one waits again.
+    change(&mut app, |state| state.oauth = None);
+    assert!(app.link_dialogs.offered.is_none());
+}
+
+/// Each app's request waits its own second, also when it takes the place of
+/// another's at once, or opens over a gift after another's closed.
+#[test]
+fn each_apps_request_waits_its_own_second() {
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    change(&mut app, |state| {
+        state.preview = false;
+        state.oauth = Some(apps_request(1));
+    });
+    wait_a_second(&mut app);
+    change(&mut app, |state| state.oauth = Some(apps_request(2)));
+    click_authorize(&mut app);
+    assert!(!authorizing(&app), "the second's own clock");
+    wait_a_second(&mut app);
+    click_authorize(&mut app);
+    assert!(authorizing(&app));
+    change(&mut app, |state| {
+        state.gift = Some(GiftDialog {
+            code: "2CG6SV9QtRxerJTgCYNDnU7M".into(),
+            ..Default::default()
+        });
+        state.oauth = Some(apps_request(3));
+    });
+    wait_a_second(&mut app);
+    change(&mut app, |state| state.oauth = None);
+    assert!(app.client.state().gift.is_some());
+    change(&mut app, |state| state.oauth = Some(apps_request(4)));
+    click_authorize(&mut app);
+    assert!(!authorizing(&app), "not ready over the gift");
+}
+
 #[test]
 fn authorizing_an_app_says_what_it_asks_for_and_where_it_goes() {
     let (mut app, _folder) = discord_server(0, |_, _| {});

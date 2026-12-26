@@ -56,6 +56,8 @@ mod profiles;
 mod rail_folders;
 mod reactions;
 mod rooms;
+#[cfg(feature = "discord")]
+mod rpc;
 mod scheduled_event;
 mod server;
 mod server_settings;
@@ -3278,6 +3280,8 @@ pub enum Effect {
         change: crate::voice_settings::Change,
         done: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     },
+    /// Bring the window to the front, for a question that can't wait there.
+    ShowWindow,
     /// Film for a preview call with the camera with this id, or the first,
     /// into this feed; or stop filming.
     PreviewCamera(Option<(Option<String>, crate::picture::Feed)>),
@@ -3311,6 +3315,8 @@ struct DiscordComposers {
 
 #[derive(Default)]
 pub struct Application {
+    #[cfg(feature = "discord")]
+    rpc: rpc::RpcState,
     /// Drafts and attachments of Discord accounts other than the active one.
     discord_composers: HashMap<String, DiscordComposers>,
     activity_history: Arc<BTreeSet<String>>,
@@ -5340,7 +5346,7 @@ impl Application {
             Action::ChooseOAuthGuild(guild) => self.choose_oauth_guild(guild),
             Action::AuthorizeOAuth => self.authorize_oauth(),
             Action::CloseOAuth => {
-                self.state.oauth = None;
+                self.close_oauth();
                 vec![]
             }
             Action::NewChannel { place, kind } => self.new_channel(place, kind),
@@ -5961,6 +5967,11 @@ impl Application {
             Action::Voice(voice::Command::Leave) => self.leave_voice(),
             Action::Voice(command) => self.voice_command(command),
             Action::WatchAlongside(user) => self.watch(user, true),
+            // An app that muted or deafened this call since it started decides.
+            #[cfg(feature = "discord")]
+            Action::UnmuteOnJoin | Action::DeafenOnJoin { .. } if self.rpc.switched_call() => {
+                vec![]
+            }
             Action::UnmuteOnJoin => self.voice_command_quietly(voice::Command::Mute(false)),
             Action::DeafenOnJoin { unmuted } => self.voice_command_quietly(if unmuted {
                 voice::Command::DeafenUnmuted
@@ -6090,6 +6101,8 @@ impl Application {
                 }
                 // What the call is now, before the state takes it: a plugin is
                 // told when the call, its mute or its people change.
+                #[cfg(feature = "discord")]
+                self.rpc_call_changes(&state);
                 #[cfg(feature = "plugins")]
                 let before = std::mem::take(&mut self.state.voice);
                 #[cfg(feature = "plugins")]
@@ -6222,6 +6235,20 @@ impl Application {
             }
             #[cfg(feature = "discord")]
             Event::Discord(snapshot) => return self.show_snapshot(snapshot),
+            #[cfg(feature = "discord")]
+            Event::RpcAuthorize {
+                query,
+                reply,
+                stopped,
+            } => return self.rpc_authorize(query, reply, &stopped),
+            #[cfg(feature = "discord")]
+            Event::RpcAuthorizeEnded => self.rpc_authorize_ended(),
+            #[cfg(feature = "discord")]
+            Event::Rpc {
+                ask,
+                reply,
+                stopped,
+            } => return self.rpc_asked(ask, reply, &stopped),
             Event::Timeline { room, messages }
                 if self
                     .state

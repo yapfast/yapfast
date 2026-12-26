@@ -12,6 +12,10 @@ use crate::chat::OAuthPreview;
 pub struct OAuthDialog {
     /// The query of the link that opened it, which authorizing replays.
     pub query: Option<String>,
+    /// An app on this device asked, over Discord's RPC, rather than a link:
+    /// Discord's answer goes to it, not to an address. The number of its
+    /// request, which no other request has while Yapfast runs.
+    pub app: Option<u64>,
     /// What the authorization shows, once Discord answered.
     pub preview: Option<OAuthPreview>,
     /// The server picked for a server install, by its Discord id.
@@ -29,12 +33,22 @@ pub struct OAuthDialog {
 }
 
 impl Application {
+    /// Closes the dialog. An app it was open for hears it wasn't authorized.
+    pub(super) fn close_oauth(&mut self) {
+        self.state.oauth = None;
+        #[cfg(feature = "discord")]
+        {
+            self.rpc.dialog_closed();
+        }
+    }
+
     /// Opens the dialog for a clicked authorization link, by its query,
     /// and looks the authorization up.
     pub(super) fn open_oauth_link(&mut self, query: String) -> Vec<Effect> {
         if !self.state.discord_online && !self.state.preview {
             return vec![];
         }
+        self.close_oauth();
         self.state.oauth = Some(OAuthDialog {
             query: Some(query.clone()),
             resolving: true,
@@ -155,6 +169,14 @@ impl Application {
         };
         dialog.authorizing = false;
         match result {
+            #[cfg(feature = "discord")]
+            Ok(url) if dialog.app.is_some() => {
+                let code = yapfast_discord::oauth::code(&url)
+                    .ok_or_else(|| "server_error: Discord gave no code.".to_owned());
+                self.rpc.authorized(code);
+                self.close_oauth();
+                vec![]
+            }
             Ok(url) if on_discord(&url) => {
                 dialog.done = true;
                 vec![]

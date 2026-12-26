@@ -1049,6 +1049,7 @@ impl Application {
             };
             self.discord_composers.insert(active, old);
         }
+        self.close_oauth();
         let state = &mut self.state;
         state.manage_accounts = None;
         // The account now connecting says for itself whether it stops.
@@ -1062,7 +1063,6 @@ impl Application {
         state.discover = None;
         state.create_server = None;
         state.inline_invites.clear();
-        state.oauth = None;
         state.scheduled_event = None;
         state.gift = None;
         state.channel_dialog = None;
@@ -1114,6 +1114,8 @@ impl Application {
     /// Forgets the Discord account after it was unlinked.
     pub(super) fn forget_discord(&mut self) -> Vec<Effect> {
         let dropped = self.drop_voice_recording();
+        // Nothing would take an authorization, an app's included.
+        self.close_oauth();
         self.state
             .drafts
             .retain(|id, _| Network::of(id) != Network::Discord);

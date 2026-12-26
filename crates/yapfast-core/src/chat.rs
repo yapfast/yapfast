@@ -5375,6 +5375,27 @@ pub enum Event {
     /// Discord's servers, voice channels and who is in them.
     #[cfg(feature = "discord")]
     Discord(Arc<yapfast_discord::service::Snapshot>),
+    /// An app asks over Discord's RPC to be authorized, by its
+    /// authorization's query; the code answers it.
+    #[cfg(feature = "discord")]
+    RpcAuthorize {
+        query: String,
+        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+        /// Set once the account the app connected to stopped: it's refused.
+        stopped: Arc<std::sync::atomic::AtomicBool>,
+    },
+    /// An app that asked it no longer waits: it has its answer, or it's gone.
+    #[cfg(feature = "discord")]
+    RpcAuthorizeEnded,
+    /// An app the person authorized asks something over Discord's RPC.
+    #[cfg(feature = "discord")]
+    Rpc {
+        ask: yapfast_discord::rpc_client::Ask,
+        reply: tokio::sync::oneshot::Sender<Result<(), String>>,
+        /// Set once the account the app connected to stopped: all but the
+        /// end of its connection is refused.
+        stopped: Arc<std::sync::atomic::AtomicBool>,
+    },
     /// The plugin system: a hook's answer or a plugin's state change from the
     /// bridge, or something a tap saw that a plugin subscribed to. It arrives
     /// by the same path as every other event, which is how a held send
@@ -6823,6 +6844,10 @@ pub async fn run(
         ));
         return;
     };
+    #[cfg(feature = "discord")]
+    if let Some(discord) = &mut discord {
+        discord.serve_rpc(&voice, &events);
+    }
     #[cfg(feature = "matrix")]
     let mut matrix = crate::matrix_chat::Matrix::connect(session, &events).await;
     #[cfg(feature = "discord")]
@@ -7082,7 +7107,8 @@ fn connect_discord(
     let started = crate::discord_text::Chat::start(connection)
         .and_then(|started| started.ok_or_else(|| anyhow::anyhow!("its login wasn't saved")));
     match started {
-        Ok(started) => {
+        Ok(mut started) => {
+            started.serve_rpc(voice, events);
             *discord = Some(started);
             *discord_error = None;
         }
@@ -7151,6 +7177,9 @@ fn stop_discord(
     let Some(chat) = discord.take() else {
         return false;
     };
+    // Its apps may still ask until its service ends, which mustn't change
+    // anything for the next account.
+    chat.stop_rpc();
     if !log_out {
         return false;
     }

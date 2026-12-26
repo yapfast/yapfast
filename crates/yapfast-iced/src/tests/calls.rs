@@ -14,6 +14,7 @@ use yapfast_core::{
     noise::Suppressor,
     stream_worker::{Shareable, Source},
     voice,
+    yapfast_discord::rpc_client::{Ask, Change},
 };
 
 use super::{interact, last, preview, shows};
@@ -1197,6 +1198,41 @@ fn voice_settings_changed_from_outside_the_window_are_kept_and_answered() {
     assert_eq!(kept.voice.volumes.get("rpc-bob"), Some(&gain));
     assert!(next_call().muted, "an app reads it back");
     crate::call::choose_input_mode(&mut app, InputMode::VoiceActivity);
+}
+
+/// An app over RPC asks `ask` of the core, which the window doesn't take in
+/// yet.
+fn app_asks_only(app: &mut App, ask: Ask) {
+    let (reply, _) = tokio::sync::oneshot::channel();
+    app.client.apply(yapfast_core::chat::Event::Rpc {
+        ask,
+        reply,
+        stopped: Default::default(),
+    });
+}
+
+/// An app mutes the next call in the same batch as the call connects: the
+/// call stays muted.
+#[test]
+fn an_apps_mute_of_the_next_call_holds_as_it_connects() {
+    let (mut app, _folder) = preview();
+    app_asks_only(
+        &mut app,
+        Ask::Voice {
+            client: 1,
+            change: Change {
+                muted: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    app.client
+        .dispatch(Action::Voice(voice::Command::Join("lounge".into())));
+    let _ = app.sync();
+    let _ = app.sync();
+    let voice = &app.client.state().voice;
+    assert!(crate::call::voice_ready(voice), "connected");
+    assert!(voice.muted);
 }
 
 #[test]
