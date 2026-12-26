@@ -33,6 +33,7 @@ Discord gives the `rpc` scopes only to apps it approved and their testers. When 
 | GET_VOICE_SETTINGS | `rpc` or `rpc.voice.read` | [Voice settings](#voice-settings) |
 | SET_VOICE_SETTINGS | `rpc` or `rpc.voice.write` | The same |
 | SET_USER_VOICE_SETTINGS | `rpc` or `rpc.voice.write` | Someone's volume and mute, as from their menu, and their pan, at most until Yapfast closes |
+| SET_CERTIFIED_DEVICES | | While that app is connected and one of its microphones is the one chosen, Yapfast leaves out what the microphone says it does itself of echo cancellation, noise suppression and gain control |
 | SEND_ACTIVITY_JOIN_INVITE, CLOSE_ACTIVITY_REQUEST | | [Game invites](#game-invites) |
 
 A `timeout`, in seconds up to 60, waits for a server or channel the account doesn't list yet. Other commands of Discord's client, which its documentation leaves out, answer 4002.

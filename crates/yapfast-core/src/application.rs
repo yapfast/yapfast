@@ -6114,6 +6114,8 @@ impl Application {
                 let mut effects = sounds;
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
+                #[cfg(feature = "discord")]
+                self.rpc_microphone_changed();
                 return effects;
             }
             Event::Connected {

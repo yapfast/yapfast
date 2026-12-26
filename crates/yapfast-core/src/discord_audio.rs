@@ -380,6 +380,8 @@ pub struct MicrophoneThread(Mutex<Option<mpsc::Sender<CaptureRequest>>>);
 /// What a capture needs, sent to the microphone thread.
 struct CaptureRequest {
     microphone: Option<String>,
+    /// The default in place of the microphone chosen.
+    stands_in: bool,
     reverse: Reverse,
     out: Microphone,
     track: Track,
@@ -761,7 +763,7 @@ impl Processing {
     fn new(denoiser: Option<Denoiser>) -> Self {
         let mut echo = AudioProcessingModule::new(true, false, true, false);
         let _ = echo.set_stream_delay_ms(ECHO_DELAY_MS);
-        let chosen = crate::noise::chosen();
+        let chosen = suppressor();
         Self {
             echo,
             dereverb: None,
@@ -790,6 +792,9 @@ impl Processing {
     /// Cancels the echo in 10 ms of mono microphone, in place, as it's
     /// read, between what the speakers played before and after it.
     fn hear(&mut self, block: &mut [i16]) {
+        if crate::certified::cancels_echo() {
+            return;
+        }
         let _ = self.echo.process_stream(block, SAMPLE_RATE as i32, 1);
     }
 
@@ -801,7 +806,7 @@ impl Processing {
     /// pair, as the call's 20 ms frames do. `lightly`, the suppressor does
     /// only what it must, to catch up ([`Pace`]).
     fn pair(&mut self, blocks: &mut [[i16; BLOCK]; PAIR], lightly: bool) -> &[[f32; BLOCK]] {
-        let chosen = crate::noise::chosen();
+        let chosen = suppressor();
         if self.denoiser.suppressor() != chosen {
             tracing::info!(?chosen, "Discord microphone switches noise suppression");
             self.denoiser = Denoiser::new(chosen, crate::noise::limit());
@@ -842,7 +847,8 @@ impl Processing {
             for (sample, value) in block.iter_mut().zip(samples.iter()) {
                 *sample = value.clamp(-32768.0, 32767.0) as i16;
             }
-            if crate::leveling::gain_control() {
+            let own_gain = crate::certified::controls_gain();
+            if !own_gain && crate::leveling::gain_control() {
                 let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
             }
             // The gate hears the voice at its volume, as it's sent, but
@@ -853,8 +859,12 @@ impl Processing {
             for (value, sample) in samples.iter_mut().zip(block.iter()) {
                 *value = f32::from(*sample);
             }
-            self.leveler
-                .process(samples, SAMPLE_RATE, crate::leveling::enabled(), volume);
+            self.leveler.process(
+                samples,
+                SAMPLE_RATE,
+                crate::leveling::enabled() && !own_gain,
+                volume,
+            );
             for (sample, value) in block.iter_mut().zip(samples.iter()) {
                 *sample = value.clamp(-32768.0, 32767.0) as i16;
             }
@@ -869,6 +879,15 @@ impl Processing {
             self.sent.extend_from_slice(sent);
         }
         &self.sent
+    }
+}
+
+/// The suppressor chosen, unless the microphone takes out noise itself.
+fn suppressor() -> crate::noise::Suppressor {
+    if crate::certified::suppresses_noise() {
+        crate::noise::Suppressor::Off
+    } else {
+        crate::noise::chosen()
     }
 }
 
@@ -949,7 +968,7 @@ fn measure(
     // Voice settings start the meter again when these change.
     let modules = crate::voice_modules::get();
     let channels = modules.channels();
-    let mut stream = open_microphone(microphone, channels)?;
+    let mut stream = open_microphone(microphone, false, channels)?;
     if !modules.processed() {
         return measure_raw(&mut stream, shared, playback, channels);
     }
@@ -1033,10 +1052,12 @@ fn measure_raw(
 
 /// Opens the microphone on `thread` and sends its processed audio while
 /// someone talks: the track plays while the gate is open and pauses
-/// otherwise, so Discord shows speaking only during speech.
+/// otherwise, so Discord shows speaking only during speech. `stands_in` is
+/// the default opened in place of the one chosen.
 pub fn capture(
     thread: &MicrophoneThread,
     microphone: Option<&str>,
+    stands_in: bool,
     reverse: Reverse,
     out: Microphone,
     track: Track,
@@ -1048,6 +1069,7 @@ pub fn capture(
     let talking = Arc::new(AtomicBool::new(false));
     thread.start(CaptureRequest {
         microphone: microphone.map(str::to_owned),
+        stands_in,
         reverse,
         out,
         track: track.clone(),
@@ -1106,7 +1128,7 @@ impl CaptureRequest {
     fn run(self, denoiser: Option<Denoiser>) -> Option<Denoiser> {
         let mut channels = crate::voice_modules::get().channels();
         let Some(mut stream) = open_for_capture(&self.stop, &self.opened, || {
-            open_microphone(self.microphone.as_deref(), channels)
+            open_microphone(self.microphone.as_deref(), self.stands_in, channels)
         }) else {
             return denoiser;
         };
@@ -1131,7 +1153,7 @@ impl CaptureRequest {
             let modules = crate::voice_modules::get();
             if modules.channels() != asked {
                 asked = modules.channels();
-                match open_microphone(self.microphone.as_deref(), asked) {
+                match open_microphone(self.microphone.as_deref(), self.stands_in, asked) {
                     Ok(opened) => {
                         stream = opened;
                         channels = asked;
@@ -1375,9 +1397,14 @@ fn processes_a_recording() {
 
 /// Opens the microphone in `channels` in 10 ms blocks, to open again if it
 /// goes away and comes back.
-fn open_microphone(microphone: Option<&str>, channels: u16) -> Result<LastingInput<i16>> {
+fn open_microphone(
+    microphone: Option<&str>,
+    stands_in: bool,
+    channels: u16,
+) -> Result<LastingInput<i16>> {
     LastingInput::open(
         microphone,
+        stands_in,
         "Discord microphone",
         SAMPLE_RATE,
         channels,

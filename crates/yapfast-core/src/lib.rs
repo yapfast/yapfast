@@ -20,6 +20,8 @@ pub mod call_details;
 #[cfg(feature = "matrix")]
 pub mod calls;
 pub mod camera;
+#[cfg(feature = "discord")]
+mod certified;
 pub mod chat;
 pub mod cli;
 #[cfg(feature = "discord")]

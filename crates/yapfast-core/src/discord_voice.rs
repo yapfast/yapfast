@@ -1479,20 +1479,21 @@ fn open_discord_microphone(
     track: &yapfast_discord::voice::Track,
     thread: &discord_audio::MicrophoneThread,
 ) -> Result<Capture> {
-    let open = |id: Option<&str>| {
+    let open = |id: Option<&str>, stands_in| {
         discord_audio::capture(
             thread,
             id,
+            stands_in,
             reverse.clone(),
             microphone.clone(),
             track.clone(),
         )
     };
-    match open(state.microphone.as_deref()) {
+    match open(state.microphone.as_deref(), false) {
         Ok(capture) => Ok(capture),
         Err(error) if state.microphone.is_some() => {
             tracing::warn!(%error, "using the default microphone");
-            open(None)
+            open(None, true)
         }
         Err(error) => Err(error),
     }

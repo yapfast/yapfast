@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tokio::sync::oneshot::{self, error::TryRecvError};
-use yapfast_discord::rpc_client::{Ask, Change};
+use yapfast_discord::rpc_client::{Ask, Certified, Change};
 
 use super::*;
 use crate::voice_settings::{NextCall, alone, set_next_call};
@@ -66,6 +66,13 @@ fn in_lounge(app: &Application, muted: bool, deafened: bool) -> Event {
 
 fn changes(client: u64, change: Change) -> Ask {
     Ask::Voice { client, change }
+}
+
+fn gone(client: u64) -> Ask {
+    Ask::Gone {
+        client,
+        ended: false,
+    }
 }
 
 fn muted_change(muted: bool) -> Change {
@@ -234,6 +241,44 @@ fn kept(effects: &[Effect]) -> Vec<&crate::voice_settings::Change> {
         })
         .filter(|change| **change != crate::voice_settings::Change::default())
         .collect()
+}
+
+#[test]
+fn a_certified_microphone_does_its_own_part_while_chosen() {
+    use crate::certified::Does;
+    let _alone = alone();
+    let _turn = crate::certified::turn();
+    let mut app = discord_server();
+    let certified = |devices| Ask::Certified { client: 7, devices };
+    let headset = Certified {
+        id: "headset".into(),
+        echo_cancellation: false,
+        noise_suppression: true,
+        gain_control: true,
+    };
+    let (_, mut done) = asks(&mut app, certified(vec![headset]));
+    assert_eq!(done.try_recv().unwrap(), Ok(()));
+    assert_eq!(app.microphone_does(), Does::default(), "none is chosen");
+    app.state.voice.microphone = Some("webcam".into());
+    assert_eq!(app.microphone_does(), Does::default());
+    app.state.voice.microphone = Some("headset".into());
+    let does = Does {
+        cancel_echo: false,
+        suppress_noise: true,
+        control_gain: true,
+    };
+    assert_eq!(app.microphone_does(), does);
+    // The system's own chosen again.
+    app.apply(Event::Voice(app.state.voice.clone()));
+    assert!(crate::certified::suppresses_noise());
+    let mut system = app.state.voice.clone();
+    system.microphone = None;
+    app.apply(Event::Voice(system));
+    assert!(!crate::certified::suppresses_noise());
+    // Its app went.
+    app.state.voice.microphone = Some("headset".into());
+    asks(&mut app, gone(7));
+    assert_eq!(app.microphone_does(), Does::default());
 }
 
 #[test]

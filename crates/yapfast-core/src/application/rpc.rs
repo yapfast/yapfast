@@ -3,15 +3,17 @@
 //! opens channels and changes the voice settings as the person would.
 
 use std::{
+    collections::BTreeMap,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
 use tokio::sync::oneshot;
-use yapfast_discord::rpc_client::{Ask, Change, DEFAULT_DEVICE};
+use yapfast_discord::rpc_client::{Ask, Certified, Change, DEFAULT_DEVICE};
 
 use super::*;
 use crate::{
+    certified::Does,
     chat::Command,
     discord::room_id,
     discord_rpc::{STOPPED, in_discord_call},
@@ -39,6 +41,8 @@ pub(super) struct RpcState {
     /// may ask again.
     closed: u32,
     paused: Option<Instant>,
+    /// The certified microphones each RPC client connects, by its number.
+    certified: BTreeMap<u64, Vec<Certified>>,
     /// An app muted or deafened the call going on, which the preferences
     /// to join unmuted or deafened then leave as it is.
     switched_call: bool,
@@ -185,7 +189,16 @@ impl Application {
                 Ok(effects)
             }
             Ask::Show(Some((guild, channel))) => Ok(self.open(room_id(&guild, &channel), false)),
-            Ask::Certified { .. } | Ask::Gone { .. } => Ok(vec![]),
+            Ask::Certified { client, devices } => {
+                self.rpc.certified.insert(client, devices);
+                self.rpc_microphone_changed();
+                Ok(vec![])
+            }
+            Ask::Gone { client, .. } => {
+                self.rpc.certified.remove(&client);
+                self.rpc_microphone_changed();
+                Ok(vec![])
+            }
         };
         let (answer, effects) = match done {
             Ok(effects) => (Ok(()), effects),
@@ -310,6 +323,27 @@ impl Application {
         if starts || !next.active() {
             self.rpc.switched_call = false;
         }
+    }
+
+    /// Leaves to the microphone chosen what it does itself.
+    pub(super) fn rpc_microphone_changed(&self) {
+        crate::certified::set(self.microphone_does());
+    }
+
+    /// What the microphone chosen does itself, as an RPC client says of it.
+    pub(super) fn microphone_does(&self) -> Does {
+        let chosen = self.state.voice.microphone.as_ref();
+        self.rpc
+            .certified
+            .values()
+            .flatten()
+            .find(|device| Some(&device.id) == chosen)
+            .map(|device| Does {
+                cancel_echo: device.echo_cancellation,
+                suppress_noise: device.noise_suppression,
+                control_gain: device.gain_control,
+            })
+            .unwrap_or_default()
     }
 }
 
