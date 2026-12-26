@@ -34,6 +34,8 @@ mod links;
 mod messages;
 mod network;
 mod profiles;
+#[cfg(target_os = "linux")]
+mod rpc;
 mod servers;
 mod threads;
 mod voice_channels;
