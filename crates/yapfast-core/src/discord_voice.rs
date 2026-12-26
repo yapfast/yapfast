@@ -858,7 +858,8 @@ async fn attempt(
                             }
                             if unmute && in_audience(&discord_states.borrow(), guild, &channel, &me) {
                                 state.muted = false;
-                            } else if unmute {
+                            // One that's open keeps going: another can't open before it closes.
+                            } else if unmute && capture.is_none() {
                                 capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
                             }
                         }

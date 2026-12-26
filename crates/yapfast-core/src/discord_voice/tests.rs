@@ -875,6 +875,16 @@ async fn a_stages_audience_opens_no_microphone() {
         closed(opened, "as a muted speaker").await;
         send(Command::Mute(false));
         heard("after unmuting as a speaker").await;
+        // Unmuted again, as an app may ask, it stays open.
+        let opened = microphones();
+        send(Command::Mute(false));
+        send(Command::StreamAudio(crate::voice::StreamAudio::Off));
+        shows(states, "past the second unmute", |state| {
+            state.stream_audio == crate::voice::StreamAudio::Off
+        })
+        .await;
+        assert!(!states.borrow().muted);
+        assert_eq!(microphones(), opened);
 
         // Moved from the audience to a voice channel it opens, and moved back
         // it closes. The fake has one voice server to move to, so nothing
