@@ -68,6 +68,7 @@ static LIFT: AtomicU32 = AtomicU32::new(0);
 /// next block.
 pub fn set(suppressor: Suppressor) {
     SUPPRESSOR.store(suppressor as u8, Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 pub fn chosen() -> Suppressor {
@@ -99,6 +100,7 @@ pub(crate) fn limit() -> f32 {
 /// after processing; a call going on takes it at its next block.
 pub fn set_sensitivity(decibels: f32) {
     SENSITIVITY.store(decibels.to_bits(), Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 #[cfg(feature = "discord")]

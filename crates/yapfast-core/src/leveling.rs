@@ -8,14 +8,28 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
+static GAIN_CONTROL: AtomicBool = AtomicBool::new(true);
 
 /// Turns leveling on or off for every call; it's on until this says otherwise.
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    ENABLED.load(Ordering::Relaxed) && gain_control()
+}
+
+/// Turns off everything that raises or lowers the microphone by itself:
+/// leveling, and WebRTC's gain control in Discord calls. Only an app over
+/// Discord's RPC does.
+pub fn set_gain_control(on: bool) {
+    GAIN_CONTROL.store(on, Ordering::Relaxed);
+    crate::voice_settings::changed();
+}
+
+pub fn gain_control() -> bool {
+    GAIN_CONTROL.load(Ordering::Relaxed)
 }
 
 /// Levels the microphone in LiveKit's calls too, which WebRTC captures itself,

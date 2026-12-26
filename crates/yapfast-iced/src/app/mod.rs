@@ -370,6 +370,7 @@ impl App {
         layout.remember(&mut client.app);
         // Restore voice, language and clock settings before drawing the window.
         layout.voice.apply();
+        crate::call::tell_settings(&layout);
         layout.prefs.apply_language();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
         layout.prefs.apply_blocked_games();

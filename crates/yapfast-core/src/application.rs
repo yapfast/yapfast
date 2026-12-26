@@ -3272,6 +3272,12 @@ pub enum Effect {
         url: String,
         plugin: String,
     },
+    /// Keep and play these voice settings, which a plugin or an app over
+    /// Discord's RPC changed, as the window's own controls do, then answer.
+    VoiceSettings {
+        change: crate::voice_settings::Change,
+        done: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+    },
     /// Film for a preview call with the camera with this id, or the first,
     /// into this feed; or stop filming.
     PreviewCamera(Option<(Option<String>, crate::picture::Feed)>),

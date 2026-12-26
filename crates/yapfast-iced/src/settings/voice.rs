@@ -276,6 +276,11 @@ impl Settings {
                 voice.level_voice = Some(on);
                 yapfast_core::leveling::set_enabled(on);
                 crate::layout::store(&root, "level_voice", on);
+                if on && voice.gain_control == Some(false) {
+                    voice.gain_control = None;
+                    yapfast_core::leveling::set_gain_control(true);
+                    crate::layout::store(&root, "gain_control", true);
+                }
             }
             Event::Dereverb(on) => {
                 voice.reduce_room_echo = on;
@@ -625,7 +630,7 @@ impl<'a> Page<'a> {
         }
         // Evening out is every call's; raw microphone is Discord's, so
         // with Matrix in the build the switch still counts there.
-        let level = voice.level_voice.unwrap_or(true);
+        let level = voice.level_voice.unwrap_or(true) && voice.gain_control.unwrap_or(true);
         let level_rests = rests.filter(|_| linked && !cfg!(feature = "matrix"));
         card = card.push(
             self.switch(

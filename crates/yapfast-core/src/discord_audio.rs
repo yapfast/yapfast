@@ -837,7 +837,9 @@ impl Processing {
             for (sample, value) in block.iter_mut().zip(samples.iter()) {
                 *sample = value.clamp(-32768.0, 32767.0) as i16;
             }
-            let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
+            if crate::leveling::gain_control() {
+                let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
+            }
             // The gate hears the voice at its volume, as it's sent, but
             // before leveling, which could lift noise past it.
             let volume = crate::volume::microphone();
@@ -1398,6 +1400,32 @@ mod tests {
             panic!("opened a microphone after timeout");
         });
         assert!(stream.is_none());
+    }
+
+    #[test]
+    fn without_gain_control_the_microphone_goes_out_as_loud_as_it_came() {
+        let _alone = crate::voice_settings::alone();
+        crate::noise::set(crate::noise::Suppressor::Off);
+        let mut processing = Processing::new(None);
+        let mut time = 0.0f32;
+        // Two seconds of a quiet tone: how much louder it ends.
+        let mut raised = || {
+            let mut last = (0.0, 0.0);
+            for _ in 0..100 {
+                let mut blocks = [[0i16; BLOCK]; PAIR];
+                for sample in blocks.as_flattened_mut() {
+                    *sample = ((time * 300.0 * std::f32::consts::TAU).sin() * 1_000.0) as i16;
+                    time = (time + 1.0 / SAMPLE_RATE as f32).fract();
+                }
+                let came = decibels(&blocks[1]);
+                processing.pair(&mut blocks, false);
+                last = (came, decibels(&blocks[1]));
+            }
+            last.1 - last.0
+        };
+        assert!(raised() > 1.0, "WebRTC raises it");
+        crate::leveling::set_gain_control(false);
+        assert_eq!(raised(), 0.0);
     }
 
     #[test]

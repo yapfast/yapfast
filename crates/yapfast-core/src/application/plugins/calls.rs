@@ -759,11 +759,13 @@ impl Application {
             _ => crate::noise::Suppressor::DeepFilterNet,
         });
         if set.input_volume.is_some() || set.output_volume.is_some() || suppressor.is_some() {
-            effects.push(AppEffect::Plugin(Effect::VoiceSettings(VoiceChange {
-                input_volume: set.input_volume,
-                output_volume: set.output_volume,
+            let change = crate::voice_settings::Change {
+                microphone_volume: set.input_volume.map(|value| u16::from(value).min(200)),
+                speaker_volume: set.output_volume.map(|value| u16::from(value).min(200)),
                 suppressor,
-            })));
+                ..Default::default()
+            };
+            effects.push(AppEffect::VoiceSettings { change, done: None });
         }
         (effects, HostReturn::Ok(serde_json::Value::Bool(true)))
     }

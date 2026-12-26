@@ -158,6 +158,7 @@ pub fn heard(kind: Kind, person: &str) -> f32 {
 /// Sets how loud the microphone sends in every call, from 0.0 to [`MAX`].
 pub fn set_microphone(gain: f32) {
     MICROPHONE.store(gain.clamp(0.0, MAX).to_bits(), Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 /// How loud the microphone sends; 1.0, as it comes, unless set.
@@ -184,11 +185,11 @@ pub fn changes() -> watch::Receiver<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Held by the tests that set the speakers' volume or depend on it.
-    static SPEAKERS_SET: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static SPEAKERS_SET: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn remembers_each_persons_voice_and_stream() {

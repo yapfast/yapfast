@@ -5,6 +5,7 @@ use yapfast_discord::net;
 
 pub fn set_voice_priority(enabled: bool) {
     yapfast_discord::voice_qos::set_enabled(enabled);
+    crate::voice_settings::changed();
 }
 
 /// Settings → Advanced → Network, for places where Discord is blocked or

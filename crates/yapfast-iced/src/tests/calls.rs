@@ -10,7 +10,7 @@
 
 use iced::{Point, Rectangle, Size};
 use yapfast_core::{
-    application::{Action, Navigation},
+    application::{Action, Effect, Navigation},
     noise::Suppressor,
     stream_worker::{Shareable, Source},
     voice,
@@ -1130,6 +1130,73 @@ fn someones_tile_right_clicked_sets_their_volume_and_keeps_it() {
         Event::Volume(Kind::Voice, default.round() as u32, true),
     );
     assert!(stored().is_empty());
+}
+
+#[test]
+fn voice_settings_changed_from_outside_the_window_are_kept_and_answered() {
+    use crate::layout::InputMode;
+    use yapfast_core::{
+        noise::Suppressor,
+        voice_settings::{Change, PersonChange, next_call},
+        volume::{self, Kind},
+    };
+    let _held = crate::layout::tests::hold_volumes();
+    let (mut app, folder) = preview();
+    app.call.noise_last = Suppressor::RNNoise;
+    crate::call::choose_suppressor(&mut app, Suppressor::Off);
+    let (done, mut told) = tokio::sync::oneshot::channel();
+    app.client.execute(vec![Effect::VoiceSettings {
+        change: Change {
+            suppress_noise: Some(true),
+            push_to_talk: Some(true),
+            sensitivity: Some(-95),
+            mute_next: Some(true),
+            gain_control: Some(false),
+            person: Some(PersonChange {
+                person: "rpc-bob".into(),
+                volume: Some(150),
+                muted: Some(true),
+            }),
+            ..Default::default()
+        },
+        done: Some(done),
+    }]);
+    // Asked right after, before the window kept the first.
+    let deafen = Change {
+        deafen_next: Some(true),
+        ..Default::default()
+    };
+    app.client.execute(vec![Effect::VoiceSettings {
+        change: deafen,
+        done: None,
+    }]);
+    assert!(told.try_recv().is_err(), "nothing kept it yet");
+    let _ = app.sync();
+    let _ = app.settle();
+    assert_eq!(told.try_recv().unwrap(), Ok(()));
+    let kept = crate::layout::Layout::read(folder.path());
+    assert_eq!(kept.voice.noise_suppression, Suppressor::RNNoise);
+    assert_eq!(kept.voice.input_mode, InputMode::PushToTalk);
+    assert_eq!(
+        kept.voice.input_sensitivity,
+        Some(-80),
+        "the slider's least"
+    );
+    assert_eq!(kept.unmute_on_join, Some(false));
+    assert!(kept.deafen_on_join);
+    assert_eq!(kept.voice.gain_control, Some(false));
+    // Evening out turned on in Settings brings it back.
+    let _ = app.open_settings(crate::settings::Section::Voice);
+    let on = crate::settings::voice::Event::LevelVoice(true);
+    let _ = app.update(crate::app::settings(crate::settings::Event::Voice(on)));
+    assert_eq!(app.layout.voice.gain_control, None);
+    assert!(kept.voice.muted_people.contains("rpc-bob"));
+    assert!(volume::muted(Kind::Voice, "rpc-bob"));
+    let gain = volume::get(Kind::Voice, "rpc-bob");
+    assert_eq!(volume::to_slider(gain).round(), 150.0);
+    assert_eq!(kept.voice.volumes.get("rpc-bob"), Some(&gain));
+    assert!(next_call().muted, "an app reads it back");
+    crate::call::choose_input_mode(&mut app, InputMode::VoiceActivity);
 }
 
 #[test]

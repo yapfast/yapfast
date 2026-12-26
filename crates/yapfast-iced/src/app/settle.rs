@@ -213,6 +213,7 @@ impl App {
         crate::members::settle_pane(self);
         self.sync_cues();
         crate::privacy::settle(self);
+        crate::call::tell_settings(&self.layout);
         self.check_theme_transition();
         Task::batch(tasks)
     }

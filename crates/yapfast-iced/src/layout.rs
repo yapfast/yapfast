@@ -922,6 +922,10 @@ fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
 pub struct Voice {
     /// Your voice is evened out in calls; on unless turned off.
     pub level_voice: Option<bool>,
+    /// Off once an app over Discord's RPC turned off everything that raises
+    /// or lowers the microphone by itself; evening out turned on again in
+    /// Settings brings it back.
+    pub gain_control: Option<bool>,
     pub noise_suppression: yapfast_core::noise::Suppressor,
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
@@ -988,6 +992,7 @@ impl Voice {
     pub fn apply(&self) {
         use yapfast_core::{leveling, noise, push_to_talk, volume};
         leveling::set_enabled(self.level_voice.unwrap_or(true));
+        leveling::set_gain_control(self.gain_control.unwrap_or(true));
         noise::set(self.noise_suppression);
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);

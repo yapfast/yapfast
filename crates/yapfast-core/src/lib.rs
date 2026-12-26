@@ -114,6 +114,7 @@ pub mod voice_modules;
 #[cfg(feature = "discord")]
 pub(crate) mod voice_recorder;
 pub mod voice_roster;
+pub mod voice_settings;
 pub mod volume;
 pub mod zoom;
 
