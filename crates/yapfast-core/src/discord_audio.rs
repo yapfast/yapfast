@@ -136,8 +136,11 @@ impl Listener for Hearing {
         let Some(output) = output.as_ref() else {
             return;
         };
-        let volume =
-            |user: u64| crate::volume::heard(crate::volume::Kind::Voice, &user.to_string());
+        let volume = |user: u64| {
+            let user = user.to_string();
+            let heard = crate::volume::heard(crate::volume::Kind::Voice, &user);
+            crate::volume::pan(&user).map(|side| side * heard)
+        };
         let mut frame = spare_frame();
         let mut sounds = self.sounds.lock().unwrap();
         mix(
@@ -198,22 +201,24 @@ fn recycle(frame: Vec<i16>) {
 }
 
 /// Sums everyone's 20 ms of interleaved stereo into `out`, each at the volume
-/// chosen for them, and the next 20 ms of each sound at its own volume times
-/// the `speakers'`, clipping at full scale. Sounds that ended go.
+/// chosen for them in the left and the right ear, and the next 20 ms of each
+/// sound at its own volume times the `speakers'`, clipping at full scale.
+/// Sounds that ended go.
 fn mix(
     voices: &[(u64, &[i16])],
-    volume: impl Fn(u64) -> f32,
+    volume: impl Fn(u64) -> [f32; 2],
     sounds: &mut Vec<Playing>,
     speakers: f32,
     out: &mut [i16],
 ) {
     let mut sum = [0f32; FRAME_SAMPLES];
     for (user, samples) in voices {
-        let gain = volume(*user);
-        if gain == 0.0 {
+        let gains = volume(*user);
+        if gains == [0.0; 2] {
             continue;
         }
-        for (total, sample) in sum.iter_mut().zip(samples.iter()) {
+        for (total, (sample, gain)) in sum.iter_mut().zip(samples.iter().zip(gains.iter().cycle()))
+        {
             *total += f32::from(*sample) * gain;
         }
     }
@@ -1432,8 +1437,8 @@ mod tests {
     fn mixing_adds_voices_and_clips() {
         let loud = vec![30_000i16; FRAME * 2];
         let quiet = vec![100i16; FRAME * 2];
-        let as_they_come = |_| 1.0;
-        let mixed = |voices: &[(u64, &[i16])], volume: &dyn Fn(u64) -> f32| {
+        let as_they_come = |_| [1.0; 2];
+        let mixed = |voices: &[(u64, &[i16])], volume: &dyn Fn(u64) -> [f32; 2]| {
             let mut out = vec![1i16; FRAME * 2];
             mix(voices, volume, &mut Vec::new(), 1.0, &mut out);
             out
@@ -1445,8 +1450,11 @@ mod tests {
         assert_eq!(mixed(&[(3, &quiet)], &as_they_come)[0], 100);
         assert!(mixed(&[], &as_they_come).iter().all(|sample| *sample == 0));
         // Each voice at its own volume.
-        let chosen = |user| if user == 3 { 1.5 } else { 0.0 };
+        let chosen = |user| if user == 3 { [1.5; 2] } else { [0.0; 2] };
         assert_eq!(mixed(&[(1, &loud), (3, &quiet)], &chosen)[0], 150);
+        // In the ear it was placed.
+        let placed = mixed(&[(3, &quiet)], &|_| [0.0, 0.5]);
+        assert_eq!(placed[placed.len() - 2..], [0, 50]);
     }
 
     #[test]
@@ -1460,9 +1468,9 @@ mod tests {
         }];
         let quiet = vec![100i16; FRAME_SAMPLES];
         let mut out = vec![0i16; FRAME_SAMPLES];
-        mix(&[(3, &quiet)], |_| 1.0, &mut sounds, 0.5, &mut out);
+        mix(&[(3, &quiet)], |_| [1.0; 2], &mut sounds, 0.5, &mut out);
         assert!(out.iter().all(|sample| *sample == 1100));
-        mix(&[], |_| 1.0, &mut sounds, 0.5, &mut out);
+        mix(&[], |_| [1.0; 2], &mut sounds, 0.5, &mut out);
         assert_eq!(out[FRAME_SAMPLES / 2 - 1], 1000);
         assert_eq!(out[FRAME_SAMPLES / 2], 0);
         assert!(sounds.is_empty(), "the sound ended");
