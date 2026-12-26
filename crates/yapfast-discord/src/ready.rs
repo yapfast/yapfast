@@ -419,6 +419,9 @@ pub struct Channel {
     /// The participant limit of a regular voice channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_limit: Option<std::num::NonZeroU8>,
+    /// A voice channel's bitrate, in bit/s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate: Option<u32>,
     /// A media channel: a forum whose posts lead with pictures and videos.
     #[serde(default)]
     pub media: bool,
@@ -2140,6 +2143,9 @@ fn parse_channel(channel: &Value) -> Option<Channel> {
             .and_then(|limit| u8::try_from(limit).ok())
             .and_then(std::num::NonZeroU8::new)
             .filter(|_| !obfuscated && channel["type"].as_u64() == Some(GUILD_VOICE)),
+        bitrate: channel["bitrate"]
+            .as_u64()
+            .and_then(|bitrate| u32::try_from(bitrate).ok()),
         media: channel["type"].as_u64() == Some(GUILD_MEDIA),
         nsfw: channel["nsfw"].as_bool().unwrap_or(false),
         archive_after: channel["default_auto_archive_duration"]

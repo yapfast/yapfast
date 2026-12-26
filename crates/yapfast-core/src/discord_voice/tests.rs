@@ -28,6 +28,8 @@ fn the_own_stream_is_live_in_the_call_once_it_is() {
         avatar: String::new(),
         muted: false,
         deafened: false,
+        self_muted: false,
+        self_deafened: false,
         server_muted: false,
         speaking_blocked: false,
         server_deafened: false,

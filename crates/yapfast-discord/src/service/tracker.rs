@@ -2211,6 +2211,8 @@ impl Tracker {
                 avatar: names.avatar(None, user),
                 muted: false,
                 deafened: false,
+                self_muted: false,
+                self_deafened: false,
                 server_muted: false,
                 speaking_blocked: false,
                 server_deafened: false,
@@ -2380,6 +2382,8 @@ impl Tracker {
                     avatar: names.avatar(server(guild), user),
                     muted: entry.muted || entry.server_muted,
                     deafened: entry.deafened || entry.server_deafened,
+                    self_muted: entry.muted,
+                    self_deafened: entry.deafened,
                     server_muted: entry.server_muted,
                     speaking_blocked: entry.speaking_blocked,
                     server_deafened: entry.server_deafened,
@@ -2414,6 +2418,8 @@ impl Tracker {
                         avatar: names.avatar(server(&heard.guild), user),
                         muted: false,
                         deafened: false,
+                        self_muted: false,
+                        self_deafened: false,
                         server_muted: false,
                         // The voice server confirms presence, never permission
                         // to open this account's microphone on a stage.

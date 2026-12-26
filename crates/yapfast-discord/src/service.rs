@@ -86,6 +86,9 @@ pub struct VoiceMember {
     /// Muted or deafened, by themselves or by the server.
     pub muted: bool,
     pub deafened: bool,
+    /// Muted or deafened by themselves, whatever the server did.
+    pub self_muted: bool,
+    pub self_deafened: bool,
     /// Muted or deafened by the server, which a moderator chose, and
     /// Discord's client shows in red.
     pub server_muted: bool,

@@ -373,6 +373,8 @@ fn asks_once_for_the_pictures_on_screen() {
                 avatar: format!("{member}.png"),
                 muted: false,
                 deafened: false,
+                self_muted: false,
+                self_deafened: false,
                 streaming: false,
                 video: false,
                 elsewhere: false,

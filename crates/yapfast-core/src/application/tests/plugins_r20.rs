@@ -74,6 +74,8 @@ fn a_plugin_quiets_declines_and_mutes_calls() {
         avatar: format!("{id}.png"),
         muted: false,
         deafened: false,
+        self_muted: false,
+        self_deafened: false,
         streaming: false,
         video: false,
         elsewhere: false,
