@@ -9,7 +9,7 @@ pub struct EndpointView {
 }
 
 impl Bridge {
-    /// Whether the switch in Advanced lets any plugin use a powerful
+    /// Whether the switch in Options lets any plugin use a powerful
     /// capability.
     pub fn powerful_enabled(&self) -> bool {
         self.shared.powerful.enabled()

@@ -1,6 +1,6 @@
 //! The dialogs over Settings → Plugins, drawn in the kit's frame over the
-//! dimmed settings (as the themes marketplace's review is): an install's
-//! review, the review of everything ticked, the progress and summary of the
+//! dimmed settings (as the themes marketplace's review is): installing from
+//! a link, the question before an uninstall, an install's review, the review of everything ticked, the progress and summary of the
 //! installs it started, and the question before uninstalling the ticked.
 //!
 //! A click on the dimmed window or Escape closes the one on top
@@ -9,7 +9,12 @@
 use iced::widget::{column, row};
 use yapfast_core::plugins::page::{Bulk, BulkState, Review};
 
+use super::detail::access_rows;
 use super::*;
+
+/// The field of the dialog that installs from a link, which opens with the
+/// keys in it.
+pub(in crate::settings) const URL_FIELD: &str = "plugin-url";
 
 /// The widest a plugin dialog is, and what it leaves of the window.
 const WIDTH: f32 = 520.0;
@@ -20,6 +25,20 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let view = self.s.plugins.view(self.cx.app);
         let mut layers = Vec::new();
+        if self.s.plugins.adding_link
+            && !matches!(view.find, Find::Review(_) | Find::Installing { .. })
+        {
+            layers.push(self.link_modal(theme, &view.find));
+        }
+        if let Some(plugin) = self
+            .s
+            .plugins
+            .uninstalling
+            .as_deref()
+            .and_then(|id| view.plugin(id))
+        {
+            layers.push(self.uninstall_modal(theme, plugin));
+        }
         if let Find::Review(review) = &view.find {
             layers.push(self.review_modal(theme, review));
         }
@@ -69,6 +88,93 @@ impl<'a> Page<'a> {
             card,
             (window.width - 32.0).min(WIDTH),
             plugin_message(outside),
+        )
+    }
+
+    /// Installing from a link: the link, and what reading it came to.
+    fn link_modal(self, theme: &Theme, find: &Find) -> Element<'a, Message> {
+        let url = self.s.plugins.url.as_str();
+        let reading = matches!(find, Find::Fetching { .. });
+        let find_it =
+            (!reading && !url.trim().is_empty()).then(|| plugin_message(PluginEvent::Find));
+        let mut body: Vec<Element<'a, Message>> = vec![
+            form::note(
+                theme,
+                "The address of a plugin's git repository. You see what it asks for before it's \
+                 installed.",
+            ),
+            form::field(theme, URL_FIELD, "https://\u{2026}", url)
+                .on_input(|text| plugin_message(PluginEvent::Url(text)))
+                .on_submit_maybe(find_it.clone())
+                .into(),
+        ];
+        match find {
+            Find::Fetching { step, .. } => body.push(form::note(theme, step.text())),
+            Find::Failed { error, .. } => body.push(form::error(theme, error.text()).into()),
+            _ => {}
+        }
+        let foot = crate::dialog::buttons([
+            controls::action(
+                theme,
+                "Cancel",
+                ActionKind::Ghost,
+                Some(plugin_message(PluginEvent::AddLink(false))),
+            )
+            .into(),
+            controls::action(theme, "Continue", ActionKind::Primary, find_it).into(),
+        ]);
+        self.modal(
+            theme,
+            text("Add a plugin from a link")
+                .size(20)
+                .font(BOLD)
+                .color(theme.text)
+                .into(),
+            body,
+            foot,
+            PluginEvent::AddLink(false),
+        )
+    }
+
+    /// The question before uninstalling a plugin: whether its data goes too.
+    fn uninstall_modal(self, theme: &Theme, plugin: &Installed) -> Element<'a, Message> {
+        let uninstall = |label, kind, delete_data| {
+            controls::action(
+                theme,
+                label,
+                kind,
+                Some(plugin_message(PluginEvent::Uninstall {
+                    id: plugin.id.clone(),
+                    delete_data,
+                })),
+            )
+            .into()
+        };
+        let foot = crate::dialog::buttons([
+            controls::action(
+                theme,
+                "Cancel",
+                ActionKind::Ghost,
+                Some(plugin_message(PluginEvent::AskUninstall(None))),
+            )
+            .into(),
+            uninstall("Uninstall and delete its data", ActionKind::Plain, true),
+            uninstall("Uninstall", ActionKind::Danger, false),
+        ]);
+        self.modal(
+            theme,
+            text(format!("Uninstall {}?", plugin.name))
+                .size(20)
+                .font(BOLD)
+                .color(theme.text)
+                .into(),
+            vec![form::note(
+                theme,
+                "Its settings and data are kept for if you install it again, unless you delete \
+                 them too.",
+            )],
+            foot,
+            PluginEvent::AskUninstall(None),
         )
     }
 
@@ -251,12 +357,11 @@ impl<'a> Page<'a> {
                 PluginEvent::BulkReview(false),
             );
         };
-        let picked: Vec<&Listing> =
-            matching_listings(listings, &BTreeSet::new(), "", MarketSort::Name)
-                .into_iter()
-                .filter(|listing| self.s.plugins.picked.contains(&listing.id))
-                .filter(|listing| pickable(view, &listing.id))
-                .collect();
+        let picked: Vec<&Listing> = matching_listings(listings, None, "", MarketSort::Name)
+            .into_iter()
+            .filter(|listing| self.s.plugins.picked.contains(&listing.id))
+            .filter(|listing| pickable(view, &listing.id))
+            .collect();
         let tiles = self.tiles(&picked, view);
         let count = tiles.len();
         let head = column![
@@ -517,7 +622,7 @@ impl<'a> Page<'a> {
         let mut buttons: Vec<Element<'a, Message>> = Vec::new();
         let counted = format!("{count} selected");
         match plugins.tab {
-            Tab::Marketplace => {
+            Tab::Browse => {
                 buttons.push(
                     controls::action(
                         theme,
@@ -635,44 +740,14 @@ impl<'a> Page<'a> {
 fn permission_panel<'a>(look: crate::look::Look<'a>, review: &Review) -> Element<'a, Message> {
     let theme = look.theme;
     let mut rows = column![].spacing(10);
-    let groups = page::permission_groups(&review.capabilities, &review.network);
-    if groups.is_empty() {
-        rows = rows.push(
-            text("No permissions requested.")
-                .size(13)
-                .color(theme.secondary),
-        );
-    }
-    for (index, kind) in groups.into_iter().enumerate() {
+    for (index, kind) in access_rows(look, &review.capabilities, &review.network)
+        .into_iter()
+        .enumerate()
+    {
         if index != 0 {
             rows = rows.push(form::rule(theme));
         }
-        let ink = if kind.danger() {
-            theme.danger
-        } else {
-            theme.secondary
-        };
-        let mut words = column![
-            text(reach_title(kind.reach))
-                .size(14)
-                .font(BOLD)
-                .color(theme.text)
-        ]
-        .spacing(2)
-        .width(Length::Fill);
-        for (line, tone) in kind.lines {
-            let sentence = text(line)
-                .size(13)
-                .width(Length::Fill)
-                .wrapping(text::Wrapping::WordOrGlyph);
-            words = words.push(match tone {
-                Tone::Normal => sentence.color(theme.secondary),
-                _ => sentence
-                    .font(crate::fonts::MEDIUM)
-                    .color(tone_colour(theme, tone)),
-            });
-        }
-        rows = rows.push(row![look.glyph(reach_icon(kind.reach), 18, ink), words,].spacing(12));
+        rows = rows.push(kind);
     }
     let background = theme.chat;
     let edge = crate::style::edge(theme.line, theme.radius(10.0));
@@ -727,7 +802,7 @@ fn review_source<'a>(look: crate::look::Look<'a>, review: &Review) -> Element<'a
 }
 
 pub(super) const POWERFUL_NOTICE: &str = "Only install plugins you trust. These permissions go beyond the sandbox. \
-     They require “Allow powerful plugins” in Advanced. Yapfast asks before the first use of each permission.";
+     They require “Allow powerful plugins” in Options. Yapfast asks before the first use of each permission.";
 
 /// The red box a powerful permission is said in: for each plugin that asks,
 /// its name and a sentence for each, and the box to tick that you understand.

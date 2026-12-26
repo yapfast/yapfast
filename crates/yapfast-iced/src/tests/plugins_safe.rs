@@ -144,11 +144,11 @@ fn turning_the_named_plugin_off_answers_for_good() {
     );
 }
 
-/// "Turn all plugins off" on the Installed tab turns every plugin off and
+/// "Turn all off" in the installed plugins' menu turns every plugin off and
 /// remembers them; "Turn them back on" restores the set.
 #[test]
 fn all_plugins_off_and_back_on_from_the_installed_tab() {
-    use crate::settings::{Event, Section};
+    use crate::settings::{Event, PluginEvent, Section};
 
     let (mut app, _data) = preview();
     let source = folder_plugin();
@@ -156,21 +156,21 @@ fn all_plugins_off_and_back_on_from_the_installed_tab() {
     app.shell.frame.height = 1400.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    assert!(shows(&app, "Something not working right?"));
+    assert!(!present(&app, "Turn them back on"));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Dropdown(
+        Some("list-more".into()),
+    ))));
     interact(&mut app, |ui| {
-        ui.click("Turn all plugins off").expect("the button");
+        ui.click("Turn all off").expect("the menu's row");
     });
     assert!(on(&app).is_empty(), "every plugin off");
     assert!(shows(&app, "All plugins were turned off"));
-    assert!(shows(
-        &app,
-        "Window Test was on. Turning them back on restores exactly that set."
-    ));
+    assert!(shows(&app, "Window Test was on."));
     interact(&mut app, |ui| {
         ui.click("Turn them back on").expect("the way back");
     });
     assert_eq!(on(&app), vec![PLUGIN.to_owned()], "restored");
-    assert!(shows(&app, "Something not working right?"));
+    assert!(!present(&app, "All plugins were turned off"));
 }
 
 /// Settings' search finds a plugin's setting by its label or description,

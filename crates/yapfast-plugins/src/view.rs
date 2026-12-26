@@ -317,7 +317,8 @@ fn granted(grants: &Grants, id: &PluginId, declared: &[HostPattern]) -> Vec<Gran
         .map(|host| Grant {
             host: host.to_string(),
             declared: true,
-            allowed: allowed.contains(host),
+            // The network lets a declared host through without asking.
+            allowed: true,
             remembered: true,
         })
         .collect();

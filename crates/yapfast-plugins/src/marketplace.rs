@@ -131,6 +131,9 @@ pub struct Entry {
     /// Where a maintainer read the source being listed.
     pub source: String,
     pub license: String,
+    /// What its settings are called, a line each, for its page before it's
+    /// installed.
+    pub setting_labels: Arc<str>,
     /// The icon's path in the registry, `icons/<id>.webp`.
     pub icon: Option<String>,
     /// What this version changed, in a line: optional, and what an update's
@@ -146,6 +149,11 @@ pub struct Entry {
     /// when its port says.
     pub import: Option<Arc<super::bring::Spec>>,
 }
+
+/// The most setting names of an entry that are kept, and the characters of
+/// each: its page shows a few and counts the rest.
+const SETTING_LABELS: usize = 100;
+const SETTING_LABEL: usize = 80;
 
 /// The most of an entry's `changes` that is kept, in characters.
 pub const CHANGES_AT_MOST: usize = 200;
@@ -188,6 +196,9 @@ impl Entry {
             network: self.network.clone(),
             ported_from: self.ported_from.clone(),
             import: self.import.clone(),
+            code: super::page::code_page(&self.repo, &self.path, &self.rev),
+            license: self.license.clone(),
+            setting_labels: Arc::clone(&self.setting_labels),
         }
     }
 
@@ -356,6 +367,7 @@ struct Written {
     permissions: Permissions,
     ported_from: Vec<WrittenOriginal>,
     import: Option<serde_json::Value>,
+    setting_labels: Vec<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -471,6 +483,7 @@ impl Entry {
             tags: written.tags,
             source,
             license,
+            setting_labels: labels_line(&written.setting_labels),
             icon,
             changes: changes_line(written.changes),
             capabilities: written.permissions.capabilities,
@@ -487,6 +500,23 @@ impl Entry {
             import,
         })
     }
+}
+
+/// An entry's `setting_labels`, a line each, in one piece of memory that its
+/// listing shares.
+fn labels_line(labels: &[String]) -> Arc<str> {
+    let mut lines = String::new();
+    for label in labels
+        .iter()
+        .filter_map(|label| label.lines().map(str::trim).find(|line| !line.is_empty()))
+        .take(SETTING_LABELS)
+    {
+        if !lines.is_empty() {
+            lines.push('\n');
+        }
+        lines.extend(label.chars().take(SETTING_LABEL));
+    }
+    lines.into()
 }
 
 /// An entry's `changes` as one line of at most [`CHANGES_AT_MOST`] characters:
@@ -913,6 +943,7 @@ mod tests {
                 "tags": ["filtering"],
                 "source": "https://codeberg.org/ada/word-filter",
                 "license": "MIT",
+                "setting_labels": ["Words", " Whole words ", ""],
                 "icon": "icons/{id}.webp",
                 "permissions": {{ "capabilities": ["messages.read"], "network": ["api.example.com"] }}
             }}"#,
@@ -967,6 +998,13 @@ mod tests {
         assert!(catalog.icon(&icon_url("com.example.word-filter")).is_some());
         assert!(catalog.icon("plugin-icon://nobody").is_none());
         assert!(catalog.refused.is_empty());
+        assert_eq!(catalog.listings[0].license, "MIT");
+        assert_eq!(
+            catalog.listings[0].code,
+            "https://codeberg.org/ada/word-filter/src/commit/\
+             051b765bb6abe4fe95d5e4f489f03ad7b137edbc"
+        );
+        assert_eq!(&*catalog.listings[0].setting_labels, "Words\nWhole words");
         // What installs is the entry's own pin and folder.
         let entry = catalog.entry("com.example.word-filter").expect("an entry");
         assert_eq!(
