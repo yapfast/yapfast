@@ -1352,6 +1352,53 @@ fn a_volume_the_person_chose_outlasts_the_app() {
     volume::set(Kind::Voice, "rpc-kept", Kind::Voice.default_gain());
 }
 
+/// Someone's open menu shows the volume and mute an app gives them, and theirs
+/// again once the app is gone.
+#[test]
+fn someones_open_menu_follows_an_app() {
+    use crate::{controls::Check, menus::MenuAct};
+    use yapfast_core::{application::MenuChoice, volume::Kind};
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut shown = state.voice.participants[0].clone();
+        shown.id = "preview-rpc-shown".into();
+        shown.person = "rpc-shown".into();
+        shown.user = "Shown".into();
+        shown.local = false;
+        state.voice.participants.push(shown);
+    });
+    let _ = crate::call::update(
+        &mut app,
+        Event::Person(room, "rpc-shown".into(), Point::new(400.0, 300.0)),
+    );
+    let menu = |app: &App| {
+        let rows = &app.win.menu.as_ref().expect("the menu stays open").rows;
+        let volume = rows.iter().find_map(|row| match row.act {
+            MenuAct::Volume(Kind::Voice, value) => Some(value),
+            _ => None,
+        });
+        let muted = rows.iter().find_map(|row| match (&row.act, &row.check) {
+            (MenuAct::Person(MenuChoice::LocalMute), Check::Box(on)) => Some(*on),
+            _ => None,
+        });
+        (volume, muted)
+    };
+    assert_eq!(menu(&app), (Some(100), Some(false)));
+    let quieter = |user: &str| Ask::Person {
+        client: 1,
+        user: user.into(),
+        volume: Some(40),
+        muted: Some(true),
+        pan: None,
+    };
+    app_asks(&mut app, quieter("rpc-another"));
+    assert_eq!(menu(&app), (Some(100), Some(false)), "someone else's");
+    app_asks(&mut app, quieter("rpc-shown"));
+    assert_eq!(menu(&app), (Some(40), Some(true)));
+    app_asks(&mut app, APP_GONE);
+    assert_eq!(menu(&app), (Some(100), Some(false)));
+}
+
 /// An app mutes the next call in the same batch as the call connects: the
 /// call stays muted.
 #[test]

@@ -96,7 +96,8 @@ fn keep_volume(app: &mut App, kind: Kind, person: String, gain: f32) {
     crate::layout::store(app.client.root(), key, &*kept);
 }
 
-/// Plays and keeps someone's voice as it was changed from outside the window.
+/// Plays and keeps someone's voice as it was changed from outside the window,
+/// and shows it in their menu if that's open.
 pub(in crate::call) fn change(app: &mut App, change: yapfast_core::voice_settings::PersonChange) {
     if let Some(value) = change.volume {
         let gain = gain_of(Kind::Voice, u32::from(value.min(MAX_PERCENT)));
@@ -104,7 +105,24 @@ pub(in crate::call) fn change(app: &mut App, change: yapfast_core::voice_setting
         keep_volume(app, Kind::Voice, change.person.clone(), gain);
     }
     if let Some(muted) = change.muted {
-        set_voice_muted(app, change.person, muted);
+        set_voice_muted(app, change.person.clone(), muted);
+    }
+    if let Some(Menu {
+        voice: Some((_, person)),
+        rows,
+        ..
+    }) = &mut app.win.menu
+        && *person == change.person
+    {
+        for row in rows {
+            match row.act {
+                MenuAct::Volume(Kind::Voice, _) => row.act = volume_row(Kind::Voice, person).act,
+                MenuAct::Person(MenuChoice::LocalMute) => {
+                    row.check = Check::Box(volume::muted(Kind::Voice, person));
+                }
+                _ => {}
+            }
+        }
     }
 }
 
