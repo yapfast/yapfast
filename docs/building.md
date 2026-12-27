@@ -108,6 +108,13 @@ own, `target/fast/`. Use it for tests, local runs and checks: `cargo build
 --profile fast` or `cargo test --profile fast`. Builds to measure then stay
 apart from the ones everyday work replaces.
 
+For local desktop work that does not need DeepFilterNet, build with
+`cargo build --locked --profile fast --no-default-features --features desktop,plugins`.
+This keeps Discord, video and plugins, and uses RNNoise without compiling
+Tract or embedding the DeepFilterNet model. Omit `--workspace`, which
+enables the core's defaults. Use the default build for microphone tests
+and releases.
+
 The Linux x86-64 Nix dev shell links Rust binaries with mold through Clang.
 
 A plain `cargo build`, `cargo build --workspace` (`scripts/check`'s) and
@@ -358,7 +365,7 @@ cargo build --release --features matrix  # Discord and Matrix
 ```
 
 Releases are the Discord-only build: `nix/package.nix` (`buildFeatures`) and
-`scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord`,
+`scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord,plugins,deep-filter`,
 rather than rely on the defaults. The Matrix tools, such as `--voice-demo`,
 `--call-experiment`, the session commands and `scripts/test-voice`, need
 `--features matrix`. Measure with the release's features.

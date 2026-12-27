@@ -1349,6 +1349,7 @@ fn processes_a_recording() {
         "{blocks} blocks, the gate opened {opened} times, {:?} a block",
         took / blocks
     );
+    #[cfg(feature = "deep-filter")]
     println!(
         "the microphone ended lifted {:.1} dB",
         processing.denoiser.lifted()

@@ -50,13 +50,12 @@ workspace = true
 [features]
 # The release's features: the window, with Discord. Matrix is optional beside
 # it; scripts/check --matrix checks the builds with Matrix.
-default = ["desktop", "discord", "plugins"]
+default = ["desktop", "discord", "plugins", "deep-filter"]
 matrix = ["yapfast-core/matrix", "yapfast-iced?/matrix"]
-# yapfast-core/default too, though it adds only discord: --workspace selects
-# yapfast-core with its default features, and without them here a plain
-# cargo build would have a feature set of its own and compile yapfast-core,
-# the window and the binary again beside scripts/check's build.
-discord = ["yapfast-core/discord", "yapfast-core/default"]
+discord = ["yapfast-core/discord"]
+# Match the core's default feature set in --workspace builds. Local builds
+# with just desktop,plugins use RNNoise without pulling in Tract.
+deep-filter = ["discord", "yapfast-core/default"]
 # The window (crates/yapfast-iced, which shows Discord in every build) and
 # what the desktop gives it: the tray, notifications, the single instance,
 # links, starting at sign-in, updates, the icon, pasted and copied pictures
