@@ -16,6 +16,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::{env, path, process::Command};
 
+#[path = "../native_cache.rs"]
+mod native_cache;
+
 fn main() {
     if env::var("DOCS_RS").is_ok() {
         return;
@@ -380,7 +383,14 @@ fn main() {
 
     // TODO(theomonnom) Only add this define when building tests
     builder.define("LIVEKIT_TEST", None);
-    builder.warnings(false).compile("webrtcsys-cxx");
+    builder.warnings(false);
+    println!("cargo:rerun-if-changed=src");
+    native_cache::compile(
+        "webrtcsys-cxx",
+        &builder,
+        &[Path::new("src"), Path::new("include"), &webrtc_include],
+        || builder.compile("webrtcsys-cxx"),
+    );
 
     for entry in glob::glob("./src/**/*.cpp").unwrap() {
         println!("cargo:rerun-if-changed={}", entry.unwrap().display());

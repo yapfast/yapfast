@@ -488,6 +488,23 @@ cargo run --locked --profile fast -- --preview
 cargo test --locked --profile fast -p yapfast-core history
 ```
 
+To reuse native builds across profiles and target directories, set an
+absolute path to a private local directory before starting Cargo. For example,
+
+```powershell
+$env:YAPFAST_NATIVE_CACHE = Join-Path $env:LOCALAPPDATA 'Yapfast\native-cache'
+```
+
+On Windows x64 MSVC without debug info, the build scripts cache the FFmpeg
+and x264 archives and the WebRTC C++ bridge. They still generate headers and
+link metadata for each build. The key includes the source paths and contents,
+Cargo.lock, compiler options, tool versions and SDK settings. Different flags
+can require separate entries. The downloaded WebRTC distribution also uses
+this directory unless `LK_CUSTOM_WEBRTC` specifies an existing distribution.
+Use a trusted folder outside the source trees. Cargo clean leaves this cache
+alone when it is outside target. Remove it with builds stopped to reclaim
+space, or unset the variable to disable reuse.
+
 The downloadable package needs none of these tools to run.
 
 Before accepting the Windows build, check text entry, selection, copy/paste,
