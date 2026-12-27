@@ -67,6 +67,17 @@ fn scaler<'a>(
     builder.build()
 }
 
+/// Yapfast port: how much a glyph with `FAKE_BOLD` is emboldened, in pixels:
+/// about a 24th of the size, as FreeType's synthetic bold does; zero for
+/// glyphs with their real weight.
+fn synthetic_bold(cache_key: CacheKey) -> f32 {
+    if cache_key.flags.contains(CacheKeyFlags::FAKE_BOLD) {
+        f32::from_bits(cache_key.font_size_bits) / 24.0
+    } else {
+        0.0
+    }
+}
+
 fn swash_image(
     font_system: &mut FontSystem,
     context: &mut ScaleContext,
@@ -116,6 +127,7 @@ fn swash_image(
     )
     // Apply the fractional offset
     .offset(offset)
+    .embolden(synthetic_bold(cache_key))
     .transform(if cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
         Some(Transform::skew(
             Angle::from_degrees(14.0),
@@ -162,6 +174,11 @@ fn swash_outline_commands(
     let mut outline = scaler
         .scale_outline(cache_key.glyph_id)
         .or_else(|| scaler.scale_color_outline(cache_key.glyph_id))?;
+
+    let bold = synthetic_bold(cache_key);
+    if bold > 0.0 {
+        outline.embolden(bold, bold);
+    }
 
     if cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
         outline.transform(&Transform::skew(

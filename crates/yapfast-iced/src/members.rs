@@ -2044,8 +2044,12 @@ impl<'a> View<'a> {
             let menu_id = look.id.clone();
             let origin = self.member_list_origin();
             let pointed = self.cx.pointed.member.as_ref() == Some(&look.id);
+            let display_name = self
+                .cx
+                .layout
+                .display_name(self.cx.state, &look.id, &look.name);
             let face = self.cx.face(
-                Face::new(look.avatar.as_deref(), &look.name, 40.0)
+                Face::new(look.avatar.as_deref(), display_name, 40.0)
                     .opacity(if look.offline() { 0.4 } else { 1.0 })
                     .decoration(look.decoration.as_deref(), pointed)
                     .animate(pointed),
@@ -2065,7 +2069,7 @@ impl<'a> View<'a> {
                 container(
                     tooltip(
                         area,
-                        controls::tip(theme, look.name.clone()),
+                        controls::tip(theme, display_name),
                         tooltip::Position::Left,
                     )
                     .gap(6),
@@ -2497,8 +2501,12 @@ impl<'a> View<'a> {
         let offline = look.offline();
         let frame =
             rows.and_then(|rows| crate::theme_art::picked_tile(&rows.avatar.frame, &look.id));
+        let display_name = self
+            .cx
+            .layout
+            .display_name(self.cx.state, &look.id, &look.name);
         let face = self.cx.face(
-            Face::new(look.avatar.as_deref(), &look.name, avatar)
+            Face::new(look.avatar.as_deref(), display_name, avatar)
                 .opacity(if offline { 0.4 } else { 1.0 })
                 .decoration(look.decoration.as_deref(), pointed)
                 .animate(pointed)
@@ -2517,7 +2525,7 @@ impl<'a> View<'a> {
         );
         let themed_ink = list_name_ink(self.cx, rows, look);
         let ink = themed_ink.unwrap_or(stock);
-        let name = crate::themes::list_case(rows.and_then(|rows| rows.case), &look.name);
+        let name = crate::themes::list_case(rows.and_then(|rows| rows.case), display_name);
         let size = rows
             .and_then(|rows| rows.size)
             .unwrap_or_else(|| theme.type_size("names", 13.0));
@@ -2986,7 +2994,11 @@ impl<'a> View<'a> {
             .and_then(|rows| rows.avatar.ring.as_ref())
             .filter(|ring| ring.presences.iter().any(|shown| shown == presence_name))
             .map(|ring| (ring.colour, ring.width, ring.glow));
-        let face = Face::new(look.avatar.as_deref(), &look.name, face_size)
+        let display_name = self
+            .cx
+            .layout
+            .display_name(self.cx.state, &look.id, &look.name);
+        let face = Face::new(look.avatar.as_deref(), display_name, face_size)
             .opacity(if avatar_size == 0.0 {
                 0.0
             } else {
@@ -3048,7 +3060,7 @@ impl<'a> View<'a> {
         let marked = self.cx.themes.marked(
             &theme.id,
             yapfast_core::themes::chrome::Place::Member,
-            &look.name,
+            display_name,
         );
         // A theme's mark by the member's group, such as `@` and `+`.
         let marked = match mark {
@@ -3098,7 +3110,7 @@ impl<'a> View<'a> {
                     .and_then(|rows| rows.size)
                     .unwrap_or_else(|| theme.type_size(name_role, 16.0));
                 let spans: Vec<iced::widget::text::Span<'a, ()>> = crate::looks::gradient_letters(
-                    &look.name,
+                    display_name,
                     [color, faded(hex(end.0), opacity)],
                     end.1.map(|third| faded(hex(third), opacity)),
                     size * 0.6,
@@ -3127,7 +3139,7 @@ impl<'a> View<'a> {
         .then(|| {
             crate::theme_chrome::name_ransom(
                 self.cx,
-                &look.name,
+                display_name,
                 // As Slint's member rows: the rows' own size, else the
                 // names' (Zine's 22 px), whole.
                 match themed {

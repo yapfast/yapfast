@@ -747,12 +747,12 @@ fn the_devtools_are_off_until_turned_on() {
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
         PLUGIN.into(),
     ))));
-    assert!(!shows(&app, "DEVTOOLS"));
+    assert!(!shows(&app, "Devtools"));
     let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::SetDevtools(true),
     )));
     assert!(app.layout.plugin_devtools);
-    assert!(shows(&app, "DEVTOOLS"));
+    assert!(shows(&app, "Devtools"));
     assert!(shows(&app, "Console") && shows(&app, "Slots") && shows(&app, "Calls"));
     assert!(shows(&app, "Reload"));
     draw(
@@ -767,7 +767,7 @@ fn the_devtools_are_off_until_turned_on() {
     let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::SetDevtools(false),
     )));
-    assert!(!shows(&app, "DEVTOOLS"));
+    assert!(!shows(&app, "Devtools"));
 }
 
 /// The site question denies itself after a minute without an answer, for
@@ -833,11 +833,9 @@ fn a_plugins_settings_page_draws_and_saves() {
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    assert!(shows(&app, "Settings"), "the row offers its page");
-    let _ = app.update(crate::app::settings(Event::Plugin(
-        PluginEvent::OpenSettings(PLUGIN.into()),
-    )));
-    assert!(shows(&app, "Window Test settings"));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
+        PLUGIN.into(),
+    ))));
     assert!(shows(&app, "Loud mode"), "its form, until it draws");
     draw(
         &mut app,
@@ -900,9 +898,9 @@ fn a_plugins_own_page_embeds_its_settings_form() {
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::settings(Event::Plugin(
-        PluginEvent::OpenSettings(PLUGIN.into()),
-    )));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
+        PLUGIN.into(),
+    ))));
     draw(
         &mut app,
         Slot::SettingsPage,
@@ -954,9 +952,9 @@ fn plugin_rules() -> (App, tempfile::TempDir) {
     app.shell.frame.height = 1800.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::settings(Event::Plugin(
-        PluginEvent::OpenSettings(PLUGIN.into()),
-    )));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
+        PLUGIN.into(),
+    ))));
     draw(
         &mut app,
         Slot::SettingsPage,
@@ -1006,9 +1004,9 @@ fn plugin_rules_save_when_leaving_without_enter() {
         });
     }
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Back)));
-    let _ = app.update(crate::app::settings(Event::Plugin(
-        PluginEvent::OpenSettings(PLUGIN.into()),
-    )));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
+        PLUGIN.into(),
+    ))));
     assert!(shows(&app, "x.com"));
     assert!(shows(&app, "vxtwitter.com"));
     assert!(shows(&app, "done"));
@@ -1713,6 +1711,21 @@ mod number;
 #[path = "plugins_panes.rs"]
 mod panes;
 
+#[test]
+fn a_plugin_taking_alt_clicks_does_not_take_channel_navigation() {
+    use crate::shortcuts::{self, Shortcut};
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""row_clicks": ["alt"], "permissions": { "capabilities": ["channels.decorate"] },"#,
+    );
+    load(&mut app, source.path());
+    let plugins = app.client.state().plugins.as_ref().expect("loaded plugin");
+    assert!(plugins.row_click_taker("alt").is_some());
+    app.modifiers = iced::keyboard::Modifiers::ALT;
+    let _ = shortcuts::update(&mut app, Shortcut::NextChannel);
+    assert_eq!(app.client.state().selected.as_deref(), Some("games"));
+}
+
 /// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
 /// badge after the name, and a row it hides leaves the list unless it's open.
 /// A voice channel's person takes a badge of their own.
@@ -1931,18 +1944,18 @@ fn toasts_are_cards_of_their_own() {
         "the core let them go"
     );
     // Where they show, which is on top, how many and how long: Settings ›
-    // Plugins › Advanced › Toasts.
+    // Plugins › Options.
     let _ = app.update(crate::app::settings(crate::settings::Event::Open(
         crate::settings::Section::Plugins,
     )));
     let _ = app.update(crate::app::settings(crate::settings::Event::Plugin(
-        crate::settings::PluginEvent::Tab(crate::settings::PluginTab::Advanced),
+        crate::settings::PluginEvent::Tab(crate::settings::PluginTab::Options),
     )));
     for words in [
-        "Where toasts show",
+        "Where they show",
         "Newest toast",
-        "Toasts at once",
-        "Each toast stays",
+        "Shown at once",
+        "Each stays",
     ] {
         assert!(present(&app, words), "{words}");
     }
@@ -2076,8 +2089,8 @@ fn a_plugins_suggested_keys_are_bound_once() {
     assert!(bound(&app).is_empty());
 }
 
-/// A plugin's page, the list after it, and another tab each start at the
-/// top of the page, not where the last one was scrolled to.
+/// A plugin's page and another tab each start at the top of the page, not
+/// where the last one was scrolled to.
 #[test]
 fn a_plugin_page_opens_at_its_top() {
     use crate::settings::{Event, PluginEvent, PluginTab, Section};
@@ -2089,12 +2102,11 @@ fn a_plugin_page_opens_at_its_top() {
     for event in [
         PluginEvent::Open(PLUGIN.into()),
         PluginEvent::Back,
-        PluginEvent::OpenSettings(PLUGIN.into()),
-        PluginEvent::Tab(PluginTab::Marketplace),
+        PluginEvent::Tab(PluginTab::Browse),
     ] {
         let label = format!("{event:?}");
         let task = app.update(crate::app::settings(Event::Plugin(event)));
-        assert!(task.units() > 0, "{label} scrolls the page to the top");
+        assert!(task.units() > 0, "{label} scrolls the page");
     }
     let task = app.update(crate::app::settings(Event::Plugin(PluginEvent::Dropdown(
         None,
@@ -2121,13 +2133,13 @@ fn each(app: &App, text: &str) -> Vec<iced::Point> {
     found
 }
 
-/// A description of several lines, which a marketplace row cuts to one.
+/// A description of several lines, which a card cuts to two.
 const LONG: &str = "Shows people's pronouns beside their names, in the message list, the \
                     member list and on their profile card. It asks PronounDB for each \
                     person it hasn't seen yet and keeps the answer for a day, so a \
                     busy server costs a few requests, and people who set none show \
                     nothing. A long description such as this one has room in its \
-                    review, and a line of it in the marketplace's list.";
+                    review, and two lines of it on its card.";
 
 /// A marketplace of `count` plugins, as if its registry was just read: the
 /// helper that reads one isn't here. The third has a long description.
@@ -2149,7 +2161,7 @@ fn marketplace_of(app: &mut App, count: usize) {
                 "description": if at == 2 { LONG } else { "A sample plugin." },
                 "authors": ["Ada"],
                 "tags": [if at % 2 == 0 { "even" } else { "odd" }, "sample"],
-                "category": "Chat",
+                "category": if at % 2 == 0 { "Chat" } else { "Tools" },
                 "repo": "https://localhost:9/ada/sample",
                 "path": "",
                 "rev": "a".repeat(40),
@@ -2178,133 +2190,251 @@ fn marketplace_of(app: &mut App, count: usize) {
     }
 }
 
-/// The marketplace lists one compact row a plugin, with a line of its
-/// description; its switch lays the same plugins out as
-/// cards, two or more across; and the choice is kept for the next start.
+/// Browse lays the plugins out as cards, two or more across, each with at
+/// most two lines of its description, and its order is kept for the next start.
 #[test]
-fn the_marketplace_lists_rows_or_cards_and_keeps_the_choice() {
+fn browse_lays_plugins_out_as_cards() {
     use crate::settings::{Event, PluginEvent, PluginTab, Section};
 
     let (mut app, data) = super::preview();
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
-    ))));
+    let go = |app: &mut App, event| {
+        let _ = app.update(crate::app::settings(Event::Plugin(event)));
+    };
+    go(&mut app, PluginEvent::Tab(PluginTab::Browse));
     marketplace_of(&mut app, 0);
     assert!(present(&app, "No plugins are listed yet."));
     marketplace_of(&mut app, 30);
-    assert!(
-        !app.layout.plugin_market_cards,
-        "rows until the switch says"
-    );
-
-    // Rows: one column of buttons, at about the same distance down.
-    let rows = each(&app, "Install");
-    assert!(rows.len() >= 6, "rows are compact: {} in view", rows.len());
-    assert!(
-        rows.windows(2)
-            .all(|pair| (pair[0].x - pair[1].x).abs() < 1.0 && pair[1].y - pair[0].y < 64.0),
-        "{rows:?}"
-    );
-    // The long description shows a line of itself, never all of it.
-    assert!(!present(&app, LONG));
-
-    let _ = app.update(crate::app::settings(Event::Plugin(
-        PluginEvent::MarketView(true),
-    )));
+    assert!(present(&app, "Browse 30"), "the tab counts them");
     let cards = each(&app, "Install");
     let columns: std::collections::BTreeSet<i32> = cards.iter().map(|at| at.x as i32).collect();
     assert!(columns.len() >= 2, "cards go across: {cards:?}");
     assert!(!present(&app, LONG));
 
-    // Kept in the layout, and read again by the next start.
-    assert!(app.layout.plugin_market_cards);
+    go(
+        &mut app,
+        PluginEvent::SortMarket(crate::settings::MarketSort::Reach),
+    );
     crate::layout::flush(data.path());
-    let kept: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(data.path().join("layout.json")).expect("layout"))
-            .expect("JSON");
-    assert_eq!(kept["plugin_market_cards"], true);
-    let again = super::start(&data, true);
-    assert!(again.layout.plugin_market_cards);
-
-    let _ = app.update(crate::app::settings(Event::Plugin(
-        PluginEvent::MarketView(false),
-    )));
-    assert_eq!(each(&app, "Install").len(), rows.len());
+    assert_eq!(
+        super::start(&data, true).layout.plugin_market_sort,
+        "reach",
+        "kept for the next start"
+    );
 }
 
-/// The marketplace's Tags dropdown: each tag switches on or off and stays on
-/// with the others (a plugin shows with any), the button counts those on, the
-/// ones on lead the list under a Clear row, and the choice is kept.
+/// One category shows at a time, a search narrows it further, and a search
+/// that finds nothing offers to let go of both.
 #[test]
-fn the_marketplaces_tags_stack_float_to_the_top_and_are_kept() {
+fn browse_is_narrowed_by_a_category_and_a_search() {
     use crate::settings::{Event, PluginEvent, PluginTab, Section};
 
-    let (mut app, data) = super::preview();
+    let (mut app, _data) = super::preview();
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
-    ))));
-    marketplace_of(&mut app, 30);
     let go = |app: &mut App, event| {
         let _ = app.update(crate::app::settings(Event::Plugin(event)));
     };
-    assert!(present(&app, "Tags") && !present(&app, "Clear"));
-    assert!(present(&app, "30 plugins"));
+    go(&mut app, PluginEvent::Tab(PluginTab::Browse));
+    marketplace_of(&mut app, 12);
+    assert!(present(&app, "Sample 0") && present(&app, "Sample 1"));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Chat").expect("the category's chip");
+    });
+    assert!(present(&app, "Sample 0") && !present(&app, "Sample 1"));
+    // Another in its place, not beside it.
+    go(&mut app, PluginEvent::Category(Some("tools".into())));
+    assert!(!present(&app, "Sample 0") && present(&app, "Sample 1"));
+    go(&mut app, PluginEvent::Search("sample 11".into()));
+    assert!(present(&app, "Sample 11") && !present(&app, "Sample 1"));
+    go(&mut app, PluginEvent::Search("nothing like it".into()));
+    assert_eq!(each(&app, "Install").len(), 0);
+    go(&mut app, PluginEvent::ClearBrowse);
+    assert!(present(&app, "Sample 0") && present(&app, "Sample 1"));
+}
 
-    // One tag on narrows the list; a second adds its plugins to it.
-    go(&mut app, PluginEvent::Tag("even".into()));
-    assert!(present(&app, "Tags \u{b7} 1") && present(&app, "15 of 30"));
-    assert!(app.layout.plugin_market_tags.contains("even"));
-    go(&mut app, PluginEvent::Tag("sample".into()));
-    assert!(present(&app, "Tags \u{b7} 2") && present(&app, "30 plugins"));
-    go(&mut app, PluginEvent::Tag("sample".into()));
-    assert!(
-        present(&app, "Tags \u{b7} 1"),
-        "a second press switches it off"
-    );
+/// A marketplace that couldn't be read says why, with Try again.
+#[test]
+fn a_marketplace_that_failed_to_load_offers_to_try_again() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
 
-    // Open: Clear first, then what is on, then the rest.
-    go(&mut app, PluginEvent::Dropdown(Some("tags".into())));
-    let at = |app: &App, text: &str| each(app, text).first().map(|point| point.y);
-    let (clear, even, sample, odd) = (
-        at(&app, "Clear"),
-        at(&app, "Even (15)"),
-        at(&app, "Sample (30)"),
-        at(&app, "Odd (15)"),
-    );
-    assert!(clear.is_some() && even.is_some() && sample.is_some() && odd.is_some());
-    assert!(
-        clear < even && even < sample,
-        "{clear:?} {even:?} {sample:?}"
-    );
-    assert!(
-        sample < odd,
-        "the rest by how many carry them, then by name"
-    );
+    let (mut app, _data) = super::preview();
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Browse,
+    ))));
+    app.client.app.plugin_page.catalog =
+        yapfast_core::plugins::page::Catalog::Failed("There is no route to it.".into());
+    forget(&app);
+    assert!(present(&app, "There is no route to it."));
+    assert!(present(&app, "Try again"));
+}
 
-    // Kept for the next start, and cleared by Clear.
-    crate::layout::flush(data.path());
-    let kept: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(data.path().join("layout.json")).expect("layout"))
-            .expect("JSON");
-    assert_eq!(kept["plugin_market_tags"], serde_json::json!(["even"]));
-    assert!(
-        super::start(&data, true)
-            .layout
-            .plugin_market_tags
-            .contains("even")
-    );
-    go(&mut app, PluginEvent::ClearTags);
-    assert!(app.layout.plugin_market_tags.is_empty());
-    assert!(present(&app, "30 plugins") && !present(&app, "Clear"));
+/// Lets go of the page's kept copy, after a test changed what it shows.
+fn forget(app: &App) {
+    if let Some(settings) = app.win.settings.get() {
+        settings.plugins.forget();
+    }
+}
 
-    // The order is kept too.
-    go(
+/// A plugin's page before it's installed says what it will be able to do,
+/// where it's from and who read it, and Settings' header leads back.
+#[test]
+fn a_listed_plugin_has_a_page_of_its_own() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, _data) = super::preview();
+    app.shell.frame.height = 1600.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let go = |app: &mut App, event| {
+        let _ = app.update(crate::app::settings(Event::Plugin(event)));
+    };
+    go(&mut app, PluginEvent::Tab(PluginTab::Browse));
+    marketplace_of(&mut app, 30);
+    go(&mut app, PluginEvent::Open("org.example.sample-2".into()));
+    for words in [
+        "Sample 2",
+        LONG,
+        "Install",
+        "What it will be able to do",
+        "Nothing outside its own drawings.",
+        "Made by",
+        "Ada",
+        "License",
+        "MIT",
+    ] {
+        assert!(present(&app, words), "{words}");
+    }
+    assert!(!present(&app, "Uninstall"));
+    // The header's, beside the section's own row in the column.
+    let back = *each(&app, "Plugins").last().expect("the header's way back");
+    interact(&mut app, |ui| {
+        ui.point_at(back);
+        ui.simulate(iced_test::simulator::click());
+    });
+    let page = &app.win.settings.get().expect("settings").plugins;
+    assert!(page.open.is_none(), "back on the list");
+    assert_eq!(page.tab, PluginTab::Browse);
+}
+
+/// Going back from a plugin's page returns to where its list was scrolled.
+#[test]
+fn going_back_returns_to_the_same_place_in_the_list() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, _data) = super::preview();
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let go = |app: &mut App, event| app.update(crate::app::settings(Event::Plugin(event)));
+    let _ = go(&mut app, PluginEvent::Tab(PluginTab::Browse));
+    marketplace_of(&mut app, 60);
+    // Pressing a card asks how far the page is scrolled first.
+    let task = go(&mut app, PluginEvent::Show("org.example.sample-40".into()));
+    assert_eq!(task.units(), 1);
+    assert!(
+        app.win
+            .settings
+            .get()
+            .expect("settings")
+            .plugins
+            .open
+            .is_none()
+    );
+    let _ = go(
         &mut app,
-        PluginEvent::SortMarket(crate::settings::MarketSort::Author),
+        PluginEvent::OpenFrom {
+            id: "org.example.sample-40".into(),
+            left_at: 700.0,
+        },
     );
-    assert_eq!(app.layout.plugin_market_sort, "author");
+    let left_at = |app: &App| app.win.settings.get().expect("settings").plugins.left_at;
+    assert_eq!(left_at(&app), 700.0);
+    assert_eq!(go(&mut app, PluginEvent::Back).units(), 1, "scrolls there");
+    // Opened from elsewhere, such as the search, there is no place to keep.
+    let _ = go(&mut app, PluginEvent::Open("org.example.sample-1".into()));
+    assert_eq!(left_at(&app), 0.0);
+}
+
+/// Escape closes what is on top first: a dialog, a menu, picking several, a
+/// plugin's page, then Settings.
+#[test]
+fn escape_goes_back_one_step_at_a_time() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let go = |app: &mut App, event| {
+        let _ = app.update(crate::app::settings(Event::Plugin(event)));
+    };
+    let escape = |app: &mut App| {
+        let _ = app.update(crate::app::Message::Key(
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            Default::default(),
+        ));
+    };
+    go(&mut app, PluginEvent::Open(PLUGIN.into()));
+    go(&mut app, PluginEvent::Dropdown(Some("plugin-more".into())));
+    assert!(present(&app, "Copy details for a bug report"));
+    escape(&mut app);
+    assert!(!present(&app, "Copy details for a bug report"));
+    go(&mut app, PluginEvent::AskUninstall(Some(PLUGIN.into())));
+    assert!(present(&app, "Uninstall Window Test?"));
+    escape(&mut app);
+    assert!(!present(&app, "Uninstall Window Test?"));
+    let open = |app: &App| app.win.settings.get().expect("open").plugins.open.is_some();
+    assert!(open(&app), "still on its page");
+    escape(&mut app);
+    assert!(!open(&app), "back on the list");
+    go(&mut app, PluginEvent::Tab(PluginTab::FromClient));
+    escape(&mut app);
+    assert_eq!(
+        app.win.settings.get().expect("open").plugins.tab,
+        PluginTab::Installed
+    );
+    escape(&mut app);
+    assert!(!app.win.settings.is_open());
+}
+
+/// Installing from a link is a dialog, which Add plugin opens with the keys
+/// in its field; what went wrong with a link is said under it.
+#[test]
+fn a_link_is_installed_from_a_dialog() {
+    use crate::settings::{Event, PluginEvent, Section};
+    use yapfast_core::plugins::page::Find;
+
+    let (mut app, _data) = super::preview();
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Add plugin").expect("Add plugin");
+    });
+    for words in [
+        "From a link",
+        "From a file",
+        "From another client",
+        "Load development folder",
+    ] {
+        assert!(present(&app, words), "{words}");
+    }
+    let task = app.update(crate::app::settings(Event::Plugin(PluginEvent::AddLink(
+        true,
+    ))));
+    assert_eq!(task.units(), 1, "the keys go to its field");
+    assert!(present(&app, "Add a plugin from a link"));
+    assert!(!present(&app, "From a file"), "the menu closed");
+    app.client.app.plugin_page.find = Find::Failed {
+        url: "https://localhost:9/none".into(),
+        error: yapfast_core::plugins::page::FetchError::NotHttps,
+    };
+    forget(&app);
+    let why = yapfast_core::plugins::page::FetchError::NotHttps.text();
+    assert!(present(&app, &why), "{why}");
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::AddLink(
+        false,
+    ))));
+    assert!(!present(&app, "Add a plugin from a link"));
 }
 
 /// The sample marketplace with a review of `review` open over it, as a fetch
@@ -2313,7 +2443,7 @@ fn reviewing(app: &mut App, review: yapfast_core::plugins::page::Review) {
     use crate::settings::{Event, PluginEvent, PluginTab, Section};
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
+        PluginTab::Browse,
     ))));
     marketplace_of(app, 30);
     app.client.app.plugin_page.find = yapfast_core::plugins::page::Find::Review(Box::new(review));
@@ -2546,7 +2676,7 @@ fn an_install_review_is_a_dialog_over_settings() {
     assert!(matches!(app.client.app.plugin_page.find, Find::Idle));
     assert!(!present(&app, "Cancel"));
     assert!(app.win.settings.is_open(), "Settings stays open");
-    assert!(present(&app, "30 plugins"), "on the marketplace as it was");
+    assert!(present(&app, "Browse 30"), "on the marketplace as it was");
     let rows = each(&app, "Install").len();
     assert_eq!(
         with_review,
@@ -2657,11 +2787,11 @@ fn installing_keeps_the_tab_and_the_place() {
     assert_eq!(task.units(), 0, "the write moves nothing either");
     assert_eq!(
         app.win.settings.get().expect("settings").plugins.tab,
-        PluginTab::Marketplace,
+        PluginTab::Browse,
         "never sent to the Installed tab"
     );
     assert!(app.client.app.plugins_page().plugin(PLUGIN).is_some());
-    assert!(present(&app, "30 plugins"));
+    assert!(present(&app, "Browse 30"));
 }
 
 /// Settings' page as a window keeps it between frames: the scrollable's
@@ -2779,7 +2909,7 @@ fn installing_keeps_the_marketplace_scrolled() {
         crate::settings::Section::Plugins,
     )));
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        crate::settings::PluginTab::Marketplace,
+        crate::settings::PluginTab::Browse,
     ))));
     marketplace_of(&mut app, 30);
     let mut frames = Frames::new();
@@ -2812,8 +2942,9 @@ fn installing_keeps_the_marketplace_scrolled() {
     assert_eq!(frames.page_offset(&app), before, "the selection done");
 }
 
-/// Advanced's "Turn plugins on when installed": the review is said yes to as
-/// always, and the plugin is on afterwards with the switch on, off without it.
+/// Options' "Turn a plugin on once it's installed", on until turned off: the
+/// review is said yes to as always, and the plugin is on afterwards with the
+/// switch on, off without it.
 #[test]
 fn a_plugin_installed_turns_on_only_when_the_switch_says_so() {
     use crate::settings::{Event, PluginEvent};
@@ -2821,20 +2952,24 @@ fn a_plugin_installed_turns_on_only_when_the_switch_says_so() {
 
     for on in [false, true] {
         let (mut app, data) = super::preview();
-        assert!(!app.layout.plugin_turn_on_installed, "off until turned on");
+        assert!(app.layout.plugin_turn_on_installed.is_none(), "not chosen");
         let source = folder_plugin();
         let fetched =
             yapfast_core::plugins::installing::from_folder(source.path()).expect("a plugin");
         let mut review = fetched.review();
         review.id = "org.example.sample-3".into();
         reviewing(&mut app, review);
+        assert!(
+            app.client.app.plugin_page.turn_on_installed,
+            "on until turned off"
+        );
         let go = |app: &mut App, event| app.update(crate::app::settings(Event::Plugin(event)));
         let _ = go(&mut app, PluginEvent::SetTurnOnInstalled(on));
         assert_eq!(app.client.app.plugin_page.turn_on_installed, on);
         crate::layout::flush(data.path());
         assert_eq!(
             super::start(&data, true).layout.plugin_turn_on_installed,
-            on,
+            Some(on),
             "kept for the next start"
         );
         app.client.app.plugin_page.fetched = Some(fetched);
@@ -2857,7 +2992,7 @@ fn a_plugin_installed_turns_on_only_when_the_switch_says_so() {
 
 /// Pick mode: Select shows a box on each plugin that can be ticked, a click
 /// with Shift held ticks the range, Select all shown ticks what the search and
-/// tags leave, and the bar at the foot counts them and opens the review of
+/// the category leave, and the bar at the foot counts them and opens the review of
 /// them all, which lists each and installs them in one go with a summary.
 #[test]
 fn a_selection_is_ticked_reviewed_and_installed_together() {
@@ -2867,7 +3002,7 @@ fn a_selection_is_ticked_reviewed_and_installed_together() {
     let (mut app, _data) = super::preview();
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
+        PluginTab::Browse,
     ))));
     marketplace_of(&mut app, 12);
     let go = |app: &mut App, event| {
@@ -2906,9 +3041,9 @@ fn a_selection_is_ticked_reviewed_and_installed_together() {
     go(&mut app, PluginEvent::Pick("org.example.sample-3".into()));
     assert_eq!(picked(&app).len(), 3);
 
-    // All that the tags and search leave.
+    // All that the category and search leave.
     go(&mut app, PluginEvent::ClearPicks);
-    go(&mut app, PluginEvent::Tag("even".into()));
+    go(&mut app, PluginEvent::Category(Some("chat".into())));
     go(&mut app, PluginEvent::PickShown);
     assert_eq!(picked(&app).len(), 6, "only the six that show");
     assert!(present(&app, "6 selected") && present(&app, "Install 6"));
@@ -3015,7 +3150,7 @@ fn the_installed_tab_acts_on_what_is_ticked() {
     assert!(app.client.app.plugins_page().plugin(PLUGIN).is_none());
 }
 
-/// Advanced's switch for skipping the review is kept, and tells the runtime.
+/// Options' switch for skipping the review is kept, and tells the runtime.
 #[test]
 fn the_skip_review_switch_is_kept() {
     use crate::settings::{Event, PluginEvent, PluginTab, Section};
@@ -3023,12 +3158,9 @@ fn the_skip_review_switch_is_kept() {
     let (mut app, data) = super::preview();
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Advanced,
+        PluginTab::Options,
     ))));
-    assert!(present(
-        &app,
-        "Skip the review for plugins that ask for nothing risky"
-    ));
+    assert!(present(&app, "Skip the review when nothing is risky"));
     assert!(!app.layout.plugin_skip_review, "off until turned on");
     let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::SetSkipReview(true),
@@ -3048,7 +3180,7 @@ fn closing_settings_lets_go_of_the_marketplace() {
     let (mut app, _data) = super::preview();
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
+        PluginTab::Browse,
     ))));
     marketplace_of(&mut app, 3);
     assert!(app.client.app.plugin_page.registry.is_some());
@@ -3057,26 +3189,6 @@ fn closing_settings_lets_go_of_the_marketplace() {
         app.client.app.plugin_page.registry.is_none(),
         "the registry went with the page"
     );
-}
-
-/// "fun" and "Fun" are one tag, shown one way.
-#[test]
-fn the_tags_dropdown_says_each_tag_one_way() {
-    use crate::settings::{Event, PluginEvent, PluginTab, Section};
-
-    let (mut app, _data) = super::preview();
-    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
-    ))));
-    marketplace_of(&mut app, 4);
-    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Dropdown(
-        Some("tags".into()),
-    ))));
-    for label in ["Sample (4)", "Even (2)", "Odd (2)"] {
-        assert!(present(&app, label), "{label}");
-    }
-    assert!(!present(&app, "sample (4)"));
 }
 
 /// A right click on a custom emoji in a message's text adds the `emoji`
@@ -3173,7 +3285,7 @@ fn a_custom_emoji_in_a_messages_text_takes_the_emoji_rows() {
 }
 
 #[test]
-fn hook_order_in_advanced_moves_one_chain_and_resets_it() {
+fn hook_order_in_options_moves_one_chain_and_resets_it() {
     use crate::settings::{Event, PluginEvent, PluginTab, Section};
     let (mut app, _data) = preview();
     let mut folders = Vec::new();
@@ -3193,11 +3305,16 @@ fn hook_order_in_advanced_moves_one_chain_and_resets_it() {
     app.shell.frame.height = 1800.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    assert!(!present(&app, "Hook order"));
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Advanced,
+        PluginTab::Options,
     ))));
-    assert!(shows(&app, "HOOK ORDER"));
+    assert!(
+        !present(&app, "Before sending a message"),
+        "folded until asked for"
+    );
+    interact(&mut app, |ui| {
+        let _ = ui.click("Which plugin runs first").expect("its title");
+    });
     let send = "Before sending a message";
     let edit = "Before editing a message";
     assert!(shows(&app, send));

@@ -184,7 +184,13 @@ pub(super) fn profile_body<'a>(
     let private = mode == Mode::Docked && profile.private && !look.own;
     // A plain name selects, to copy, as in Discord; a styled one is a
     // picture, which opens the full profile as the avatar does.
-    let name = match styled_name(ctx, shown, metrics.name) {
+    let display_name = ctx
+        .layout
+        .display_name(ctx.state, &profile.id, &profile.name);
+    let name = match (display_name == profile.name)
+        .then(|| styled_name(ctx, shown, metrics.name))
+        .flatten()
+    {
         Some(name) if !mode.large() => mouse_area(name)
             .on_press(Message::Profile(Event::Enlarge(None, mode == Mode::Docked)))
             .interaction(iced::mouse::Interaction::Pointer)
@@ -192,22 +198,18 @@ pub(super) fn profile_body<'a>(
         Some(name) => name,
         // A theme that cuts names cuts a plain one here, as Slint's card.
         None => {
-            crate::theme_chrome::name_ransom(
-                ctx,
-                profile.name.as_str(),
-                theme_size(ctx, metrics.name),
-            )
-            .unwrap_or_else(|| {
-                // In the theme's names face and weight, as Slint's
-                // `Look.name-font` (Hurt's blackletter).
-                selectable(
-                    ctx,
-                    profile.name.as_str(),
-                    metrics.name,
-                    plain_name_font(ctx, shown),
-                    inks.ink,
-                )
-            })
+            crate::theme_chrome::name_ransom(ctx, display_name, theme_size(ctx, metrics.name))
+                .unwrap_or_else(|| {
+                    // In the theme's names face and weight, as Slint's
+                    // `Look.name-font` (Hurt's blackletter).
+                    selectable(
+                        ctx,
+                        display_name,
+                        metrics.name,
+                        plain_name_font(ctx, shown),
+                        inks.ink,
+                    )
+                })
         }
     };
     // Discord's card has the badges beside the username, up to six of

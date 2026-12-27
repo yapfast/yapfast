@@ -1038,7 +1038,7 @@ impl<B: Backend + 'static> Shared<B> {
                 per_plugin.min(end.saturating_duration_since(Instant::now()))
             });
             if step.is_zero() {
-                debug!(%plugin, "a hook chain ran out of time before this plugin's turn");
+                debug!(remaining = chain.len() - index, "hook budget exhausted");
                 // The plugins whose turn never came are reported too: one whose
                 // manifest says `on_failure: "block"` must not have the message
                 // go out unchecked because the chain ran out before it.

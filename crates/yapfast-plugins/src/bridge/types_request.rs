@@ -106,7 +106,7 @@ pub(super) enum Ending {
     /// Nothing was left to run, so the helper went, as it is meant to.
     Idle,
     /// It went when it shouldn't have.
-    Gone(String),
+    Gone(&'static str),
 }
 
 impl Request {

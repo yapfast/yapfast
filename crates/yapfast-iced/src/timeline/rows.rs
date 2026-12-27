@@ -135,6 +135,17 @@ pub struct EmbedText {
     pub fields: Vec<(Body, Body)>,
 }
 
+impl EmbedText {
+    /// Give each Markdown body its own consecutive selection parts.
+    pub fn number_body(next: &mut crate::piece::PartNo, body: &Body) -> crate::piece::PartNo {
+        let first = *next;
+        *next = next.saturating_add(
+            crate::piece::PartNo::try_from(body.parts.len()).unwrap_or(crate::piece::PartNo::MAX),
+        );
+        first
+    }
+}
+
 impl RowLook {
     /// Whether it's laid out as `other` is, so a height measured for one
     /// fits the other.
@@ -341,10 +352,16 @@ pub fn body_of(
         markdown::mark(&mut body, &marks, &message.item, &revealed);
         body
     };
-    let embeds = if marks.hide_embeds {
+    // A pin or search result must not give away a link the message still
+    // covers. Its preview can show once the link is revealed in the timeline.
+    let embeds = if marks.hide_embeds
+        || (!message.embeds.is_empty()
+            && message.formatted
+            && yapfast_core::spoiler::hides_link(&source, &revealed))
+    {
         vec![]
     } else {
-        embed_text(message, mention)
+        embed_text(message, mention, revealed)
     };
     let cards = message
         .cards
@@ -419,13 +436,37 @@ pub fn message_body(
     }
 }
 
-pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
-    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+pub fn embed_text(
+    message: &ChatMessage,
+    mention: u32,
+    revealed: impl Fn(usize) -> bool,
+) -> Vec<EmbedText> {
+    // Keep embed spoilers separate from the message's own and from plugin marks.
+    let mut spoilers = markdown::PLUGIN_SPOILERS / 2;
+    let mut laid = |markdown: &str| {
+        let mut body = markdown::parse_from(
+            markdown,
+            &[],
+            mention,
+            &message.item,
+            &mut spoilers,
+            &revealed,
+        );
+        markdown::with_emoji(&mut body, &message.emoji);
+        // Discord enlarges emoji-only messages, but keeps embed text inline.
+        body.jumbo = false;
+        markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
+        body
+    };
     message
         .embeds
         .iter()
         .map(|embed| EmbedText {
-            description: laid(&embed.description),
+            description: if embed.description.is_empty() {
+                Body::default()
+            } else {
+                laid(&embed.description)
+            },
             fields: embed
                 .fields
                 .iter()
@@ -842,5 +883,44 @@ mod tests {
         assert!(!laid.body.jumbo);
         assert!(laid.body.plain().starts_with("look "));
         assert!(!laid.body.plain().contains("https://"));
+    }
+
+    #[test]
+    fn an_embeds_emoji_show_as_pictures_in_its_description_and_fields() {
+        let picture = "https://cdn.discordapp.com/emojis/42.png?size=64";
+        let message = ChatMessage {
+            item: "d:3".into(),
+            formatted: true,
+            emoji: vec![yapfast_core::chat::CustomEmoji {
+                text: ":kakera:".into(),
+                picture: picture.into(),
+                id: "42".into(),
+                animated: false,
+                usable: true,
+            }],
+            embeds: vec![yapfast_core::chat::Embed {
+                description: "98 :kakera:".into(),
+                fields: vec![yapfast_core::chat::EmbedField {
+                    name: ":kakera:".into(),
+                    value: "worth :kakera:".into(),
+                    inline: true,
+                }],
+                ..yapfast_core::chat::Embed::default()
+            }],
+            ..ChatMessage::default()
+        };
+        let laid = embed_text(&message, 0, |_| false);
+        assert_eq!(laid.len(), 1);
+        let embed = &laid[0];
+        let pictures: Vec<&str> = embed.description.pictures().collect();
+        assert_eq!(pictures, [picture], "{}", embed.description.plain());
+        assert!(!embed.description.plain().contains(":kakera:"));
+        assert_eq!(embed.description.plain().trim(), "98");
+        let (name, value) = &embed.fields[0];
+        assert!(!name.jumbo);
+        assert_eq!(name.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(name.plain(), markdown::EMOJI_MARK.to_string());
+        assert_eq!(value.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(value.plain(), format!("worth {}", markdown::EMOJI_MARK));
     }
 }

@@ -513,7 +513,7 @@ fn hiding_parts_and_setting_colours_need_ui_modify_and_reading_colours_does_not(
     )
     .expect("it parses");
     assert_eq!(colours.capability(), Some(Capability::UiModify));
-    let too_many: serde_json::Map<String, serde_json::Value> = (0..40)
+    let too_many: serde_json::Map<String, serde_json::Value> = (0..=crate::ui::COLOURS.len())
         .map(|n| (format!("c{n}"), serde_json::Value::String("#000".into())))
         .collect();
     assert!(

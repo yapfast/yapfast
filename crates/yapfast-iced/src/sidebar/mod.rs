@@ -254,7 +254,7 @@ fn room(app: &App, width: f32) -> f32 {
     width.clamp(LEAST, most.clamp(LEAST, MOST))
 }
 /// Its header, the line under it included.
-pub const HEADER: f32 = 50.0;
+pub const HEADER: f32 = crate::header::HEIGHT + 1.0;
 /// A channel's row, a DM's, a category's heading, someone in a voice
 /// channel, and the gap after each row.
 pub const ROW: f32 = 32.0;
@@ -391,6 +391,32 @@ pub enum Event {
     JumpUnread {
         below: bool,
     },
+}
+
+/// Step through the open sidebar's conversations without joining voice.
+pub(crate) fn step_channel(app: &mut App, forward: bool) -> Task<Message> {
+    let rows = &app.sidebar.rows;
+    let selected = app.client.state().selected.as_deref();
+    let current = rows
+        .iter()
+        .position(|row| matches!(row, SideRow::Room(room) if Some(room.id.as_str()) == selected));
+    let candidate = |row: &SideRow| matches!(row, SideRow::Room(room) if !room.voice && Some(room.id.as_str()) != selected);
+    let next = if forward {
+        rows[current.map_or(0, |index| index + 1)..]
+            .iter()
+            .find(|row| candidate(row))
+    } else {
+        rows[..current.unwrap_or(rows.len())]
+            .iter()
+            .rfind(|row| candidate(row))
+    };
+    let Some(SideRow::Room(room)) = next else {
+        return Task::none();
+    };
+    // These rows belong to the current place. Going through Event::Select
+    // would send a plugin an Alt+click while the shortcut holds Alt.
+    app.client.dispatch(Action::SelectRoom(room.id.clone()));
+    app.sync()
 }
 
 /// What's done in the sidebar.

@@ -50,6 +50,63 @@ fn gateway_url(endpoint: &str) -> Result<reqwest::Url> {
     ))?)
 }
 
+/// Each attempt opens a new TCP stream (or proxy tunnel). The URI host
+/// supplies SNI without the port, while the authority retains custom ports.
+async fn socket(url: &reqwest::Url) -> Result<Socket> {
+    handshake(|| async {
+        let (socket, _) = timeout(Duration::from_secs(4), websocket::connect(url.as_str()))
+            .await
+            .context("the voice server didn't answer")??;
+        Ok(socket)
+    })
+    .await
+    .context("couldn't reach the voice server")
+}
+
+async fn handshake<T, F: Future<Output = Result<T>>>(mut open: impl FnMut() -> F) -> Result<T> {
+    let mut delays = [250, 750].into_iter();
+    loop {
+        let error = match open().await {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        let cause = tls_error(&error);
+        let retry = match cause {
+            Some(rustls::Error::AlertReceived(alert)) => matches!(
+                alert,
+                rustls::AlertDescription::InternalError
+                    | rustls::AlertDescription::HandshakeFailure
+            ),
+            Some(_) => false,
+            None => crate::call_connection::retryable_open(&error),
+        };
+        let Some(delay_ms) = delays.next().filter(|_| retry) else {
+            tracing::warn!(
+                failure = websocket::failure(&error),
+                "voice WebSocket handshake failed"
+            );
+            return Err(error);
+        };
+        tracing::info!(
+            delay_ms,
+            failure = websocket::failure(&error),
+            "retrying voice WebSocket handshake"
+        );
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+    }
+}
+
+fn tls_error(error: &anyhow::Error) -> Option<&rustls::Error> {
+    use tokio_tungstenite::tungstenite::{Error, error::TlsError};
+    match crate::call_connection::websocket_error(error) {
+        Some(Error::Tls(TlsError::Rustls(tls))) => Some(tls),
+        Some(Error::Io(io)) => io
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
+        _ => None,
+    }
+}
+
 /// The heartbeat interval the voice server asks for, in milliseconds, held
 /// to a sane range.
 fn heartbeat(milliseconds: f64) -> Duration {
@@ -153,8 +210,10 @@ pub(crate) async fn receive(ws: &mut Socket, seq: &mut Option<u64>) -> Result<In
                 Err(error) => tracing::debug!(%error, "unknown binary voice message"),
             },
             Message::Close(frame) => {
+                let code = frame.as_ref().map(|frame| u16::from(frame.code));
+                tracing::info!(close_code = code, "Discord closed the voice socket");
                 return Err(Closed {
-                    code: frame.as_ref().map(|frame| u16::from(frame.code)),
+                    code,
                     reason: frame
                         .map(|frame| frame.reason.to_string())
                         .unwrap_or_default(),
@@ -183,7 +242,7 @@ fn dave_json(op: u64, data: &Value) -> Option<Event> {
         _ => return None,
     };
     event
-        .inspect_err(|error| tracing::warn!(op, %error, "an unreadable voice gateway message"))
+        .inspect_err(|_| tracing::debug!(op, "voice gateway decode failed"))
         .ok()
 }
 
@@ -363,10 +422,7 @@ impl Connection {
     ) -> Result<Self> {
         let url = gateway_url(&identity.endpoint)?;
         tracing::debug!(host = url.host_str(), "Discord assigned a voice server");
-        let (mut ws, _) = timeout(HANDSHAKE, websocket::connect(url.as_str()))
-            .await
-            .context("the voice server didn't answer")?
-            .context("couldn't reach the voice server")?;
+        let mut ws = socket(&url).await?;
         send_json(
             &mut ws,
             0,
@@ -400,7 +456,6 @@ impl Connection {
                 }
             }
             let (interval, ready) = (interval.unwrap_or(41_250.0), ready.unwrap_or_default());
-            tracing::debug!(%ready, "the voice server is ready");
             let ssrc = ready["ssrc"]
                 .as_u64()
                 .context("the voice server sent no SSRC")? as u32;
@@ -454,11 +509,6 @@ impl Connection {
                     }
                 }
             };
-            let mut described = session.clone();
-            if let Some(fields) = described.as_object_mut() {
-                fields.remove("secret_key");
-            }
-            tracing::debug!(session = %described, "the voice server described the session");
             let key: Vec<u8> = session["secret_key"]
                 .as_array()
                 .context("the voice server sent no key")?
@@ -473,27 +523,16 @@ impl Connection {
             let transport = Transport::new(mode, &key)?;
             let version = session["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
             let codec = session["video_codec"].as_str().and_then(Codec::from_name);
-            // What the server tries on this connection, for the log: the
-            // experiments ready offered and the bandwidth estimation the
-            // session picked, which a path Discord adapts to differently
-            // from another's would show.
-            let experiments = (
-                ready["experiments"].to_string(),
-                session["bandwidth_estimation_experiment"].to_string(),
-            );
-            anyhow::Ok((
-                interval,
+            tracing::debug!(
                 ssrc,
-                video,
-                rtx,
-                udp,
-                transport,
-                version,
-                codec,
-                experiments,
-            ))
+                encryption = mode.as_wire(),
+                has_experiments = !ready["experiments"].is_null(),
+                has_bandwidth_experiment = !session["bandwidth_estimation_experiment"].is_null(),
+                "voice transport negotiated"
+            );
+            anyhow::Ok((interval, ssrc, video, rtx, udp, transport, version, codec))
         };
-        let (interval, ssrc, video, rtx, udp, transport, version, codec, experiments) =
+        let (interval, ssrc, video, rtx, udp, transport, version, codec) =
             timeout(HANDSHAKE, handshake)
                 .await
                 .context("the voice server took too long to connect")??;
@@ -503,15 +542,13 @@ impl Connection {
             dave.recognise(user);
         }
         for (op, data) in &early {
-            let mut text = data.to_string();
-            text.truncate(400);
-            tracing::debug!(op, data = %text, "the voice server said while connecting");
             log_video(*op, data);
             if let Some(user) = announced(*op, data) {
                 dave.recognise(user);
             }
         }
         send_out(&mut ws, dave.start(version)).await?;
+        let dave_early_count = dave_early.len();
         for event in dave_early {
             log_clients(&event);
             send_out(&mut ws, dave.handle(event)).await?;
@@ -521,8 +558,7 @@ impl Connection {
             ?codec,
             server = %identity.server_id,
             group = identity.group,
-            experiments = experiments.0,
-            bandwidth_estimation = experiments.1,
+            early_events = early.len() + dave_early_count,
             "connected to a Discord voice server"
         );
         let priority = if call_media {
@@ -552,7 +588,7 @@ impl Connection {
     pub async fn resume(&mut self, identity: &Identity) -> Result<()> {
         let url = gateway_url(&identity.endpoint)?;
         let resumed = async {
-            let (mut ws, _) = websocket::connect(url.as_str()).await?;
+            let mut ws = socket(&url).await?;
             send_json(
                 &mut ws,
                 7,
@@ -705,6 +741,67 @@ fn announced(op: u64, data: &Value) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_sni_has_no_port() -> Result<()> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        for port in [443, 8443] {
+            let url = gateway_url(&format!("rotterdam1234.discord.media:{port}"))?;
+            let request = url.as_str().into_client_request()?;
+            assert_eq!(request.uri().host(), Some("rotterdam1234.discord.media"));
+            assert_eq!(url.port_or_known_default(), Some(port));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn handshake_retries_only_transient_failures() {
+        use tokio_tungstenite::tungstenite::{Error, error::TlsError};
+        for failures in [1, 3] {
+            let mut attempts = 0;
+            let result = handshake(|| {
+                attempts += 1;
+                std::future::ready(if attempts > failures {
+                    Ok(())
+                } else if attempts == 1 {
+                    Err(Error::Tls(TlsError::Rustls(rustls::Error::AlertReceived(
+                        rustls::AlertDescription::InternalError,
+                    )))
+                    .into())
+                } else {
+                    Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into())
+                })
+            })
+            .await;
+            assert_eq!(result.is_ok(), failures == 1);
+            assert_eq!(attempts, (failures + 1).min(3));
+        }
+        let mut attempts = 0;
+        let failed = handshake::<(), _>(|| {
+            attempts += 1;
+            std::future::ready(Err(Error::Tls(TlsError::Rustls(
+                rustls::Error::InvalidCertificate(rustls::CertificateError::Expired),
+            ))
+            .into()))
+        })
+        .await;
+        assert!(failed.is_err());
+        assert_eq!(attempts, 1);
+    }
+
+    /// The network may be back a few seconds later, so a call under way
+    /// spends its own attempts too.
+    #[tokio::test]
+    async fn a_socket_that_wont_open_leaves_a_call_its_recovery() -> Result<()> {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("ws://{}", taken.local_addr()?);
+        drop(taken);
+        let error = socket(&gateway_url(&endpoint)?).await.unwrap_err();
+        assert_eq!(error.to_string(), "couldn't reach the voice server");
+        assert!(!crate::call_connection::stops_recovery(&error));
+        assert!(crate::call_connection::retryable_open(&error), "{error:#}");
+        Ok(())
+    }
 
     #[test]
     fn plain_websockets_only_on_this_machine() {

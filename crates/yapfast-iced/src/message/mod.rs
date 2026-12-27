@@ -49,13 +49,12 @@ const HEADER_LINE: f32 = 22.0;
 const HEADER_AVATAR: f32 = 16.0;
 /// A custom emoji's picture on a reply's quote line.
 const REPLY_EMOJI: u32 = 16;
-/// An embed at its widest, its bar, its thumbnail at its widest, and the
-/// pieces its text is in the selection (left out of copies).
+/// An embed at its widest, its bar and its thumbnail at its widest.
 const EMBED_WIDTH: f32 = 432.0;
 const EMBED_BAR: f32 = 4.0;
 const THUMBNAIL: f32 = 80.0;
-/// Past any message's body's parts (Discord's 4000 characters make far
-/// fewer), each embed 16 of them, before a bot's cards' (`components.rs`).
+/// Embed descriptions and fields share consecutive parts after the
+/// message body and before a bot's cards (`components.rs`).
 pub const EMBED_PARTS: crate::piece::PartNo = 16384;
 /// A thread's card under its message at its widest.
 const THREAD_WIDTH: f32 = 480.0;
@@ -422,11 +421,19 @@ pub fn message_content<'a>(
         content = content.push(crate::polls::view(ctx, message, poll));
     }
     if link_previews {
-        for (place, embed) in message.embeds.iter().enumerate() {
+        let mut next_part = EMBED_PARTS;
+        for place in 0..message.embeds.len() {
             if let Some(laid) = look.body.embeds.get(place) {
                 let width = content_width_of(ctx, index);
-                let card =
-                    crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
+                let card = crate::message::embed::embed(
+                    ctx,
+                    index,
+                    message,
+                    place,
+                    laid,
+                    &mut next_part,
+                    width,
+                );
                 content = content.push(ctx.cover_message(if message.can_suppress_embeds {
                     embed::with_suppress(ctx, index, card, width)
                 } else {
@@ -572,7 +579,8 @@ pub fn message_content<'a>(
                     ctx.themes.marked(
                         &theme.id,
                         yapfast_core::themes::chrome::Place::Author,
-                        message.author.as_str(),
+                        ctx.layout
+                            .display_name(ctx.state, &message.sender, &message.author),
                     ),
                     crate::people::NameInk::new(
                         14.0,
@@ -1337,16 +1345,85 @@ fn reply_line<'a>(
         .height(HEADER_LINE)
         .align_y(Alignment::Center);
     match &reply.item {
-        Some(item) => button(line)
-            .padding(0)
-            .width(Length::Fill)
-            .on_press(Message::Link(
-                format!("{}{item}", crate::links::JUMP_LINK),
-                Point::ORIGIN,
-            ))
-            .style(|_, _| button::Style::default())
-            .into(),
+        Some(item) => crate::widgets::Wrap::new(line.width(Length::Fill), ReplyLink(item)).into(),
         None => line.into(),
+    }
+}
+
+/// A mouse press follows the quote before a timeline rebuild can lose the
+/// release. A finger can still leave the quote or cancel before lifting.
+struct ReplyLink<'a>(&'a str);
+
+#[derive(Default)]
+struct QuotePress {
+    mouse: bool,
+    finger: Option<iced::touch::Finger>,
+}
+
+impl crate::widgets::Hooks<Message> for ReplyLink<'_> {
+    type State = QuotePress;
+
+    fn update(
+        &mut self,
+        press: &mut QuotePress,
+        event: &iced::Event,
+        at: crate::widgets::At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut crate::widgets::Inner<'_, '_, Message>,
+    ) {
+        use iced::{Event, mouse, touch};
+
+        // The author's tag has its own action.
+        child.update(shell);
+        let over = !shell.is_event_captured() && at.cursor.is_over(at.bounds);
+        let jump = || {
+            Message::Link(
+                format!("{}{}", crate::links::JUMP_LINK, self.0),
+                Point::ORIGIN,
+            )
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                press.mouse = over;
+                if over {
+                    shell.publish(jump());
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if std::mem::take(&mut press.mouse) =>
+            {
+                // A link click belongs to the link, even when a plugin listens to the row.
+                shell.capture_event();
+            }
+            Event::Touch(touch::Event::FingerPressed { id, .. }) if over => {
+                press.finger = Some(*id);
+                shell.capture_event();
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) if press.finger == Some(*id) => {
+                press.finger = None;
+                if over && matches!(event, Event::Touch(touch::Event::FingerLifted { .. })) {
+                    shell.publish(jump());
+                }
+                shell.capture_event();
+            }
+            _ => {}
+        }
+    }
+
+    fn interaction(
+        &self,
+        _: &QuotePress,
+        at: crate::widgets::At,
+        child: iced::mouse::Interaction,
+    ) -> iced::mouse::Interaction {
+        if at.cursor.is_over(at.bounds) && child == iced::mouse::Interaction::None {
+            iced::mouse::Interaction::Pointer
+        } else {
+            child
+        }
     }
 }
 
@@ -1636,7 +1713,8 @@ fn author_name_line<'a>(
     let author = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Author,
-        &message.author,
+        ctx.layout
+            .display_name(ctx.state, &message.sender, &message.author),
     );
     let shown_author = shown_name(
         &author,

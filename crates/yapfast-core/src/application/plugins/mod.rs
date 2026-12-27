@@ -104,7 +104,7 @@ pub enum Action {
         allow: bool,
         folder: Option<std::path::PathBuf>,
     },
-    /// The switch in Advanced that lets any plugin use a powerful capability.
+    /// The switch in Options that lets any plugin use a powerful capability.
     SetPowerful(bool),
     /// Stop that plugin sending as an agent: the indicator's own button, which
     /// takes `messages.send.agent` back.
@@ -1108,7 +1108,7 @@ impl Application {
         }
         let name = self.plugin_name(&id);
         let route = self.route_words(&warning.route);
-        tracing::warn!(plugin, route = %warning.route, level = ?warning.level, recent = warning.recent, "a plugin's Discord requests are near the rate limit");
+        tracing::warn!(plugin, level = ?warning.level, recent = warning.recent, "plugin nearing Discord rate limit");
         self.state.plugin_rate_warning = Some(RateShown {
             plugin: id,
             name: name.clone(),

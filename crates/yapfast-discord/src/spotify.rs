@@ -32,7 +32,77 @@ use crate::{
     client, websocket,
 };
 
-type Activity = Option<Arc<Value>>;
+type Activity = Option<Arc<Song>>;
+
+/// The first linked player sharing an activity, including the link it came
+/// from. Plugins receive just the live activity.
+pub type Music = watch::Receiver<Option<Arc<Song>>>;
+
+#[derive(PartialEq)]
+pub struct Song {
+    pub activity: Arc<Value>,
+    pub(crate) connection: String,
+}
+
+impl Song {
+    /// Local files have no sync id. Only use the fields of the actual
+    /// activity, never arbitrary objects from the player's response.
+    pub(crate) fn id(&self) -> Option<&str> {
+        self.activity["sync_id"]
+            .as_str()
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    pub(crate) fn inventory_track(&self) -> Option<Value> {
+        let activity = &self.activity;
+        let id = self.id()?;
+        let name = activity["details"].as_str()?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let metadata = &activity["metadata"];
+        let kind = metadata["type"].as_str()?;
+        let album_type = match kind {
+            "episode" => "show",
+            "track" => "album",
+            _ => return None,
+        };
+        let times = &activity["timestamps"];
+        let duration = times["end"]
+            .as_u64()?
+            .checked_sub(times["start"].as_u64()?)?;
+        let assets = &activity["assets"];
+        let mut album = json!({
+            "id": metadata["album_id"].as_str().unwrap_or_default(),
+            "name": assets["large_text"].as_str().unwrap_or_default(),
+            "type": album_type,
+        });
+        if let Some(cover) = assets["large_image"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("spotify:"))
+        {
+            album["image"] = json!({"url": format!("{IMAGE}{cover}")});
+        }
+        let artists: Vec<_> = metadata["artist_ids"]
+            .as_array()?
+            .iter()
+            .zip(activity["state"].as_str().unwrap_or_default().split("; "))
+            .filter_map(|(id, name)| {
+                let id = id.as_str()?;
+                (!id.is_empty() && !name.is_empty()).then(|| json!({"id": id, "name": name}))
+            })
+            .collect();
+        Some(json!({
+            "id": id,
+            "name": name,
+            "duration": duration,
+            "type": kind,
+            "album": album,
+            "artists": artists,
+            "isLocal": false,
+        }))
+    }
+}
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const API: &str = "https://api.spotify.com/v1";
@@ -95,6 +165,10 @@ struct Account {
 }
 
 impl Accounts {
+    pub(crate) fn shares(&self, user: &str, connection: &str) -> bool {
+        self.me == user && self.linked.iter().any(|link| link.id == connection)
+    }
+
     /// Takes in Discord's list of connections, for `me`. Returns whether what
     /// to watch changed. A link with `show_activity` off, Discord's "Display
     /// Spotify as your status", isn't watched. The tokens aren't compared: a
@@ -289,7 +363,13 @@ impl Watch {
             .player
             .ends_in
             .map(|left| Instant::now() + left + self.endpoints.grace);
-        let _ = self.found.send((self.slot, activity.map(Arc::new)));
+        let song = activity.map(|activity| {
+            Arc::new(Song {
+                activity: Arc::new(activity),
+                connection: self.id.clone(),
+            })
+        });
+        let _ = self.found.send((self.slot, song));
     }
 
     fn apply(&mut self, state: &Value) {
@@ -466,7 +546,7 @@ impl Watch {
         if api::code(&error) == Some(REVOKED) {
             return Err(Failed::Stop);
         }
-        tracing::warn!(%error, "Discord gave no Spotify token");
+        tracing::warn!(failure = ?api::request_failure(&error), "could not refresh Spotify authorization");
         // Asking again wouldn't change a refusal, and refusals count against
         // everything else Yapfast asks of Discord.
         match error.downcast_ref::<Refused>() {
@@ -1144,6 +1224,46 @@ mod tests {
         })
     }
 
+    #[test]
+    fn history_only_uses_shared_fields_of_a_playing_track_or_episode() {
+        let track = |state: &Value| {
+            let activity = Player::default().apply("7", state, 100_000)?;
+            Song {
+                activity: Arc::new(activity),
+                connection: "link".into(),
+            }
+            .inventory_track()
+        };
+        let mut state = song();
+        state["item"]["artists"][0]["other"] = json!("private");
+        state["item"]["album"]["images"][0]["other"] = json!("private");
+        let body = track(&state).unwrap();
+        assert_eq!(body["id"], "song");
+        assert_eq!(body["duration"], 180_000);
+        assert_eq!(body["artists"][0], json!({"id":"a1","name":"One"}));
+        assert_eq!(
+            body["album"]["image"],
+            json!({"url":"https://i.scdn.co/image/cover"})
+        );
+        state["item"]["is_local"] = json!(true);
+        assert!(track(&state).is_none());
+        state["item"]["is_local"] = json!(false);
+        state["device"]["is_private_session"] = json!(true);
+        assert!(track(&state).is_none());
+        state["device"]["is_private_session"] = json!(false);
+        state["is_playing"] = json!(false);
+        assert!(track(&state).is_none());
+        state["is_playing"] = json!(true);
+        state["item"] = json!({
+            "type": "episode", "id": "ep", "name": "Episode", "duration_ms": 60000,
+            "show": {"id": "show", "name": "Podcast"}
+        });
+        let body = track(&state).unwrap();
+        assert_eq!(body["type"], "episode");
+        assert_eq!(body["album"]["type"], "show");
+        assert_eq!(body["artists"], json!([]));
+    }
+
     /// A cover Spotify names on its `spotifycdn.com` host is shared as the
     /// client shares it, `spotify:<image id>`, and reaches a plugin's player
     /// as the `i.scdn.co` picture that id is.
@@ -1444,9 +1564,12 @@ mod tests {
         }
     }
 
-    async fn next_shown(shown: &mut watch::Receiver<Activity>) -> Activity {
+    async fn next_shown(shown: &mut Music) -> Option<Arc<Value>> {
         timeout(WAIT, shown.changed()).await.unwrap().unwrap();
-        shown.borrow_and_update().clone()
+        shown
+            .borrow_and_update()
+            .as_ref()
+            .map(|song| song.activity.clone())
     }
 
     async fn until_seen(seen: &Seen, wanted: impl Fn(&str) -> bool) {

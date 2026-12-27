@@ -583,9 +583,9 @@ fn day_line<'a>(app: &'a App, day: &'a str) -> Element<'a, Message> {
 }
 
 /// One unread message: at a group's start its author's avatar beside their
-/// name and when, then its words, pictures and files, and what its embeds
-/// are; the pointer on it lights it and shows Jump, which, as a click on
-/// it, shows the message in its channel.
+/// name and when, then its words, pictures, files and embeds; the pointer on
+/// it lights it and shows Jump, which, as a click on it, shows the message
+/// in its channel.
 fn message_line<'a>(app: &'a App, block: &'a Block, line: &'a Line) -> Element<'a, Message> {
     let theme = &app.theme;
     let ctx = app.ctx();
@@ -594,23 +594,7 @@ fn message_line<'a>(app: &'a App, block: &'a Block, line: &'a Line) -> Element<'
         room: block.room.clone(),
         item: message.item.clone(),
     });
-    let mut words =
-        crate::found::found_words(ctx, &line.found, line.starts.then_some(56.0), f32::MAX);
-    for embed in &message.embeds {
-        let title = [&embed.title, &embed.author, &embed.provider, &embed.url]
-            .into_iter()
-            .find(|said| !said.is_empty());
-        if let Some(title) = title {
-            words = words.push(
-                row![
-                    ctx.look.glyph(Icon::Link, 14, theme.muted),
-                    ctx.cover_preview(title, elide(title.as_str()).size(13).color(theme.secondary)),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
-        }
-    }
+    let words = crate::found::found_words(ctx, &line.found, line.starts.then_some(56.0), f32::MAX);
     let face: Element<'a, Message> = if line.starts {
         ctx.face(Face::new(
             message.avatar.as_deref(),

@@ -38,9 +38,9 @@ impl Session {
                 // Fail open, as the contract says: a plugin that runs late
                 // leaves the message as the person wrote it.
                 tracing::warn!(
-                    chain = held.chain.len(),
+                    plugins = held.chain.len(),
                     hook = %held.hook,
-                    "a hook chain ran out of time; the subject goes as it was"
+                    "hook chain timed out"
                 );
                 let chain = held.chain.clone();
                 held.fail(shared, &chain, "it ran out of time");

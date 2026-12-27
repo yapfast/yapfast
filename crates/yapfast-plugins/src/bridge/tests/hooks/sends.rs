@@ -161,6 +161,20 @@ fn a_send_goes_out_unchanged_when_the_process_ends() {
     ));
     let _hook = next_frame(&written);
 
+    // Only the exit classification reaches the restart log.
+    let bye = Frame::new(
+        FrameKind::Bye,
+        0,
+        serde_json::to_vec(&FromHelper::Bye {
+            reason: "private details".into(),
+        })
+        .unwrap(),
+    );
+    assert!(matches!(
+        session.on_frame(&shared, bye),
+        Some(Ending::Gone("helper_exit"))
+    ));
+
     // The helper went away with the send still waiting: the message goes as
     // the person wrote it rather than never arriving.
     session.finish_hooks(&shared);

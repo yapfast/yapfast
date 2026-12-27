@@ -351,6 +351,74 @@ fn a_cards_frame_and_both_banner_pictures_go_with_it() {
 }
 
 #[test]
+fn the_account_cards_effect_and_frame_pictures_go_as_its_popover_closes() {
+    use crate::chat::{EffectLayer, ProfileEffect};
+    let frame = "https://cdn.discordapp.com/media/v1/collectibles-shop/9/a/static";
+    let still = "9-still.png#effect";
+    let mut app = connected();
+    app.state.discord_user = Some("1".into());
+    app.state.account_profile = Some(Arc::new(Profile {
+        id: "1".into(),
+        effect: Some("9".into()),
+        frame: Arc::from([crate::chat::ProfileFrameLayer {
+            src: frame.into(),
+            kind: "staple".into(),
+            anchor: "top".into(),
+            front: true,
+        }]),
+        ..Default::default()
+    }));
+    app.state.profile_effects.push(Arc::new(ProfileEffect {
+        sku: "9".into(),
+        still: Some(still.into()),
+        layers: vec![EffectLayer {
+            src: "9-layer.png#effect".into(),
+            x: 0,
+            y: 0,
+            start: 0,
+            duration: 1000,
+            looped: false,
+            loop_delay: 0,
+        }],
+    }));
+    // Closed: none of its own cosmetics is asked for.
+    app.request_pictures();
+    assert!(!app.requested_pictures.contains(frame));
+    assert!(!app.requested_pictures.contains(still));
+    app.dispatch(Action::LoadOwnProfile);
+    assert!(app.state.account_card_open);
+    assert!(
+        app.requested_pictures.contains(frame),
+        "its frame is asked for"
+    );
+    assert!(
+        app.requested_pictures.contains(still),
+        "its effect's still is asked for"
+    );
+    for url in [frame, still].into_iter().map(String::from) {
+        app.apply(Event::Picture {
+            url,
+            picture: Arc::new(Picture::default()),
+        });
+    }
+    // They stay while its card is open...
+    app.request_pictures();
+    assert!(app.state.pictures.contains_key(frame));
+    assert!(app.state.pictures.contains_key(still));
+    // ...and go as it closes, while the profile stays for next time.
+    app.dispatch(Action::CloseOwnProfile);
+    assert!(!app.state.account_card_open);
+    for url in [frame, still] {
+        assert!(!app.state.pictures.contains_key(url), "{url} goes");
+        assert!(!app.requested_pictures.contains(url), "{url} goes");
+    }
+    assert!(
+        app.state.account_profile.is_some(),
+        "kept for the next opening"
+    );
+}
+
+#[test]
 fn closing_a_card_forgets_a_pending_banner_but_keeps_the_accounts() {
     let mut app = connected();
     let banner = "https://cdn.discordapp.com/banners/1/hash.png?size=600";

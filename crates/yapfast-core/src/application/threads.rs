@@ -81,7 +81,7 @@ pub struct ThreadList {
     /// empty for all of them.
     pub tags: Vec<String>,
     /// A post must have all of them rather than some, as the forum's tag
-    /// setting says.
+    /// setting says while it shows.
     pub match_all: bool,
     /// The archived threads loaded, in Discord's order.
     pub archived: Vec<ListedThread>,
@@ -103,6 +103,17 @@ pub struct ThreadSearch {
     /// What it found, in Discord's order, or why it failed; `None` while
     /// it's on its way.
     pub found: Option<Result<Vec<ListedThread>, String>>,
+}
+
+/// What a channel's list of threads or a forum asked Discord for, as its
+/// page comes: the room, the search query, the tags picked and tag setting,
+/// and the offset.
+pub(super) struct ThreadPage {
+    pub room: String,
+    pub query: Option<String>,
+    pub tags: Vec<String>,
+    pub match_all: bool,
+    pub offset: u32,
 }
 
 impl ThreadList {
@@ -183,24 +194,25 @@ impl ThreadList {
         vec![self.ask(None, self.next)]
     }
 
-    /// Takes a page, if it's the one asked for, with the tags picked now.
+    /// Takes the page if it still belongs to this list. Without a tag
+    /// filter, both match settings return the same posts.
     pub(super) fn came(
         &mut self,
-        query: Option<String>,
-        tags: &[String],
-        offset: u32,
+        page: ThreadPage,
         result: Result<(Vec<ListedThread>, bool), String>,
-    ) {
-        if self.tags != tags {
-            return;
+    ) -> bool {
+        if self.tags != page.tags || (!self.tags.is_empty() && self.match_all != page.match_all) {
+            return false;
         }
-        match query {
+        match page.query {
             Some(query) => {
-                if let Some(search) = self.search.as_mut().filter(|search| search.query == query) {
-                    search.found = Some(result.map(|(threads, _)| threads));
-                }
+                let Some(search) = self.search.as_mut().filter(|search| search.query == query)
+                else {
+                    return false;
+                };
+                search.found = Some(result.map(|(threads, _)| threads));
             }
-            None if self.loading && self.next == offset => {
+            None if self.loading && self.next == page.offset => {
                 self.loading = false;
                 match result {
                     Ok((threads, more)) => {
@@ -210,13 +222,14 @@ impl ThreadList {
                             }
                         }
                         self.more = more;
-                        self.next = offset + THREAD_PAGE;
+                        self.next = page.offset + THREAD_PAGE;
                     }
                     Err(error) => self.error = Some(error),
                 }
             }
-            None => {}
+            None => return false,
         }
+        true
     }
 }
 
@@ -403,18 +416,20 @@ impl Application {
     /// one it asked for.
     pub(super) fn threads_came(
         &mut self,
-        room: String,
-        query: Option<String>,
-        tags: Vec<String>,
-        offset: u32,
+        page: ThreadPage,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: chat::PostStarters,
     ) -> Vec<Effect> {
-        if let Some(list) = self.state.threads.as_mut().filter(|list| list.room == room) {
-            list.came(query, &tags, offset, result);
+        if let Some(list) = self
+            .state
+            .threads
+            .as_mut()
+            .filter(|list| list.room == page.room)
+        {
+            list.came(page, result);
             return vec![];
         }
-        self.forum_page_came(room, query, &tags, offset, result, starters)
+        self.forum_page_came(page, result, starters)
     }
 
     /// The list of threads on screen, by section: the active ones from the

@@ -17,17 +17,17 @@ in full under its line, its left edge level with the line's, with its
 own line breaks, mentions and links, until Escape, a click outside or
 another room; the core says which is open, and the
 window keeps only the rows it built while one shows. Pinned Messages lists
-the conversation's pins as found cards (`found::Found`), a click or Jump
-showing one, or says why it can't. Threads lists a channel's threads as
-Discord's list does: the joined, other active and older ones under their
-headings, older ones loading as a scroll nears the end, Enter in its
-search finding threads by name, Create starting one, and a thread clicked
-opening in its place (with Shift beside the channel). Select Friends
-picks friends to add to a DM, saying how many more the group can take,
-Create Group DM or Add to Group adding them. A Discord group DM's icon
-and name in the header are one button, as Discord's are, which opens
-Edit Group, a dialog (see [dialogs](dialogs.md)) rather than a popover.
-A thread open in its place has the header's More, its menu as the
+the conversation's pins as found cards (`found::Found`), their embeds as
+compact text cards, a click or Jump showing one, or says why it can't.
+Threads lists a channel's threads as Discord's list does: the joined, other
+active and older ones under their headings, older ones loading as a scroll
+nears the end, Enter in its search finding threads by name, Create starting
+one, and a thread clicked opening in its place (with Shift beside the
+channel). Select Friends picks friends to add to a DM, saying how many more
+the group can take, Create Group DM or Add to Group adding them. A Discord
+group DM's icon and name in the header are one button, as Discord's are,
+which opens Edit Group, a dialog (see [dialogs](dialogs.md)) rather than a
+popover. A thread open in its place has the header's More, its menu as the
 sidebar's.
 
 The search box (`search.rs`, `header_search`) is Discord's 244 by 32 px, in the
@@ -35,14 +35,14 @@ dark theme's measured inks; it names where it looks, widens
 while it holds something and clears with its X; Enter searches the DM, or
 the channel's server. What it found shows beside the conversation in the
 member list's place (`search::view`), 420 px wide: how many, the newest
-first as found cards, a server's under their channels' names, Show more
-for the next page, a click jumping to the message in its room. A right
-click on a result opens its menu (`search::open_found_menu`): Copy Message
-Link, and with Developer Mode on Copy Message ID and Copy Author ID. Its
-rows carry what they copy in their `key` (`MenuAct::CopyTextLink`), as a
-result needn't be in the timeline; a result with no Discord id has no
-menu. Close, Escape or clearing the box ends the search and lets go of
-the cards.
+first as found cards, each with its embeds' text cards, a server's under
+their channels' names, Show more for the next page, a click jumping to the
+message in its room. A right click on a result opens its menu
+(`search::open_found_menu`): Copy Message Link, and with Developer Mode on
+Copy Message ID and Copy Author ID. Its rows carry what they copy in their
+`key` (`MenuAct::CopyTextLink`), as a result needn't be in the timeline; a
+result with no Discord id has no menu. Close, Escape or clearing the box
+ends the search and lets go of the cards.
 
 Over the timeline, and under the header of a voice channel's call
 (`banners::view`), stacked from the top: the
@@ -70,11 +70,17 @@ The timeline reports leaving that padding immediately, so a new message
 or a read marker update can't pull the view back down. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
 of older messages has the bar back to the present, and its last row ends
-with "Newer messages" (loading, or failed with a retry); a reply's line
-jumps to the message it quotes and tints it a moment. Scrolling near the
+with "Newer messages" (loading, or failed with a retry). A mouse press or
+a completed tap on a reply's line jumps to the quoted message and tints
+it a moment. Scrolling near the
 top asks for earlier history, and near the end of a window of older
 messages for newer, until it reaches the present; after a failure, each
 waits for its retry.
+
+With the conversation's keys, Home goes to the top of the loaded history
+and End goes to the newest messages, including from a window of older
+messages. The empty composer lets these keys through; while typing a draft
+or using another text field they move the caret.
 
 A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
@@ -173,8 +179,11 @@ slash command, where one may write, is written in the composer
   5 % a step (a touchpad by the part of a step it moved, a turn sideways
   not at all), and the last button shows it full screen in the viewer
   (`viewer::Viewer`), its name, Save and Exit full screen above it and the
-  same bar below. Its frames follow the viewer's size as the window
-  layout changes. In full screen it takes the keys
+  same bar below. The slider stays while the pointer is on its button or
+  itself, and closes on leaving both, when the window loses focus and when
+  Settings opens. In a cell, Escape closes it too, including an Escape the
+  composer passes on. Its frames follow the viewer's size
+  as the window layout changes. In full screen it takes the keys
   (`playback::clip_key`): Space plays or pauses, Left and
   Right move five seconds, Escape brings it back; a right click on it
   opens the video's rows of the menu alone.
@@ -215,10 +224,11 @@ slash command, where one may write, is written in the composer
   the volume opens over it, an upright slider 120 px tall that the wheel
   turns 5 % a step, staying while the pointer is on either (a `Popover`
   `centred` on the button, in iced's overlay layer, so a press on it isn't
-  the text's under it). Pressing
-  the slider takes the keys from the fields, once a press; while it's open, keys no
-  field took turn it (`playback::voice_key`: Up and Down 5 %, Page Up and
-  Page Down 20 %) or close it (Escape). The core plays it.
+  the text's under it), and closing when the window loses focus or Settings
+  opens. Pressing the slider takes the keys from the fields, once a press;
+  while it's open, keys no field took turn it (`playback::volume_key`: Up
+  and Down 5 %, Page Up and Page Down 20 %) or close it (Escape). The core
+  plays it.
 - An app's components (`components.rs`): text beside a thumbnail or a button,
   galleries and files, gaps and dividers, rows of buttons and menus, in a
   frame with the colour's bar when they're in a container. A link button
@@ -263,7 +273,9 @@ slash command, where one may write, is written in the composer
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
   A double left click selects a word and a triple left click selects a
   line of text. Dragging with the left button selects across messages,
-  and the selection highlight shows over inline code.
+  and the selection highlight shows over inline code. Copy selection and
+  Ctrl+C also copy selected text from visible embed descriptions and fields.
+  A message picture between the selection's ends copies as `[Picture]`.
   A right click on a link in its text adds Copy Link and Open Link, with
   the web address the link goes to, which a masked link's words don't say;
   a mention or one of Yapfast's own links adds none.
@@ -278,7 +290,7 @@ slash command, where one may write, is written in the composer
   scroll between the question and the action buttons. Close and Cancel
   dismiss it. Holding Shift while clicking Delete Message skips confirmation.
   Holding Delete and left-clicking a message you can delete also skips it.
-- The keyboard steps through messages (`timeline/keys.rs`): Alt+Up from the
+- The keyboard steps through messages (`timeline/keys.rs`): Ctrl+Up from the
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
@@ -302,8 +314,9 @@ slash command, where one may write, is written in the composer
   Messages from ignored accounts show as "Ignored message." with Show.
 - A masked link (words that aren't where they go) asks first: Go back,
   or Visit site. The text, and its embeds', is laid out once per message (`markdown.rs`):
-the core's blocks (headings, subtext, quotes, fenced code) apart, and in
-each the inline styles as runs, with mentions of people, roles and
+the core's blocks (headings, subtext, quotes, fenced code) are laid out
+individually, and a vertical bar spans the height of each quote. Inline
+styles form runs, with mentions of people, roles and
 everyone on pills of their colour (a channel's and a notice's coloured text
 in its colour alone),
 links, and spoilers covered until clicked. A web address opens the browser; a

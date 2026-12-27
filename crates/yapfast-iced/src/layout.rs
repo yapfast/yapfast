@@ -11,16 +11,17 @@
 //! a key keeps its name and its meaning.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
     time::Duration,
 };
 
 use serde::Deserialize;
 use yapfast_core::discord_network::Network;
 use yapfast_core::{
-    application::{Application, StickerUse},
+    application::{AppState, Application, StickerUse},
     chat::Sticker,
     i18n::{Language, set_language},
     keybinds::{Binding, Shortcut},
@@ -102,6 +103,8 @@ pub struct Layout {
     pub members_hidden: bool,
     /// Copy ID shows in menus, as Discord's Developer Mode.
     pub developer_mode: bool,
+    /// Private nicknames by account, then by network user ID.
+    pub user_nicknames: BTreeMap<String, BTreeMap<String, String>>,
     /// The plugin devtools show on each plugin's page (Settings → Plugins →
     /// Advanced); off until turned on.
     pub plugin_devtools: bool,
@@ -112,13 +115,7 @@ pub struct Layout {
     /// The Installed tab's order: `name` (or nothing), `cpu` (the last ten
     /// seconds), `memory` or `total` (processor time since Yapfast started).
     pub plugin_sort: String,
-    /// The marketplace lists plugins as tiles (cards) rather than as rows;
-    /// rows until turned on.
-    pub plugin_market_cards: bool,
-    /// The marketplace's tags switched on, lowercase: a plugin shows when it
-    /// has any of them (its tags, or its category); none shows every one.
-    pub plugin_market_tags: BTreeSet<String>,
-    /// The marketplace's order: `name` (or nothing), `author` or `reach`.
+    /// The marketplace's order: `name` (or nothing) or `reach`.
     pub plugin_market_sort: String,
     /// What marks a plugin heavy on its row: more than this share of one core
     /// over the last ten seconds, in percent, or more than this much memory,
@@ -134,18 +131,12 @@ pub struct Layout {
     /// under styled words), as well as on hover. Off by default: plugins'
     /// drawings look as Yapfast's own, and say whose they are on hover.
     pub plugin_credits: bool,
-    /// Settings → Plugins' "From another client": its hint on Installed was
-    /// closed, and the whole of it hidden (Advanced). Nothing of another
-    /// client's is kept, only these two choices.
-    pub plugin_bring_hint_closed: bool,
-    pub plugin_bring_hidden: bool,
     /// A marketplace plugin that asks for nothing risky installs without its
-    /// review (Settings → Plugins → Advanced); reviewed first until turned on.
+    /// review (Settings → Plugins → Options); reviewed first until turned on.
     pub plugin_skip_review: bool,
-    /// A plugin installed from the marketplace or a URL turns on once it is
-    /// written, after the review it always shows (Settings → Plugins →
-    /// Advanced); left off until turned on.
-    pub plugin_turn_on_installed: bool,
+    /// A plugin installed from the marketplace or a link turns on once it's
+    /// installed (Settings → Plugins → Options); on unless turned off.
+    pub plugin_turn_on_installed: Option<bool>,
     /// How many plugins' rows a menu shows before the rest fold under More
     /// from plugins (`menus::PLUGIN_ROWS` when nothing's chosen, 0 for all),
     /// and the rows pinned to show whatever the count, by plugin and words
@@ -384,8 +375,11 @@ pub struct Prefs {
     /// turned off.
     pub boost_goal: Option<bool>,
     pub plain_folder_icons: bool,
+    /// Use the theme's colours for each kind of mention unless turned off.
+    pub mention_colours: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
+    pub split_long_messages: bool,
     pub share_typing: Option<bool>,
     pub animate: Animate,
     pub animate_gifs: Option<bool>,
@@ -413,6 +407,7 @@ pub struct Prefs {
     /// A theme's text glow: the soft edge it puts round text, which is
     /// drawing rather than a profile's cosmetic.
     pub text_glow: Option<bool>,
+    pub application_icon_follows_theme: Option<bool>,
     pub application_icon: crate::desktop::IconChoice,
     pub tray_icon: Option<crate::desktop::IconChoice>,
     pub tray_uses_application_icon: Option<bool>,
@@ -445,6 +440,8 @@ pub struct Prefs {
     pub show_hidden_channels: bool,
     pub sync_discord_reads: Option<bool>,
     pub show_idle: Option<bool>,
+    /// Discord accounts that opted in to Recent Activity uploads here.
+    pub discord_activity_history: Arc<BTreeSet<String>>,
     /// Game Activity's own games: an executable and what to show for it.
     pub game_executables: Vec<(String, String)>,
     /// Programs and games never shown as the game played, while each is
@@ -547,6 +544,40 @@ pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
+    pub fn set_nickname(&mut self, root: &Path, state: &AppState, user: &str, text: &str) {
+        let Some(owner) = state.nickname_owner(user) else {
+            return;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            if let Some(people) = self.user_nicknames.get_mut(owner) {
+                people.remove(user);
+                if people.is_empty() {
+                    self.user_nicknames.remove(owner);
+                }
+            }
+        } else {
+            self.user_nicknames
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(user.to_owned(), text.to_owned());
+        }
+        store(root, "user_nicknames", &self.user_nicknames);
+    }
+
+    pub fn nickname(&self, state: &AppState, user: &str) -> Option<&str> {
+        // Timeline senders carry a discord: prefix. Person menus use raw IDs.
+        let user = yapfast_core::discord::sender_user(user).unwrap_or(user);
+        self.user_nicknames
+            .get(state.nickname_owner(user)?)?
+            .get(user)
+            .map(String::as_str)
+    }
+
+    pub fn display_name<'a>(&'a self, state: &AppState, user: &str, fallback: &'a str) -> &'a str {
+        self.nickname(state, user).unwrap_or(fallback)
+    }
+
     /// Whether motion is reduced: the system's wish while synced to it, the
     /// person's choice otherwise.
     pub fn reduced_motion(&self) -> bool {
@@ -638,14 +669,40 @@ impl Prefs {
         })
     }
 
-    pub fn tray_artwork(&self) -> (crate::desktop::IconTarget, &crate::desktop::IconChoice) {
+    pub(crate) fn application_icon_follows_theme(&self) -> bool {
+        // Older layouts have no switch. Keep a saved image or preset active.
+        self.application_icon_follows_theme
+            .unwrap_or(self.application_icon == crate::desktop::IconChoice::Default)
+    }
+
+    pub(crate) fn application_icon_theme(&self, theme: &str) -> Option<&'static str> {
+        self.application_icon_follows_theme()
+            .then(|| yapfast_core::theme::find(theme).map_or("yap", |preset| preset.id))
+    }
+
+    pub(crate) fn application_artwork(&self, theme: &str) -> Cow<'_, crate::desktop::IconChoice> {
+        use crate::desktop::IconChoice;
+        match self.application_icon_theme(theme) {
+            None => Cow::Borrowed(&self.application_icon),
+            Some("yap") => Cow::Owned(IconChoice::Default),
+            Some(id) => Cow::Owned(IconChoice::Theme(id.into())),
+        }
+    }
+
+    pub(crate) fn tray_artwork(
+        &self,
+        theme: &str,
+    ) -> (
+        crate::desktop::IconTarget,
+        Cow<'_, crate::desktop::IconChoice>,
+    ) {
         use crate::desktop::{IconChoice, IconTarget};
         if self.tray_uses_application_icon() {
-            (IconTarget::Application, &self.application_icon)
+            (IconTarget::Application, self.application_artwork(theme))
         } else {
             (
                 IconTarget::Tray,
-                self.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
+                Cow::Borrowed(self.tray_icon.as_ref().unwrap_or(&IconChoice::Default)),
             )
         }
     }
@@ -738,36 +795,112 @@ fn tray_icon_follows_matching_presets_and_preserves_separate_choices() {
     use serde_json::json;
 
     assert_eq!(
-        Prefs::default().tray_artwork(),
-        (IconTarget::Application, &IconChoice::Default)
+        Prefs::default().tray_artwork("yap"),
+        (IconTarget::Application, Cow::Borrowed(&IconChoice::Default))
     );
     let mut prefs: Prefs = serde_json::from_value(json!({
         "application_icon": {"theme": "dracula"},
         "tray_icon": {"theme": "dracula"}
     }))
     .unwrap();
-    assert_eq!(prefs.tray_artwork().0, IconTarget::Application);
+    assert_eq!(
+        prefs.tray_artwork("yap"),
+        (
+            IconTarget::Application,
+            Cow::Borrowed(&IconChoice::Theme("dracula".into()))
+        )
+    );
 
     let separate = IconChoice::Theme("nord".into());
     prefs.tray_icon = Some(separate.clone());
-    assert_eq!(prefs.tray_artwork(), (IconTarget::Tray, &separate));
+    assert_eq!(
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&separate))
+    );
 
     prefs.application_icon = IconChoice::Custom;
     prefs.tray_icon = Some(IconChoice::Custom);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Tray, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&IconChoice::Custom))
     );
     prefs.tray_uses_application_icon = Some(true);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Application, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Application, Cow::Borrowed(&IconChoice::Custom))
     );
     prefs.tray_uses_application_icon = Some(false);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Tray, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&IconChoice::Custom))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn new_and_stock_icons_follow_the_theme_unless_switched_off() {
+    use crate::desktop::IconChoice;
+    use serde_json::json;
+
+    let stock: Prefs = serde_json::from_value(json!({"application_icon": "default"})).unwrap();
+    for mut prefs in [Prefs::default(), stock] {
+        assert_eq!(
+            *prefs.application_artwork("nord"),
+            IconChoice::Theme("nord".into())
+        );
+        prefs.application_icon_follows_theme = Some(false);
+        assert_eq!(*prefs.application_artwork("nord"), IconChoice::Default);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
+    use crate::desktop::{IconChoice, IconTarget};
+    use serde_json::json;
+
+    let catppuccin = "catppuccin-latte";
+    let mut saved = json!({
+        "application_icon": "custom",
+        "tray_icon": {"theme": "nord"}
+    });
+    let mut prefs: Prefs = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
+
+    saved["application_icon_follows_theme"] = json!(true);
+    prefs = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(
+        *prefs.application_artwork(catppuccin),
+        IconChoice::Theme(catppuccin.into())
+    );
+    assert_eq!(
+        *prefs.application_artwork("dracula"),
+        IconChoice::Theme("dracula".into())
+    );
+    assert_eq!(*prefs.application_artwork("yap"), IconChoice::Default);
+    assert_eq!(
+        *prefs.application_artwork("installed:dev.example.custom"),
+        IconChoice::Default
+    );
+    assert_eq!(
+        prefs.tray_artwork(catppuccin),
+        (
+            IconTarget::Tray,
+            Cow::Borrowed(prefs.tray_icon.as_ref().unwrap())
+        )
+    );
+
+    prefs.tray_uses_application_icon = Some(true);
+    assert_eq!(
+        prefs.tray_artwork(catppuccin),
+        (
+            IconTarget::Application,
+            prefs.application_artwork(catppuccin)
+        )
+    );
+    saved["application_icon_follows_theme"] = json!(false);
+    prefs = serde_json::from_value(saved).unwrap();
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
 }
 
 /// Voice's settings in `layout.json`, which the core is told of as the
@@ -1023,9 +1156,11 @@ impl Layout {
             Action::SetPinned(self.pinned.clone()),
             Action::ShowHiddenChannels(self.prefs.show_hidden_channels),
             Action::SyncDiscordReads(self.prefs.sync_discord_reads.unwrap_or(true)),
+            Action::ActivityHistory(self.prefs.discord_activity_history.clone()),
             Action::ReplyPing(self.prefs.reply_ping.unwrap_or(true)),
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
+            Action::SplitLongMessages(self.prefs.split_long_messages),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
         ]
     }

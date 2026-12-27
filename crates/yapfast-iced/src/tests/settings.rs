@@ -39,41 +39,39 @@ pub(super) fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     .expect("JSON")
 }
 
-/// Advanced is a Plugins tab, not controls appended to every other tab.
+/// What holds for every plugin is a tab of its own, the runtime's numbers
+/// folded in it.
 #[cfg(feature = "plugins")]
 #[test]
-fn plugin_advanced_controls_have_their_own_tab() {
+fn plugin_options_have_their_own_tab() {
     use crate::settings::{PluginEvent, PluginTab};
 
     let (mut app, _folder) = preview();
     open(&mut app, Section::Plugins);
-    assert!(!present(&app, "Memory budget"));
-    assert!(!present(&app, "Install a plugin"));
-    assert!(!present(
-        &app,
-        "The plugin helper isn't running: it starts with the first plugin that runs."
-    ));
+    assert!(!present(&app, "Allow powerful plugins"));
 
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Advanced,
+        PluginTab::Options,
     ))));
+    assert!(present(&app, "Allow powerful plugins"));
+    assert!(!present(&app, "Memory budget"), "folded");
+    super::interact(&mut app, |ui| {
+        let _ = ui.click("Performance").expect("its title");
+    });
     assert!(present(&app, "Memory budget"));
-    assert!(present(&app, "Idle eviction"));
-    assert!(present(&app, "Install a plugin"));
-    assert!(present(&app, "Load development folder"));
+    assert!(present(&app, "Put an idle plugin away after"));
 
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
         PluginTab::Installed,
     ))));
-    assert!(!present(&app, "Memory budget"));
-    assert!(!present(&app, "Install a plugin"));
+    assert!(!present(&app, "Allow powerful plugins"));
 }
 
-/// Ctrl+F on Settings → Plugins → Installed puts the keys in its search,
-/// and on another tab does what it does over any page: nothing.
+/// Ctrl+F on Settings → Plugins puts the keys in the search of Installed or
+/// Browse, and on Options does what it does over any page: nothing.
 #[cfg(feature = "plugins")]
 #[test]
-fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
+fn ctrl_f_on_the_plugins_focuses_their_search() {
     use crate::settings::{PluginEvent, PluginTab};
     let (mut app, _folder) = preview();
     open(&mut app, Section::Plugins);
@@ -88,12 +86,16 @@ fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
         "the installed plugins' search focused"
     );
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
+        PluginTab::Browse,
     ))));
-    assert_eq!(ctrl_f(&mut app), 0, "not the marketplace's");
+    assert!(ctrl_f(&mut app) > 0, "the marketplace's search focused");
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Options,
+    ))));
+    assert_eq!(ctrl_f(&mut app), 0, "nothing to search");
 }
 
-/// A plugin chosen in Advanced goes through the same runtime request as the
+/// A plugin chosen from a file goes through the same runtime request as the
 /// core's local installer, and the page returns to its installed rows.
 #[cfg(feature = "plugins")]
 #[test]
@@ -1885,6 +1887,25 @@ fn the_theme_colour_picker_preserves_alpha_on_translucent_tokens() {
 }
 
 #[test]
+fn splitting_long_discord_messages_is_opt_in_and_kept_across_restarts() {
+    let (mut app, folder) = preview();
+    assert!(!app.client.app.state.split_long_messages);
+    let toggle = |app: &mut App| {
+        open(app, Section::Messages);
+        interact(app, |ui| {
+            ui.click("Split long Discord messages").expect("the switch");
+        });
+    };
+    toggle(&mut app);
+    assert!(app.client.app.state.split_long_messages);
+    let mut again = start(&folder, true);
+    assert!(again.client.app.state.split_long_messages);
+    toggle(&mut again);
+    assert!(!again.client.app.state.split_long_messages);
+    assert_eq!(stored(&folder)["split_long_messages"], false);
+}
+
+#[test]
 fn preferences_are_kept_across_a_restart() {
     let (mut app, folder) = preview();
     // The newest message sent at a time of its own, as Discord's are.
@@ -3335,18 +3356,38 @@ fn a_search_finds_a_default_shortcut_and_opens_keybinds_at_it() {
     let (mut app, _folder) = preview();
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search("ctrl k".into())));
-    assert!(shows(&app, "Toggle QuickSwitcher"), "found by its keys");
-    let _ = app.update(crate::app::settings(Event::Search("quickswitcher".into())));
-    assert!(shows(&app, "Toggle QuickSwitcher") && shows(&app, "Navigation"));
-    assert!(!shows(&app, "Edit Message"), "only what matches");
+    assert!(shows(&app, "Toggle Quick Switcher"), "found by its keys");
+    let _ = app.update(crate::app::settings(Event::Search("quick switcher".into())));
+    assert!(shows(&app, "Toggle Quick Switcher") && shows(&app, "Navigation"));
+    assert!(!shows(&app, "Edit your message"), "only what matches");
     interact(&mut app, |ui| {
-        ui.click("Toggle QuickSwitcher").expect("the result");
+        ui.click("Toggle Quick Switcher").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Keybinds);
-    // Navigation is the second group, and the shortcut its fourth.
-    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 3)));
-    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit Message"));
+    // Navigation is the second group, and the shortcut its fifth.
+    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 4)));
+    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit your message"));
+}
+
+#[test]
+fn settings_search_lists_channel_navigation_and_both_search_chords() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Account);
+    let search = |app: &mut App, query: &str| {
+        let _ = app.update(crate::app::settings(Event::Search(query.into())));
+    };
+    let switch_channel = "Switch to the previous or next text channel or DM in the sidebar";
+    for query in ["alt up", "alt down"] {
+        search(&mut app, query);
+        assert!(shows(&app, switch_channel), "{query}");
+    }
+    search(&mut app, "ctrl shift f");
+    assert!(shows(
+        &app,
+        "Focus search without changing its channel filter"
+    ));
+    assert!(!shows(&app, "Focus conversation search"));
 }
 
 /// The search finds what a page has that isn't a setting, and opens the

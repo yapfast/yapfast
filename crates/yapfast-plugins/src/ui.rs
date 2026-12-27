@@ -500,7 +500,7 @@ pub const DANGER_ROWS: [&str; 12] = [
 
 /// The colours a plugin can set, as `ui/theme.slint` names them;
 /// `src/ui/theme.rs` checks this list against its own.
-pub const COLOURS: [&str; 37] = [
+pub const COLOURS: [&str; 42] = [
     "rail",
     "sidebar",
     "panel",
@@ -528,6 +528,11 @@ pub const COLOURS: [&str; 37] = [
     "danger",
     "danger-hover",
     "on-danger",
+    "mention-direct",
+    "mention-everyone",
+    "mention-role",
+    "mention-low",
+    "on-mention",
     "live",
     "loud",
     "link",

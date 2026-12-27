@@ -34,6 +34,20 @@ const SPEAKING_HOLD: Duration = Duration::from_millis(300);
 /// Frames quieter than this, in RMS dBFS, don't count as speech.
 const SPEAKING_FLOOR: f32 = -50.0;
 
+#[derive(Debug)]
+pub enum VoiceEnd {
+    Expired,
+    Disconnected,
+}
+
+impl std::fmt::Display for VoiceEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Discord voice disconnected. Join again to reconnect.")
+    }
+}
+
+impl std::error::Error for VoiceEnd {}
+
 /// Hears a Discord call: mixes everyone into the speakers, with the
 /// soundboard's sounds, and notes who spoke.
 pub struct Hearing {
@@ -41,7 +55,7 @@ pub struct Hearing {
     deafened: AtomicBool,
     heard: Mutex<HashMap<u64, Instant>>,
     sounds: Mutex<Vec<Playing>>,
-    ended: UnboundedSender<String>,
+    ended: UnboundedSender<VoiceEnd>,
 }
 
 /// A soundboard sound playing: 48 kHz interleaved stereo, how far it has
@@ -56,7 +70,7 @@ struct Playing {
 const SOUNDS_AT_ONCE: usize = 8;
 
 impl Hearing {
-    pub fn new(ended: UnboundedSender<String>) -> Self {
+    pub fn new(ended: UnboundedSender<VoiceEnd>) -> Self {
         Self {
             output: Mutex::default(),
             deafened: AtomicBool::new(false),
@@ -146,8 +160,12 @@ impl Listener for Hearing {
         }
     }
 
-    fn disconnected(&self, reason: &str) {
-        let _ = self.ended.send(reason.to_owned());
+    fn disconnected(&self, _: &str) {
+        let _ = self.ended.send(VoiceEnd::Disconnected);
+    }
+
+    fn invalidated(&self) {
+        let _ = self.ended.send(VoiceEnd::Expired);
     }
 
     /// The call's thread decodes and mixes everyone each 20 ms; held up,
@@ -1016,7 +1034,9 @@ pub fn capture(
     out: Microphone,
     track: Track,
 ) -> Result<Capture> {
-    let (opened, result) = mpsc::sync_channel(1);
+    // A successful send must mean the caller received the microphone in
+    // time. A buffered reply could succeed just as recv_timeout gives up.
+    let (opened, result) = mpsc::sync_channel(0);
     let stop = Arc::new(AtomicBool::new(false));
     let talking = Arc::new(AtomicBool::new(false));
     thread.start(CaptureRequest {
@@ -1028,15 +1048,48 @@ pub fn capture(
         talking: talking.clone(),
         opened,
     })?;
-    result
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| anyhow!("The microphone didn't open in time."))?
-        .context("Could not open your microphone. Check permissions or choose another device.")?;
+    wait_for_microphone(result, &stop, Duration::from_secs(5))?;
     Ok(Capture {
         stop,
         talking,
         track,
     })
+}
+
+fn wait_for_microphone(
+    result: Receiver<Result<()>>,
+    stop: &AtomicBool,
+    wait: Duration,
+) -> Result<()> {
+    result
+        .recv_timeout(wait)
+        .map_err(|_| {
+            stop.store(true, Ordering::Relaxed);
+            anyhow!("The microphone didn't open in time.")
+        })?
+        .context("Could not open your microphone. Check permissions or choose another device.")
+}
+
+/// Skip an expired request still in the queue. If the device opened too
+/// late, drop the stream before reading a single sample.
+fn open_for_capture<T>(
+    stop: &AtomicBool,
+    opened: &SyncSender<Result<()>>,
+    open: impl FnOnce() -> Result<T>,
+) -> Option<T> {
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    match open() {
+        Ok(stream) => {
+            opened.send(Ok(())).ok()?;
+            Some(stream)
+        }
+        Err(error) => {
+            let _ = opened.send(Err(error));
+            None
+        }
+    }
 }
 
 impl CaptureRequest {
@@ -1045,15 +1098,10 @@ impl CaptureRequest {
     /// didn't open.
     fn run(self, denoiser: Option<Denoiser>) -> Option<Denoiser> {
         let mut channels = crate::voice_modules::get().channels();
-        let mut stream = match open_microphone(self.microphone.as_deref(), channels) {
-            Ok(stream) => {
-                let _ = self.opened.send(Ok(()));
-                stream
-            }
-            Err(error) => {
-                let _ = self.opened.send(Err(error));
-                return denoiser;
-            }
+        let Some(mut stream) = open_for_capture(&self.stop, &self.opened, || {
+            open_microphone(self.microphone.as_deref(), channels)
+        }) else {
+            return denoiser;
         };
         // The modules aren't Send, so they live on this thread.
         let mut processing = Processing::new(denoiser);
@@ -1333,6 +1381,24 @@ fn open_microphone(microphone: Option<&str>, channels: u16) -> Result<LastingInp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_timed_out_microphone_never_starts_capturing() {
+        let (opened, result) = mpsc::sync_channel(0);
+        let stop = AtomicBool::new(false);
+        let stream = open_for_capture(&stop, &opened, || {
+            // The caller times out while the device is still opening.
+            assert!(wait_for_microphone(result, &stop, Duration::ZERO).is_err());
+            Ok(())
+        });
+        assert!(stream.is_none());
+
+        // The same timeout while queued skips opening the device at all.
+        let stream = open_for_capture(&stop, &opened, || -> Result<()> {
+            panic!("opened a microphone after timeout");
+        });
+        assert!(stream.is_none());
+    }
 
     #[test]
     fn mixing_adds_voices_and_clips() {

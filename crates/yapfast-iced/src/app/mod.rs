@@ -1078,17 +1078,17 @@ impl App {
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
-            // On Settings → Plugins → Installed, Ctrl+F searches the
-            // plugins installed rather than the conversation.
+            // On Settings → Plugins, Ctrl+F searches the plugins listed
+            // rather than the conversation.
             #[cfg(feature = "plugins")]
             Message::Search(crate::search::Event::Focus { .. })
-                if self
+                if let Some(field) = self
                     .win
                     .settings
                     .get()
-                    .is_some_and(crate::settings::searches_installed) =>
+                    .and_then(crate::settings::search_field) =>
             {
-                operation::focus(crate::settings::PLUGIN_SEARCH)
+                operation::focus(field)
             }
             Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {

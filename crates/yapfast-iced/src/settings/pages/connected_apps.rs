@@ -20,6 +20,7 @@ use crate::{
     ctx::Cx,
     fonts::{BOLD, SEMIBOLD},
     form::{self, switch},
+    look::Look,
     pictures::Icon,
 };
 
@@ -117,29 +118,34 @@ impl Settings {
     }
 }
 
-/// A service's tile: its initials on its brand colour.
-fn tile<'a>(kind: &str, side: f32) -> Element<'a, Message> {
-    let name = service_name(kind);
-    let initials: String = name
-        .split([' ', '.'])
-        .filter_map(|word| word.chars().next())
-        .take(2)
-        .collect();
+/// A service's mark on its brand colour, with initials for unknown services.
+fn tile<'a>(look: Look<'_>, kind: &str, side: f32) -> Element<'a, Message> {
+    let icon = Icon::for_connection(kind);
+    let face: Element<'a, Message> = if icon == Icon::Chain {
+        let initials: String = service_name(kind)
+            .split([' ', '.'])
+            .filter_map(|word| word.chars().next())
+            .take(2)
+            .collect();
+        text(initials)
+            .size(side * 0.36)
+            .font(BOLD)
+            .color(iced::Color::WHITE)
+            .into()
+    } else {
+        look.glyph(icon, (side * 0.55).round() as u32, iced::Color::WHITE)
+            .into()
+    };
     let [r, g, b] = {
         let colour = service_colour(kind);
         [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8]
     };
     let ground = iced::Color::from_rgb8(r, g, b);
-    container(
-        text(initials)
-            .size(side * 0.36)
-            .font(BOLD)
-            .color(iced::Color::WHITE),
-    )
-    .center_x(side)
-    .center_y(side)
-    .style(move |_| crate::style::rounded(ground, side * 0.25))
-    .into()
+    container(face)
+        .center_x(side)
+        .center_y(side)
+        .style(move |_| crate::style::rounded(ground, side * 0.25))
+        .into()
 }
 
 impl<'a> Page<'a> {
@@ -260,7 +266,7 @@ impl<'a> Page<'a> {
             let ask = linking
                 .is_none()
                 .then(|| message(AppsEvent::Link(kind.to_owned())));
-            let face = container(tile(kind, TILE)).padding(4);
+            let face = container(tile(self.cx.look, kind, TILE)).padding(4);
             grid = grid.push(
                 self.cx
                     .look
@@ -298,7 +304,7 @@ impl<'a> Page<'a> {
             name = name.push(self.cx.look.glyph(Icon::Check, 14, theme.secondary));
         }
         let head = row![
-            tile(&account.kind, CARD_TILE),
+            tile(self.cx.look, &account.kind, CARD_TILE),
             column![
                 container(name).width(Length::Fill).clip(true),
                 text(service_name(&account.kind))

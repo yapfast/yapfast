@@ -33,14 +33,24 @@ pub(super) fn command(
     };
     let (discord, guild, events) = (discord.clone(), guild.to_owned(), events.clone());
     tokio::spawn(async move {
+        let operation = match &work {
+            Work::Delete => "delete_server",
+            Work::Transfer { .. } => "transfer_ownership",
+            Work::Pincode => "send_ownership_code",
+        };
+        let log_failure = |error: &anyhow::Error| {
+            tracing::warn!(operation, failure = ?api::request_failure(error), "Discord server ownership request failed");
+        };
         let result = match &work {
             Work::Delete => discord
                 .stepping_up(|| discord.delete_guild(&guild))
                 .await
+                .inspect_err(log_failure)
                 .map_err(|error| format!("Couldn't delete the server: {error}")),
             Work::Transfer { user, code } => discord
                 .stepping_up(|| discord.transfer_guild(&guild, user, code.as_deref()))
                 .await
+                .inspect_err(log_failure)
                 .map_err(|error| match api::code(&error) {
                     Some(INELIGIBLE_OWNER) => "Server ownership transfer failed. It looks like \
                                                the new owner is ineligible for Server \
@@ -51,11 +61,9 @@ pub(super) fn command(
             Work::Pincode => discord
                 .send_guild_pincode(&guild)
                 .await
+                .inspect_err(log_failure)
                 .map_err(|error| error.to_string()),
         };
-        if let Err(error) = &result {
-            tracing::info!(error, "Discord kept the server as it was");
-        }
         let _ = events.send(work.answer(server, result));
     });
     None

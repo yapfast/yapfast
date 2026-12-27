@@ -7,6 +7,12 @@ Discord REST requests have a 60-second timeout per attempt. JSON responses
 are limited to 16 MiB, including when the length is unknown. Media downloads
 have separate limits.
 
+With [Split long Discord messages](../client/writing.md) enabled, the composer
+splits long outgoing text after mentions and custom emoji take their wire
+form. The first part
+carries any reply or files. Each next part uses the same send route and
+rate-limit handling and waits for the preceding part and any channel slowmode.
+
 Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the
@@ -59,7 +65,9 @@ re-render with the colours.
 
 Yapfast keeps the open channel's messages in memory, and those of the 40
 channels open before it, so going back to one shows it at once. A closed
-channel keeps its newest 200 messages as metadata and follows new messages,
+channel keeps its newest 200 messages as metadata. A channel with a split send
+in progress stays available until the send finishes or is discarded. A closed
+channel follows new messages,
 edits, deletions and reactions while it's kept. Opening it again shows those
 without asking Discord, as long as it kept up: its latest page came, and no
 live event went by without it since, as when the connection drops for a new
@@ -98,6 +106,15 @@ channel drops its rendered messages, since they hold its previews.
 
 Unread dots and mention counts follow Discord's read states, mutes and
 @everyone and role suppression, including passive updates from large servers.
+Yapfast colours a badge by the highest priority mention it counts. A direct
+mention, a reply that pings or a DM takes precedence over a role, then
+@everyone or @here. Yapfast gives group pings in a muted server, category,
+channel or thread the lowest priority. `Unreads::apply` counts each kind as
+messages arrive. Mark Unread uses the current mutes for the messages it
+leaves unread. Inbox undo restores the saved counts. An acknowledgement
+that confirms the same read position and total preserves the colours.
+Counts without message details (READY, other acknowledgements, Matrix)
+use the direct mention colour.
 A message that calls on this account is highlighted in the timeline, as in
 Discord: one that mentions it, one of its roles in the server, or @everyone
 or @here, from a message's `mentions`, `mention_roles` and
@@ -312,8 +329,11 @@ Yapfast is back, rather than showing an error.
   moment after sending, and the preview arrives in a message update. A card
   shows the site, author, title, description, fields and footer behind a bar
   of its colour, with its picture large for articles and videos and small
-  beside the text otherwise. In the iced client the card on a dark theme is a
-  darker ground (#242429) with a 1px line (#313137) round it that its 4px bar
+  beside the text otherwise. In an embed's description, field names and field
+  values, custom emoji appear as pictures. They keep their inline size even
+  when a field or description contains only emoji. In the iced client the
+  card on a dark theme is a darker ground (#242429) with a 1px line
+  (#313137) round it that its 4px bar
   covers at the left, the bar #3a3a40 when the embed gives no colour; the
   padding is 10px above, 16px below, 12px at the left and 16px at the right,
   the site 1px and the title 2px above what follows, the description, fields
@@ -336,7 +356,15 @@ Yapfast is back, rather than showing an error.
   previews that arrive as `type: "components"` embeds show as app cards.
   Only their link buttons are active. A spoiler around the link covers the
   whole card until clicked. Turning off link previews or removing embeds
-  hides these cards and leaves the message's own components alone. Hovering
+  hides these cards and leaves the message's own components alone. A found
+  message (a pin, a search result, a mention, an unread preview, a ping or a
+  thread's start) shows each embed as a compact card of its text alone: its
+  bar, site, author, title, description, fields and footer, with no pictures;
+  turning off link previews hides those too. If a spoiler hides a link,
+  the timeline and found cards omit the message's embed cards until the
+  link is revealed. Spoilers in embed descriptions and fields each have
+  their own cover. A found card reflects reveals when it is rebuilt and
+  shows `(spoiler)` for hidden text in its plain title. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its
@@ -517,8 +545,9 @@ Yapfast is back, rather than showing an error.
   on a file waiting in the composer marks it as a spoiler, which blurs its
   thumbnail; Yapfast uploads it as `SPOILER_` and its name, as Discord's client
   does. Matrix has no spoiler for a file, so its rooms don't offer the eye.
-- Custom emoji show as pictures: in messages, as reactions and in the emoji
-  picker, which lists them by server after the frequently used ones, the open
+- Custom emoji show as pictures: in messages, in embeds' descriptions and
+  fields, as reactions and in the emoji picker, which lists them by server
+  after the frequently used ones, the open
   server's first. In a message each is a run of its own in the text
   (`markdown::with_emoji`), which keeps the picture's room on the line, so
   the text wraps and selects round it, and the picture is drawn there; a copy

@@ -37,9 +37,12 @@ The call's views and what they do are in `call/`.
   ([Go Live](../discord/go-live.md)). Each watched stream keeps its own
   tile, with its own Stop watching under the pointer, and its pictures are
   looked for only while the tile is in sight. A watched one shows large
-  with Stop
-  watching and the full-screen button under the pointer, and a double click
-  goes full screen too, the stage over the whole window and the window
+  with Stop watching, Mute Stream and the full-screen button under the pointer.
+  A double click on a streaming participant in the sidebar watches their
+  stream. A single click opens their profile after 300 ms, even if the
+  list changes order during that time.
+  Clicking a large watched stream returns to the grid without stopping playback.
+  The full-screen button opens the stage over the whole window and the window
   full screen on the desktop until Escape, the button, a double click, or
   the tile or the call going (`call::fit_screen`, after every update). A
   window the desktop had full screen already stays so after. Closed to
@@ -65,7 +68,8 @@ The call's views and what they do are in `call/`.
   large that pops out isn't large any more. Under the pointer it has a
   stream's zoom controls (its own zoom, the wheel and a drag as on the
   stage), Stay On Top (Remove From Top while it is), and Return to
-  Yapfast, which closes it. A right click opens the same menu in that
+  Yapfast, which closes it. Watched streams also have a mute button.
+  A right click opens the same menu in that
   window without Pop Out. A stream popped out that isn't watched is watched,
   beside any others, and one stopped elsewhere offers Watch Stream in the
   window. Someone sharing without a camera keeps their own tile, with
@@ -201,8 +205,12 @@ The call's views and what they do are in `call/`.
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
   anew 30 times a second only while it rings, steady with Reduce Motion), and
   switching calls asks first (Escape cancels, Enter confirms). The DM's
-  header starts a call or a video call, its buttons greyed while the call
-  can't be joined (Discord offline, another call joining or leaving).
+  header starts a voice or video call. Once someone is in the call, it
+  offers Join Voice Call. If anyone has their camera on or shares their
+  screen, it also offers Join Video Call. Choosing video turns on the camera
+  once the new call connects. When switching calls, the confirmation asks
+  whether to switch with the camera on. Both buttons are greyed while the
+  call can't be joined (Discord offline, another call joining or leaving).
   Settings → Sounds can play files of the user's own for the ring and the
   ringback.
 - While the call isn't on screen, the stream watched last, this account's

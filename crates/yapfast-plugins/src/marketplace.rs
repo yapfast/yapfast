@@ -57,6 +57,25 @@ pub const ICON_SCHEME: &str = "plugin-icon://";
 /// The Yapfast organization's registry.
 pub const REGISTRY: &str = "https://github.com/yapfast/plugins";
 
+/// Where that registry was published before it moved to [`REGISTRY`], as the
+/// lock file of whoever installed from it then still says.
+const MOVED_FROM: &str = "https://github.com/6gah/yapfast-plugins-catalog";
+
+/// Whether a plugin installed from `source` may be replaced by the same folder
+/// of `repo`: the same repository, or the registry at the address it moved
+/// from. Only that exact pair counts, one way, so a copy or a fork of either
+/// never passes for the other, and neither does a branch the person named.
+pub(crate) fn same_repository(source: &str, reference: &str, commit: &str, repo: &str) -> bool {
+    source == repo
+        || (source == MOVED_FROM && repo == REGISTRY && follows_default(reference, commit))
+}
+
+/// Whether an install is on no branch or tag of the person's choosing: it
+/// names the default branch, or the commit itself.
+fn follows_default(reference: &str, commit: &str) -> bool {
+    matches!(reference, "" | "HEAD") || reference.eq_ignore_ascii_case(commit)
+}
+
 /// The variable that points browsing at another registry, which is how a
 /// registry is tried before it is published and how the tests reach a
 /// repository on this disk.
@@ -112,6 +131,9 @@ pub struct Entry {
     /// Where a maintainer read the source being listed.
     pub source: String,
     pub license: String,
+    /// What its settings are called, a line each, for its page before it's
+    /// installed.
+    pub setting_labels: Arc<str>,
     /// The icon's path in the registry, `icons/<id>.webp`.
     pub icon: Option<String>,
     /// What this version changed, in a line: optional, and what an update's
@@ -127,6 +149,11 @@ pub struct Entry {
     /// when its port says.
     pub import: Option<Arc<super::bring::Spec>>,
 }
+
+/// The most setting names of an entry that are kept, and the characters of
+/// each: its page shows a few and counts the rest.
+const SETTING_LABELS: usize = 100;
+const SETTING_LABEL: usize = 80;
 
 /// The most of an entry's `changes` that is kept, in characters.
 pub const CHANGES_AT_MOST: usize = 200;
@@ -169,16 +196,22 @@ impl Entry {
             network: self.network.clone(),
             ported_from: self.ported_from.clone(),
             import: self.import.clone(),
+            code: super::page::code_page(&self.repo, &self.path, &self.rev),
+            license: self.license.clone(),
+            setting_labels: Arc::clone(&self.setting_labels),
         }
     }
 
     /// A named branch and a different subfolder remain independent of
     /// the marketplace, even when the repository and plugin id match.
     pub fn tracks(&self, installed: &Installed) -> bool {
-        self.repo == installed.source
-            && self.path == installed.path
-            && (matches!(installed.reference.as_str(), "" | "HEAD")
-                || installed.reference.eq_ignore_ascii_case(&installed.commit))
+        same_repository(
+            &installed.source,
+            &installed.reference,
+            &installed.commit,
+            &self.repo,
+        ) && self.path == installed.path
+            && follows_default(&installed.reference, &installed.commit)
     }
 
     /// The manifest and assets may change independently of the module.
@@ -334,6 +367,7 @@ struct Written {
     permissions: Permissions,
     ported_from: Vec<WrittenOriginal>,
     import: Option<serde_json::Value>,
+    setting_labels: Vec<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -449,6 +483,7 @@ impl Entry {
             tags: written.tags,
             source,
             license,
+            setting_labels: labels_line(&written.setting_labels),
             icon,
             changes: changes_line(written.changes),
             capabilities: written.permissions.capabilities,
@@ -465,6 +500,23 @@ impl Entry {
             import,
         })
     }
+}
+
+/// An entry's `setting_labels`, a line each, in one piece of memory that its
+/// listing shares.
+fn labels_line(labels: &[String]) -> Arc<str> {
+    let mut lines = String::new();
+    for label in labels
+        .iter()
+        .filter_map(|label| label.lines().map(str::trim).find(|line| !line.is_empty()))
+        .take(SETTING_LABELS)
+    {
+        if !lines.is_empty() {
+            lines.push('\n');
+        }
+        lines.extend(label.chars().take(SETTING_LABEL));
+    }
+    lines.into()
 }
 
 /// An entry's `changes` as one line of at most [`CHANGES_AT_MOST`] characters:
@@ -891,6 +943,7 @@ mod tests {
                 "tags": ["filtering"],
                 "source": "https://codeberg.org/ada/word-filter",
                 "license": "MIT",
+                "setting_labels": ["Words", " Whole words ", ""],
                 "icon": "icons/{id}.webp",
                 "permissions": {{ "capabilities": ["messages.read"], "network": ["api.example.com"] }}
             }}"#,
@@ -945,6 +998,13 @@ mod tests {
         assert!(catalog.icon(&icon_url("com.example.word-filter")).is_some());
         assert!(catalog.icon("plugin-icon://nobody").is_none());
         assert!(catalog.refused.is_empty());
+        assert_eq!(catalog.listings[0].license, "MIT");
+        assert_eq!(
+            catalog.listings[0].code,
+            "https://codeberg.org/ada/word-filter/src/commit/\
+             051b765bb6abe4fe95d5e4f489f03ad7b137edbc"
+        );
+        assert_eq!(&*catalog.listings[0].setting_labels, "Words\nWhole words");
         // What installs is the entry's own pin and folder.
         let entry = catalog.entry("com.example.word-filter").expect("an entry");
         assert_eq!(
@@ -1296,6 +1356,58 @@ mod tests {
             entry.url(),
             format!("file:///tmp/plugins#ref={}&path=ping", entry.rev)
         );
+    }
+
+    /// Only the address the registry moved from, whole and one way, stands for
+    /// the registry: anything near it is somebody else's repository.
+    #[test]
+    fn only_the_registrys_old_address_is_followed_to_the_new_one() {
+        let entry = Entry {
+            repo: REGISTRY.into(),
+            path: "packages/ping".into(),
+            rev: "b".repeat(40),
+            version: "2.0.0".into(),
+            ..Entry::default()
+        };
+        let commit = "a".repeat(40);
+        let from = |source: &str| Installed {
+            version: "1.0.0".into(),
+            source: source.into(),
+            path: entry.path.clone(),
+            commit: commit.clone(),
+            reference: commit.clone(),
+            ..Installed::default()
+        };
+        assert!(entry.tracks(&from(REGISTRY)));
+        assert!(entry.tracks(&from(MOVED_FROM)));
+        for source in [
+            "https://github.com/ada/yapfast-plugins-catalog",
+            "https://github.com/ada/plugins",
+            "https://github.com/6gah/yapfast-plugins-catalog/",
+            "https://github.com/6gah/yapfast-plugins-catalog.git",
+            "https://github.com/6gah/yapfast-plugins-catalog-2",
+            "https://github.com/6gah/Yapfast-Plugins-Catalog",
+            "http://github.com/6gah/yapfast-plugins-catalog",
+            "https://codeberg.org/6gah/yapfast-plugins-catalog",
+            "",
+        ] {
+            assert!(!entry.tracks(&from(source)), "{source}");
+        }
+        let mut other = from(MOVED_FROM);
+        other.path = "packages/pong".into();
+        assert!(!entry.tracks(&other), "another folder");
+        other = from(MOVED_FROM);
+        other.reference = "stable".into();
+        assert!(!entry.tracks(&other), "a branch the person named");
+        // Another registry, or an entry at the old address, isn't the move.
+        for repo in [MOVED_FROM, "https://github.com/ada/plugins"] {
+            let elsewhere = Entry {
+                repo: repo.into(),
+                ..entry.clone()
+            };
+            assert!(!elsewhere.tracks(&from(REGISTRY)), "{repo}");
+            assert_eq!(elsewhere.tracks(&from(MOVED_FROM)), repo == MOVED_FROM);
+        }
     }
 
     #[test]

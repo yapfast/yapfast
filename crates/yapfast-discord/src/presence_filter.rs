@@ -25,20 +25,26 @@ pub type Filter = Arc<dyn PresenceFilter>;
 
 /// Runs `presence`'s activities through `filter`, within [`WAIT`]: an answer
 /// that isn't a list of objects, or comes late, leaves them as they were.
-pub async fn apply(filter: Option<&Filter>, presence: &mut Value) {
+/// Returns false when that fallback was needed, so history can fail closed.
+pub async fn apply(filter: Option<&Filter>, presence: &mut Value) -> bool {
     let Some(filter) = filter else {
-        return;
+        return true;
     };
     let activities = presence["activities"].clone();
     if !activities.is_array() {
-        return;
+        return false;
     }
-    if let Ok(Some(answer)) = tokio::time::timeout(WAIT, filter.filter(activities)).await
-        && answer
-            .as_array()
-            .is_some_and(|list| list.iter().all(Value::is_object))
-    {
-        presence["activities"] = answer;
+    match tokio::time::timeout(WAIT, filter.filter(activities)).await {
+        Ok(None) => true,
+        Ok(Some(answer))
+            if answer
+                .as_array()
+                .is_some_and(|list| list.iter().all(Value::is_object)) =>
+        {
+            presence["activities"] = answer;
+            true
+        }
+        _ => false,
     }
 }
 
@@ -86,7 +92,7 @@ mod tests {
             assert_eq!(presence, built);
         }
         let late: Filter = Arc::new(Late);
-        apply(Some(&late), &mut presence).await;
+        assert!(!apply(Some(&late), &mut presence).await);
         assert_eq!(presence, built, "too late, as built");
     }
 }

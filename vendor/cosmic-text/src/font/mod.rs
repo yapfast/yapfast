@@ -53,6 +53,14 @@ pub struct Font {
     harfrust: OwnedFace,
     data: FontData,
     id: fontdb::ID,
+    /// Yapfast port: whether the font itself is italic or oblique, rather
+    /// than upright text an italic request fell back to.
+    italic: bool,
+    /// Yapfast port: the weight the font itself declares and whether it
+    /// varies along `wght`, so a bold request a static face can't meet is
+    /// drawn with a synthetic bold.
+    weight: f32,
+    variable_weight: bool,
     monospace_fallback: Option<FontMonospaceFallback>,
 }
 
@@ -67,6 +75,19 @@ impl fmt::Debug for Font {
 impl Font {
     pub const fn id(&self) -> fontdb::ID {
         self.id
+    }
+
+    /// Yapfast port: whether the font is italic or oblique of its own; see
+    /// [`Font::italic`].
+    pub const fn is_italic(&self) -> bool {
+        self.italic
+    }
+
+    /// Yapfast port: whether a request for `weight` needs a synthetic bold:
+    /// the text asks for at least semibold, the face is static and its own
+    /// weight is below what was asked.
+    pub fn fakes_bold(&self, weight: u16) -> bool {
+        weight >= 600 && !self.variable_weight && self.weight < f32::from(weight)
     }
 
     pub fn monospace_em_width(&self) -> Option<f32> {
@@ -137,6 +158,10 @@ impl Font {
         // `ShaperData`, and once to create the persistent `FontRef` tied to the
         // lifetime of the face data.
         let font_ref = FontRef::from_index((*data).as_ref(), info.index).ok()?;
+        let attributes = font_ref.attributes();
+        let italic = attributes.style != skrifa::attribute::Style::Normal;
+        let weight_declared = attributes.weight.value();
+        let variable_weight = font_ref.axes().get_by_tag(Tag::new(b"wght")).is_some();
         let location = font_ref
             .axes()
             .location([(Tag::new(b"wght"), weight.0 as f32)]);
@@ -205,6 +230,9 @@ impl Font {
 
         Some(Self {
             id: info.id,
+            italic,
+            weight: weight_declared,
+            variable_weight,
             monospace_fallback,
             #[cfg(feature = "swash")]
             swash: {

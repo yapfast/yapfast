@@ -474,7 +474,7 @@ impl Gateway {
             }
             tracing::trace!(
                 measured = measured.is_some(),
-                ?regions,
+                regions = regions.len(),
                 "preferring Discord voice regions"
             );
         };
@@ -776,7 +776,7 @@ impl Connection {
                     Some(Command::Send(PRESENCE_UPDATE, data)) => self.presence = Some(data),
                     Some(Command::Send(op, data)) => {
                         if free_at > Instant::now() {
-                            tracing::warn!("holding back a gateway command to stay under Discord's limit");
+                            tracing::debug!(op, "gateway command deferred");
                         }
                         *held = Some((op, data));
                     }
@@ -886,7 +886,11 @@ impl Connection {
         else {
             return Err(lost);
         };
-        tracing::info!(error = %lost, "resuming the Discord gateway session");
+        tracing::debug!(
+            close_code = lost.downcast_ref::<Closed>().map(|closed| closed.code),
+            failure = websocket::failure(&lost),
+            "resuming gateway session"
+        );
         let url = format!("{}{QUERY}", resume_url.trim_end_matches('/'));
         loop {
             if self.resumes >= RESUME_TRIES {
@@ -901,7 +905,11 @@ impl Connection {
             self.resumes += 1;
             match self.reconnect(&url, &session_id).await {
                 Ok(()) => return Ok(()),
-                Err(error) => tracing::warn!(%error, "could not resume the gateway session"),
+                Err(error) => tracing::debug!(
+                    attempt = self.resumes,
+                    failure = websocket::failure(&error),
+                    "gateway resume failed"
+                ),
             }
         }
     }

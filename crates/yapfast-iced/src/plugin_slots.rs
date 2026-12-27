@@ -546,7 +546,6 @@ pub fn follow(app: &mut App) {
         return;
     };
     if let Some(settings) = app.win.settings.get_mut()
-        && settings.plugins.custom
         && let Some(open) = settings.plugins.open.as_deref()
         && let Some(drawn) = slots.drawn_by(open, Slot::SettingsPage)
     {
@@ -2503,6 +2502,8 @@ pub fn mark_rail(
             }
             if !badged && let Some(badge) = mark.badges.first() {
                 item.badge.clone_from(&badge.text);
+                // Its own words, not a count of mentions of any kind.
+                item.badge_kind = Default::default();
                 badged = true;
             }
             if !tinted && let Some(colour) = mark.colour {

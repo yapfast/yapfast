@@ -181,6 +181,40 @@ fn the_helper_starts_and_exits_cleanly_in_its_appcontainer_and_job() {
     assert!(text.contains("yapfast-plugins"), "{text}");
 }
 
+#[test]
+fn the_helper_writes_diagnostics_to_the_parent_pipe() {
+    let Some(program) = helper() else {
+        eprintln!("YAPFAST_PLUGINS is not set; the Windows stderr pipe is not tested here");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let confine = Confine {
+        store: root.path().join("store"),
+        cache: root.path().join("cache"),
+        memory_bytes: 256 << 20,
+    };
+    std::fs::create_dir(&confine.store).unwrap();
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    let mut child = spawn::launch(
+        &program,
+        &[OsString::from("stderr-pipe-test")],
+        &spawn::environment(),
+        Stderr::Pipe {
+            writer,
+            level: None,
+        },
+        &confine,
+    )
+    .unwrap();
+    let mut diagnostics = String::new();
+    reader.read_to_string(&mut diagnostics).unwrap();
+    assert!(!child.child.wait().unwrap().success());
+    assert!(
+        diagnostics.contains("unknown subcommand"),
+        "{diagnostics:?}"
+    );
+}
+
 /// A folder directly under `C:\`, as a tester's `--data-dir C:\yapfast-test`:
 /// there a person who isn't elevated has Modify (through Authenticated Users)
 /// but not `WRITE_OWNER`, which is what labelling an existing folder takes.

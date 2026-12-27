@@ -963,6 +963,8 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         members: dm.people as u64,
         unread: u64::from(dm.unread),
         mentions: dm.mentions,
+        // Every message in a DM is a mention by name.
+        mention_kinds: crate::mention::MentionKinds::of_total(dm.mentions),
         muted: dm.muted,
         last_read: read_item(dm.last_read),
         locked: false,
@@ -1141,6 +1143,7 @@ fn server_rooms(
                     .map_or(0, |members| members.len() as u64),
                 unread: u64::from(marks.unread),
                 mentions: marks.mentions,
+                mention_kinds: marks.mention_kinds().into(),
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
                 locked: marks.access == Access::Hidden,
@@ -1202,6 +1205,7 @@ fn server_rooms(
                     .map_or(0, |(_, count)| *count),
                 unread: u64::from(marks.unread),
                 mentions: marks.mentions,
+                mention_kinds: marks.mention_kinds().into(),
                 // Muted itself or through its category.
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
@@ -1386,6 +1390,7 @@ fn thread_room(
         members: 0,
         unread: u64::from(thread.marks.unread),
         mentions: thread.marks.mentions,
+        mention_kinds: thread.marks.mention_kinds().into(),
         muted: thread.marks.muted,
         last_read: read_item(thread.marks.last_read),
         locked: false,
@@ -1820,10 +1825,7 @@ impl PictureLoads {
             .ok()
             .flatten();
         let (data, buffer) = match cached {
-            Some(kept) => {
-                tracing::trace!(url = %pending.url, bytes = kept.bytes().len(), "read a Discord picture from cache");
-                (kept, Some(reading))
-            }
+            Some(kept) => (kept, Some(reading)),
             None => {
                 drop(reading);
                 match download(
@@ -1848,7 +1850,6 @@ impl PictureLoads {
             }
         };
         if pending.events().is_none() {
-            tracing::debug!(url = %pending.url, bytes = data.bytes().len(), "prefetched a picture");
             return;
         }
         let buffer = match buffer {
@@ -1896,7 +1897,7 @@ impl PictureLoads {
         match decoded {
             Ok(Some(picture)) => pending.show(picture),
             _ => {
-                tracing::debug!(url = %pending.url, "could not decode a Discord picture");
+                tracing::debug!(width, height, "picture decode failed");
                 locked(&self.failed).insert(pending.url.clone());
             }
         }
@@ -2069,9 +2070,9 @@ async fn download(
                     locked(backoff).failed(started, Instant::now());
                 }
                 if retryable && tries < PICTURE_TRIES {
-                    tracing::debug!(%error, %url, tries, "will download a Discord picture again");
+                    tracing::trace!(failure = ?yapfast_discord::api::request_failure(&error), attempt = tries, "retrying picture download");
                 } else {
-                    tracing::debug!(%error, %url, "could not download a Discord picture");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), attempts = tries, "picture download failed");
                     return Err(!retryable);
                 }
             }
@@ -3021,7 +3022,7 @@ mod tests {
                 speaking_blocked: false,
                 server_deafened: false,
                 streaming: false,
-                video: false,
+                video: true,
                 elsewhere: false,
                 style: None,
                 tag: None,
@@ -3030,6 +3031,7 @@ mod tests {
         assert!(kept.update_into(&call, false, &mut rooms, &mut servers));
         assert_eq!(rooms.len(), 1);
         assert_eq!(rooms[0].people.len(), 1);
+        assert!(rooms[0].people[0].video, "the DM's call shows its camera");
         assert_eq!(kept.dm_sources.len(), 1);
     }
 

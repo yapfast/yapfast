@@ -7,6 +7,8 @@ bitflags::bitflags! {
     pub struct CacheKeyFlags: u32 {
         /// Skew by 14 degrees to synthesize italic
         const FAKE_ITALIC = 1;
+        /// Embolden the outline to synthesize bold
+        const FAKE_BOLD = 8;
         /// Disable hinting
         const DISABLE_HINTING = 2;
         /// Render as a pixel font

@@ -1172,6 +1172,8 @@ impl App {
                 urls.push(url.to_owned());
             }
         };
+        // A folded folder may omit the open server from its preview.
+        want(crate::window_bar::server_icon(self));
         for item in &self.rail.items {
             want(item.icon.as_deref());
             if let Some(crate::pictures::GroupIcon::Pair(pair)) = &item.group_icon {
@@ -1486,7 +1488,7 @@ impl App {
             }
         }
         #[cfg(feature = "plugins")]
-        for url in crate::settings::marketplace_pictures(self) {
+        for url in crate::settings::page_pictures(self) {
             want(Some(&url));
         }
         let server_settings = self

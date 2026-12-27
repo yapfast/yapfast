@@ -81,6 +81,11 @@ impl<'a> Page<'a> {
                 Key::StripTracking,
                 prefs.strip_tracking.unwrap_or(true),
                 Pref::StripTracking,
+            ))
+            .push(self.flip(
+                Key::SplitLongMessages,
+                prefs.split_long_messages,
+                Pref::SplitLongMessages,
             ));
         let shortcuts = self
             .card(Card::MessageShortcuts)

@@ -80,13 +80,18 @@ static CALLS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Posts to one of the fake Discord's controls.
 async fn control(path: &str) -> String {
+    ask("POST", path).await
+}
+
+/// Asks one of the fake Discord's controls, for its answer, head and all.
+async fn ask(method: &str, path: &str) -> String {
     let server = yapfast_discord::client::test_server().unwrap();
     let address = server.trim_start_matches("http://").trim_end_matches('/');
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
     stream
         .write_all(
             format!(
-                "POST {path} HTTP/1.1\r\nHost: {address}\r\n\
+                "{method} {path} HTTP/1.1\r\nHost: {address}\r\n\
                  Content-Length: 0\r\nConnection: close\r\n\r\n"
             )
             .as_bytes(),
@@ -230,6 +235,164 @@ async fn undeafening_leaves_the_mute_as_it_was() {
         () = steps => {}
     }
     call.await.unwrap();
+}
+
+#[test]
+fn a_resume_keeps_the_assignment_but_a_new_ready_invalidates_it() {
+    let mut snapshot = Snapshot {
+        status: Status::Online,
+        gateway_epoch: 1,
+        ..Default::default()
+    };
+    assert!(!gateway_lost(&snapshot, 1));
+    snapshot.gateway_epoch = 2;
+    assert!(gateway_lost(&snapshot, 1));
+    assert!(!gateway_lost(&snapshot, 2));
+    snapshot.status = Status::Offline(String::new());
+    assert!(gateway_lost(&snapshot, 2));
+}
+
+#[test]
+fn a_mute_while_reconnecting_holds_once_the_call_is_back() {
+    let mut state = State {
+        phase: Phase::Connected,
+        room: Some("discord:10:11".into()),
+        muted: false,
+        ..State::default()
+    };
+    reconnecting(&mut state);
+    assert_eq!(state.phase, Phase::Reconnecting);
+    assert_eq!(state.room.as_deref(), Some("discord:10:11"));
+    for (command, after) in [
+        (Command::Mute(true), (true, false)),
+        (Command::Mute(false), (false, false)),
+        (Command::Deafen(true), (true, true)),
+        (Command::Deafen(false), (false, false)),
+        (Command::Mute(true), (true, false)),
+        (Command::Deafen(true), (true, true)),
+        (Command::Deafen(false), (true, false)),
+        (Command::DeafenUnmuted, (true, true)),
+        (Command::Mute(false), (false, false)),
+    ] {
+        mute_while_reconnecting(&mut state, &command);
+        assert_eq!((state.muted, state.deafened), after);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> Result<()> {
+    assert!(yapfast_discord::client::test_server().is_some());
+    let _alone = CALLS.lock().await;
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let discord = Discord::start(yapfast_discord::token::load()?)?;
+    let mut online = discord.snapshots();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        online.wait_for(|s| s.status == Status::Online),
+    )
+    .await??;
+    let guild = "1400000000000000100";
+    let channel = "1400000000000000103";
+    enum Scenario {
+        Expired,
+        NewGateway,
+        Cancel,
+    }
+    // Each scenario's command once connected, and what the call shows then
+    // and after it reconnected: muted, deafened.
+    for (scenario, command, kept) in [
+        (Scenario::Expired, Command::Mute(false), (false, false)),
+        (Scenario::NewGateway, Command::Deafen(true), (true, true)),
+        (Scenario::Cancel, Command::Mute(true), (true, false)),
+    ] {
+        let fresh = matches!(scenario, Scenario::NewGateway);
+        let cancel = matches!(scenario, Scenario::Cancel);
+        let epoch = online.borrow().gateway_epoch;
+        let (commands, mut received) = mpsc::unbounded_channel();
+        let (snapshots, mut states) = watch::channel(State::default());
+        let mut state = State::default();
+        let active = call(
+            &discord,
+            guild,
+            channel,
+            &mut state,
+            &mut received,
+            &snapshots,
+            None,
+        );
+        tokio::pin!(active);
+        let steps = async {
+            states.wait_for(|s| s.phase == Phase::Connected).await?;
+            commands
+                .send(command)
+                .map_err(|_| anyhow::anyhow!("call stopped"))?;
+            states.wait_for(|s| (s.muted, s.deafened) == kept).await?;
+            if fresh {
+                assert!(
+                    control("/_control/gateway-reconnect?fresh")
+                        .await
+                        .contains("asked gateways")
+                );
+            } else {
+                assert!(
+                    control("/_control/voice-drop?code=4006")
+                        .await
+                        .contains("dropped 1")
+                );
+            }
+            let waiting = states
+                .wait_for(|s| s.phase != Phase::Connected)
+                .await?
+                .clone();
+            assert_eq!(waiting.phase, Phase::Reconnecting, "never leaves");
+            assert_eq!((waiting.muted, waiting.deafened), kept);
+            if cancel {
+                return anyhow::Ok(());
+            }
+            let back = states
+                .wait_for(|s| s.phase == Phase::Connected)
+                .await?
+                .clone();
+            assert_eq!((back.muted, back.deafened), kept, "kept through it");
+            assert_eq!(online.borrow().gateway_epoch != epoch, fresh);
+            anyhow::Ok(())
+        };
+        tokio::select! {
+            biased;
+            result = tokio::time::timeout(Duration::from_secs(50), steps) => result??,
+            ended = &mut active => bail!("call ended before recovery (fresh={fresh}, phase={:?}): {ended:?}", states.borrow().phase),
+        }
+        if fresh || cancel {
+            commands
+                .send(Command::Leave)
+                .map_err(|_| anyhow::anyhow!("call stopped"))?;
+        } else {
+            assert!(
+                control("/_control/voice-drop?code=4006")
+                    .await
+                    .contains("dropped 1")
+            );
+        }
+        let result = tokio::time::timeout(Duration::from_secs(8), active).await?;
+        if fresh || cancel {
+            result?;
+            if cancel {
+                assert_eq!(
+                    states.borrow().phase,
+                    Phase::Reconnecting,
+                    "left before reconnecting"
+                );
+            }
+        } else {
+            assert!(result.is_err_and(|error| matches!(
+                error.downcast_ref::<VoiceEnd>(),
+                Some(VoiceEnd::Expired)
+            )));
+        }
+        join_then_leave(&discord, guild, channel, "immediate rejoin").await;
+    }
+    Ok(())
 }
 
 /// Moved to another channel, the call shows it together with the people there:
@@ -560,4 +723,176 @@ async fn a_dm_call_left_alone_ends_with_a_note() {
     // Weekend plans has Carol too, whom the call still rings.
     let ended = after_bob_hangs_up(&discord, WEEKEND, true, WAIT).await;
     assert_eq!(ended, None, "a group's call stays");
+}
+
+/// How many packets with sound in them the fake got from this account.
+async fn voiced() -> u64 {
+    let answer = ask("GET", "/_control/voice-audio").await;
+    let json = &answer[answer.find("\r\n\r\n").unwrap()..];
+    let json = &json[json.find('{').unwrap()..=json.rfind('}').unwrap()];
+    let calls: serde_json::Value = serde_json::from_str(json).unwrap();
+    let calls = calls.as_object().unwrap().values();
+    calls.map(|call| call["voiced"].as_u64().unwrap()).sum()
+}
+
+/// How many microphones were opened so far, and how many are open.
+fn microphones() -> (usize, usize) {
+    use crate::audio_io::silent::microphones::{CLOSED, OPENED};
+    use std::sync::atomic::Ordering::Relaxed;
+    let closed = CLOSED.load(Relaxed);
+    let opened = OPENED.load(Relaxed);
+    (opened, opened - closed)
+}
+
+/// Checks that no microphone is open, that none opens and that nothing is
+/// sent for over a second, some beeps long, once one closing has closed and
+/// what was already on its way has come.
+async fn closed(opened: usize, when: &str) {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = voiced().await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let sent = voiced().await - before;
+    assert_eq!(
+        (microphones(), sent),
+        ((opened, 0), 0),
+        "((microphones opened so far, open now), packets with sound sent) {when}"
+    );
+}
+
+/// Checks that one microphone is open and what it hears is sent.
+async fn heard(when: &str) {
+    let before = voiced().await;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if voiced().await > before + 10 {
+            assert_eq!(microphones().1, 1, "microphones open {when}");
+            return;
+        }
+    }
+    panic!("the microphone sent nothing {when}");
+}
+
+/// Waits for the call to be as `check` wants.
+async fn shows(states: &mut watch::Receiver<State>, what: &str, check: impl Fn(&State) -> bool) {
+    let found =
+        tokio::time::timeout(Duration::from_secs(10), states.wait_for(|now| check(now))).await;
+    assert!(found.is_ok_and(|state| state.is_ok()), "not {what}");
+}
+
+/// The microphone is closed in a stage's audience, and open for a speaker who
+/// isn't muted, as in any voice channel.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn a_stages_audience_opens_no_microphone() {
+    const GUILD: &str = "1400000000000000100";
+    const LOUNGE: &str = "1400000000000000103";
+    const STAGE: &str = "1400000000000000108";
+    const SPEAKER: &str = "/_control/stage-person?as=speaker";
+    const AUDIENCE: &str = "/_control/stage-person?as=audience";
+    assert!(
+        yapfast_discord::client::test_server().is_some(),
+        "set YAPFAST_DISCORD_TEST_SERVER to the fake Discord"
+    );
+    let _alone = CALLS.lock().await;
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let discord = Discord::start(yapfast_discord::token::load().unwrap()).unwrap();
+    let mut online = discord.snapshots();
+    let wait = Duration::from_secs(10);
+    tokio::time::timeout(
+        wait,
+        online.wait_for(|snapshot| snapshot.status == Status::Online),
+    )
+    .await
+    .expect("the fake Discord answers")
+    .unwrap();
+    control("/_control/stage").await;
+    tokio::time::timeout(
+        wait,
+        online.wait_for(|snapshot| {
+            let mut channels = snapshot.servers.iter().flat_map(|s| &s.voice_channels);
+            channels.any(|channel| channel.id == STAGE && channel.stage)
+        }),
+    )
+    .await
+    .expect("the stage channel shows")
+    .unwrap();
+
+    crate::audio_io::silent::microphones::BEEPS.store(true, std::sync::atomic::Ordering::Relaxed);
+    let (commands, mut received) = mpsc::unbounded_channel();
+    let (snapshots, mut states) = watch::channel(State::default());
+    let mut state = State::default();
+    let call = call(
+        &discord,
+        GUILD,
+        STAGE,
+        &mut state,
+        &mut received,
+        &snapshots,
+        None,
+    );
+    let steps = async {
+        let states = &mut states;
+        let send = |command| commands.send(command).unwrap();
+        let blocked = |state: &State| state.speaking_blocked();
+        let speaker = |state: &State| {
+            !state.speaking_blocked() && state.participants.iter().any(|person| person.local)
+        };
+        let muted = |state: &State| state.muted;
+        let unmuted = |state: &State| !state.muted;
+        let opened = microphones().0;
+
+        // Unmuting, as the preference to join unmuted does, opens nothing in
+        // the audience; becoming a speaker then does.
+        shows(states, "in the audience", blocked).await;
+        send(Command::Mute(false));
+        shows(states, "unmuted", unmuted).await;
+        closed(opened, "in the audience").await;
+        // An invitation lifts suppression before the listener accepts.
+        let invite = control("/_control/stage-person?as=invited").await;
+        assert!(invite.contains("Alice is invited"), "{invite}");
+        closed(opened, "while invited to speak").await;
+        assert!(states.borrow().speaking_blocked());
+        control(SPEAKER).await;
+        shows(states, "a speaker", speaker).await;
+        heard("as a speaker").await;
+
+        // Back in the audience it closes, and undeafening doesn't open it.
+        let opened = microphones().0;
+        control(AUDIENCE).await;
+        shows(states, "back in the audience", blocked).await;
+        closed(opened, "back in the audience").await;
+        send(Command::Deafen(true));
+        shows(states, "deafened", |state| state.deafened).await;
+        send(Command::Deafen(false));
+        shows(states, "undeafened", |state| !state.deafened).await;
+        closed(opened, "after undeafening in the audience").await;
+
+        // A muted speaker's stays closed until they unmute.
+        send(Command::Mute(true));
+        shows(states, "muted", muted).await;
+        control(SPEAKER).await;
+        shows(states, "a speaker again", speaker).await;
+        closed(opened, "as a muted speaker").await;
+        send(Command::Mute(false));
+        heard("after unmuting as a speaker").await;
+
+        // Moved from the audience to a voice channel it opens, and moved back
+        // it closes. The fake has one voice server to move to, so nothing
+        // could be sent after the second move, but the microphones count.
+        let opened = microphones().0;
+        control(AUDIENCE).await;
+        shows(states, "in the audience, unmuted", blocked).await;
+        closed(opened, "in the audience before moving").await;
+        control(&format!("/_control/voice-move?channel={LOUNGE}")).await;
+        shows(states, "in the Lounge", speaker).await;
+        heard("in the Lounge").await;
+        let opened = microphones().0;
+        control(&format!("/_control/voice-move?channel={STAGE}")).await;
+        shows(states, "moved to the audience", blocked).await;
+        closed(opened, "after moving to the audience").await;
+        send(Command::Leave);
+    };
+    let (ended, ()) = tokio::join!(call, steps);
+    ended.unwrap();
+    crate::audio_io::silent::microphones::BEEPS.store(false, std::sync::atomic::Ordering::Relaxed);
 }
