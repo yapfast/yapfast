@@ -3831,10 +3831,6 @@ msgstr "Halte beim Entfernen von Embeds Shift gedrückt, um diesen Dialog zu üb
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Wie weit Mausrad oder Touchpad Listen und Nachrichtenfelder bewegen."

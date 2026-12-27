@@ -39,41 +39,39 @@ pub(super) fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     .expect("JSON")
 }
 
-/// Advanced is a Plugins tab, not controls appended to every other tab.
+/// What holds for every plugin is a tab of its own, the runtime's numbers
+/// folded in it.
 #[cfg(feature = "plugins")]
 #[test]
-fn plugin_advanced_controls_have_their_own_tab() {
+fn plugin_options_have_their_own_tab() {
     use crate::settings::{PluginEvent, PluginTab};
 
     let (mut app, _folder) = preview();
     open(&mut app, Section::Plugins);
-    assert!(!present(&app, "Memory budget"));
-    assert!(!present(&app, "Install a plugin"));
-    assert!(!present(
-        &app,
-        "The plugin helper isn't running: it starts with the first plugin that runs."
-    ));
+    assert!(!present(&app, "Allow powerful plugins"));
 
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Advanced,
+        PluginTab::Options,
     ))));
+    assert!(present(&app, "Allow powerful plugins"));
+    assert!(!present(&app, "Memory budget"), "folded");
+    super::interact(&mut app, |ui| {
+        let _ = ui.click("Performance").expect("its title");
+    });
     assert!(present(&app, "Memory budget"));
-    assert!(present(&app, "Idle eviction"));
-    assert!(present(&app, "Install a plugin"));
-    assert!(present(&app, "Load development folder"));
+    assert!(present(&app, "Put an idle plugin away after"));
 
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
         PluginTab::Installed,
     ))));
-    assert!(!present(&app, "Memory budget"));
-    assert!(!present(&app, "Install a plugin"));
+    assert!(!present(&app, "Allow powerful plugins"));
 }
 
-/// Ctrl+F on Settings → Plugins → Installed puts the keys in its search,
-/// and on another tab does what it does over any page: nothing.
+/// Ctrl+F on Settings → Plugins puts the keys in the search of Installed or
+/// Browse, and on Options does what it does over any page: nothing.
 #[cfg(feature = "plugins")]
 #[test]
-fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
+fn ctrl_f_on_the_plugins_focuses_their_search() {
     use crate::settings::{PluginEvent, PluginTab};
     let (mut app, _folder) = preview();
     open(&mut app, Section::Plugins);
@@ -88,12 +86,16 @@ fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
         "the installed plugins' search focused"
     );
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
-        PluginTab::Marketplace,
+        PluginTab::Browse,
     ))));
-    assert_eq!(ctrl_f(&mut app), 0, "not the marketplace's");
+    assert!(ctrl_f(&mut app) > 0, "the marketplace's search focused");
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Options,
+    ))));
+    assert_eq!(ctrl_f(&mut app), 0, "nothing to search");
 }
 
-/// A plugin chosen in Advanced goes through the same runtime request as the
+/// A plugin chosen from a file goes through the same runtime request as the
 /// core's local installer, and the page returns to its installed rows.
 #[cfg(feature = "plugins")]
 #[test]

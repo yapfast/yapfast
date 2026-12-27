@@ -3827,10 +3827,6 @@ msgstr "在清除嵌套元素时，按住 Shift 键可跳过该模式。"
 msgid "HOMESERVER"
 msgstr "家庭服务器"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "鼠标滚轮或触控板移动的距离，用于滚动列表和消息区域。"

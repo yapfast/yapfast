@@ -128,7 +128,7 @@ impl Corner {
     }
 }
 
-/// What the person chose in Settings › Plugins › Advanced › Toasts.
+/// What the person chose in Settings › Plugins › Options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Corner(Corner),

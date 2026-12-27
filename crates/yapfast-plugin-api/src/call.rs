@@ -176,7 +176,7 @@ pub mod method {
     pub const ASSETS_GET: &str = "assets.get";
 
     // The powerful tier: a folder, the network past the manifest's hosts, and
-    // a local endpoint. Each is behind its capability, the Advanced switch and
+    // a local endpoint. Each is behind its capability, the switch in Options and
     // a first-use dialog.
     pub const FS_LIST: &str = "fs.list";
     pub const FS_STAT: &str = "fs.stat";
@@ -2050,7 +2050,7 @@ pub struct ClearSlot {
 /// over it, never pushing anything: each `ui.toast` adds one (or, with a
 /// `key` already showing, changes that one in place), several stack, and
 /// each goes on its own after the time the person chose (in Settings,
-/// Plugins, Advanced, Toasts), the clock held while the pointer is on them. `text`
+/// Plugins, Options), the clock held while the pointer is on them. `text`
 /// is plain text, its first lines shown. `title` (a person's name, say) is
 /// bold over it, `from` small and muted between, `avatar` or `person` the
 /// picture beside it. Without a `from`, a toast that names a `room` says

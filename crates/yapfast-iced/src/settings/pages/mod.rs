@@ -51,11 +51,13 @@ pub(super) use plugins::PluginPage;
 #[cfg(feature = "plugins")]
 pub use plugins::Tab;
 #[cfg(feature = "plugins")]
+pub(in crate::settings) use plugins::URL_FIELD as PLUGIN_URL_FIELD;
+#[cfg(feature = "plugins")]
 pub(in crate::settings) use plugins::plugin_dialog;
 #[cfg(feature = "plugins")]
-pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
-#[cfg(feature = "plugins")]
 pub use plugins::{found_row, found_settings, reveal as reveal_setting};
+#[cfg(feature = "plugins")]
+pub use plugins::{page_pictures, search_field};
 pub(super) mod sounds;
 mod window;
 pub use sounds::entrance_pictures;
