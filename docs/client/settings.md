@@ -375,7 +375,9 @@ place leads to the page and no further.
   off. The tray keeps its separate choice while the switch is on.
   The tile below the presets imports an image or selects the saved one.
   Point at a saved custom tile to show Replace. Imports accept PNG, ICO,
-  JPEG or WebP files up to 8 MiB and 4096 × 4096 pixels.
+  JPEG, WebP or SVG files up to 8 MiB, with raster images limited to
+  4096 × 4096 pixels. SVGs are drawn directly at icon size and must be
+  self-contained.
   Yapfast keeps a 256 × 256 PNG copy in its data folder, preserving aspect
   ratio and adding transparent padding where needed.
   The running window and tray update as soon as a choice is made. On Linux,
