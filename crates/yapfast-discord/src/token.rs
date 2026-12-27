@@ -741,7 +741,7 @@ pub fn store(token: &str) -> Result<()> {
 /// Returns whether the account was new, so the caller can count what it added.
 pub fn adopt(token: &str, username: &str, name: &str) -> Result<bool> {
     let token = clean(token)?;
-    with_vault(|vault| adopt_in(vault, &token, username, name))
+    with_vault(|vault| adopt_in(vault, token, username, name))
 }
 
 fn adopt_in(vault: &dyn Vault, token: &str, username: &str, name: &str) -> Result<bool> {

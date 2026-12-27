@@ -1760,25 +1760,31 @@ impl<'a> Page<'a> {
                 Vec::new(),
             )
         });
-        let said = self.cx.state.notice.clone().map(|notice| {
-            theme_kit::notice(
-                look,
-                Icon::Bell,
-                theme.secondary,
-                notice,
-                None,
-                vec![
-                    controls::action(
-                        theme,
-                        "Dismiss",
-                        ActionKind::Plain,
-                        Some(Message::DismissNotice),
-                    )
-                    .small()
-                    .into(),
-                ],
-            )
-        });
+        let said = self
+            .cx
+            .state
+            .notice
+            .as_deref()
+            .map(str::to_owned)
+            .map(|notice| {
+                theme_kit::notice(
+                    look,
+                    Icon::Bell,
+                    theme.secondary,
+                    notice,
+                    None,
+                    vec![
+                        controls::action(
+                            theme,
+                            "Dismiss",
+                            ActionKind::Plain,
+                            Some(Message::DismissNotice),
+                        )
+                        .small()
+                        .into(),
+                    ],
+                )
+            });
         stopped.into_iter().chain(said).collect()
     }
 

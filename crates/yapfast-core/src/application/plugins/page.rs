@@ -497,7 +497,9 @@ impl Application {
                 if let Some(plugins) = self.state.plugins.as_mut()
                     && let Err(error) = plugins.edit_hook(edit)
                 {
-                    self.state.notice = Some(format!("Couldn't change hook order. {error:#}"));
+                    self.state.notice = Some(crate::application::Notice::Error(format!(
+                        "Couldn't change hook order. {error:#}"
+                    )));
                 }
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
             }

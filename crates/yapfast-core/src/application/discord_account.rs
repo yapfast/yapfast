@@ -388,7 +388,9 @@ impl Application {
                         DiscordCommand::ListAccounts,
                     ))]
                 } else if self.state.account.is_some() {
-                    vec![Effect::Backend(Command::Discord(DiscordCommand::ConnectSaved))]
+                    vec![Effect::Backend(Command::Discord(
+                        DiscordCommand::ConnectSaved,
+                    ))]
                 } else {
                     self.start(chat::Start::Restore)
                 };

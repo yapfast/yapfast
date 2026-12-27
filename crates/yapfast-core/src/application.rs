@@ -6764,8 +6764,9 @@ impl Application {
                         dialog.saving = false;
                         dialog.error = Some(error);
                     } else {
-                        self.state.notice =
-                            Some(format!("Couldn't save your server folders: {error}"));
+                        self.state.notice = Some(Notice::Error(format!(
+                            "Couldn't save your server folders: {error}"
+                        )));
                     }
                 }
             },
