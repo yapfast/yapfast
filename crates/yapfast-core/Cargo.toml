@@ -148,6 +148,10 @@ libc = "0.2"
 libpulse-binding = { version = "2", default-features = false }
 libpulse-simple-binding = { version = "2", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Signals that end the program cleanly in safe mode (`plugins.rs`).
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # Yapfast's own sound goes through WASAPI. sysinfo already builds this
 # version of the crate for Windows.

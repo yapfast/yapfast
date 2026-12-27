@@ -121,7 +121,7 @@ follow from them.
 | What a listing promises | An OSI-approved license and a public `source` link; a URL install promises neither |
 | Which network first | Discord's events. Every payload carries its network, so Matrix can follow without changing the ABI |
 | Which language | JavaScript, including bundled TypeScript ([writing a plugin](sdk.md)) |
-| Which platforms | Linux and Windows. The macOS code paths are written and no macOS build ships: nobody has an Apple machine to test one on ([the README](../../README.md#macos)) |
+| Which platforms | Linux, Windows and macOS ([the OS sandbox](host.md#the-os-sandbox) of each) |
 | A hook that fails or runs late | The message goes as it was, unless the manifest asked to block it ([fail-open hooks](host.md#fail-open-hooks)) |
 | Updates | Asked for, never taken: a URL install always, a marketplace one until someone builds the setting ([the marketplace](marketplace.md#what-is-not-there-yet)) |
 | Installing from a URL | Open to anyone, with *Unreviewed source* said before anything runs ([permissions](permissions.md)) |

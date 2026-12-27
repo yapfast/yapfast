@@ -186,6 +186,8 @@ impl yapfast_iced::Desktop for Shell {
         #[cfg(target_os = "macos")]
         crate::motion::watch(tell.clone());
         #[cfg(target_os = "macos")]
+        watch_for_termination();
+        #[cfg(target_os = "macos")]
         if !self.preview {
             crate::protocol::macos::listen(tell.clone());
         }
@@ -479,6 +481,28 @@ fn win32(window: &dyn yapfast_iced::Window) -> Option<windows_sys::Win32::Founda
         raw_window_handle::RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as _),
         _ => None,
     }
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_watch_for_termination(callback: extern "C" fn());
+}
+
+/// AppKit posts `NSApplicationWillTerminateNotification` for Cmd+Q, the
+/// application menu's Quit and a logout, and exits before iced's event loop
+/// returns. The observer runs the same end-of-run work the code after the
+/// loop does. The tray's Quit and Restart end through iced instead and reach
+/// it after the loop returns.
+#[cfg(target_os = "macos")]
+fn watch_for_termination() {
+    extern "C" fn ended() {
+        yapfast_iced::run_ended();
+    }
+
+    // SAFETY: called from `Shell::start` on AppKit's main thread before the
+    // event loop runs. The observer lives for the process and its callback
+    // has no borrowed state.
+    unsafe { yapfast_watch_for_termination(ended) };
 }
 
 /// Files dragged over a Wayland window, through Iced's clipboard device.

@@ -40,6 +40,22 @@ void yapfast_watch_reduced_motion(void (*changed)(bool)) {
     changed(workspace.accessibilityDisplayShouldReduceMotion);
 }
 
+void yapfast_watch_for_termination(void (*callback)(void)) {
+    static id observer;
+    if (!observer) {
+        // AppKit posts this after applicationWillTerminate: and before the
+        // process exits, for Cmd+Q, the application menu's Quit and a logout.
+        observer = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSApplicationWillTerminateNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification* notification) {
+                      (void)notification;
+                      callback();
+                    }];
+    }
+}
+
 typedef void (*YapfastKeyCallback)(void* context, uint32_t key, bool down, bool mouse);
 
 typedef struct {

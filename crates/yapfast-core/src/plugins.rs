@@ -57,13 +57,14 @@ pub fn load_from_environment() -> Vec<Found> {
 }
 
 /// Safe mode's watch over the run (`safe_mode`): a panic is written into
-/// the record with the plugin it happened in, and on Linux a signal that
-/// ends Yapfast (a logout, a shutdown, Ctrl+C) while nothing hangs ends the
-/// record cleanly, so a computer turned off with Yapfast open doesn't ask
-/// about plugins at the next start. Called once, before the window opens.
+/// the record with the plugin it happened in, and on Linux and macOS a
+/// signal that ends Yapfast (a logout, a shutdown, Ctrl+C) while nothing
+/// hangs ends the record cleanly, so a computer turned off with Yapfast open
+/// doesn't ask about plugins at the next start. Called once, before the
+/// window opens.
 pub fn watch_the_run() {
     safe_mode::watch_panics();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     signals::install();
 }
 
@@ -73,7 +74,7 @@ pub fn run_ended() {
     safe_mode::end_all();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod signals {
     /// Deletes the record unless the window hangs on a plugin, then lets the
     /// signal do what it did before: `SA_RESETHAND` put the default back, so

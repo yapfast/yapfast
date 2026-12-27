@@ -127,8 +127,11 @@ native Rust target and writes `Yapfast-VERSION-macos-ARCH.zip` under
 for macOS 15 or newer, with the license and third-party notices inside.
 The bundle includes the standard Yapfast icon for Finder, converted from the
 shared application artwork.
-The packager verifies the Mach-O architecture, checks that the binary links
-only to system libraries, verifies the signature and runs the app's smoke test.
+The plugin helper, `yapfast-plugins`, sits beside `yapfast` in
+`Contents/MacOS` and is signed before the bundle.
+The packager verifies the Mach-O architecture, checks that both binaries link
+only to system libraries, verifies the signature, runs the app's smoke test and
+has the helper compile a script inside its sandbox.
 
 The macOS packaging workflow runs for release tags and nightlies, building ZIPs
 for Apple Silicon and Intel.

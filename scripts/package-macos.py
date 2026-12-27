@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from release_package import ROOT, dependency_notices
 
 ARCHITECTURES = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
-CARGO_OPTIONS = ("--locked", "--no-default-features", "--features", "desktop")
+CARGO_OPTIONS = ("--locked", "--no-default-features", "--features", "desktop,plugins")
 
 
 def write_bundle_icon(staging: Path, destination: Path) -> None:
@@ -36,8 +36,11 @@ def write_bundle_icon(staging: Path, destination: Path) -> None:
     raise RuntimeError("The application ICO is missing its 256 × 256 PNG")
 
 
-def build_release(target: str, app_id: str, core_id: str) -> tuple[Path, Path]:
+def build_release(
+    target: str, app_id: str, helper_id: str, core_id: str
+) -> tuple[Path, Path, Path]:
     binary = None
+    helper = None
     webrtc_marker = None
     with subprocess.Popen(
         [
@@ -49,6 +52,8 @@ def build_release(target: str, app_id: str, core_id: str) -> tuple[Path, Path]:
             target,
             "--bin",
             "yapfast",
+            "--bin",
+            "yapfast-plugins",
             "--message-format=json-render-diagnostics",
         ],
         cwd=ROOT,
@@ -70,6 +75,12 @@ def build_release(target: str, app_id: str, core_id: str) -> tuple[Path, Path]:
                 } if package_id == app_id:
                     binary = Path(executable)
                 case {
+                    "reason": "compiler-artifact",
+                    "package_id": package_id,
+                    "executable": str(executable),
+                } if package_id == helper_id:
+                    helper = Path(executable)
+                case {
                     "reason": "build-script-executed",
                     "package_id": package_id,
                     "out_dir": out_dir,
@@ -81,10 +92,12 @@ def build_release(target: str, app_id: str, core_id: str) -> tuple[Path, Path]:
 
     if binary is None:
         raise RuntimeError("Cargo did not report the Yapfast executable")
+    if helper is None:
+        raise RuntimeError("Cargo did not report the plugin helper executable")
     if webrtc_marker is None:
         raise RuntimeError("Cargo did not report the yapfast-core build directory")
 
-    return binary, Path(os.fsdecode(webrtc_marker.read_bytes()))
+    return binary, helper, Path(os.fsdecode(webrtc_marker.read_bytes()))
 
 
 def verify_binary(binary: Path, architecture: str) -> None:
@@ -124,8 +137,14 @@ def main() -> None:
     packages = {package["name"]: package for package in metadata["packages"]}
     app_package = packages["yapfast"]
     version = app_package["version"]
-    binary, webrtc = build_release(target, app_package["id"], packages["yapfast-core"]["id"])
+    binary, helper, webrtc = build_release(
+        target,
+        app_package["id"],
+        packages["yapfast-plugin-host"]["id"],
+        packages["yapfast-core"]["id"],
+    )
     verify_binary(binary, architecture)
+    verify_binary(helper, architecture)
 
     dist = Path(metadata["target_directory"]) / "dist" / "macos"
     dist.mkdir(parents=True, exist_ok=True)
@@ -139,6 +158,9 @@ def main() -> None:
         executable.parent.mkdir(parents=True)
         resources.mkdir()
         shutil.copy2(binary, executable)
+        # Yapfast looks for its plugin helper beside itself.
+        plugins = executable.with_name("yapfast-plugins")
+        shutil.copy2(helper, plugins)
         shutil.copy2(ROOT / "LICENSE", resources)
         repository = os.environ.get("GITHUB_REPOSITORY", "yapfast/yapfast")
         (resources / "SOURCE.txt").write_text(
@@ -160,9 +182,15 @@ def main() -> None:
         with (contents / "Info.plist").open("wb") as plist:
             plistlib.dump(info, plist)
 
-        subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+        # Nested code first: signing the bundle doesn't sign the helper.
+        for code in (plugins, app):
+            subprocess.run(["codesign", "--force", "--sign", "-", code], check=True)
         subprocess.run(["codesign", "--verify", "--strict", app], check=True)
         subprocess.run([executable, "--smoke-test"], check=True)
+        # Fails unless the helper can sandbox itself and compile a script.
+        subprocess.run(
+            [plugins, "check-script", "256"], input=b"yapfast.register({});", check=True
+        )
         archive = staging / f"Yapfast-{version}-macos-{architecture}.zip"
         subprocess.run(["ditto", "-c", "-k", "--keepParent", app, archive], check=True)
         destination = dist / archive.name
