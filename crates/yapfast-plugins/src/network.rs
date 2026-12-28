@@ -1016,6 +1016,11 @@ impl NetworkGate {
                 .iter()
                 .any(|pattern| pattern.matches(host));
         if !declared {
+            if reach == Reach::Picture {
+                return Err(Denial::new(format!(
+                    "`{host}` isn't one of the hosts this plugin's manifest lists"
+                )));
+            }
             let pattern = HostPattern::parse(host).map_err(|_| {
                 Denial::new(format!("`{host}` isn't a host Yapfast can ask you about"))
             })?;
@@ -1294,5 +1299,88 @@ pub fn sweep_scratch(scratch: &Path) {
         {
             let _ = std::fs::remove_file(&path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct RedirectThenOk(Mutex<bool>);
+
+    impl Transport for RedirectThenOk {
+        fn send(&self, plan: ConnectPlan) -> BoxFuture<'static, Result<Served>> {
+            let mut redirected = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let served = if !*redirected {
+                *redirected = true;
+                Served {
+                    status: 302,
+                    headers: vec![(
+                        "location".to_owned(),
+                        "https://unlisted.example.com/pic.png".to_owned(),
+                    )],
+                    url: format!("https://{}{}", plan.host, plan.path),
+                    body: futures_util::stream::empty().boxed(),
+                }
+            } else {
+                Served {
+                    status: 200,
+                    headers: Vec::new(),
+                    url: format!("https://{}{}", plan.host, plan.path),
+                    body: futures_util::stream::once(async { Ok(b"png".to_vec()) }).boxed(),
+                }
+            };
+            Box::pin(async move { Ok(served) })
+        }
+    }
+
+    struct PublicResolver;
+
+    impl Resolver for PublicResolver {
+        fn resolve(&self, _host: String, _port: u16) -> BoxFuture<'static, Result<Vec<IpAddr>>> {
+            Box::pin(async { Ok(vec![IpAddr::from([93, 184, 216, 34])]) })
+        }
+    }
+
+    #[test]
+    fn a_picture_redirect_to_an_unlisted_host_does_not_open_a_grant_dialog() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let grants = Arc::new(Grants::load(dir.path().join("grants.json")).expect("grants"));
+        let gate = NetworkGate::new(
+            Arc::clone(&grants),
+            Arc::new(RedirectThenOk(Mutex::new(false))),
+            dir.path().join("scratch"),
+        )
+        .with_resolver(Arc::new(PublicResolver));
+        let plugin = PluginId::parse("com.example.pic").expect("plugin id");
+        gate.declare(
+            &plugin,
+            Permissions {
+                capabilities: vec![Capability::ImagesWeb],
+                network: vec![HostPattern::parse("listed.example.com").expect("host")],
+                ..Permissions::default()
+            },
+        );
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let err = rt
+            .block_on(gate.fetch_picture(
+                &plugin,
+                HttpRequest::get("https://listed.example.com/pic.png"),
+                1024,
+            ))
+            .expect_err("redirect to unlisted host must be refused");
+        assert!(err.to_string().contains("unlisted.example.com"), "{err}");
+        assert_eq!(
+            grants.ask(
+                &plugin,
+                &HostPattern::parse("other.example.com").expect("host")
+            ),
+            Ask::Asked,
+            "picture redirect must not occupy the plugin's consent slot"
+        );
     }
 }
