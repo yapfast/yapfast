@@ -657,7 +657,42 @@ struct Sink {
     captured: Option<(&'static str, u32, u32)>,
 }
 
+/// Keep the actual encoder input so a change anywhere, including the cursor,
+/// is visible immediately. Never suppress a requested keyframe.
+#[derive(Default)]
+struct LastDesktop {
+    frame: Option<(u64, I420Buffer)>,
+    probe_at: u64,
+}
+
+impl LastDesktop {
+    fn skip(&mut self, next: &I420Buffer, pts: u64, keyframe: bool) -> bool {
+        let Some((when, previous)) = self.frame.as_ref() else {
+            return false;
+        };
+        if keyframe || pts.saturating_sub(*when) >= encode::CLOCK / 5 {
+            return false;
+        }
+        if (previous.width(), previous.height()) == (next.width(), next.height())
+            && previous.strides() == next.strides()
+            && previous.data() == next.data()
+        {
+            return true;
+        }
+        // During motion, sample a pair only four times a second.
+        self.probe_at = pts + encode::CLOCK / 4;
+        false
+    }
+
+    fn sent(&mut self, pts: u64, picture: I420Buffer) {
+        if pts >= self.probe_at {
+            self.frame = Some((pts, picture));
+        }
+    }
+}
+
 struct Video {
+    last: LastDesktop,
     sender: StreamSender,
     /// None after a codec's encoder didn't open, until Discord chooses
     /// another: the one before it is closed by then, as [`Encoder::new`]
@@ -723,6 +758,11 @@ fn log_encoder(encoder: &Encoder) {
     );
 }
 
+enum InputPicture<'a> {
+    Borrowed(&'a I420Buffer),
+    Desktop(I420Buffer, &'a DesktopFrame),
+}
+
 impl Sink {
     /// Standard previews need at most 30 frames a second, even on 60 fps streams.
     fn local_preview_due(&mut self, now: Instant) -> bool {
@@ -745,7 +785,15 @@ impl Sink {
 
     /// Shows a local preview while the window takes frames and sends the
     /// original frame to Discord once the stream has a server.
-    fn frame(&mut self, picture: &I420Buffer, desktop: Option<&DesktopFrame>) -> Result<()> {
+    fn frame(&mut self, picture: &I420Buffer) -> Result<()> {
+        self.input(InputPicture::Borrowed(picture))
+    }
+
+    fn input(&mut self, input: InputPicture<'_>) -> Result<()> {
+        let (picture, desktop) = match &input {
+            InputPicture::Borrowed(p) => (*p, None),
+            InputPicture::Desktop(p, d) => (p, Some(*d)),
+        };
         let (width, height) = (picture.width(), picture.height());
         if self.local_preview_due(Instant::now()) {
             // At the size the window draws it: at most 720p, or the
@@ -819,6 +867,7 @@ impl Sink {
             let gpu_used =
                 encoder.hardware() || self.video.as_ref().is_some_and(|video| video.gpu_used);
             self.video = Some(Video {
+                last: LastDesktop::default(),
                 sender,
                 encoder: Some(encoder),
                 gpu_used,
@@ -884,18 +933,30 @@ impl Sink {
         let pts = self.started.elapsed().as_micros() as u64 * encode::CLOCK / 1_000_000;
         let keyframe = video.sender.take_keyframe_request();
         let codec = encoder.codec();
+        if desktop.is_some()
+            && running == Some((codec, (width, height)))
+            && video.last.skip(picture, pts, keyframe)
+        {
+            return Ok(());
+        }
+        video.last.frame = None;
         match encoder.encode_i420(picture, pts, keyframe) {
-            Ok(Some(frame)) => video.sender.send_at(
-                stream_connection::Frame {
-                    data: frame.data,
-                    codec,
-                    timestamp: pts as u32,
-                    keyframe: frame.keyframe,
-                },
-                width,
-                height,
-                self.fps,
-            ),
+            Ok(Some(frame)) => {
+                if let InputPicture::Desktop(owned, _) = input {
+                    video.last.sent(pts, owned);
+                }
+                video.sender.send_at(
+                    stream_connection::Frame {
+                        data: frame.data,
+                        codec,
+                        timestamp: pts as u32,
+                        keyframe: frame.keyframe,
+                    },
+                    width,
+                    height,
+                    self.fps,
+                );
+            }
             Ok(None) => {}
             // Only the GPU encodes AV1 and H265: Discord chooses another
             // codec instead, which the next frame encodes.
@@ -1332,7 +1393,7 @@ fn test_pattern(mut sink: Sink, stop: &AtomicBool, report: &mut dyn FnMut(Report
             reported = Some((w, h));
         }
         let scaled = ((w, h) != (width, height)).then(|| picture.scale(w as i32, h as i32));
-        sink.frame(scaled.as_ref().unwrap_or(&picture), None)?;
+        sink.frame(scaled.as_ref().unwrap_or(&picture))?;
         // Colour bars are all it shares.
         let previous_fps = sink.fps;
         let _switch = sink.check(report)?;
@@ -1559,7 +1620,7 @@ impl Capture {
                             picture = picture.scale(size.0 as i32, size.1 as i32);
                         }
                         sink.captured = Some((what, width, height));
-                        (size, sink.frame(&picture, Some(&frame)))
+                        (size, sink.input(InputPicture::Desktop(picture, &frame)))
                     };
                     match taken {
                         Ok(()) => {
@@ -1622,7 +1683,7 @@ impl Capture {
                 let scaled =
                     (fitted != size).then(|| picture.scale(fitted.0 as i32, fitted.1 as i32));
                 sink.captured = Some(("camera", size.0, size.1));
-                let taken = sink.frame(scaled.as_ref().unwrap_or(picture), None);
+                let taken = sink.frame(scaled.as_ref().unwrap_or(picture));
                 drop(sink);
                 let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 match taken {
@@ -2235,6 +2296,31 @@ mod tests {
     use crate::voice::Resolution;
 
     #[test]
+    fn static_desktop_keeps_changes_refreshes_and_keyframes() {
+        let make = || {
+            let mut p = I420Buffer::new(64, 32);
+            let (y, u, v) = p.data_mut();
+            y.fill(16);
+            u.fill(128);
+            v.fill(128);
+            p
+        };
+        let mut last = LastDesktop::default();
+        last.sent(0, make());
+        let mut next = make();
+        assert!(last.skip(&next, 1500, false));
+        assert!(!last.skip(&next, 1500, true));
+        assert!(!last.skip(&next, encode::CLOCK / 5, false));
+        next.data_mut().2[1] = 129;
+        assert!(!last.skip(&next, 1500, false));
+        last.frame = None;
+        last.sent(1500, next);
+        assert!(last.frame.is_none());
+        last.sent(encode::CLOCK, make());
+        assert!(last.frame.is_some());
+    }
+
+    #[test]
     fn stream_start_retries_until_the_decoder_outputs_a_picture() {
         let start = Instant::now();
         let mut waiting = Some(start);
@@ -2486,7 +2572,7 @@ mod tests {
         y.fill(126);
         u.fill(128);
         v.fill(128);
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         let (width, height, first) = frames
             .take(|width, height, pixels| (width, height, pixels[..4].to_vec()))
             .unwrap();
@@ -2498,7 +2584,7 @@ mod tests {
         assert_eq!(first[3], 255);
 
         frames.want(320, 180);
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         assert_eq!(frames.take(|w, h, _| (w, h)), Some((320, 180)));
 
         let frames = Frames::create(share_width, share_height).unwrap();
@@ -2512,14 +2598,14 @@ mod tests {
 
         sink.enhanced_preview = true;
         assert!(sink.local_preview_due(now + Duration::from_millis(51)));
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         assert_eq!(
             frames.take(|w, h, _| (w, h)),
             Some((320, 180)),
             "at the size the window draws it"
         );
         frames.want(2560, 1440);
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         assert_eq!(
             frames.take(|w, h, _| (w, h)),
             Some((share_width, share_height)),
@@ -2562,7 +2648,7 @@ mod tests {
             y.fill(level);
             u.fill(128);
             v.fill(128);
-            sink.frame(&picture, None).unwrap();
+            sink.frame(&picture).unwrap();
         };
         let level = || frames.take(|_, _, pixels| pixels[0]);
         grey(16);
@@ -2617,7 +2703,7 @@ mod tests {
                 "applies before the server is connected too"
             );
             let picture = I420Buffer::new(320, 180);
-            sink.frame(&picture, None).unwrap();
+            sink.frame(&picture).unwrap();
             assert!(frames.take(|width, height, _| (width, height)).is_some());
         }
     }
@@ -2689,10 +2775,10 @@ mod tests {
         y.fill(16);
         u.fill(128);
         v.fill(128);
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         assert_eq!(sink.thumbnail, None, "not while the screen is black");
         picture.data_mut().0.fill(126);
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         let thumbnail = sink.thumbnail.take().expect("a preview");
         let jpeg = thumbnail
             .strip_prefix("data:image/jpeg;base64,")
@@ -2710,7 +2796,7 @@ mod tests {
             "the local preview is paused"
         );
         frames.set_preview_paused(false);
-        sink.frame(&picture, None).unwrap();
+        sink.frame(&picture).unwrap();
         assert_eq!(
             frames.take(|width, height, _| (width, height)),
             Some((PREVIEW_WIDTH, PREVIEW_HEIGHT)),

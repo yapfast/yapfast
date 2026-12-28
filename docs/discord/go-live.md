@@ -614,3 +614,7 @@ and [the issue about it](https://github.com/GPUOpen-LibrariesAndSDKs/AMF/issues/
 The Stream tab gives the size Yapfast encodes, before the rounding.
 
 Wine has no AMF runtime, so there AMF fails to open and x264 encodes.
+
+### Static desktop frames
+
+While sharing a desktop or window, the worker compares the fitted I420 frame with the last one sent. Identical frames refresh at most five times per second. Changes and keyframe requests bypass the limit. Cameras keep their selected rate.
