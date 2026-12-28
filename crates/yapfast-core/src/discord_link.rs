@@ -135,7 +135,11 @@ async fn run(pasted: Option<String>, progress: impl Fn(Progress)) {
             Some(Stopped::Expired) => Progress::Expired,
             Some(stopped) => Progress::Failed(stopped.to_string()),
             None => {
-                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not link Discord");
+                tracing::warn!(
+                    failure = ?yapfast_discord::api::request_failure(&error),
+                    close_code = error.downcast_ref::<yapfast_discord::gateway::Closed>().map(|closed| closed.code),
+                    "could not link Discord"
+                );
                 failed(&error)
             }
         },
