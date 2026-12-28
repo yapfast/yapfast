@@ -585,10 +585,11 @@ then the last one changed in that run that was still on, then the last one the
 helper reported failing. While one is named, the plugins that were on stay off
 until the person answers, so a plugin that crashes Yapfast as it starts can't
 do it again before the question is read. With no evidence and plugins on, they
-run as usual and the question offers them all off. With no plugin on, nothing
-is asked. The question waits in the lock file (`safe_mode.crash`) until it is
-answered, a second crash included; `--no-plugins` reads and changes none of
-this.
+run as usual and the question offers them all off; closing it counts as **Keep
+them**. While a plugin is named or held off, closing it answers nothing. With no
+plugin on, nothing is asked. The question waits in the lock file
+(`safe_mode.crash`) until it is answered, a second crash included;
+`--no-plugins` reads and changes none of this.
 
 ## Plugin settings in Settings' search
 
