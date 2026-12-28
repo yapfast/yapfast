@@ -77,7 +77,7 @@ pub use pages::Tab as PluginTab;
 #[cfg(all(test, feature = "plugins"))]
 pub use pages::found_settings;
 #[cfg(feature = "plugins")]
-pub use pages::{PLUGIN_SEARCH, marketplace_pictures, searches_installed};
+pub use pages::{page_pictures, search_field};
 
 #[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
@@ -730,7 +730,22 @@ impl Settings {
             Event::Plugin(event) => {
                 #[cfg(feature = "plugins")]
                 if let Some(task) = pages::plugin_dialog(&event) {
+                    // The menu it was chosen from closes.
+                    self.plugins.dropdown = None;
                     return task;
+                }
+                // The list keeps its place for when the person comes back:
+                // how far it's scrolled is read before the plugin's page
+                // takes its room.
+                #[cfg(feature = "plugins")]
+                if let pages::PluginEvent::Show(id) = &event {
+                    let id = id.clone();
+                    return iced_runtime::task::widget(Scrolled(0.0)).map(move |left_at| {
+                        crate::app::settings(Event::Plugin(pages::PluginEvent::OpenFrom {
+                            id: id.clone(),
+                            left_at,
+                        }))
+                    });
                 }
                 // A plugin setting the search found: its plugin's page opens,
                 // at its top first and then at the setting once laid out.
@@ -750,11 +765,19 @@ impl Settings {
                 let moves = matches!(
                     event,
                     pages::PluginEvent::Open(_)
-                        | pages::PluginEvent::OpenSettings(_)
-                        | pages::PluginEvent::Back
-                        | pages::PluginEvent::Uninstall { .. }
+                        | pages::PluginEvent::OpenFrom { .. }
+                        | pages::PluginEvent::SearchAll
                         | pages::PluginEvent::Tab(_)
                 );
+                // Leaving a plugin's page goes back to where its list was.
+                let left = (self.plugins.open.is_some()
+                    && matches!(
+                        event,
+                        pages::PluginEvent::Back | pages::PluginEvent::Uninstall { .. }
+                    ))
+                .then_some(self.plugins.left_at);
+                #[cfg(feature = "plugins")]
+                let typing = matches!(event, pages::PluginEvent::AddLink(true));
                 // Said yes to an install: the write follows once the row has said
                 // Installing.
                 #[cfg(feature = "plugins")]
@@ -765,6 +788,18 @@ impl Settings {
                     return Task::perform(
                         async { tokio::time::sleep(std::time::Duration::from_millis(40)).await },
                         |()| crate::app::settings(Event::Plugin(pages::PluginEvent::Write)),
+                    );
+                }
+                #[cfg(feature = "plugins")]
+                if typing {
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        pages::PLUGIN_URL_FIELD,
+                    ));
+                }
+                if let Some(y) = left {
+                    return iced::widget::operation::scroll_to(
+                        iced::widget::Id::new(PAGE),
+                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
                     );
                 }
                 if moves {
@@ -837,6 +872,10 @@ impl Settings {
                 pages::PluginEvent::EndBulk
             } else if self.plugins.bulk_uninstalling {
                 pages::PluginEvent::AskBulkUninstall(false)
+            } else if self.plugins.uninstalling.is_some() {
+                pages::PluginEvent::AskUninstall(None)
+            } else if self.plugins.adding_link {
+                pages::PluginEvent::AddLink(false)
             } else {
                 pages::PluginEvent::BulkReview(false)
             };
@@ -844,9 +883,25 @@ impl Settings {
             return Task::none();
         }
         #[cfg(feature = "plugins")]
-        if self.plugins.selecting && self.section == Some(Section::Plugins) {
-            self.plugins.leave_picking();
-            return Task::none();
+        if self.section == Some(Section::Plugins) && self.query.trim().is_empty() {
+            // Then what is open on the page: a menu, picking several, and a
+            // page over the list, which goes back to it.
+            if self.plugins.dropdown.take().is_some() {
+                return Task::none();
+            }
+            if self.plugins.selecting {
+                self.plugins.leave_picking();
+                return Task::none();
+            }
+            let back = if self.plugins.open.is_some() {
+                Some(pages::PluginEvent::Back)
+            } else {
+                (self.plugins.tab == PluginTab::FromClient)
+                    .then_some(pages::PluginEvent::Tab(PluginTab::Installed))
+            };
+            if let Some(event) = back {
+                return self.update(Event::Plugin(event), cx);
+            }
         }
         if self.open.take().is_some() {
             return Task::none();
@@ -995,6 +1050,37 @@ impl iced::advanced::widget::Operation<f32> for Find {
             (Some(content), Some(row)) => (row - content - PAGE_TOP).max(0.0),
             _ => f32::NAN,
         })
+    }
+}
+
+/// Reads how far the page is scrolled.
+#[cfg(feature = "plugins")]
+struct Scrolled(f32);
+
+#[cfg(feature = "plugins")]
+impl iced::advanced::widget::Operation<f32> for Scrolled {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<f32>),
+    ) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        _content: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&iced::widget::Id::new(PAGE)) {
+            self.0 = translation.y;
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<f32> {
+        iced::advanced::widget::operation::Outcome::Some(self.0)
     }
 }
 
@@ -1297,6 +1383,48 @@ impl<'a> Page<'a> {
         form::sections(parts)
     }
 
+    /// The header's title while a page is open inside a section: the section,
+    /// which goes back to it, and then the page.
+    fn crumbs(self, section: &'a str, name: String, back: Message) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let (rest, hover) = (theme.secondary, theme.text);
+        let ground = theme.hover;
+        let ink = move |status| {
+            if crate::controls::lights(status) {
+                hover
+            } else {
+                rest
+            }
+        };
+        row![
+            iced::widget::button(
+                row![
+                    self.cx.look.glyph(Icon::ChevronLeft, 16, rest),
+                    text(section).size(15).font(BOLD),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            )
+            .padding(iced::Padding::from([4, 8]).left(4))
+            .on_press(back)
+            .style(move |_, status| iced::widget::button::Style {
+                background: crate::controls::lights(status).then(|| ground.into()),
+                text_color: ink(status),
+                border: iced::Border::default().rounded(6),
+                ..Default::default()
+            }),
+            text("/").size(15).color(theme.muted),
+            crate::elide::elide(name)
+                .size(15)
+                .font(BOLD)
+                .color(theme.text),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+    }
+
     fn view(self) -> Element<'a, Message> {
         let settings = self.s;
         let theme = self.cx.look.theme;
@@ -1328,17 +1456,28 @@ impl<'a> Page<'a> {
         let bar_over = (section == Section::Profiles && !searching)
             .then(|| self.profiles_bar())
             .flatten();
+        #[cfg(feature = "plugins")]
+        let crumb = (section == Section::Plugins && !searching)
+            .then(|| self.plugin_crumb())
+            .flatten();
+        #[cfg(not(feature = "plugins"))]
+        let crumb: Option<(String, Message)> = None;
+        let title: Element<'a, Message> = match crumb {
+            Some((name, back)) => self.crumbs(section.title(), name, back),
+            None => text(if searching {
+                tr("Search results")
+            } else {
+                section.title()
+            })
+            .size(15)
+            .font(BOLD)
+            .color(theme.text)
+            .width(Length::Fill)
+            .into(),
+        };
         let header = column![
             row![
-                text(if searching {
-                    tr("Search results")
-                } else {
-                    section.title()
-                })
-                .size(15)
-                .font(BOLD)
-                .color(theme.text)
-                .width(Length::Fill),
+                title,
                 self.cx
                     .look
                     .icon_button(

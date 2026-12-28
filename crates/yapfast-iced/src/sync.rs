@@ -1185,7 +1185,18 @@ impl App {
         };
         // A folded folder may omit the open server from its preview.
         want(crate::window_bar::server_icon(self));
-        for item in &self.rail.items {
+        // A closed folder previews at most four servers. Ask for the
+        // column's servers too. Custom tiles go through the plugin's
+        // picture permissions via Slots::surface_pictures.
+        #[cfg(feature = "plugins")]
+        let column_items = self
+            .plugin_column
+            .items
+            .iter()
+            .filter(|item| !item.id.starts_with(crate::rail::PLUGIN_ITEM));
+        #[cfg(not(feature = "plugins"))]
+        let column_items = std::iter::empty::<&crate::rail::RailItem>();
+        for item in self.rail.items.iter().chain(column_items) {
             want(item.icon.as_deref());
             if let Some(crate::pictures::GroupIcon::Pair(pair)) = &item.group_icon {
                 for member in pair {
@@ -1499,7 +1510,7 @@ impl App {
             }
         }
         #[cfg(feature = "plugins")]
-        for url in crate::settings::marketplace_pictures(self) {
+        for url in crate::settings::page_pictures(self) {
             want(Some(&url));
         }
         let server_settings = self
