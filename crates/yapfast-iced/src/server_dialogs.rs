@@ -1,11 +1,12 @@
-//! The dialogs a Discord server's, category's, channel's or rail folder's
-//! menu opens: the invite link, Join a Server and a clicked invite's, making,
-//! copying or deleting a channel or category, which asks before leaving a
-//! server or group too, a group's Edit Group, a folder's Folder Settings,
-//! and whether a channel dragged into a category takes its permissions. What
-//! each shows and does is the core's (`state.invite`, `state.join`,
-//! `state.channel_dialog`, `state.leave`, `state.group_edit`,
-//! `state.folder_settings`, `state.move_sync`);
+//! The dialogs a Discord server's, category's, channel's, rail folder's or
+//! Events list's menu opens: the invite link, Join a Server and a clicked
+//! invite's, making, copying or deleting a channel or category, which asks
+//! before leaving a server or group too, a group's Edit Group, a folder's
+//! Folder Settings, the scheduled-event editor, and whether a channel dragged
+//! into a category takes its permissions. What each shows and does is the
+//! core's (`state.invite`, `state.join`, `state.channel_dialog`,
+//! `state.leave`, `state.group_edit`, `state.folder_settings`,
+//! `state.event_editor`, `state.move_sync`);
 //! the dialogs keep only what's being chosen or typed in them
 //! ([`Dialogs`]), from when the core opens one to when it closes it. Each
 //! is drawn in `dialog::dialog`'s frame; Escape or a click outside closes
@@ -17,8 +18,11 @@ use iced::{
     widget::{Id, Space, button, column, container, operation, row, stack, text, tooltip},
 };
 use yapfast_core::{
-    application::{Action, AppState, ChannelAsk, FOLDER_COLORS, INVITE_AGES, INVITE_USES},
-    chat::{ChannelKind, ChannelSettings, ServerPrivacy},
+    application::{
+        Action, AppState, ChannelAsk, EVENT_DESCRIPTION_LIMIT, EventField, FOLDER_COLORS,
+        INVITE_AGES, INVITE_USES,
+    },
+    chat::{ChannelKind, ChannelSettings, EventKind, ServerPrivacy},
     i18n::{self, later, tr},
 };
 
@@ -44,6 +48,14 @@ const CREATE_SERVER_FIELD: &str = "create-server-name";
 const CHANNEL_FIELD: &str = "channel-name";
 const FOLDER_FIELD: &str = "folder-name";
 pub const GROUP_NAME_FIELD: &str = "group-edit-name";
+/// The fields of the scheduled-event editor.
+const EVENT_LOCATION_FIELD: &str = "event-location";
+const EVENT_NAME_FIELD: &str = "event-name";
+const EVENT_START_DATE: &str = "event-start-date";
+const EVENT_START_TIME: &str = "event-start-time";
+const EVENT_END_DATE: &str = "event-end-date";
+const EVENT_END_TIME: &str = "event-end-time";
+const EVENT_DESCRIPTION_FIELD: &str = "event-description";
 /// Folder Settings' colour swatches: their side, and the gap between them.
 const SWATCH: f32 = 28.0;
 const SWATCH_GAP: f32 = 8.0;
@@ -86,6 +98,14 @@ pub struct Dialogs {
     group_shown: bool,
     /// Whether Folder Settings showed at the last sync.
     folder_shown: bool,
+    /// The scheduled-event editor's description, which its area edits in
+    /// place.
+    event_description: crate::field::Draft,
+    /// The channels the scheduled-event editor offers for its kind, by room
+    /// id and name, as its last sync found them.
+    event_channels: Vec<(String, String)>,
+    /// Whether the scheduled-event editor showed at the last sync.
+    event_shown: bool,
 }
 
 struct InviteChoice {
@@ -152,6 +172,17 @@ pub enum Event {
     SaveFolder,
     DeleteFolder,
     CloseFolder,
+    /// The scheduled-event editor: a text field typed, its description area
+    /// edited, its kind or channel picked, Save, Cancel Event, Keep Event, or
+    /// closed.
+    EditorText(EventField, String),
+    EditorDescription(crate::field::Event),
+    EditorKind(EventKind),
+    EditorChannel(String),
+    SaveScheduled,
+    CancelScheduled,
+    KeepScheduled,
+    CloseEditor,
 }
 
 fn message(event: Event) -> Message {
@@ -169,6 +200,7 @@ pub fn is_open(state: &AppState) -> bool {
         || state.move_sync.is_some()
         || state.group_edit.is_some()
         || state.folder_settings.is_some()
+        || state.event_editor.is_some()
 }
 
 /// The pictures the dialogs show: the server an invite is to, and the
@@ -273,6 +305,19 @@ impl Dialogs {
             focus = Some(FOLDER_FIELD);
         }
         local.folder_shown = state.folder_settings.is_some();
+        // The scheduled-event editor's description area follows the core, as
+        // after Cancel Event's Keep Event or a reset, and takes no field's
+        // keys as it opens: its first field is a choice.
+        if let Some(editor) = &state.event_editor {
+            if !local.event_shown {
+                local.event_description.reset(&editor.description);
+                focus = Some(NOBODY);
+            } else if local.event_description.text() != editor.description {
+                local.event_description.reset(&editor.description);
+            }
+            local.event_channels = app.event_channels(&editor.server, editor.kind);
+        }
+        local.event_shown = state.event_editor.is_some();
         match focus {
             Some(id) => operation::focus(Id::new(id)),
             None => Task::none(),
@@ -450,6 +495,19 @@ impl Dialogs {
             Event::SaveFolder => Action::SaveFolderSettings,
             Event::DeleteFolder => Action::DeleteFolder,
             Event::CloseFolder => Action::CloseFolderSettings,
+            Event::EditorText(field, text) => Action::EventText(field, text),
+            Event::EditorDescription(event) => match event {
+                crate::field::Event::Edited(text, _) => {
+                    Action::EventText(EventField::Description, text)
+                }
+                _ => return Task::none(),
+            },
+            Event::EditorKind(kind) => Action::EventKind(kind),
+            Event::EditorChannel(room) => Action::EventChannel(room),
+            Event::SaveScheduled => Action::SaveEvent,
+            Event::CancelScheduled => Action::CancelEvent,
+            Event::KeepScheduled => Action::KeepEvent,
+            Event::CloseEditor => Action::CloseEventEditor,
         };
         cx.dispatch(action);
         if !is_open(cx.state()) {
@@ -462,7 +520,15 @@ impl Dialogs {
     /// a channel dialog or a leave without a field.
     pub fn key(&mut self, named: Option<key::Named>, cx: &mut Cx<'_>) -> Task<Message> {
         let state = cx.state();
-        let (close, enter) = if let Some(dialog) = &state.folder_settings {
+        let (close, enter) = if let Some(editor) = &state.event_editor {
+            // Escape closes the editor, or answers its Cancel Event question
+            // with Keep Event; Enter saves from a field's own submit.
+            if editor.confirming_cancel {
+                (Event::KeepScheduled, None)
+            } else {
+                (Event::CloseEditor, None)
+            }
+        } else if let Some(dialog) = &state.folder_settings {
             (
                 Event::CloseFolder,
                 (!dialog.saving).then_some(Event::SaveFolder),
@@ -515,6 +581,9 @@ struct View<'a> {
 impl<'a> View<'a> {
     fn view(self) -> Option<Element<'a, Message>> {
         let state = self.cx.state;
+        if state.event_editor.is_some() {
+            return self.event_editor_view();
+        }
         if state.folder_settings.is_some() {
             return self.folder_view();
         }
@@ -895,6 +964,234 @@ impl<'a> View<'a> {
             body,
             NARROW,
             message(Event::CloseCreate),
+        ))
+    }
+
+    /// The scheduled-event editor: Create Event for a new one, Update Event
+    /// for one being changed. Where it happens (a voice channel, a stage
+    /// channel or somewhere else), the channel or the place, its name, when
+    /// it starts and ends, what it's about, and Cancel Event, Cancel and
+    /// Create Event or Save Changes. Cancel Event asks first: the buttons
+    /// become Keep Event and Cancel Event.
+    fn event_editor_view(self) -> Option<Element<'a, Message>> {
+        let editor = self.cx.state.event_editor.as_ref()?;
+        let theme = self.cx.look.theme;
+        let ready = !editor.saving;
+        let creating = editor.event.is_none();
+        let mut body = vec![
+            self.cx.look.dialog_head(
+                if creating {
+                    tr("Create Event")
+                } else {
+                    tr("Update Event")
+                }
+                .to_owned(),
+                message(Event::CloseEditor),
+            ),
+        ];
+
+        // Where it happens: a voice channel, a stage channel or somewhere
+        // else, then which channel or where.
+        const KINDS: [(EventKind, &str); 3] = [
+            (EventKind::Voice, "Voice Channel"),
+            (EventKind::Stage, "Stage Channel"),
+            (EventKind::External, "Somewhere Else"),
+        ];
+        let labels: Vec<&str> = KINDS.iter().map(|(_, label)| tr(label)).collect();
+        let current = KINDS
+            .iter()
+            .position(|(kind, _)| *kind == editor.kind)
+            .unwrap_or(0);
+        body.push(form::heading(theme, tr("EVENT LOCATION")));
+        body.push(controls::choices(theme, &labels, current, |index| {
+            message(Event::EditorKind(KINDS[index].0))
+        }));
+        if editor.kind == EventKind::External {
+            body.extend([
+                form::heading(theme, tr("LOCATION")),
+                form::field(
+                    theme,
+                    EVENT_LOCATION_FIELD,
+                    tr("Where is your event?"),
+                    &editor.location,
+                )
+                .padding([8.0, 10.0])
+                .on_input(|text| message(Event::EditorText(EventField::Location, text)))
+                .on_submit(message(Event::SaveScheduled))
+                .into(),
+            ]);
+        } else {
+            let heading = if editor.kind == EventKind::Stage {
+                tr("STAGE CHANNEL")
+            } else {
+                tr("VOICE CHANNEL")
+            };
+            body.push(form::heading(theme, heading));
+            let channels = &self.s.event_channels;
+            if channels.is_empty() {
+                body.push(form::note(
+                    theme,
+                    if editor.kind == EventKind::Stage {
+                        tr("This server has no stage channels you can use.")
+                    } else {
+                        tr("This server has no voice channels you can use.")
+                    },
+                ));
+            } else {
+                let names: Vec<&str> = channels.iter().map(|(_, name)| name.as_str()).collect();
+                let chosen = channels
+                    .iter()
+                    .position(|(room, _)| Some(room) == editor.channel.as_ref())
+                    .unwrap_or(usize::MAX);
+                let rooms: Vec<String> = channels.iter().map(|(room, _)| room.clone()).collect();
+                body.push(controls::choices(theme, &names, chosen, move |index| {
+                    message(Event::EditorChannel(rooms[index].clone()))
+                }));
+            }
+        }
+
+        // Its name.
+        body.extend([
+            form::heading(theme, tr("EVENT NAME")),
+            form::field(theme, EVENT_NAME_FIELD, tr("Event Name"), &editor.name)
+                .padding([8.0, 10.0])
+                .on_input(|text| message(Event::EditorText(EventField::Name, text)))
+                .on_submit(message(Event::SaveScheduled))
+                .into(),
+        ]);
+
+        // When it starts and ends, as this machine writes dates and times.
+        let date_time = |heading: &'static str,
+                         date_id: &'static str,
+                         time_id: &'static str,
+                         date: &'a str,
+                         time: &'a str,
+                         date_field: EventField,
+                         time_field: EventField|
+         -> Element<'a, Message> {
+            column![
+                form::heading(theme, heading),
+                row![
+                    form::field(theme, date_id, "YYYY-MM-DD", date)
+                        .padding([8.0, 10.0])
+                        .on_input(move |text| message(Event::EditorText(date_field, text)))
+                        .on_submit(message(Event::SaveScheduled)),
+                    form::field(theme, time_id, "HH:MM", time)
+                        .padding([8.0, 10.0])
+                        .on_input(move |text| message(Event::EditorText(time_field, text)))
+                        .on_submit(message(Event::SaveScheduled)),
+                ]
+                .spacing(8),
+            ]
+            .spacing(12)
+            .into()
+        };
+        body.push(date_time(
+            tr("START DATE AND TIME"),
+            EVENT_START_DATE,
+            EVENT_START_TIME,
+            &editor.start_date,
+            &editor.start_time,
+            EventField::StartDate,
+            EventField::StartTime,
+        ));
+        body.push(date_time(
+            if editor.kind == EventKind::External {
+                tr("END DATE AND TIME")
+            } else {
+                tr("END DATE AND TIME (OPTIONAL)")
+            },
+            EVENT_END_DATE,
+            EVENT_END_TIME,
+            &editor.end_date,
+            &editor.end_time,
+            EventField::EndDate,
+            EventField::EndTime,
+        ));
+
+        // What it's about.
+        let left = EVENT_DESCRIPTION_LIMIT as i64 - editor.description.chars().count() as i64;
+        body.push(form::heading(theme, tr("DESCRIPTION")));
+        body.push(form::area(
+            theme,
+            &self.s.event_description,
+            EVENT_DESCRIPTION_FIELD,
+            tr("Tell people what the event is about."),
+            left,
+            ready,
+            |event| message(Event::EditorDescription(event)),
+        ));
+
+        if editor.saving {
+            body.push(form::note(theme, tr("Saving...")));
+        }
+        if let Some(error) = &editor.error {
+            body.push(form::note_in(error.as_str(), theme.danger));
+        }
+        if editor.confirming_cancel {
+            body.push(form::note(
+                theme,
+                tr("Are you sure you want to cancel this event?"),
+            ));
+            body.push(buttons([
+                action(
+                    theme,
+                    tr("Keep Event"),
+                    Kind::Ghost,
+                    Some(message(Event::KeepScheduled)),
+                )
+                .into(),
+                action(
+                    theme,
+                    tr("Cancel Event"),
+                    Kind::Danger,
+                    ready.then(|| message(Event::CancelScheduled)),
+                )
+                .into(),
+            ]));
+        } else {
+            let mut row_: Vec<Element<'a, Message>> = Vec::new();
+            if !creating {
+                row_.push(
+                    action(
+                        theme,
+                        tr("Cancel Event"),
+                        Kind::Danger,
+                        ready.then(|| message(Event::CancelScheduled)),
+                    )
+                    .into(),
+                );
+                row_.push(Space::new().width(Length::Fill).into());
+            }
+            row_.push(
+                action(
+                    theme,
+                    tr("Cancel"),
+                    Kind::Ghost,
+                    Some(message(Event::CloseEditor)),
+                )
+                .into(),
+            );
+            row_.push(
+                action(
+                    theme,
+                    if creating {
+                        tr("Create Event")
+                    } else {
+                        tr("Save Changes")
+                    },
+                    Kind::Primary,
+                    ready.then(|| message(Event::SaveScheduled)),
+                )
+                .into(),
+            );
+            body.push(row(row_).spacing(8).align_y(Alignment::Center).into());
+        }
+        Some(crate::theme_art::framed_dialog(
+            self.cx,
+            body,
+            WIDE,
+            message(Event::CloseEditor),
         ))
     }
 

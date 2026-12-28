@@ -1,12 +1,14 @@
-//! A Discord server's scheduled event that a clicked event link opens.
-//! The event is looked up and shown first; marking this account
-//! interested, or no longer interested, waits for the click, as joining
-//! a server by an invite does.
+//! A Discord server's scheduled event that a clicked event link, the server's
+//! Events list or its editor opens. The event is looked up and shown first;
+//! marking this account interested, or no longer interested, waits for the
+//! click, as joining a server by an invite does. Starting, ending, editing
+//! and cancelling it are in `events.rs`.
 
 use super::*;
 use crate::chat::EventPreview;
 
-/// The scheduled event dialog, while it's open.
+/// The scheduled event dialog, while it's open: from a clicked event link,
+/// the server's Events list, or the editor saving an event.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventDialog {
     /// The event looked up or shown, by its id.
@@ -16,13 +18,20 @@ pub struct EventDialog {
     pub resolving: bool,
     /// Changing whether this account is interested.
     pub marking: bool,
+    /// Starting or ending the event.
+    pub changing: bool,
+    /// This account may edit or cancel the event: its maker, with Create
+    /// Events, or anyone with Manage Events, as the core worked it out when
+    /// the event came.
+    pub editable: bool,
     pub error: Option<String>,
 }
 
 impl Application {
-    /// Opens the dialog for a clicked scheduled-event link, by its
-    /// server and event, and looks the event up.
-    pub(super) fn open_event_link(&mut self, guild: String, event: String) -> Vec<Effect> {
+    /// Opens the dialog for a scheduled event, by its server and event (a
+    /// clicked event link, or the event in the server's Events list), and
+    /// looks the event up.
+    pub(super) fn open_event(&mut self, guild: String, event: String) -> Vec<Effect> {
         if !self.state.discord_online && !self.state.preview {
             return vec![];
         }
@@ -44,6 +53,10 @@ impl Application {
         event: String,
         result: Result<EventPreview, String>,
     ) -> Vec<Effect> {
+        let editable = match &result {
+            Ok(preview) => self.may_edit_event(preview),
+            Err(_) => false,
+        };
         let Some(dialog) = self
             .state
             .scheduled_event
@@ -54,7 +67,10 @@ impl Application {
         };
         dialog.resolving = false;
         match result {
-            Ok(preview) => dialog.preview = Some(preview),
+            Ok(preview) => {
+                dialog.editable = editable;
+                dialog.preview = Some(preview);
+            }
             Err(error) => dialog.error = Some(error),
         }
         vec![]
@@ -67,7 +83,7 @@ impl Application {
             .state
             .scheduled_event
             .as_mut()
-            .filter(|dialog| !dialog.marking)
+            .filter(|dialog| !dialog.marking && !dialog.changing)
         else {
             return vec![];
         };

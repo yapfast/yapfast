@@ -4222,6 +4222,68 @@ impl Discord {
             .await
     }
 
+    /// A server's scheduled events, with how many are interested in each and
+    /// whether this account is; see [`Api::guild_scheduled_events`].
+    pub async fn guild_events(&self, guild: &str) -> Result<Vec<scheduled_event::Preview>> {
+        let (events, own) = tokio::try_join!(
+            self.api.guild_scheduled_events(guild),
+            self.api.own_scheduled_events(guild)
+        )?;
+        Ok(scheduled_event::list(&events, &own))
+    }
+
+    /// Makes a scheduled event as its editor describes it, and answers with
+    /// the event as Discord keeps it; the creator is interested in it at
+    /// once.
+    pub async fn create_event(
+        &self,
+        guild: &str,
+        draft: &scheduled_event::Draft,
+    ) -> Result<scheduled_event::Preview> {
+        let made = self
+            .api
+            .create_scheduled_event(guild, &draft.create_body())
+            .await?;
+        let id = made["id"]
+            .as_str()
+            .context("Discord didn't answer with the event.")?;
+        self.scheduled_event(guild, id).await
+    }
+
+    /// Changes a scheduled event as its editor describes it, and answers with
+    /// the event as Discord keeps it.
+    pub async fn edit_event(
+        &self,
+        guild: &str,
+        event: &str,
+        draft: &scheduled_event::Draft,
+    ) -> Result<scheduled_event::Preview> {
+        self.api
+            .edit_scheduled_event(guild, event, &draft.edit_body())
+            .await?;
+        self.scheduled_event(guild, event).await
+    }
+
+    /// Cancels a scheduled event, as Cancel Event does.
+    pub async fn cancel_event(&self, guild: &str, event: &str) -> Result<()> {
+        self.api.delete_scheduled_event(guild, event).await
+    }
+
+    /// Starts (`active` true) or ends (`active` false) a scheduled event in a
+    /// voice or stage channel, and answers with the event as Discord keeps
+    /// it.
+    pub async fn set_event_active(
+        &self,
+        guild: &str,
+        event: &str,
+        active: bool,
+    ) -> Result<scheduled_event::Preview> {
+        self.api
+            .edit_scheduled_event(guild, event, &scheduled_event::status_body(active))
+            .await?;
+        self.scheduled_event(guild, event).await
+    }
+
     /// What a gift shows before it is redeemed, by its code; see
     /// [`Api::gift_code`]. An answer without a gift code is refused.
     pub async fn gift(&self, code: &str) -> Result<gift::Preview> {

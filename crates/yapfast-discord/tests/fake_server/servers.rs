@@ -1498,3 +1498,273 @@ async fn edits_a_folders_name_colour_and_takes_it_apart() {
     assert_eq!(list.order, order(&initial));
     assert_eq!(list.folders, [named.folders[0].clone()]);
 }
+
+/// Scheduled events: making one, changing it, interest, starting and ending
+/// one, cancelling it, and the refusals Discord gives.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn makes_changes_and_cancels_scheduled_events() {
+    use yapfast_discord::scheduled_event::{Draft, Kind};
+    let Fixture {
+        _fake,
+        discord,
+        guild,
+        lounge,
+        ..
+    } = Fixture::start("makes_changes_and_cancels_scheduled_events").await;
+    let code = |error: anyhow::Error| yapfast_discord::api::code(&error);
+    let now = chrono::Utc::now().timestamp();
+    let at = |offset: i64| {
+        chrono::DateTime::from_timestamp(now + offset, 0)
+            .unwrap()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    };
+    let events = |snapshot: &Snapshot| -> Vec<(String, String)> {
+        snapshot
+            .servers
+            .iter()
+            .find(|server| server.id == guild)
+            .unwrap()
+            .events
+            .iter()
+            .map(|event| (event.id.clone(), event.name.clone()))
+            .collect()
+    };
+    let listed = |events: Vec<yapfast_discord::scheduled_event::Preview>| -> Vec<(String, Option<String>, Option<u64>, bool)> {
+        events
+            .into_iter()
+            .map(|event| (event.name, event.location, event.interested_count, event.interested))
+            .collect()
+    };
+
+    // "Server"'s seeded event: in the Lounge, seven others interested, and
+    // Alice not.
+    let before = discord.guild_events(&guild).await.unwrap();
+    assert_eq!(before.len(), 1);
+    let seeded = &before[0];
+    assert_eq!(
+        (
+            seeded.name.as_str(),
+            seeded.kind,
+            seeded.channel.as_deref(),
+            seeded.interested_count,
+            seeded.interested
+        ),
+        (
+            "Alien meetup",
+            Kind::Voice,
+            Some(lounge.as_str()),
+            Some(7),
+            false
+        )
+    );
+    assert!(seeded.scheduled() && seeded.creator_id.is_some());
+
+    // An event somewhere else: its place, an end time, and Alice interested
+    // at once as its maker. It joins the list and READY's events.
+    let begins = at(2 * 86_400);
+    let picnic = Draft {
+        name: "Picnic".into(),
+        description: Some("Bring snacks".into()),
+        kind: Kind::External,
+        channel: None,
+        location: Some("The park".into()),
+        starts_at: begins.clone(),
+        ends_at: Some(at(2 * 86_400 + 3_600)),
+    };
+    let made = discord.create_event(&guild, &picnic).await.unwrap();
+    assert_eq!(
+        (
+            made.name.as_str(),
+            made.description.as_deref(),
+            made.kind,
+            made.location.as_deref(),
+            made.interested,
+            made.interested_count
+        ),
+        (
+            "Picnic",
+            Some("Bring snacks"),
+            Kind::External,
+            Some("The park"),
+            true,
+            Some(1)
+        )
+    );
+    assert_eq!(made.creator_id.as_deref(), Some("1400000000000000001"));
+    snapshot_where(&discord, |snapshot| {
+        events(snapshot).iter().any(|(_, name)| name == "Picnic")
+    })
+    .await;
+    assert_eq!(
+        listed(discord.guild_events(&guild).await.unwrap()),
+        [
+            ("Alien meetup".into(), None, Some(7), false),
+            ("Picnic".into(), Some("The park".into()), Some(1), true),
+        ]
+    );
+
+    // Nobody interested but Alice: the count follows her.
+    discord
+        .set_event_interest(&guild, &made.id, false)
+        .await
+        .unwrap();
+    let without = discord.guild_events(&guild).await.unwrap();
+    assert_eq!(
+        (without[1].interested, without[1].interested_count),
+        (false, Some(0))
+    );
+    discord
+        .set_event_interest(&guild, &made.id, true)
+        .await
+        .unwrap();
+
+    // Changing it: a new name, place and end, and no description any more.
+    let changed = Draft {
+        name: "Bigger picnic".into(),
+        description: None,
+        location: Some("The lake".into()),
+        ends_at: Some(at(2 * 86_400 + 7_200)),
+        ..picnic.clone()
+    };
+    let edited = discord
+        .edit_event(&guild, &made.id, &changed)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            edited.name.as_str(),
+            edited.description.as_deref(),
+            edited.location.as_deref(),
+            edited.starts_at.as_str()
+        ),
+        ("Bigger picnic", None, Some("The lake"), begins.as_str())
+    );
+    snapshot_where(&discord, |snapshot| {
+        events(snapshot)
+            .iter()
+            .any(|(_, name)| name == "Bigger picnic")
+    })
+    .await;
+
+    // An event in the Lounge: without an end, and started and ended by
+    // hand, which updates READY's events.
+    let movie = discord
+        .create_event(
+            &guild,
+            &Draft {
+                name: "Movie night".into(),
+                description: None,
+                kind: Kind::Voice,
+                channel: Some(lounge.clone()),
+                location: None,
+                starts_at: begins.clone(),
+                ends_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            movie.kind,
+            movie.channel.as_deref(),
+            movie.ends_at.as_deref()
+        ),
+        (Kind::Voice, Some(lounge.as_str()), None)
+    );
+    assert!(!movie.active && movie.scheduled());
+    let live = discord
+        .set_event_active(&guild, &movie.id, true)
+        .await
+        .unwrap();
+    assert!(live.active && !live.over);
+    let over = discord
+        .set_event_active(&guild, &movie.id, false)
+        .await
+        .unwrap();
+    assert!(over.over && !over.active);
+    snapshot_where(&discord, |snapshot| {
+        !events(snapshot).iter().any(|(id, _)| *id == movie.id)
+    })
+    .await;
+    assert!(
+        !discord
+            .guild_events(&guild)
+            .await
+            .unwrap()
+            .iter()
+            .any(|event| event.id == movie.id)
+    );
+
+    // Discord's refusals: a place is needed somewhere else and an end time,
+    // with an end after the start; an event in a voice channel needs one.
+    let nowhere = Draft {
+        location: Some("  ".into()),
+        ..picnic.clone()
+    };
+    assert_eq!(
+        code(discord.create_event(&guild, &nowhere).await.unwrap_err()),
+        Some(50035)
+    );
+    let unending = Draft {
+        ends_at: None,
+        ..picnic.clone()
+    };
+    assert_eq!(
+        code(discord.create_event(&guild, &unending).await.unwrap_err()),
+        Some(50035)
+    );
+    let backwards = Draft {
+        ends_at: Some(at(86_400)),
+        ..picnic.clone()
+    };
+    assert_eq!(
+        code(discord.create_event(&guild, &backwards).await.unwrap_err()),
+        Some(50035)
+    );
+    let wrong_channel = Draft {
+        kind: Kind::Voice,
+        channel: Some(guild.clone()),
+        location: None,
+        ..picnic.clone()
+    };
+    assert_eq!(
+        code(
+            discord
+                .create_event(&guild, &wrong_channel)
+                .await
+                .unwrap_err()
+        ),
+        Some(50035)
+    );
+    // Bob's event isn't Alice's to change or cancel, without Manage Events.
+    assert_eq!(
+        code(
+            discord
+                .cancel_event(&guild, "1400000000000000901")
+                .await
+                .unwrap_err()
+        ),
+        Some(50013)
+    );
+    assert_eq!(
+        code(
+            discord
+                .edit_event(&guild, "1400000000000000901", &picnic)
+                .await
+                .unwrap_err()
+        ),
+        Some(50013)
+    );
+
+    // Cancelling Alice's own event takes it out of the list and READY.
+    discord.cancel_event(&guild, &made.id).await.unwrap();
+    snapshot_where(&discord, |snapshot| {
+        !events(snapshot).iter().any(|(id, _)| *id == made.id)
+    })
+    .await;
+    assert_eq!(
+        listed(discord.guild_events(&guild).await.unwrap()),
+        [("Alien meetup".into(), None, Some(7), false)]
+    );
+}

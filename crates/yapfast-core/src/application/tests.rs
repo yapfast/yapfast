@@ -306,6 +306,8 @@ mod connected_apps;
 mod direct_messages;
 mod discord_account;
 #[cfg(feature = "discord")]
+mod events;
+#[cfg(feature = "discord")]
 mod expressions;
 mod forwarding;
 mod kept_pictures;

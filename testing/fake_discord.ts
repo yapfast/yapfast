@@ -368,7 +368,13 @@
 // /users/@me/scheduled-events?guild_ids={id} says whether Alice is
 // interested, and PUT (with its {response}) or DELETE on its users/@me
 // changes that. GET /_control/event-interest lists each change with the
-// response the PUT sent.
+// response the PUT sent. GET /guilds/{id}/scheduled-events lists the events
+// that haven't ended, with user_count when asked; POST there makes one for
+// Alice (who is interested in it at once), and PATCH (fields, or status 2 to
+// start and 3 to end), DELETE (cancel) and the users/@me routes work on any
+// event Alice made or, with Manage Events, any, firing
+// GUILD_SCHEDULED_EVENT_CREATE, _UPDATE, _DELETE and _USER_ADD/_USER_REMOVE.
+// POST /_control/guild-reset puts "Alien meetup" back as the only event.
 // Linking by QR code goes through a remote login gateway at /remote-auth/, as
 // remote-auth-gateway.discord.gg speaks it. POST /_control/qr-scan scans the
 // code shown as Alice, /_control/qr-confirm confirms it (?close also ends
@@ -2462,9 +2468,9 @@ const SERVER_ROLES = () => [
   serverRole(GUILD, "@everyone", EVERYONE, 0),
   serverRole(MODS, "Mods", bit(13), 1, 3447003, true, true),
   serverRole(BOTS, "Bots", 0, 2),
-  // Crew may manage channels, the server and pin messages, and add emoji
-  // and stickers.
-  serverRole(CREW, "Crew", bit(4) + bit(5) + bit(51) + bit(43), 3),
+  // Crew may manage channels, the server and pin messages, add emoji and
+  // stickers, and create events (editing and cancelling her own, too).
+  serverRole(CREW, "Crew", bit(4) + bit(5) + bit(51) + bit(43) + bit(44), 3),
   serverRole(STAFF, "Staff", MODERATION, 4),
   serverRole(LEADS, "Leads", 0, 5),
 ];
@@ -2893,7 +2899,7 @@ function guild() {
     // A user account hears of the active threads it's in.
     threads: [...threads.values()].filter((thread) => thread.members.has(ALICE) && !thread.archived).map(wireThread),
     stage_instances: [],
-    guild_scheduled_events: [scheduledEvent()],
+    guild_scheduled_events: liveScheduledEvents(),
     activity_instances: [],
     member_count: Object.keys(users).length,
     joined_at: JOINED_AT,
@@ -5762,13 +5768,17 @@ const inviteJoins: Record<string, unknown>[] = [];
 const oauthAuthorizations: Record<string, unknown>[] = [];
 /** The application authorizing from a link adds, Alien App. */
 const OAUTH_APP = "157730590492196864";
-/** Each change of Alice's interest in the scheduled event, oldest first,
- *  for GET /_control/event-interest. */
+/** Each change of Alice's interest in a scheduled event, oldest first, for
+ *  GET /_control/event-interest. */
 const eventInterest: Record<string, unknown>[] = [];
-/** The scheduled event in "Server"'s Lounge, and whether Alice is
- *  interested in it. */
+/** The scheduled events of "Server", by id: "Alien meetup" in its Lounge,
+ *  which READY lists and its link opens, and any a test makes. */
+const scheduledEvents = new Map<string, Record<string, any>>();
+/** People other than Alice interested in each event, and whether she is. */
+const eventOthers = new Map<string, number>();
+const eventAlice = new Map<string, boolean>();
+/** The scheduled event in "Server"'s Lounge, which READY lists. */
 const SCHEDULED_EVENT = "1400000000000000901";
-let eventInterested = false;
 
 /** The scheduled event, as READY and GET /guilds/{id}/scheduled-events/{id}
  *  give it, without the count of the interested only the GET adds. */
@@ -5794,9 +5804,91 @@ function scheduledEvent() {
   };
 }
 
-/** Alice's subscription to the event, for the whole series. */
-function eventSubscription(response = 1) {
-  return { guild_scheduled_event_id: SCHEDULED_EVENT, guild_scheduled_event_exception_id: null, user_id: ALICE, response };
+/** Puts "Server"'s scheduled events back as they started: Bob's "Alien
+ *  meetup" in the Lounge, with seven others interested and Alice not. */
+function resetScheduledEvents() {
+  scheduledEvents.clear();
+  eventOthers.clear();
+  eventAlice.clear();
+  scheduledEvents.set(SCHEDULED_EVENT, scheduledEvent());
+  eventOthers.set(SCHEDULED_EVENT, 7);
+  eventAlice.set(SCHEDULED_EVENT, false);
+}
+resetScheduledEvents();
+
+/** An event as GET gives it: with user_count, asking for it or not. */
+function wireEvent(event: Record<string, any>, counted: boolean) {
+  const count = (eventOthers.get(event.id) ?? 0) + (eventAlice.get(event.id) ? 1 : 0);
+  return { ...event, ...(counted ? { user_count: count } : {}) };
+}
+
+/** The scheduled events that haven't ended, soonest first, as READY and the
+ *  list endpoint give them. */
+function liveScheduledEvents() {
+  return [...scheduledEvents.values()]
+    .filter((event) => event.status === 1 || event.status === 2)
+    .sort((a, b) => Date.parse(a.scheduled_start_time) - Date.parse(b.scheduled_start_time));
+}
+
+/** Alice's subscription to an event, for the whole series. */
+function eventSubscription(id = SCHEDULED_EVENT, response = 1) {
+  return { guild_scheduled_event_id: id, guild_scheduled_event_exception_id: null, user_id: ALICE, response };
+}
+
+/** Whether Alice may change or cancel `event`: its creator with Create
+ *  Events, or anyone with Manage Events. */
+function aliceManagesEvent(event: Record<string, any>) {
+  return aliceMay(33) || (event.creator_id === ALICE && aliceMay(44));
+}
+
+/** Why Discord refuses a scheduled event's fields, as its 50035 error, or
+ *  null when it takes them. `body` is merged over `current`, the event it
+ *  changes, so a PATCH checks the event as it would be. */
+function eventProblem(body: any, current: Record<string, any> | null) {
+  const base = current ?? {};
+  const pick = (key: string) => (Object.prototype.hasOwnProperty.call(body, key) ? body[key] : base[key]);
+  const errors: Record<string, unknown> = {};
+  const invalid = (field: string, code: string, message: string) => {
+    errors[field] = { _errors: [{ code, message }] };
+  };
+  const name = pick("name");
+  if (typeof name !== "string" || name.trim() === "") invalid("name", "BASE_TYPE_REQUIRED", "This field is required");
+  else if (name.length > 100) invalid("name", "BASE_TYPE_MAX_LENGTH", "Must be 100 or fewer in length.");
+  const description = pick("description");
+  if (description !== undefined && description !== null && (typeof description !== "string" || description.length > 1000)) {
+    invalid("description", "BASE_TYPE_MAX_LENGTH", "Must be 1000 or fewer in length.");
+  }
+  const entity = pick("entity_type");
+  const channel = pick("channel_id") ?? null;
+  const metadata = pick("entity_metadata") ?? null;
+  const starts = pick("scheduled_start_time");
+  const ends = pick("scheduled_end_time") ?? null;
+  const at = typeof starts === "string" ? Date.parse(starts) : NaN;
+  if (Number.isNaN(at)) invalid("scheduled_start_time", "BASE_TYPE_REQUIRED", "This field is required");
+  if (ends !== null && (typeof ends !== "string" || Number.isNaN(Date.parse(ends)))) {
+    invalid("scheduled_end_time", "DATE_TYPE_INVALID", "Not a valid date");
+  } else if (ends !== null && !Number.isNaN(at) && Date.parse(ends) <= at) {
+    invalid("scheduled_end_time", "DATE_TYPE_INVALID", "Must be after the start time.");
+  }
+  if (entity === 1 || entity === 2) {
+    const found = typeof channel === "string" ? guildChannels().find((known: any) => known.id === channel) : null;
+    if (!found || (entity === 1 ? found.type !== 13 : found.type !== 2)) {
+      invalid("channel_id", "BASE_TYPE_CHOICES", entity === 1 ? "Must be a stage channel." : "Must be a voice channel.");
+    }
+    if (metadata !== null) invalid("entity_metadata", "BASE_TYPE_BAD_LENGTH", "Not for this event type.");
+  } else if (entity === 3) {
+    const location = metadata?.location;
+    if (typeof location !== "string" || location.trim() === "") {
+      invalid("entity_metadata", "BASE_TYPE_REQUIRED", "A location is required.");
+    } else if (location.length > 100) {
+      invalid("entity_metadata", "BASE_TYPE_MAX_LENGTH", "Must be 100 or fewer in length.");
+    }
+    if (channel !== null) invalid("channel_id", "BASE_TYPE_BAD_LENGTH", "Not for this event type.");
+    if (ends === null) invalid("scheduled_end_time", "BASE_TYPE_REQUIRED", "An end time is required.");
+  } else {
+    invalid("entity_type", "BASE_TYPE_CHOICES", "Value must be one of 1, 2, 3.");
+  }
+  return Object.keys(errors).length > 0 ? { message: "Invalid Form Body", code: 50035, errors } : null;
 }
 
 /** Files uploaded for a message that isn't sent yet, by uploaded filename. */
@@ -8498,29 +8590,111 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     return json({ ...invite, new_member: newMember, show_verification_form: form });
   }
 
-  // The scheduled event in "Server"'s Lounge, from its link, and Alice's
-  // interest in it: marking it fires the gateway event Discord sends.
+  // Scheduled events: "Server"'s events, from READY and its Events list;
+  // Alice's interest; and making, changing, starting, ending and cancelling
+  // them, as Discord's client does. Listing takes ?with_user_count=true for
+  // the count of the interested; an event made is Alice's (she is interested
+  // in it at once), and she changes or cancels the ones she made and, with
+  // Manage Events, any; an event somewhere else needs a place and an end
+  // time, one in a voice or stage channel a channel of that kind. Each
+  // change fires the gateway event Discord sends: GUILD_SCHEDULED_EVENT_CREATE,
+  // _UPDATE (status 2 starts an event, 3 ends it) or _DELETE, and
+  // GUILD_SCHEDULED_EVENT_USER_ADD or _REMOVE for interest. Refusals are
+  // Discord's 50035 for a field it won't take and 50013 for a permission
+  // Alice lacks.
   if (method === "GET" && path === "/users/@me/scheduled-events") {
     const asked = url.searchParams.getAll("guild_ids").includes(GUILD);
-    return json(asked && eventInterested ? [eventSubscription()] : []);
+    return json(
+      asked
+        ? [...scheduledEvents.values()].filter((event) => eventAlice.get(event.id)).map((event) => eventSubscription(event.id))
+        : [],
+    );
   }
-  if (method === "GET" && (m = path.match(/^\/guilds\/(\d+)\/scheduled-events\/(\d+)$/))) {
-    if (m[1] !== GUILD || m[2] !== SCHEDULED_EVENT) return notFound("Unknown Guild Scheduled Event", 10070);
-    // Discord counts the interested only when asked to.
+  if (method === "GET" && path === `/guilds/${GUILD}/scheduled-events`) {
     const counted = url.searchParams.get("with_user_count") === "true";
-    return json({ ...scheduledEvent(), ...(counted ? { user_count: eventInterested ? 8 : 7 } : {}) });
+    return json(liveScheduledEvents().map((event) => wireEvent(event, counted)));
+  }
+  if (method === "POST" && (m = path.match(/^\/guilds\/(\d+)\/scheduled-events$/))) {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    if (!aliceMay(44)) return json({ message: "Missing Permissions", code: 50013 }, 403);
+    const body: any = await req.json().catch(() => ({}));
+    const problem = eventProblem(body, null);
+    if (problem) return json(problem, 400);
+    const id = nextId(Date.now());
+    const event = {
+      id,
+      guild_id: GUILD,
+      channel_id: body.channel_id ?? null,
+      creator_id: ALICE,
+      creator: wireUser(users.alice),
+      name: String(body.name).trim(),
+      description: body.description ?? null,
+      scheduled_start_time: body.scheduled_start_time,
+      scheduled_end_time: body.scheduled_end_time ?? null,
+      privacy_level: body.privacy_level ?? 2,
+      status: 1,
+      entity_type: body.entity_type,
+      entity_id: null,
+      entity_metadata: body.entity_metadata ?? null,
+      image: body.image ?? null,
+      recurrence_rule: null,
+      guild_scheduled_event_exceptions: [],
+    };
+    scheduledEvents.set(id, event);
+    eventOthers.set(id, 0);
+    eventAlice.set(id, true);
+    dispatch("GUILD_SCHEDULED_EVENT_CREATE", event);
+    return json(wireEvent(event, false));
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/scheduled-events\/(\d+)$/)) && method === "GET") {
+    const event = m[1] === GUILD ? scheduledEvents.get(m[2]!) : undefined;
+    if (!event) return notFound("Unknown Guild Scheduled Event", 10070);
+    // Discord counts the interested only when asked to.
+    return json(wireEvent(event, url.searchParams.get("with_user_count") === "true"));
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/scheduled-events\/(\d+)$/)) && method === "PATCH") {
+    const event = m[1] === GUILD ? scheduledEvents.get(m[2]!) : undefined;
+    if (!event) return notFound("Unknown Guild Scheduled Event", 10070);
+    if (!aliceManagesEvent(event)) return json({ message: "Missing Permissions", code: 50013 }, 403);
+    const body: any = await req.json().catch(() => ({}));
+    if (body.status !== undefined) {
+      // Only SCHEDULED -> ACTIVE, ACTIVE -> COMPLETED and SCHEDULED -> CANCELED.
+      const ok = (event.status === 1 && body.status === 2) || (event.status === 2 && body.status === 3) || (event.status === 1 && body.status === 4);
+      if (!ok) return json({ message: "Invalid Form Body", code: 50035, errors: { status: { _errors: [{ code: "BASE_TYPE_CHOICES", message: "Invalid status change." }] } } }, 400);
+      event.status = body.status;
+    }
+    const problem = eventProblem(body, event);
+    if (problem) return json(problem, 400);
+    for (const key of ["name", "description", "entity_type", "channel_id", "entity_metadata", "scheduled_start_time", "scheduled_end_time", "privacy_level"]) {
+      if (Object.prototype.hasOwnProperty.call(body, key)) event[key] = body[key];
+    }
+    if (typeof event.name === "string") event.name = event.name.trim();
+    dispatch("GUILD_SCHEDULED_EVENT_UPDATE", event);
+    return json(wireEvent(event, false));
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/scheduled-events\/(\d+)$/)) && method === "DELETE") {
+    const event = m[1] === GUILD ? scheduledEvents.get(m[2]!) : undefined;
+    if (!event) return notFound("Unknown Guild Scheduled Event", 10070);
+    if (!aliceManagesEvent(event)) return json({ message: "Missing Permissions", code: 50013 }, 403);
+    scheduledEvents.delete(event.id);
+    eventOthers.delete(event.id);
+    eventAlice.delete(event.id);
+    dispatch("GUILD_SCHEDULED_EVENT_DELETE", event);
+    return empty();
   }
   if ((m = path.match(/^\/guilds\/(\d+)\/scheduled-events\/(\d+)\/users\/@me$/)) && (method === "PUT" || method === "DELETE")) {
-    if (m[1] !== GUILD || m[2] !== SCHEDULED_EVENT) return notFound("Unknown Guild Scheduled Event", 10070);
+    const event = m[1] === GUILD ? scheduledEvents.get(m[2]!) : undefined;
+    if (!event) return notFound("Unknown Guild Scheduled Event", 10070);
     const body: any = method === "PUT" ? await req.json().catch(() => ({})) : {};
     if (method === "PUT" && body.response !== 0 && body.response !== 1) {
       return json({ message: "Invalid Form Body", code: 50035, errors: { response: { _errors: [{ code: "BASE_TYPE_REQUIRED", message: "This field is required" }] } } }, 400);
     }
-    eventInterested = method === "PUT" && body.response === 1;
-    eventInterest.push({ event: SCHEDULED_EVENT, interested: eventInterested, response: body.response ?? null });
-    dispatch(method === "PUT" ? "GUILD_SCHEDULED_EVENT_USER_ADD" : "GUILD_SCHEDULED_EVENT_USER_REMOVE", { guild_scheduled_event_id: SCHEDULED_EVENT, guild_scheduled_event_exception_id: null, user_id: ALICE, guild_id: GUILD, response: body.response ?? 1 });
+    const interested = method === "PUT" && body.response === 1;
+    eventAlice.set(event.id, interested);
+    eventInterest.push({ event: event.id, interested, response: body.response ?? null });
+    dispatch(method === "PUT" ? "GUILD_SCHEDULED_EVENT_USER_ADD" : "GUILD_SCHEDULED_EVENT_USER_REMOVE", { guild_scheduled_event_id: event.id, guild_scheduled_event_exception_id: null, user_id: ALICE, guild_id: GUILD, response: body.response ?? 1 });
     if (method === "DELETE") return empty();
-    return json(eventSubscription(body.response));
+    return json(eventSubscription(event.id, body.response));
   }
 
   // Resolving a gift before redeeming it, and redeeming it. The gift is
@@ -10720,7 +10894,10 @@ const server = Bun.serve<SocketData>({
       const hadMfa = serverSettings.alice_mfa;
       const hadStickers = expressions.stickers.length > 0;
       const hadEmojis = JSON.stringify(expressions.emojis) !== JSON.stringify(SERVER_EMOJIS());
+      for (const event of liveScheduledEvents()) dispatch("GUILD_SCHEDULED_EVENT_DELETE", event);
       resetGuild();
+      resetScheduledEvents();
+      for (const event of liveScheduledEvents()) dispatch("GUILD_SCHEDULED_EVENT_CREATE", event);
       if (hadStickers) dispatch("GUILD_STICKERS_UPDATE", { guild_id: GUILD, stickers: [] });
       if (hadEmojis) dispatch("GUILD_EMOJIS_UPDATE", { guild_id: GUILD, emojis: guild().emojis });
       if (hadMfa) dispatch("USER_UPDATE", { ...wireUser(users.alice), mfa_enabled: false });

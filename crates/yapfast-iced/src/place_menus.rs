@@ -10,7 +10,10 @@
 use iced::{Point, Task, widget::operation};
 use yapfast_core::{
     application::{Action, ChannelAsk, MUTE_TIMES, MenuChoice, network_id, network_link},
-    chat::{ChannelKind, MemberChange, Muting, NotificationChange, Notifications, NotifyLevel},
+    chat::{
+        ChannelKind, MemberChange, Muting, NotificationChange, Notifications, NotifyLevel,
+        Permission,
+    },
     i18n::{self, tr},
 };
 
@@ -390,9 +393,10 @@ pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
 }
 
 /// The server's scheduled events, under its events row: each one's name,
-/// with when it starts (or "Happening now") and where under it; "No
-/// upcoming events", greyed, for a server with none, as Discord's opens
-/// all the same.
+/// with when it starts (or "Happening now") and where under it, which opens
+/// its event dialog; "No upcoming events", greyed, for a server with none, as
+/// Discord's opens all the same; and Create Event for an account that may
+/// make them.
 pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message> {
     let twelve = app.layout.prefs.twelve_hour();
     let mut rows: Vec<MenuRow> = app
@@ -416,7 +420,7 @@ pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message>
             };
             MenuRow {
                 subtitle: (!subtitle.is_empty()).then(|| subtitle.into()),
-                ..MenuRow::plain(MenuAct::Event, event.name.clone())
+                ..MenuRow::plain(MenuAct::OpenEvent, event.name.clone()).key(event.id.clone())
             }
         })
         .collect();
@@ -424,6 +428,13 @@ pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message>
         rows.push(MenuRow {
             disabled: true,
             ..MenuRow::plain(MenuAct::Event, tr("No upcoming events"))
+        });
+    }
+    if app.client.app.may(server, Permission::CreateEvents) {
+        rows.push(MenuRow {
+            icon: Some(Icon::Calendar),
+            separated: !rows.is_empty(),
+            ..MenuRow::plain(MenuAct::CreateEvent, tr("Create Event"))
         });
     }
     app.win.menu = Some(Menu {
@@ -512,6 +523,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
             place,
             kind: ChannelKind::Category,
         },
+        MenuChoice::CreateEvent => Action::OpenCreateEvent(place),
         MenuChoice::DuplicateChannel => Action::AskChannel(ChannelAsk::Duplicate(place)),
         MenuChoice::DeleteChannel => Action::AskChannel(ChannelAsk::Delete(place)),
         MenuChoice::EditThread => Action::AskChannel(ChannelAsk::EditThread(place)),
@@ -1114,6 +1126,7 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::EditServerProfile
         | MenuChoice::CreateChannel
         | MenuChoice::CreateCategory
+        | MenuChoice::CreateEvent
         | MenuChoice::EditChannel
         | MenuChoice::DuplicateChannel
         | MenuChoice::EditGroup
@@ -1180,6 +1193,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::Disconnect => Icon::PhoneOff,
         C::CreateChannel => Icon::CirclePlus,
         C::CreateCategory => Icon::FolderPlus,
+        C::CreateEvent => Icon::Calendar,
         C::DuplicateChannel => Icon::CopyPlus,
         C::DeleteChannel => Icon::Trash,
         C::JoinThread | C::CloseThread | C::ReopenThread => Icon::Thread,
@@ -1265,6 +1279,7 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::UnfollowCategory => tr("Unfollow channel category"),
         MenuChoice::CreateChannel => tr("Create text channel"),
         MenuChoice::CreateCategory => tr("Create category"),
+        MenuChoice::CreateEvent => tr("Create Event"),
         MenuChoice::EditChannel => tr("Edit channel"),
         MenuChoice::DuplicateChannel => tr("Duplicate channel"),
         MenuChoice::DeleteChannel => tr("Delete channel"),

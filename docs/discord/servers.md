@@ -279,29 +279,86 @@ the onboarding and membership verification flow in place of the conversation
 - Dismissing the flow keeps a banner above the server's channels so the user
   can reopen and complete it at any time.
 
-## Event links
+## Scheduled events
+
+A server's scheduled events are its upcoming and active ones: READY's
+`guild_scheduled_events` lists them, and the gateway's
+GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE keep the snapshot's list
+current. Each happens in a voice channel, in a stage channel or somewhere
+else outside Discord's channels. The name is 1 to 100 characters, the
+description up to 1000, and a place somewhere else 1 to 100.
+
+### Event links
 
 Clicking a link to a server's scheduled event, `/events/{server}/{event}`,
-opens a dialog with the event's name, when it starts and ends, where it
-happens, who made it, how many are interested and what it says, with
-Discord's Interested button, which becomes Remove interest once pressed. A
-link to one occurrence of a recurring event, with a third id, shows the
-whole series, and interest in it is for the series (`link.rs`,
-`application/scheduled_event.rs`). Links to a server the account isn't in,
-the guildless `/events/{event}`, and any while Discord is offline open in
-the browser.
+opens the event's dialog with its cover picture when it has one, its name,
+when it starts and ends, where it happens, who made it, how many are
+interested and what it says, with Discord's Interested button, which becomes
+Remove interest once pressed. A link to one occurrence of a recurring event,
+with a third id, shows the whole series, and interest in it is for the
+series (`link.rs`, `application/scheduled_event.rs`). Links to a server the
+account isn't in, the guildless `/events/{event}`, and any while Discord is
+offline open in the browser.
 
-- `GET /guilds/{id}/scheduled-events/{event}?with_user_count=true` for the
-  event and its count, and `GET /users/@me/scheduled-events?guild_ids={id}`
-  for whether this account is interested in the series: a subscription with
-  `response` 1 and no `guild_scheduled_event_exception_id`, as one for a
-  single occurrence has.
-- `PUT /guilds/{id}/scheduled-events/{event}/users/@me` with
-  `{"response": 1}`, as Discord's client sends it, or `DELETE` on the same
-  path, from the click only. An ended or canceled event offers no button.
+The same dialog opens from the server's Events list (below) and after the
+editor saves. It reads the event with `GET
+/guilds/{id}/scheduled-events/{event}?with_user_count=true`, and this
+account's subscriptions with `GET /users/@me/scheduled-events?guild_ids={id}`,
+which says whether it is interested: a subscription with `response` 1 and no
+`guild_scheduled_event_exception_id`, as one for a single occurrence has.
+`PUT /guilds/{id}/scheduled-events/{event}/users/@me` with
+`{"response": 1}`, as Discord's client sends it, or `DELETE` on the same
+path, marks it from a click only. An ended or canceled event offers no
+button. The dialog shows the event as it was when it opened or saved; the
+Events row follows the gateway's events.
 
-Yapfast doesn't keep a server's events or follow their gateway events; the
-dialog shows them as they were when it opened.
+### The Events list
+
+The Events row lists the events the snapshot has, and clicking one opens its
+dialog. With Create Events (or Administrator) the menu also offers Create
+Event, and the server's menu and header dropdown offer it too
+(`application/places.rs`).
+
+### The event editor
+
+Create Event, and Edit Event in an event's dialog, open the editor
+(`application/events.rs`, `server_dialogs.rs`): where it happens, Voice
+Channel, Stage Channel or Somewhere Else; the voice or stage channel (those
+of that kind this account may see and connect to) or the place; the name; the
+start and end as this machine writes them, `YYYY-MM-DD` and `HH:MM` in its
+time zone, kept as Unix times and sent as UTC ISO 8601 timestamps; and the
+description. A new event starts at the next full hour for an hour, in the
+server's first voice channel this account may use, else its first stage
+channel, else somewhere else. An event in a voice or stage channel may leave
+its end empty; one somewhere else needs its end, after its start. Fields
+Discord would refuse are said in the editor before Discord sees them.
+
+Saving a new event sends `POST /guilds/{id}/scheduled-events` with `name`,
+`privacy_level` 2, `scheduled_start_time`, `entity_type` (1 stage, 2 voice, 3
+external), `channel_id` or `entity_metadata: {location}`, and the end time
+and description when given; its creator is interested in it at once. Saving
+one being changed sends `PATCH /guilds/{id}/scheduled-events/{event}` with
+every field, null where the event no longer has one, so moving between kinds
+leaves nothing of the old one behind. Discord answers with the event, which
+the core reads again with its count and shows in the dialog; a refusal keeps
+the editor open with why and what was typed. Cancel Event, on an event being
+changed, asks first (Keep Event, or Cancel Event again), then sends `DELETE
+/guilds/{id}/scheduled-events/{event}`. Closing the editor without saving
+comes back to the event's dialog; switching or unlinking the account closes
+both.
+
+### Starting and ending an event
+
+In an event's dialog, its maker with Create Events, or anyone with Manage
+Events, gets Start Event while it hasn't begun and End Event while it is
+going on, for an event in a voice or stage channel: `PATCH
+/guilds/{id}/scheduled-events/{event}` with `{"status": 2}` to start it or
+`{"status": 3}` to end it, as Discord's client does. An event somewhere else
+starts and ends on its own clock, so it has neither.
+
+Recurring events (`recurrence_rule`) and their exceptions aren't made or
+changed here, and the editor has no cover picture upload: an event's cover
+shows in its dialog when another client gave it one.
 
 ## Channels and categories
 
@@ -367,9 +424,9 @@ counts the scheduled events that haven't ended (status 1 scheduled or 2
 active). They come from `guild_scheduled_events` in GUILD_CREATE and are kept
 current by GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE. Clicking the row
 opens a menu (a single "No upcoming events" row when there are none) with one row per event: its name, and "Happening now" or the
-start time (12 or 24 hours as the clock is set) followed by its place.
-Yapfast doesn't fetch `/guilds/{id}/scheduled-events` and doesn't draw
-Discord's event cards, so interest counts aren't shown.
+start time (12 or 24 hours as the clock is set) followed by its place; a
+click opens the event's dialog, and Create Event comes last for an account
+that may make them ([scheduled events](#scheduled-events)).
 
 Server Boosts, or Server Boost first in the header's dropdown (set apart by
 a line, while Discord is connected) as in Discord's client, opens a dialog

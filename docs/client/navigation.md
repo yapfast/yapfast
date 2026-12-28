@@ -247,7 +247,14 @@ cut); then, drawn as channel rows (`sidebar/top.rs`), the Events row on a
 server with events or one where this account may create them, and the
 Server Boosts row for an administrator. Events' menu lists
 each event with "Happening now" or when it starts and where, or "No
-upcoming events" greyed; an event's row does nothing. Server Boosts, and
+upcoming events" greyed; clicking an event opens its dialog (`link_dialogs.rs`),
+and Create Event, for an account that may make them, opens the event editor
+(`server_dialogs.rs`): where it happens, its channel or place, its name, the
+dates and times it starts and ends, and its description, with Cancel Event,
+asking first, on one being changed. The dialog offers Interested, and for the
+event's maker with Create Events or anyone with Manage Events, Edit Event,
+Start Event and End Event, and shows its cover picture when it has one (see
+[Scheduled events](../discord/servers.md#scheduled-events)). Server Boosts, and
 Server Boost first in the server's dropdown, open the boosts dialog
 (`sidebar/boosts.rs`): the level, the boosts on a bar to Level 3, what the
 next level takes and each level's perks. A verified

@@ -1764,6 +1764,120 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::SaveEvent {
+        guild,
+        event,
+        draft,
+    }) = command
+    {
+        let chat::EventDraft {
+            name,
+            description,
+            kind,
+            room,
+            location,
+            starts_at,
+            ends_at,
+        } = *draft;
+        let request = yapfast_discord::scheduled_event::Draft {
+            name,
+            description,
+            kind: event_kind(kind),
+            channel: room.as_deref().and_then(|room| {
+                let (server, channel) = discord::parse_room(room)?;
+                (server == guild).then(|| channel.to_owned())
+            }),
+            location,
+            starts_at,
+            ends_at,
+        };
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let saved = match &event {
+                        Some(id) => discord.edit_event(&guild, id, &request).await,
+                        None => discord.create_event(&guild, &request).await,
+                    };
+                    let result = saved
+                        .map(|preview| event_preview(&preview))
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not save a scheduled event"
+                            );
+                            format!("Couldn't save the event: {error}")
+                        });
+                    let _ = events.send(Event::EventSaved { event, result });
+                });
+            }
+            Err(error) => {
+                let _ = events.send(Event::EventSaved {
+                    event,
+                    result: Err(error.into()),
+                });
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::CancelEvent { guild, event }) = command {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord.cancel_event(&guild, &event).await.map_err(|error| {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not cancel a scheduled event"
+                        );
+                        format!("Couldn't cancel the event: {error}")
+                    });
+                    let _ = events.send(Event::EventCanceled { event, result });
+                });
+            }
+            Err(error) => {
+                let _ = events.send(Event::EventCanceled {
+                    event,
+                    result: Err(error.into()),
+                });
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::SetEventStatus {
+        guild,
+        event,
+        phase,
+    }) = command
+    {
+        let active = phase == chat::EventPhase::Active;
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .set_event_active(&guild, &event, active)
+                        .await
+                        .map(|preview| event_preview(&preview))
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not change a scheduled event's status"
+                            );
+                            format!("Couldn't change the event: {error}")
+                        });
+                    let _ = events.send(Event::EventStatusSet { event, result });
+                });
+            }
+            Err(error) => {
+                let _ = events.send(Event::EventStatusSet {
+                    event,
+                    result: Err(error.into()),
+                });
+            }
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ResolveGift { code }) = command {
         match discord {
             Ok(discord) => {
@@ -2625,6 +2739,24 @@ fn invite_preview(preview: &yapfast_discord::invite::Preview) -> InvitePreview {
     }
 }
 
+/// The Discord kind of a scheduled event's kind in the core.
+fn event_kind(kind: chat::EventKind) -> yapfast_discord::scheduled_event::Kind {
+    match kind {
+        chat::EventKind::Stage => yapfast_discord::scheduled_event::Kind::Stage,
+        chat::EventKind::Voice => yapfast_discord::scheduled_event::Kind::Voice,
+        chat::EventKind::External => yapfast_discord::scheduled_event::Kind::External,
+    }
+}
+
+/// The core's kind of a Discord scheduled event's kind.
+fn core_event_kind(kind: yapfast_discord::scheduled_event::Kind) -> chat::EventKind {
+    match kind {
+        yapfast_discord::scheduled_event::Kind::Stage => chat::EventKind::Stage,
+        yapfast_discord::scheduled_event::Kind::Voice => chat::EventKind::Voice,
+        yapfast_discord::scheduled_event::Kind::External => chat::EventKind::External,
+    }
+}
+
 fn event_preview(preview: &yapfast_discord::scheduled_event::Preview) -> EventPreview {
     EventPreview {
         event: preview.id.clone(),
@@ -2638,8 +2770,11 @@ fn event_preview(preview: &yapfast_discord::scheduled_event::Preview) -> EventPr
             .as_deref()
             .map(|channel| discord::room_id(&preview.guild, channel)),
         location: preview.location.clone(),
+        kind: core_event_kind(preview.kind),
+        creator_id: preview.creator_id.clone(),
         creator: preview.creator.clone(),
         interested_count: preview.interested_count,
+        image: preview.cover_url(1024),
         active: preview.active,
         over: preview.over,
         interested: preview.interested,

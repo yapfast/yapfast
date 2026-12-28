@@ -138,9 +138,10 @@ pub enum MenuChoice {
     /// follows; a checkbox.
     ShowAllChannels,
     /// Make a channel in a Discord server, or one like a channel in its
-    /// category; make a category.
+    /// category; make a category; make a scheduled event.
     CreateChannel,
     CreateCategory,
+    CreateEvent,
     /// Change a Discord channel or category, copy a channel, or delete one.
     EditChannel,
     DuplicateChannel,

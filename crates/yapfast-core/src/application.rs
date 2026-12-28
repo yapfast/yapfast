@@ -31,6 +31,7 @@ mod connected_apps;
 mod cosmetics;
 mod discord_account;
 mod ephemeral;
+mod events;
 mod forum;
 mod gifs;
 mod gift;
@@ -74,6 +75,9 @@ pub use channel_settings::{
 pub use commands::{AppCommands, CommandTarget, SlashCommand};
 pub use connected_apps::{ConnectedAppsPage, account_key};
 pub use cosmetics::Cosmetics;
+pub use events::{
+    EVENT_DESCRIPTION_LIMIT, EVENT_LOCATION_LIMIT, EVENT_NAME_LIMIT, EventEditor, EventField,
+};
 pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
@@ -719,9 +723,12 @@ pub struct AppState {
     /// The application a clicked authorization link opened, while its
     /// dialog is open.
     pub oauth: Option<OAuthDialog>,
-    /// The scheduled event a clicked event link opened, while its
-    /// dialog is open.
+    /// The scheduled event a clicked event link opened, or the Events list
+    /// or editor, while its dialog is open.
     pub scheduled_event: Option<EventDialog>,
+    /// The editor for a new scheduled event or one being changed, while it's
+    /// open.
+    pub event_editor: Option<EventEditor>,
     /// The gift a clicked gift link opened, while its dialog is open.
     pub gift: Option<GiftDialog>,
     /// The codes of the gifts being redeemed, until Discord answers, so a
@@ -1385,6 +1392,7 @@ impl AppState {
             || self.create_server.is_some()
             || self.oauth.is_some()
             || self.scheduled_event.is_some()
+            || self.event_editor.is_some()
             || self.gift.is_some()
             || self.channel_dialog.is_some()
             || self.folder_settings.is_some()
@@ -2814,6 +2822,27 @@ pub enum Action {
     },
     ToggleEventInterest,
     CloseEvent,
+    /// Open the scheduled event with `event`'s id in the server with
+    /// `guild`'s Discord id, from the server's Events list; open the editor
+    /// for a new one in a Discord server by its rail id, or on the event the
+    /// dialog shows; type in its fields; pick its kind or channel; save it;
+    /// cancel the event (twice, the first asking); keep it; close the
+    /// editor; or start or end the event the dialog shows.
+    OpenEvent {
+        guild: String,
+        event: String,
+    },
+    OpenCreateEvent(String),
+    EditEvent,
+    EventKind(chat::EventKind),
+    EventChannel(String),
+    EventText(EventField, String),
+    SaveEvent,
+    CancelEvent,
+    KeepEvent,
+    CloseEventEditor,
+    StartEvent,
+    EndEvent,
     /// Open a clicked gift link, by its code; redeem the gift it
     /// shows, when asked; open it in the browser, for a gift only Discord
     /// can redeem; or close its dialog.
@@ -5317,12 +5346,25 @@ impl Application {
                 self.state.join = None;
                 vec![]
             }
-            Action::OpenEventLink { guild, event } => self.open_event_link(guild, event),
+            Action::OpenEventLink { guild, event } | Action::OpenEvent { guild, event } => {
+                self.open_event(guild, event)
+            }
             Action::ToggleEventInterest => self.toggle_event_interest(),
             Action::CloseEvent => {
                 self.state.scheduled_event = None;
                 vec![]
             }
+            Action::OpenCreateEvent(server) => self.open_create_event(server),
+            Action::EditEvent => self.edit_event(),
+            Action::EventKind(kind) => self.event_kind(kind),
+            Action::EventChannel(room) => self.event_channel(room),
+            Action::EventText(field, text) => self.event_text(field, text),
+            Action::SaveEvent => self.save_event(),
+            Action::CancelEvent => self.cancel_event(),
+            Action::KeepEvent => self.keep_event(),
+            Action::CloseEventEditor => self.close_event_editor(),
+            Action::StartEvent => self.set_event_status(chat::EventPhase::Active),
+            Action::EndEvent => self.set_event_status(chat::EventPhase::Completed),
             Action::OpenGiftLink(code) => self.open_gift_link(code),
             Action::RedeemGift => self.redeem_gift(),
             Action::OpenGiftInBrowser => self.open_gift_in_browser(),
@@ -6492,6 +6534,9 @@ impl Application {
                 interested,
                 result,
             } => return self.event_interest_set(event, interested, result),
+            Event::EventSaved { event, result } => return self.event_saved(event, result),
+            Event::EventCanceled { event, result } => return self.event_canceled(event, result),
+            Event::EventStatusSet { event, result } => return self.event_status_set(event, result),
             Event::GiftResolved { code, result } => return self.gift_resolved(code, result),
             Event::GiftRedeemed { code, result } => return self.gift_redeemed(code, result),
             Event::CallRegions(regions) => self.state.call_regions = Some(regions),

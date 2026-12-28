@@ -606,11 +606,14 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
     });
     assert_eq!(
         rows(&app),
-        [(
-            "Movie night".to_owned(),
-            "Happening now · Lounge".to_owned(),
-            Check::None
-        )]
+        [
+            (
+                "Movie night".to_owned(),
+                "Happening now · Lounge".to_owned(),
+                Check::None
+            ),
+            ("Create Event".to_owned(), String::new(), Check::None),
+        ]
     );
     // The menu opens under the Events row, over Server Boosts, inside
     // the sidebar.
@@ -690,7 +693,25 @@ fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
     });
     let menu = app.win.menu.as_ref().expect("the events menu");
     assert!(menu.rows[0].disabled);
-    assert_eq!(labels(&app), ["No upcoming events"]);
+    assert_eq!(labels(&app), ["No upcoming events", "Create Event"]);
+    // Create Event, chosen there, opens the editor for a new event in the
+    // server. This account lacks Connect, so no voice channel is offered and
+    // it opens somewhere else.
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(1)));
+    let editor = app
+        .client
+        .state()
+        .event_editor
+        .clone()
+        .expect("the editor opens");
+    assert_eq!(
+        (
+            editor.server.as_str(),
+            editor.kind,
+            editor.channel.as_deref()
+        ),
+        (SERVER, yapfast_core::chat::EventKind::External, None)
+    );
 }
 
 #[test]

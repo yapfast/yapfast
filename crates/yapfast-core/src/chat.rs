@@ -747,6 +747,9 @@ pub enum Permission {
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,
+    /// Editing and cancelling any of a server's scheduled events, besides
+    /// the ones this account made with [`Permission::CreateEvents`].
+    ManageEvents,
     /// Administrator, which Discord's client asks before showing its
     /// Server Boosts row.
     Administrator,
@@ -3233,7 +3236,19 @@ pub struct OnboardingSubmission {
     pub update: bool,
 }
 
-/// What a Discord server's scheduled event shows from its link.
+/// Where a Discord scheduled event happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EventKind {
+    /// In a stage channel.
+    Stage,
+    /// In a voice channel.
+    Voice,
+    /// Somewhere else: a place or link outside Discord's channels.
+    External,
+}
+
+/// What a Discord server's scheduled event shows from its link or the
+/// Events row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventPreview {
     /// The event and its server, by their Discord ids.
@@ -3249,15 +3264,57 @@ pub struct EventPreview {
     /// when it happens somewhere else.
     pub room: Option<String>,
     pub location: Option<String>,
-    /// Who made the event, when Discord says, and how many people are
-    /// interested, when it counts them.
+    /// Where it happens: in a stage channel, a voice channel or somewhere
+    /// else.
+    pub kind: EventKind,
+    /// Who made the event, by their user id and by the name Discord shows for
+    /// them, when Discord says, and how many people are interested, when it
+    /// counts them.
+    pub creator_id: Option<String>,
     pub creator: Option<String>,
     pub interested_count: Option<u64>,
+    /// The address of its cover picture, when it has one.
+    pub image: Option<String>,
     /// The event is going on now, or has ended or was canceled.
     pub active: bool,
     pub over: bool,
     /// This account is interested in the event.
     pub interested: bool,
+}
+
+impl EventPreview {
+    /// Whether the event hasn't started yet.
+    pub fn scheduled(&self) -> bool {
+        !self.active && !self.over
+    }
+}
+
+/// What a scheduled event's editor sends Discord: the event's fields, with
+/// its channel by its room id for one in a voice or stage channel, and its
+/// times as ISO 8601 UTC timestamps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventDraft {
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: EventKind,
+    /// The voice or stage channel it happens in, by its room id; none for one
+    /// somewhere else.
+    pub room: Option<String>,
+    /// Where it happens, for one somewhere else.
+    pub location: Option<String>,
+    pub starts_at: String,
+    /// When it ends; an event somewhere else always ends.
+    pub ends_at: Option<String>,
+}
+
+/// What a scheduled event's status changes to, as its dialog starts or ends
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventPhase {
+    /// Start Event: the event is going on now.
+    Active,
+    /// End Event: the event is over.
+    Completed,
 }
 
 /// What a Discord gift, such as Nitro, shows before it is redeemed.
@@ -4000,6 +4057,27 @@ pub enum DiscordCommand {
     SetEventInterest {
         preview: Box<EventPreview>,
         interested: bool,
+    },
+    /// Make a scheduled event in a server, by its Discord id, with `draft`, or
+    /// change the one with `event`'s id; [`Event::EventSaved`] follows.
+    SaveEvent {
+        guild: String,
+        event: Option<String>,
+        // Boxed: the draft is the largest command by far.
+        draft: Box<EventDraft>,
+    },
+    /// Cancel a server's scheduled event, by their Discord ids;
+    /// [`Event::EventCanceled`] follows.
+    CancelEvent {
+        guild: String,
+        event: String,
+    },
+    /// Start or end a scheduled event in a voice or stage channel, by the
+    /// server's and event's Discord ids; [`Event::EventStatusSet`] follows.
+    SetEventStatus {
+        guild: String,
+        event: String,
+        phase: EventPhase,
     },
     /// Look up a Discord gift by its code, before offering to redeem
     /// it. [`Event::GiftResolved`] follows.
@@ -5914,6 +5992,25 @@ pub enum Event {
         event: String,
         interested: bool,
         result: Result<(), String>,
+    },
+    /// Whether [`DiscordCommand::SaveEvent`] saved the event, with the event
+    /// as Discord keeps it, or why it didn't. `event` is the id of the event
+    /// it changed; none when it made one.
+    EventSaved {
+        event: Option<String>,
+        result: Result<EventPreview, String>,
+    },
+    /// Whether [`DiscordCommand::CancelEvent`] cancelled the event with this
+    /// id, or why it didn't.
+    EventCanceled {
+        event: String,
+        result: Result<(), String>,
+    },
+    /// Whether [`DiscordCommand::SetEventStatus`] started or ended the event
+    /// with this id, with the event as Discord keeps it, or why it didn't.
+    EventStatusSet {
+        event: String,
+        result: Result<EventPreview, String>,
     },
     /// What the gift [`DiscordCommand::ResolveGift`] looked up by its
     /// code shows, or why Discord showed nothing.
