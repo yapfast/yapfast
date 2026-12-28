@@ -342,3 +342,9 @@ with the theme's inks in it (mentions, a notice's names, the topic) is laid
 out again in the new ones: the timeline's and the thread's rows at once,
 keeping their heights, and found cards, pins and a forum's guidelines as
 each is next taken in.
+
+For GPU playback of unrotated, even-sized streams up to 4096 pixels per
+side, the worker packs luma above side-by-side chroma planes. A single R8
+texture holds all three planes. The image shader converts limited-range
+BT.601 to RGB. Each shared slot carries its own format so the first RGBA
+frame, resized frames, and rotated frames can alternate safely.

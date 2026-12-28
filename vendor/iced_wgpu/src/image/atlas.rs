@@ -284,7 +284,7 @@ impl Atlas {
         log::debug!("Deallocating atlas: {allocation:?}");
 
         match allocation {
-            Allocation::Texture(_) => {
+            Allocation::Texture(..) => {
                 unreachable!("Standalone texture is not in the atlas")
             }
             Allocation::Full { layer, .. } => {

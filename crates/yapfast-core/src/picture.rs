@@ -27,6 +27,8 @@ pub(crate) struct RawPicture {
 }
 
 unsafe extern "C" {
+    #[cfg(feature = "discord")]
+    fn yapfast_pack_yuv(picture: *const RawPicture, out: *mut u8, width: c_int, height: c_int);
     fn yapfast_i420_to_rgba(
         picture: *const RawPicture,
         scratch: *mut c_uchar,
@@ -50,6 +52,34 @@ pub struct I420<'a> {
 }
 
 impl<'a> I420<'a> {
+    fn check_planes(&self) {
+        // libyuv reads each plane at its stride, trusting it to be there.
+        let (w, h) = (self.width as usize, self.height as usize);
+        let rows = [h, h.div_ceil(2), h.div_ceil(2)];
+        let widths = [w, w.div_ceil(2), w.div_ceil(2)];
+        for (index, plane) in [self.y, self.u, self.v].into_iter().enumerate() {
+            let stride = self.strides[index] as usize;
+            assert!(stride >= widths[index] && plane.len() >= stride * rows[index]);
+        }
+    }
+
+    #[cfg(feature = "discord")]
+    pub(crate) fn pack_yuv(&self, out: &mut [u8], width: u32, height: u32) {
+        self.check_planes();
+        assert!(width.is_multiple_of(2) && height.is_multiple_of(2));
+        assert_eq!(out.len(), width as usize * height as usize * 3 / 2);
+        // SAFETY: each source plane covers its stride and the packed
+        // destination has one full and two quarter planes.
+        unsafe {
+            yapfast_pack_yuv(
+                &self.raw(),
+                out.as_mut_ptr(),
+                width as c_int,
+                height as c_int,
+            );
+        }
+    }
+
     /// The planes `raw` points at, or none for an empty picture.
     ///
     /// # Safety
@@ -103,14 +133,7 @@ impl<'a> I420<'a> {
     /// once and keeps for the next picture.
     pub fn to_rgba(&self, scratch: &mut Vec<u8>, rgba: &mut [u8], width: u32, height: u32) {
         assert!(rgba.len() >= width as usize * height as usize * 4);
-        // libyuv reads each plane at its stride, trusting it to be there.
-        let (w, h) = (self.width as usize, self.height as usize);
-        let rows = [h, h.div_ceil(2), h.div_ceil(2)];
-        let widths = [w, w.div_ceil(2), w.div_ceil(2)];
-        for (index, plane) in [self.y, self.u, self.v].into_iter().enumerate() {
-            let stride = self.strides[index] as usize;
-            assert!(stride >= widths[index] && plane.len() >= stride * rows[index]);
-        }
+        self.check_planes();
         if (width, height) != (self.width, self.height) {
             let chroma = width.div_ceil(2) as usize * height.div_ceil(2) as usize;
             scratch.resize(width as usize * height as usize + 2 * chroma, 0);

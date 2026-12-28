@@ -126,7 +126,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let antialias: f32 = clamp(0.5 - d, 0.0, 1.0);
     let inside = all(input.uv >= input.atlas.xy) && all(input.uv <= input.atlas.zw);
 
-    return textureSample(u_texture, u_sampler, input.uv, input.layer) * vec4<f32>(1.0, 1.0, 1.0, antialias * input.opacity * f32(inside));
+    // Yapfast port: Y above U and V in a single R8 texture. Clamp each
+    // plane independently so filtering never samples the adjacent plane.
+    var pixel: vec4<f32>;
+    if input.layer == -1 {
+        let dims = vec2<f32>(textureDimensions(u_texture));
+        let size = vec2<f32>(dims.x, dims.y * (2.0 / 3.0));
+        let p = input.uv * size;
+        let y_pos = clamp(p, vec2(0.5), size - 0.5);
+        let c_pos = clamp(floor(p * 0.5) + 0.5, vec2(0.5), size * 0.5 - 0.5);
+        let y = textureSampleLevel(u_texture, u_sampler, y_pos / dims, 0, 0.0).r - 16.0 / 255.0;
+        let u = textureSampleLevel(u_texture, u_sampler, (c_pos + vec2(0.0, size.y)) / dims, 0, 0.0).r - 128.0 / 255.0;
+        let v = textureSampleLevel(u_texture, u_sampler, (c_pos + vec2(size.x * 0.5, size.y)) / dims, 0, 0.0).r - 128.0 / 255.0;
+        let rgb = vec3(1.164384 * y) + vec3(1.596027 * v, -0.391762 * u - 0.812968 * v, 2.017232 * u);
+        pixel = vec4(clamp(rgb, vec3(0.0), vec3(1.0)), 1.0);
+    } else {
+        pixel = textureSampleLevel(u_texture, u_sampler, input.uv, input.layer, 0.0);
+    }
+    return pixel * vec4<f32>(1.0, 1.0, 1.0, antialias * input.opacity * f32(inside));
 }
 
 fn rounded_box_sdf(p: vec2<f32>, size: vec2<f32>, corners: vec4<f32>) -> f32 {

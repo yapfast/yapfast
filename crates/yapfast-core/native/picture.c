@@ -40,3 +40,10 @@ void yapfast_i420_to_rgba(const struct yapfast_picture *picture, unsigned char *
   /* libyuv's ABGR is R, G, B, A in memory. */
   I420ToABGR(y, y_stride, u, u_stride, v, v_stride, rgba, stride, width, height);
 }
+
+/* Y fills the upper rows. U and V share each row below it. */
+void yapfast_pack_yuv(const struct yapfast_picture *p, unsigned char *out, int width, int height) {
+  unsigned char *u = out + (size_t)width * height;
+  I420Scale(p->y, p->y_stride, p->u, p->u_stride, p->v, p->v_stride, p->width, p->height,
+            out, width, u, width, u + width / 2, width, width, height, kFilterBilinear);
+}
