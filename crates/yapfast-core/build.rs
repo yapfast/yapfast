@@ -79,6 +79,7 @@ fn main() {
         let mut ffmpeg = cc::Build::new();
         use_clang_cl(&mut ffmpeg);
         ffmpeg
+            .include(third_party.join("libyuv/include"))
             .file("native/hwenc.c")
             .file("native/hevc.c")
             .file("native/video_hevc.c")
