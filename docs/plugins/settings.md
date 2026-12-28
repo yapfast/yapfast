@@ -565,9 +565,10 @@ locked: the plugins on, what the run turned on, updated, installed, rolled back
 or loaded from a folder (newest last), the plugin whose answer the window was
 handling when it stopped responding for 8 s or more, a panic and the plugin it
 happened in, and the plugins the helper reported failing. A clean exit
-deletes both files. On Linux, a signal that ends the process (a logout,
-shutdown or Ctrl+C) also deletes them unless at least one session is still
-hung on a plugin. If two sessions hang, recovery in one leaves the other
+deletes both files. So does the system ending Yapfast, unless at least one
+session is still hung on a plugin: on Linux with a signal (a logout, shutdown
+or Ctrl+C), on Windows at a sign-out, restart or shutdown, or when an
+installer closes it. If two sessions hang, recovery in one leaves the other
 session's evidence intact.
 
 At the next start, an unlocked record means a run didn't close properly
