@@ -3847,10 +3847,6 @@ msgstr "برای تکنیک کردن این مودال، شیفت را در حذ
 msgid "HOMESERVER"
 msgstr "سرور خانه"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ترتیب هوک‌ها"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "میزان میزان حرکت میکروسکوپ یا تاچپاد برای لیست‌ها و فیلدهای پیام."

@@ -3851,10 +3851,6 @@ msgstr "Падтрымлівайце змены пры ачыстцы ўклад
 msgid "HOMESERVER"
 msgstr "ХАТНІ СЕРВЕР"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ПАРАДАК АПРАЦОЎШЧЫКАЎ"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Наколькі далёка кола мышы або датычны панэль перамяшчаюць спісы і поля паведамленняў."

@@ -3847,10 +3847,6 @@ msgstr "Mantén pulsado Mayús cuando borres las inserciones para omitir este mo
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ORDEN DE INTERCEPTORES"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Cuánto avance la rueda del ratón o el touchpad muestra listas y campos de mensajes."

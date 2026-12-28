@@ -328,7 +328,7 @@ impl Capability {
     }
 
     /// Whether this is one of the powerful tier: abilities past the sandbox's
-    /// usual walls, which the person turns on in Settings → Plugins → Advanced
+    /// usual walls, which the person turns on in Settings → Plugins → Options
     /// before any plugin may use one, confirms in a red install dialog, and
     /// allows again the first time each is used (`docs/plugins/permissions.md`).
     pub fn is_powerful(self) -> bool {
@@ -347,7 +347,7 @@ impl Capability {
     /// it does anything: the powerful tier; `profile.write`, which changes
     /// what everyone sees on the account; and the microphone, the camera and
     /// the screen, which show what is around the person. Only the powerful
-    /// tier also waits for the switch in Advanced.
+    /// tier also waits for the switch in Options.
     pub fn asks_first(self) -> bool {
         self.is_powerful()
             || matches!(
@@ -896,7 +896,7 @@ mod tests {
         assert!(read.is_dangerous(), "the consent line is red");
         assert!(
             !read.is_powerful(),
-            "no switch in Advanced, only the warning"
+            "no switch in Options, only the warning"
         );
         assert_eq!(
             read.summary(),

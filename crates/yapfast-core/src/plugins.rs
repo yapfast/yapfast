@@ -57,20 +57,87 @@ pub fn load_from_environment() -> Vec<Found> {
 }
 
 /// Safe mode's watch over the run (`safe_mode`): a panic is written into
-/// the record with the plugin it happened in, and on Linux a signal that
-/// ends Yapfast (a logout, a shutdown, Ctrl+C) while nothing hangs ends the
-/// record cleanly, so a computer turned off with Yapfast open doesn't ask
-/// about plugins at the next start. Called once, before the window opens.
+/// the record with the plugin it happened in, and the system ending Yapfast
+/// while nothing hangs (on Linux a signal, for a logout, a shutdown or
+/// Ctrl+C; on Windows a sign-out, a shutdown or an installer closing it) ends
+/// the record cleanly, so a computer turned off with Yapfast open doesn't ask
+/// about plugins at the next start. Called once, on the window's thread,
+/// before the window opens.
 pub fn watch_the_run() {
     safe_mode::watch_panics();
     #[cfg(target_os = "linux")]
     signals::install();
+    #[cfg(windows)]
+    session_end::install();
 }
 
 /// The run ends on purpose: its safe-mode record goes, so the next start
 /// finds nothing to ask about.
 pub fn run_ended() {
     safe_mode::end_all();
+}
+
+/// Windows ends a program at a sign-out or shutdown without returning from
+/// its message loop, after telling its top-level windows. winit doesn't pass
+/// that on, and closed to the tray Yapfast has no window of its own.
+#[cfg(windows)]
+mod session_end {
+    use windows::{
+        Win32::{
+            Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+            UI::WindowsAndMessaging::{
+                CreateWindowExW, DefWindowProcW, GWLP_WNDPROC, SetWindowLongPtrW, WINDOW_EX_STYLE,
+                WM_ENDSESSION, WS_OVERLAPPED,
+            },
+        },
+        core::w,
+    };
+
+    /// Ends the record when the session does end (`wparam` is zero when
+    /// something called it off), unless the window hangs on a plugin.
+    unsafe extern "system" fn procedure(
+        window: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if message == WM_ENDSESSION && wparam.0 != 0 && !super::safe_mode::hung_now() {
+            super::safe_mode::end_all();
+        }
+        // SAFETY: the arguments are the ones Windows called this with.
+        unsafe { DefWindowProcW(window, message, wparam, lparam) }
+    }
+
+    /// Makes a hidden window for the program's life, on the calling thread,
+    /// whose messages winit's loop handles. It is a top-level window: a
+    /// message-only one isn't told that the session ends.
+    pub fn install() {
+        // SAFETY: a window of a system class that is never shown, and a
+        // procedure with the signature Windows calls.
+        unsafe {
+            match CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                None,
+                WS_OVERLAPPED,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            ) {
+                Ok(window) => {
+                    SetWindowLongPtrW(window, GWLP_WNDPROC, procedure as *const () as isize);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "could not watch for the end of the Windows session");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]

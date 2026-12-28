@@ -3847,10 +3847,6 @@ msgstr "Segure shift ao excluir anexos para ignorar essa modalidade."
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ORDEM DOS HOOKS"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Quantas posições a roda do mouse ou touchpad percorre nas listas e campos de mensagem."

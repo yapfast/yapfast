@@ -9,10 +9,10 @@ interface, and what a running plugin draws in it
 ## Trying a plugin
 
 Installing a plugin from a repository is what ships: Settings → Plugins has a
-marketplace and *Add from URL*, the page's request turns into
+marketplace, and **Add plugin** installs from a link. The page's request turns into
 `yapfast-plugins fetch`, which is the helper's other subcommand, and what it
-reads is reviewed, installed and then turned on from the Installed list
-([the marketplace](marketplace.md)). The Advanced tab also installs a local
+reads is reviewed, installed and turned on
+([the marketplace](marketplace.md)). Add plugin also installs a local
 plugin from its `.js` file through the system's file picker, or loads a local
 plugin repository through its folder picker. The latter is the development
 loop: the plugin is enabled and reloads when its manifest or plugin changes.
@@ -1018,6 +1018,7 @@ puts an open folder's servers in a bar of their own.
   own icon, unread dot, mention count and voice speaker from the window.
   The folder stays closed in the rail while the column lists it (the rail
   reads its open folders less the column's), so its servers show once.
+  The column loads each server's icon even when the rail shows no preview.
   `folder_faces: false` leaves the faces out and stands the servers as the
   rail's own (the original's "show the folder icon" choice).
 - **A server** entry is one server's tile, by its bare id; **`divider`** a
@@ -1118,7 +1119,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Slot | Id | Where | Draws | Plugins shown | Tree |
 | --- | --- | --- | --- | --- | --- |
 | Banner | `banner` | A strip across the top of the conversation, under Yapfast's own notices and drawn as they are (`banners::strip`): the notice's mark, the drawing, Dismiss | Any widget | 4 | 256 |
-| Toast | `toast` | A card of its own floating in a corner of the window, over everything but dialogs (Settings › Plugins › Advanced › Toasts: corner, order, how many at once, how long), one per `ui.toast` (keyed by `Tree::subject`, at most `slots::TOASTS_EACH` per plugin); a tree drawn with `ui.set_slot` is one more card. Gone after the person's time (6 s unless changed; held while the pointer is on the toasts), or when closed or taken back; the plugin hears `dismissed` when its last one goes | Any widget | all (the window shows as many as chosen, "+N more" for the rest) | 64 |
+| Toast | `toast` | A card of its own floating in a corner of the window, over everything but dialogs (Settings › Plugins › Options: corner, order, how many at once, how long), one per `ui.toast` (keyed by `Tree::subject`, at most `slots::TOASTS_EACH` per plugin); a tree drawn with `ui.set_slot` is one more card. Gone after the person's time (6 s unless changed; held while the pointer is on the toasts), or when closed or taken back; the plugin hears `dismissed` when its last one goes | Any widget | all (the window shows as many as chosen, "+N more" for the rest) | 64 |
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons, an icon button drawn as theirs (`composer::composer_face`: 32 px, a 22 px glyph in the secondary ink, the text's ink while `selected`), words as a ghost button | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel, an icon button drawn as Reply is (`hover_bar::bar_button`: 32 px, a 20 px glyph, the theme's `actions-hover` wash; the text's ink while `selected`), words as a ghost button | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
@@ -1137,7 +1138,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Channel rows | `channel.rows` | Marks on the channel list's rows and the people under a voice channel, from `ui.mark_row` and not a tree ([Marking the channel list](#marking-the-channel-list)); `ui.set_slot` refuses it, and its buttons' presses come from it | Badges, a tooltip, 3 buttons | — | — |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
-| Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
+| Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-page-the-plugin-draws)) | Any widget | its own | 256 |
 | Sidebar banner | `sidebar.banner` | In place of a server's banner over its channels, for the plugin whose manifest replaces it | Any widget | 1 | 64 |
 | Account | `account.identity` | In place of the account's name over the voice panel, the same way | Any widget | 1 | 64 |
 | Welcome | `timeline.intro` | In place of a channel's or server's welcome at the top of its history, the same way | Any widget | 1 | 64 |
@@ -1152,7 +1153,7 @@ Dismiss and a dialog's close button say it in their tooltips, as a button and a
 picker's tab do, a drawing under a message once the pointer rests on it, a menu
 row under its label where another row has its words, and a profile section in
 its title when the drawing gives none. **Name the plugin over what it draws** in
-Settings → Plugins → Advanced (`plugin_credits`) puts a small *Name plugin* line
+Settings → Plugins → Options (`plugin_credits`) puts a small *Name plugin* line
 over drawings under messages, notices, dialogs and picker tabs as well. With no plugin enabled `AppState::plugin_slots`
 is `None` and each surface pays one test of it.
 

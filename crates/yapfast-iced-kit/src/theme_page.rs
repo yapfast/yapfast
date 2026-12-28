@@ -28,7 +28,7 @@ const TAB_GAP: f32 = 24.0;
 /// 2 px accent line while chosen, the strip on a 1 px rule.
 pub fn tabs<'a, M: Clone + 'a>(
     theme: &Theme,
-    tabs: impl IntoIterator<Item = (&'a str, bool, M)>,
+    tabs: impl IntoIterator<Item = (impl text::IntoFragment<'a>, bool, M)>,
 ) -> Element<'a, M> {
     tabs_focused(theme, tabs, None)
 }
@@ -57,7 +57,7 @@ pub fn focus_ring<'a, M: 'a>(theme: &Theme, content: impl Into<Element<'a, M>>) 
 /// [`tabs`], the one at `focused` ringed while the keys are on it.
 pub fn tabs_focused<'a, M: Clone + 'a>(
     theme: &Theme,
-    tabs: impl IntoIterator<Item = (&'a str, bool, M)>,
+    tabs: impl IntoIterator<Item = (impl text::IntoFragment<'a>, bool, M)>,
     focused: Option<usize>,
 ) -> Element<'a, M> {
     let mut strip = row![].spacing(TAB_GAP).height(TABS);

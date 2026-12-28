@@ -3851,10 +3851,6 @@ msgstr "Удерживайте Shift во время удаления вложе
 msgid "HOMESERVER"
 msgstr "ЛОКАЛЬНЫЙ СЕРВЕР"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ПОРЯДОК ОБРАБОТЧИКОВ"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Сколько мышь или сенсорный экран перемещается, чтобы отобразить список и поля сообщений."

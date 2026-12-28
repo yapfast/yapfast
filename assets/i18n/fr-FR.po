@@ -3847,10 +3847,6 @@ msgstr "Maintenez Maj en supprimant les intégrations pour ignorer cette fenêtr
 msgid "HOMESERVER"
 msgstr "SERVEUR MATRIX"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ORDRE DES INTERCEPTEURS"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "La distance parcourue par les listes et champs de message avec la molette ou le pavé tactile."

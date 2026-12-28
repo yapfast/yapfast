@@ -3851,10 +3851,6 @@ msgstr "Pro přeskočení tohoto vyskakovacího okna při odebírání vložení
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "POŘADÍ OBSLUHY UDÁLOSTÍ"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Kolik se posune myšový kolík nebo dotykový panel při procházení seznamů a textových polí."

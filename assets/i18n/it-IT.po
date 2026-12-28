@@ -3847,10 +3847,6 @@ msgstr "Tieni premuto shift mentre rimuovi gli embed per saltare questo pop-up."
 msgid "HOMESERVER"
 msgstr "SERVER PRINCIPALE"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "ORDINE DEGLI HOOK"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Quanto si sposta il pulsante del mouse o il touchpad per visualizzare elenchi e campi dei messaggi."

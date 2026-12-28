@@ -3851,10 +3851,6 @@ msgstr "Przytrzymaj shift podczas usuwania osadzonych treści, by pominąć tę 
 msgid "HOMESERVER"
 msgstr "SERWER GŁÓWNY"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "KOLEJNOŚĆ OBSŁUGI ZDARZEŃ"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Ile myszka lub ekran dotykowy przesuwa się w kierunku listy i pola wiadomości."
