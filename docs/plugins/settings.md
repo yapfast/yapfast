@@ -565,9 +565,10 @@ locked: the plugins on, what the run turned on, updated, installed, rolled back
 or loaded from a folder (newest last), the plugin whose answer the window was
 handling when it stopped responding for 8 s or more, a panic and the plugin it
 happened in, and the plugins the helper reported failing. A clean exit
-deletes both files. On Linux, a signal that ends the process (a logout,
-shutdown or Ctrl+C) also deletes them unless at least one session is still
-hung on a plugin. If two sessions hang, recovery in one leaves the other
+deletes both files. So does the system ending Yapfast, unless at least one
+session is still hung on a plugin: on Linux with a signal (a logout, shutdown
+or Ctrl+C), on Windows at a sign-out, restart or shutdown, or when an
+installer closes it. If two sessions hang, recovery in one leaves the other
 session's evidence intact.
 
 At the next start, an unlocked record means a run didn't close properly
@@ -584,10 +585,11 @@ then the last one changed in that run that was still on, then the last one the
 helper reported failing. While one is named, the plugins that were on stay off
 until the person answers, so a plugin that crashes Yapfast as it starts can't
 do it again before the question is read. With no evidence and plugins on, they
-run as usual and the question offers them all off. With no plugin on, nothing
-is asked. The question waits in the lock file (`safe_mode.crash`) until it is
-answered, a second crash included; `--no-plugins` reads and changes none of
-this.
+run as usual and the question offers them all off; closing it counts as **Keep
+them**. While a plugin is named or held off, closing it answers nothing. With no
+plugin on, nothing is asked. The question waits in the lock file
+(`safe_mode.crash`) until it is answered, a second crash included;
+`--no-plugins` reads and changes none of this.
 
 ## Plugin settings in Settings' search
 
