@@ -378,8 +378,7 @@ struct CaptureRequest {
     reverse: Reverse,
     out: Microphone,
     track: Track,
-    stop: Arc<AtomicBool>,
-    talking: Arc<AtomicBool>,
+    state: Arc<CaptureState>,
     opened: mpsc::SyncSender<Result<()>>,
 }
 
@@ -417,22 +416,46 @@ impl MicrophoneThread {
 
 /// Sends the processed microphone to the call until dropped.
 pub struct Capture {
-    stop: Arc<AtomicBool>,
-    talking: Arc<AtomicBool>,
+    state: Arc<CaptureState>,
     track: Track,
+}
+
+/// Serializes the voice gate's changes to the track with stopping a capture.
+#[derive(Default)]
+struct CaptureState {
+    stop: AtomicBool,
+    talking: Mutex<bool>,
+}
+
+impl CaptureState {
+    fn set_talking(&self, open: bool, set_playing: impl FnOnce(bool)) {
+        let mut talking = self.talking.lock().unwrap();
+        if !self.stop.load(Ordering::Relaxed) && *talking != open {
+            *talking = open;
+            set_playing(open);
+        }
+    }
+
+    fn stop(&self, pause: impl FnOnce()) {
+        let mut talking = self.talking.lock().unwrap();
+        self.stop.store(true, Ordering::Relaxed);
+        *talking = false;
+        pause();
+    }
 }
 
 impl Capture {
     /// Whether the voice gate is open: the microphone hears speech.
     pub fn talking(&self) -> bool {
-        self.talking.load(Ordering::Relaxed)
+        *self.state.talking.lock().unwrap()
     }
 }
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        let _ = self.track.pause();
+        self.state.stop(|| {
+            let _ = self.track.pause();
+        });
     }
 }
 
@@ -1037,23 +1060,17 @@ pub fn capture(
     // A successful send must mean the caller received the microphone in
     // time. A buffered reply could succeed just as recv_timeout gives up.
     let (opened, result) = mpsc::sync_channel(0);
-    let stop = Arc::new(AtomicBool::new(false));
-    let talking = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(CaptureState::default());
     thread.start(CaptureRequest {
         microphone: microphone.map(str::to_owned),
         reverse,
         out,
         track: track.clone(),
-        stop: stop.clone(),
-        talking: talking.clone(),
+        state: state.clone(),
         opened,
     })?;
-    wait_for_microphone(result, &stop, Duration::from_secs(5))?;
-    Ok(Capture {
-        stop,
-        talking,
-        track,
-    })
+    wait_for_microphone(result, &state.stop, Duration::from_secs(5))?;
+    Ok(Capture { state, track })
 }
 
 fn wait_for_microphone(
@@ -1098,7 +1115,7 @@ impl CaptureRequest {
     /// didn't open.
     fn run(self, denoiser: Option<Denoiser>) -> Option<Denoiser> {
         let mut channels = crate::voice_modules::get().channels();
-        let Some(mut stream) = open_for_capture(&self.stop, &self.opened, || {
+        let Some(mut stream) = open_for_capture(&self.state.stop, &self.opened, || {
             open_microphone(self.microphone.as_deref(), channels)
         }) else {
             return denoiser;
@@ -1120,7 +1137,7 @@ impl CaptureRequest {
         let mut asked = channels;
         let mut sending = false;
         let mut processed = true;
-        while !self.stop.load(Ordering::Relaxed) {
+        while !self.state.stop.load(Ordering::Relaxed) {
             let modules = crate::voice_modules::get();
             if modules.channels() != asked {
                 asked = modules.channels();
@@ -1198,16 +1215,15 @@ impl CaptureRequest {
             };
             if open != sending {
                 sending = open;
-                self.talking.store(open, Ordering::Relaxed);
-                let _ = if open {
-                    self.track.play()
-                } else {
-                    self.track.pause()
-                };
+                self.state.set_talking(open, |playing| {
+                    let _ = if playing {
+                        self.track.play()
+                    } else {
+                        self.track.pause()
+                    };
+                });
             }
         }
-        self.talking.store(false, Ordering::Relaxed);
-        let _ = self.track.pause();
         Some(processing.denoiser)
     }
 }
@@ -1381,6 +1397,42 @@ fn open_microphone(microphone: Option<&str>, channels: u16) -> Result<LastingInp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_capture_cannot_resume_the_track() {
+        let state = CaptureState::default();
+        let playing = AtomicBool::new(false);
+        // The worker has finished processing speech, but mute reaches the
+        // track before the worker can open its gate.
+        state.stop(|| playing.store(false, Ordering::Relaxed));
+        state.set_talking(true, |open| playing.store(open, Ordering::Relaxed));
+        assert!(!playing.load(Ordering::Relaxed));
+        assert!(!*state.talking.lock().unwrap());
+    }
+
+    #[test]
+    fn muting_during_a_gate_transition_leaves_the_track_paused() {
+        let state = CaptureState::default();
+        let playing = AtomicBool::new(false);
+        let (opening, opened) = mpsc::sync_channel(0);
+        let (resume, resumed) = mpsc::sync_channel(0);
+        thread::scope(|scope| {
+            let state = &state;
+            let playing = &playing;
+            scope.spawn(move || {
+                state.set_talking(true, |open| {
+                    opening.send(()).unwrap();
+                    resumed.recv().unwrap();
+                    playing.store(open, Ordering::Relaxed);
+                });
+            });
+            opened.recv().unwrap();
+            scope.spawn(move || state.stop(|| playing.store(false, Ordering::Relaxed)));
+            resume.send(()).unwrap();
+        });
+        assert!(!playing.load(Ordering::Relaxed));
+        assert!(!*state.talking.lock().unwrap());
+    }
 
     #[test]
     fn a_timed_out_microphone_never_starts_capturing() {

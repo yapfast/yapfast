@@ -746,6 +746,9 @@ A request that expires in the queue never opens the device. If a device is
 already opening, the worker closes it as soon as it opens, without reading
 or sending audio.
 
+Muting pauses the track even if the microphone is still reading or processing
+audio. A stopped capture cannot resume the track. Repeated unmute requests
+keep the existing capture instead of waiting for another microphone to open.
 Muting closes the microphone, but the call's microphone thread,
 `yapfast-discord-in`, waits with the suppressor until the call ends, 39 MiB
 for DeepFilterNet, so unmuting or switching microphones doesn't load it
