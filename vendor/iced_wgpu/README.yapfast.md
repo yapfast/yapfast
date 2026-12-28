@@ -55,3 +55,5 @@ Changes, marked `Yapfast port` in the source:
   layer inside a scrolled page drew over the page's header.
 - `Cargo.toml`: no `bitflags`, `futures` or `glam`, which the code doesn't
   use.
+- `src/quad/solid.rs` keeps up to 1,024 solid instances per layer to skip
+  repeated uploads while video plays.
