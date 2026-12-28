@@ -316,6 +316,36 @@ fn a_voice_channel_whose_chat_mentions_you_opens_its_chat_as_it_joins() {
 }
 
 #[test]
+fn clicking_the_same_voice_channel_after_a_failure_sends_another_join() {
+    let mut app = connected();
+    let id = "discord:10:11";
+    let mut room = preview_room(id, "Lounge", false, 3);
+    room.voice = true;
+    app.state.discord_online = true;
+    app.state.rooms.push(Arc::new(room));
+    let server = Arc::make_mut(&mut app.state.servers[0]);
+    server.channels.push(id.into());
+    let server = server.id.clone();
+    app.dispatch(Action::Navigate(Navigation::Server(server)));
+    app.state.selected = Some(id.into());
+    for phase in [Phase::Joining, Phase::Connected, Phase::Leaving] {
+        app.apply(call(phase, id, vec![]));
+        let mut ended = app.state.voice.clone();
+        ended.error = Some("Discord voice disconnected. Join again to reconnect.".into());
+        ended.disconnected();
+        app.apply(Event::Voice(ended));
+        assert!(
+            app.dispatch(Action::SelectRoom(id.into()))
+                .iter()
+                .any(|effect| matches!(
+                    effect,
+                    Effect::Backend(Command::Voice(voice::Command::Join(room))) if room == id
+                ))
+        );
+    }
+}
+
+#[test]
 fn a_discord_voice_channels_chat_opens_without_joining_it() {
     let mut app = connected();
     let id = "discord:10:11";

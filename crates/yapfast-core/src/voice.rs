@@ -446,7 +446,7 @@ impl State {
         };
     }
 
-    fn disconnected(&mut self) {
+    pub(crate) fn disconnected(&mut self) {
         self.phase = Phase::Disconnected;
         self.room = None;
         self.participants.clear();

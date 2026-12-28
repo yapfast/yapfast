@@ -125,6 +125,7 @@ pub(super) struct Tracker {
     /// This gateway session, from READY; a voice state of this account with
     /// another is on another client.
     pub(super) session: Option<String>,
+    pub(super) gateway_epoch: u64,
     /// This account's Nitro, as [`Account::premium_type`].
     premium: u8,
     /// Whether this account has two-factor authentication on.
@@ -277,6 +278,7 @@ impl Tracker {
     ) -> Self {
         let mut tracker = Self {
             me,
+            gateway_epoch: 0,
             session: ready["session_id"].as_str().map(str::to_owned),
             premium: premium_type(&ready["user"]),
             mfa: ready["user"]["mfa_enabled"].as_bool().unwrap_or_default(),
@@ -2536,6 +2538,7 @@ impl Tracker {
         let people = self.people(&names, &mut kept);
         self.kept = kept;
         Snapshot {
+            gateway_epoch: self.gateway_epoch,
             status: Status::Online,
             user_id: Some(self.me.clone()),
             account: names.user_name(&self.me).map(|name| Account {

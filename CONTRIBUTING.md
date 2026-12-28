@@ -33,18 +33,16 @@ privately.
 
 ### Lint and formatting
 
-Install [prek](https://prek.j178.dev/installation/) 0.5.11 or newer,
+Install [prek](https://prek.j178.dev/installation/) 0.6.2 (the version used in CI),
 then run the hooks from the repository root:
 
 ```sh
 prek run --all-files
 ```
 
-Formatters apply changes; inspect them and rerun until all hooks pass.
-Repository-wide formatting is being introduced separately, so this command may
-report existing violations and modify files outside your change. For focused
-checks, use `prek run --files path/to/file.py`. The CI formatting job is temporarily
-disabled until the dependency-update and formatting-baseline PRs are merged.
+Hooks can apply changes. Inspect them and rerun until all hooks pass.
+A full run may modify files outside your change. For focused checks, use
+`prek run --files path/to/file.py`. CI runs prek when the change requires a build.
 
 For automatic checks of staged files, run
 `prek install`. If you previously installed hooks with pre-commit, replace them
@@ -52,9 +50,8 @@ with `prek install -f`. The hook in `.githooks`, enabled with
 `git config core.hooksPath .githooks`, does not need prek: it only checks Rust
 formatting, inside the Nix shell.
 
-Tools are pinned in `prek.toml`; prek installs their isolated environments on
-the first run for Ruff and clang-format. Other text and syntax checks are built
-into prek. No project Python environment or Node.js installation is needed.
+The active hooks in `prek.toml` use the installed Rust toolchain for formatting
+and prek's built-in text and syntax checks.
 
 See [Code style](docs/code-style.md) for formatting rules, exclusions and commands.
 The configuration files linked there define the rules.
@@ -195,10 +192,10 @@ quality, default to the cheaper setting and put the heavier one behind a switch.
 
 ## Pull requests
 
-[CI](.github/workflows/ci.yml) checks documentation links and plugin fixture
-hashes on every pull request and push to `main`. Changes confined to docs,
-Markdown or the listed media types skip the build when the base commit is
-available. Starting CI manually runs all jobs.
+[CI](.github/workflows/ci.yml) checks documentation links, translation catalogs
+and plugin fixture hashes on every pull request and push to `main`. Changes
+confined to docs, Markdown or the listed media types skip the build when the base
+commit is available. Starting CI manually runs all jobs.
 
 Linux jobs use Ubuntu and the toolchain in `rust-toolchain.toml`. Two runners
 share the work, each with its own compiler cache.
@@ -221,6 +218,8 @@ That workflow needs network access for the live DNS test.
   context for reviewers who cannot open it.
 - A change in behavior updates its doc in the same commit. Docs describe how
   things work now; history and measurements go in the commit message.
+- Translations are optional when you add or change UI text. To contribute
+  translations, follow the [catalog workflow](docs/i18n.md#working-with-catalogs).
 - In the description, give steps to verify the change and say what you ran,
   what passed, what you skipped, and which systems you tried it on.
 - For every UI change, attach before and after screenshots or a recording

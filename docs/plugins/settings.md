@@ -12,72 +12,90 @@ rather than answering that the system isn't there. A run started with
 load something; `--preview` opens nothing either, since it draws sample
 conversations and the plugins a person installed aren't part of them.
 
-The tabs include the following controls.
+The page has three tabs, **Installed**, **Browse** and **Options**, and at the
+strip's end **Add plugin**, a menu for what isn't in the marketplace: from a
+link, from a file, [from another client](../../crates/yapfast-iced/src/settings/pages/plugins/bring.rs), and a
+development folder. A plugin's page and the screen that brings plugins over open
+over the tabs, with *‹ Plugins / name* in Settings' header to go back; going back
+returns to where the list was scrolled. Over all of it, the page says when no
+plugin can run here (the helper is missing, or crashed three times in a minute),
+and repeats what Yapfast last said (`AppState::notice`), whose own strip is behind
+Settings.
 
-- **Marketplace**: a search field with the list/cards switch beside it (the
-  switch the Themes page has, kept in `layout.json` as `plugin_market_cards`),
-  the count with a **Tags** dropdown and a **Sort by** dropdown, as the Installed
-  tab has them, and the registry's plugins (its themes, `kind: "theme"`,
-  aren't listed here). Tags is the plugins' tags and categories as one list,
-  each with how many carry it and a checkbox: several can be on at once, a plugin
-  shows when it has any of them, those on lead the list under a Clear row, and
-  the button says how many are on (`Tags · 2`); they are kept in `layout.json`
-  (`plugin_market_tags`). Sort by is Name, Author or Fewest permissions
-  (`plugin_market_sort`). Rows are the default, one line of the page each: the
-  plugin's icon, its name with who made it and its tags beside it, one line of
-  its description cut with "…", and Install at the end (an installed plugin shows
-  Installed, which goes to its page under Installed, and its on/off switch). Small icons say what it can do (reads your
-  messages, sends or changes what you send, uses the network, sound, files), each
-  with the review's own sentences in a tooltip, in the danger tone when one is;
-  a plugin with a powerful permission also has a *Powerful* chip. Cards are the Themes marketplace's card, two
-  across in a wide window and one in a narrow one: icon, name and author, two
-  lines of the description, Install. The whole description is in the review
-  Install opens. A plugin that has an update shows *Update* instead of
-  Installed. A row's icon is the registry's `icons/<id>.webp`, which the
-  page asks for once the catalog is read, for the plugins the search shows, and
-  which the page lets go of when it closes.
-- **Installed**: a search field over the list, which filters it as it's
-  typed by each plugin's name, description and id (ignoring case), with how
-  many show of how many are installed ("12 of 120"), a button in the field
-  that clears it, and *No plugins match* with **Clear the search** when none
-  does; Ctrl+F on the tab puts the keys in it. Under the field, while any
-  plugin is on, *Something not working right?* with **Turn all plugins off**
-  ([safe mode](#safe-mode)); once pressed, *All plugins were turned off*
-  names the ones that were on, with **Turn them back on**. Then a row per plugin: the
-  kit's `form::switch` under its name and
-  description, which takes effect at once, its version and status (*Idle*,
-  *Running*, *Suspended: ran out of memory*), *UPDATE 1.0 to 1.2* with what
-  the registry says changed when there is one, and its buttons: **Update** then
-  (above a list with updates, a line says how many, with **Update all (N)** for
-  those that ask for nothing new), **Restart** while it is suspended, which
-  starts it again (`Request::Restart`: a development folder is read again,
-  anything else is turned off and on, which clears the suspension); **Settings**
-  when it declares settings or draws a page of its own
-  ([below](#a-plugins-own-page)); and **Details**, its page: its settings, drawn
-  from its manifest's `settings` ([below](#a-plugins-own-settings)), what it can
-  do and the hosts it may reach, each with Revoke, the changes it makes to
-  Yapfast's look with the switch that turns them off
-  ([interface](interface.md#in-the-window)), its source, commit and license,
-  Restart, Update and Roll back, its recent log lines, its devtools while they
-  are on ([below](#devtools)), and Uninstall, which asks whether to delete its
-  data too. Below the rows, the memory the plugins use while the helper runs.
-- **Add from URL**: a git repository's address and *Find plugin*. Progress and
-  errors are said plainly, as *That repository has no yapfast-plugin.json.*
-- **Advanced** includes local installation, development folders,
-  [hook order](#hook-order), the memory budget and idle eviction.
-  When **Skip the review for plugins that ask for nothing risky** is on
-  (`plugin_skip_review`, off by default), a marketplace plugin that asks
-  for no powerful permission, no host and nothing that reads or sends messages,
-  reads or saves files or shares what is yours (`Review::risky`; it can keep its
-  own data, change the look, play sounds, notify) installs on the click. Updates,
-  and everything from a URL, are always reviewed. **Turn plugins on when
-  installed** (off; `plugin_turn_on_installed`): a plugin installed from the
-  marketplace or a URL starts running once it is written, after the review it
-  always shows (a dangerous permission still needs its tick, and each permission
-  still asks the first time it is used); an update never turns a plugin on. These controls don't appear below the other tabs.
+- **Installed**: a search over each plugin's name, description and id, and a row
+  a plugin under *Needs attention* (one that failed, or has an update), *On* and
+  *Off*, each with its count. A row has the icon, the name, one line, the button
+  that puts it right (**Update** or **Restart**), a gear when it has settings, and
+  its switch; a press anywhere else on it opens its page. The line is the
+  description unless something matters more, in this order: what went wrong, the
+  activity it shows on the person's profile, the update, that it's
+  [heavy](#what-a-plugin-costs), or where it doesn't run. **Update all (N)** over
+  Needs attention takes the updates that ask for nothing new. The menu beside the
+  search has Update all, Select several, Turn all off ([safe mode](#safe-mode)) and the order
+  (`plugin_sort`). With nothing installed the tab offers Browse and importing from
+  another client.
+- **Browse**: the marketplace's plugins (its themes, `kind: "theme"`, aren't
+  listed here) as cards, two or three across, one in a narrow window: icon, name,
+  category and the client it was ported from, two lines of the description, and
+  Install, which is Update or the switch once it's installed. A card warns in a
+  line when the plugin's access could do harm (`page::caution`), as *Reads messages
+  and goes online*. A press anywhere else on it opens the plugin's page. Above
+  them, a search over names, descriptions, categories, tags and what a plugin is
+  called in the clients it was ported from (those found by name come first), the
+  order (Name, or Fewest permissions; `plugin_market_sort`), and the categories as
+  chips, the largest first, one on at a time. A card's icon is the registry's
+  `icons/<id>.webp`, asked for only for the plugins the search and the category
+  leave, and let go of when the page closes. A marketplace that couldn't be read
+  says why, with **Try again**.
+- **Options**: what holds for every plugin. *Installing* has **Turn a plugin on
+  once it's installed** (`plugin_turn_on_installed`, on unless turned off: a plugin
+  from the marketplace or a link starts once it's written, a dangerous permission
+  still needs its tick, each permission still asks the first time it's used, and an
+  update never turns a plugin on), **Skip the review when nothing is risky**
+  (`plugin_skip_review`, off: a marketplace plugin that asks for no powerful
+  permission, no host and nothing that reads or sends messages, reads or saves
+  files or shares what is yours, `Review::risky`, installs on the click; updates
+  that ask for more, and everything from a link, are always reviewed) and **Allow
+  powerful plugins** ([permissions](permissions.md)). Then how plugins' drawings
+  and menu rows show ([below](#naming-the-plugin)), their toasts, and what helps
+  when something goes wrong: turning all of them off, and the
+  [rate limit](#discords-rate-limits) warning. *Performance* (the memory budget,
+  idle eviction and what counts as heavy), *Which plugin runs first*
+  ([hook order](#hook-order)) and *Developer* ([devtools](#devtools) and the
+  sandbox check) are folded.
 
-The install dialog shows the plugin's icon, name, version and author above
-its full description. For a URL install, *Unreviewed source* and the URL
+## A plugin's page
+
+One page for a plugin, before it's installed and after.
+
+Before, it has the icon, the name, the version and **Install**; what the plugin
+does; a warning when it could send your messages somewhere; everything it will be
+able to do, by kind, with the review's own sentences; the names of its settings
+(the entry's `setting_labels`); and *About*: who made it, whether a maintainer
+read its source, what it's a port of, its license, and a link to its source at the
+pinned commit. Since the page says all the review would, Install there needs no
+dialog unless the plugin is powerful, could hold messages back, or came back
+asking for more ([the marketplace](marketplace.md#what-yapfast-does-with-it)).
+
+Installed, Install gives way to its switch, **Update** or **Restart** when it
+needs one, and a menu: Restart (`Request::Restart`: a development folder is read
+again, anything else is turned off and on, which clears a suspension), going back
+to the version before, copying the details a bug report needs
+(`Installed::report`), and Uninstall, which asks whether to delete its data too.
+What went wrong comes first, then what's new in its update, its settings
+([below](#a-plugins-own-settings)), its sounds, the changes it makes to Yapfast's
+look with the switch that turns them off ([interface](interface.md#in-the-window)),
+[where it runs](#where-a-plugin-runs), and what it can do. Only what the person was
+asked about has **Revoke**: a host they allowed in the popup, a powerful
+permission, or changing the profile. A host or permission the manifest declares goes with
+an uninstall. *What it uses* and *Log* are folded, the first open when the plugin
+is heavy and the second when it failed.
+
+## Installing
+
+The install dialog opens from a card, from **From a link**, and for an update that
+asks for more. It shows the plugin's icon, name, version and author above
+its full description. For an install from a link, *Unreviewed source* and the URL
 come first. For a marketplace install, the review status, repository,
 folder and short commit appear below the permissions.
 
@@ -98,23 +116,23 @@ the plugin could send your messages there, and `messages.send.background` shows
 its warning in the danger tone.
 
 **Installing never moves the page.** The review is over it, so the list keeps its
-place; confirming closes it and the row's button says *Installing…* at once
+place; confirming closes it and the button says *Installing…* at once
 (the write follows as its own request, `Request::Write`, after that has been
-drawn), then the row shows *Installed* with its switch. Nothing changes the tab:
-only Add from URL's field is cleared. Each install keeps its own state by plugin
+drawn), then the switch takes its place. Nothing changes the tab:
+only the link dialog closes. Each install keeps its own state by plugin
 id (`View::progress`: fetching, waiting for its review, installing, installed or
 why not), so several run while the person browses, and their reviews come one at
-a time. A row that is fetching says *Fetching…*, one whose review waits says
-*Reviewing…*, and one that failed says why where its description is.
+a time. A plugin that is being fetched says *Fetching…*, one whose review waits
+says *Reviewing…*, and one that failed says why on its card or page.
 
-**Select**, beside the list/cards switch (and on the Installed tab), puts a box
-on each row or card that can be ticked (a plugin that is installed, or on its
-way, isn't); Shift with a click ticks the range from the last one touched, in
+**Select** on Browse, and *Select several* in Installed's menu, put a box
+on each plugin that can be ticked (one that is installed, or on its
+way, isn't on Browse); Shift with a click ticks the range from the last one touched, in
 the order the list shows them; **Select all shown (N)** ticks what the search
-and the tags leave. While anything is ticked a bar at the foot of the page, which
+and the category leave. While anything is ticked a bar at the foot of the page, which
 stays as the list scrolls, says *N selected* with:
 
-- on the marketplace, **Install N**, which opens one dialog for them all: each
+- on Browse, **Install N**, which opens one dialog for them all: each
   plugin with its small icons, each powerful permission said under the plugin
   that asks for it with one box to tick that you understand, and *Turn them on
   after installing* (on unless unticked). **Install all** then installs them one
@@ -139,24 +157,17 @@ repository and folder. If any check fails, the import leaves its settings and
 switch untouched. Plugins that can block messages on failure require
 individual review.
 
-Escape closes the dialog on top, then pick mode. Closing Settings closes the
-plugin page, as another section does, so the marketplace's registry is read
+Escape closes what is on top, one step a press: a dialog, an open menu, pick mode,
+a plugin's page or the import (back to the list), then Settings. Closing Settings
+closes the plugin page, as another section does, so the marketplace's registry is read
 again the next time.
 
-The Advanced tab offers **Install a plugin** and **Load development
-folder**, alongside the memory budget and how long an idle plugin is kept.
-Installing a plugin opens the system's file picker filtered to `.js`; loading
-a development folder opens its folder picker, so a local git repository can be
+## Local plugins
+
+**From a file** opens the system's file picker filtered to `.js`; **Load
+development folder** opens its folder picker, so a local git repository can be
 used directly. A development folder is enabled and reloads when its manifest or
-plugin changes. The two runtime pickers offer the steps the plugin API names —
-128 MiB to 4 GiB, one minute to an hour — and start at 2 GiB and five minutes.
-A choice applies at once: it is
-kept in `plugins/budget.json`, so it is still there next time and shown again
-when the tab opens, and a helper that is running is told the new pair right
-away ([the helper](host.md#eviction-and-the-memory-budget)); one that starts
-later is given it right after its `Ready`. A choice that couldn't be written
-down still applies, and the page says so. Once a helper has started, the tab
-also reports when an [OS restriction](host.md#the-os-sandbox) was unavailable.
+plugin changes.
 
 **The manifest is what a plugin is** — its name and id, the commands it answers,
 its settings, what it may reach and when it runs — so it is what an install
@@ -164,12 +175,25 @@ reads, and it is looked for beside the picked file and then in the folders above
 it. A script needs a manifest. Choose the `plugin.js` named by the manifest
 or use Load folder when developing a plugin.
 
-What it becomes is installed and **off**: the row then offers the switch, and the
-store's `lock.json` is what remembers that the person turned it on.
+A plugin installed from a file starts **off**, since no review was shown: the row
+offers the switch, and the store's `lock.json` is what remembers that the person
+turned it on.
+
+## Memory budget
+
+*Performance*'s two runtime pickers offer the steps the plugin API names —
+128 MiB to 4 GiB, one minute to an hour — and start at 2 GiB and five minutes.
+A choice applies at once: it is
+kept in `plugins/budget.json`, so it is still there next time and shown again
+when the tab opens, and a helper that is running is told the new pair right
+away ([the helper](host.md#eviction-and-the-memory-budget)); one that starts
+later is given it right after its `Ready`. A choice that couldn't be written
+down still applies, and the page says so. Once a helper has started, *Developer*'s
+sandbox check says when an [OS restriction](host.md#the-os-sandbox) was unavailable.
 
 ## Hook order
 
-Open **Settings → Plugins → Advanced → Hook order**. Choose an action from
+Open **Settings → Plugins → Options → Which plugin runs first**. Choose an action from
 the dropdown, then drag a handle or use the up and down chevrons.
 Changes apply to the next action. For example, put a text
 replacement plugin before a signature plugin to leave the signature untouched.
@@ -197,8 +221,8 @@ draws as a form.
 [`plugins/settings.rs`](../../crates/yapfast-plugins/src/settings.rs)
 checks it as the manifest is read, into a `Schema`: a setting that can't be
 used refuses the whole manifest, with the reason, as
-`setting "mode": option "x" is there twice`. The plugin's page and its own
-settings page then say so where the settings would be (*Its settings couldn't
+`setting "mode": option "x" is there twice`. The plugin's
+page then says so where the settings would be (*Its settings couldn't
 be used*, with the reason), and the log has it, rather than showing none.
 
 ```json
@@ -332,26 +356,26 @@ The page sends interactions back to the plugin as `Request::SettingWidget`
 [`testing/plugins/word-filter`](../../testing/plugins/word-filter), and starts
 with a refused value to show one; its form keeps its values in memory.
 
-## A plugin's own page
+## A page the plugin draws
 
 A plugin can have a whole settings page of its own, made of the widget set
 ([interface](interface.md#widget-trees)): sections, tabs, tables, inputs and the
-rest, laid out as it likes. Its row's **Settings** opens it, under *Name
-settings* and a line saying which plugin draws it.
+rest, laid out as it likes. It takes the place of the form under *Settings* on the
+plugin's page.
 
-The page is what the plugin draws in the `settings.page` slot, up to 256 rows and
+It is what the plugin draws in the `settings.page` slot, up to 256 rows and
 cells. Opening it tells the plugin, as an `Input::Widget` on that slot whose id is
 `#opened` (no cell's id can start with `#`), which wakes it to draw; until it has
-drawn the page shows its `settings` form instead, saying so.
+drawn, the page shows its `settings` form instead.
 
 The values are Yapfast's, not the plugin's: **a cell whose id is one of its
 settings' keys is that setting.** It shows the saved value (`Local::bound`), and
 using it changes the setting exactly as the form does (`Request::Setting`), so
-it is checked, kept in `settings.json`, refused with the reason under the page,
+it is checked, kept in `settings.json`, refused with the reason under it,
 and told to the running plugin with `settings.on_change`. A toggle bound to a
 `bool` saves `true` or `false`; any other cell saves its text, which the setting
 parses as its own type. Any other cell goes to the plugin as a slot's cell
-does. **Reset to defaults** under the page asks first, as a list loses its rows,
+does. **Reset to defaults** beside the heading asks first, as a list loses its rows,
 and puts every setting back.
 
 So a plugin declares what it keeps in `settings`, with their types, defaults
@@ -366,22 +390,17 @@ and rules, and draws the page it wants for them:
 
 ## What a plugin costs
 
-Every plugin's row on the Installed tab says what it costs now, once it has run
-this session: its share of one processor core over the last ten seconds and the
-memory its instance holds (*0.4% processor · 3.3 MiB*). **Sort by** beside the
-count orders each group (on, then off) by name, by processor time in the last
-ten seconds, by memory, or by processor time since Yapfast started, the most
-first; the choice is kept in `layout.json` (`plugin_sort`). A plugin over either
-mark is **HEAVY** on its row, in the warning tone, with what it took, and the
-count says how many are ("12 installed · 1 heavy"). The marks are the Advanced
-tab's *Heavy plugins*: 5% of a core and 64 MiB until changed, each from a few
-steps or *Never* (`plugin_heavy_cpu`, `plugin_heavy_memory`). Nothing is capped
-by them: a heavy plugin runs as it did, and the person decides.
-
-A plugin's page has *Usage*: the last ten seconds (processor time, the share of
-a core and the calls into its code), the same since Yapfast started, its memory
-now against its cap and the most it held at once. The tab and the page are read
-again each second while they show.
+A plugin's page has *What it uses*: the last ten seconds (processor time, the
+share of a core and the calls into its code), the same since Yapfast started, its
+memory now against its cap and the most it held at once. A plugin over either
+mark says *Heavy* on its Installed row, in the warning tone, with what it took, and
+its page opens that part. The marks are in Options under *Performance*: 5% of a
+core and 64 MiB until changed, each from a few steps or *Never*
+(`plugin_heavy_cpu`, `plugin_heavy_memory`). Nothing is capped by them: a heavy
+plugin runs as it did, and the person decides. Installed's menu orders each group
+by name, by processor time in the last ten seconds, by memory, or by processor
+time since Yapfast started, the most first (`plugin_sort`). The tab and the page
+are read again each second while they show.
 
 The numbers are the helper's
 ([`usage.rs`](../../crates/yapfast-plugins/src/usage.rs) keeps them in the
@@ -396,10 +415,10 @@ its last call or of its instance going, so a plugin that stops is seen to stop.
 ## Where a plugin runs
 
 A plugin runs in every server and in DMs until the person turns it off
-somewhere. Its page has *Where it runs*: **Servers you join later** (*Runs
-there*, or *Stays off*, which is "only in the servers I pick"), a switch for
-**Direct messages** (every DM and group DM), and one per Discord server this
-account is in, with its icon. A server's menu in the rail, and a DM's, ends with
+somewhere. Its page has *Where it runs*: **Servers**, which says how many and
+whose **Choose** opens a switch for **Servers you join later** (off is "only in the
+servers I pick") and one per Discord server this account is in, with its icon;
+and **Direct messages** (every DM and group DM). A server's menu in the rail, and a DM's, ends with
 **Plugins**: the plugins that are on fold open under it, in the same menu, each
 with a checkbox for whether it runs there (a DM's turns it for every DM). The
 row on the Installed tab says *Off in 2 servers*, *Only in 1 server and DMs*
@@ -444,7 +463,7 @@ Discord's rate limit*, *reached*, *Discord refused a plugin's requests*): the
 plugin, the route with its channel or server by name, how many requests it made
 on it in the last minute, and **Open its page**. It says so again for the same
 route only after a minute, or sooner when it got worse, and closes after 12
-seconds. Advanced has **Warn when a plugin nears Discord's limits** to turn the
+seconds. Options has **Warn when a plugin nears Discord's limits** to turn the
 warning off (`plugin_rate_warnings`). The plugin's page lists each
 route that came close this session, the worst first: requests in the last
 minute and in all, the bucket's size, how many were held back and for how long,
@@ -457,7 +476,7 @@ session's and isn't counted.
 
 What a plugin draws looks as Yapfast's own does: no caption over it. Each
 surface names its plugin on hover instead ([the interface](interface.md#slots)).
-Settings → Plugins → Advanced → Look has **Name the plugin over what it draws**,
+Settings → Plugins → Options has **Name the plugin over what it draws**,
 off until turned on and kept in `layout.json` (`plugin_credits`): on, a small
 *Name plugin* line sits over a plugin's drawings under messages, its notices,
 dialogs, picker tabs and the parts it replaces, and *Styled by Name* under words
@@ -468,7 +487,7 @@ in a menu pins it, `plugin_menu_pins`) with Unpin.
 
 ## Devtools
 
-Settings → Plugins → Advanced has **Plugin devtools**, off until turned on and
+Settings → Plugins → Options → Developer has **Plugin devtools**, off until turned on and
 kept in `layout.json` (`plugin_devtools`). While they're on, each plugin's page
 shows, under *Devtools*:
 
@@ -491,7 +510,7 @@ off, which costs one atomic load per call, and turning them off forgets
 everything. The processor time is the helper's: it reads the worker thread's own
 clock around each export it calls (`CLOCK_THREAD_CPUTIME_ID` on Linux, the wall
 clock elsewhere) and reports each plugin's total at most once a second
-(`FromHelper::Usage`); the page's *Usage* has the memory
+(`FromHelper::Usage`); the page's *What it uses* has the memory
 ([above](#what-a-plugin-costs)).
 
 ## Where it lives
@@ -534,8 +553,8 @@ feature named.
 
 ## Safe mode
 
-**Turn all plugins off** turns every plugin off and remembers which were on,
-in the lock file (`safe_mode.all_off`), so the set outlives a restart; pressed
+**Turn all off**, in Installed's menu and in Options, turns every plugin off and
+remembers which were on, in the lock file (`safe_mode.all_off`), so the set outlives a restart; pressed
 again, it adds to what it remembered. **Turn them back on** restores exactly
 that set: the remembered plugins on and every other off, one uninstalled since
 staying uninstalled.

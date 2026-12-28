@@ -255,7 +255,8 @@ threads](servers.md#a-channels-list-of-threads).
 
 - Pinned messages open under the pin, the latest pinned first, from `GET
   /channels/{id}/messages/pins`, whose `items` carry each `message`. Yapfast asks
-  each time they open, and for the first 50.
+  each time they open, and for the first 50. Each shows as a found card, with
+  its embeds' compact text cards.
 - Notices, such as that someone pinned a message, joined, started a thread
   or a call, changed a group DM's name or icon, added or removed someone from
   a group DM or thread, or that a poll closed, show as Discord's client shows

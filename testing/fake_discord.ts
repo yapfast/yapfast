@@ -10203,6 +10203,10 @@ const server = Bun.serve<SocketData>({
       // Discord's op 7: the client should drop the connection and resume.
       for (const ws of sockets) {
         if (!ws.data.identified) continue;
+        if (url.searchParams.has("fresh")) {
+          ws.close(4009, "Session timed out");
+          continue;
+        }
         // Later dispatches belong to the replay, even before the old socket closes.
         parked.set(ws.data.session, { sequence: ws.data.sequence, missed: [] });
         ws.data.identified = false;

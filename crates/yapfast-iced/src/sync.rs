@@ -1485,7 +1485,7 @@ impl App {
             }
         }
         #[cfg(feature = "plugins")]
-        for url in crate::settings::marketplace_pictures(self) {
+        for url in crate::settings::page_pictures(self) {
             want(Some(&url));
         }
         let server_settings = self

@@ -1,7 +1,7 @@
 //! What the pointer does to a child: the timeline's presses ([`Watch`]),
-//! a right press ([`RightPress`]), what shows under it ([`Hover`]), where a
-//! button is as it's pressed ([`Spot`]), the wheel with Ctrl
-//! ([`CtrlWheel`]), and a child that keeps the pointer's moves over it from
+//! a right press ([`RightPress`]) and one that closes a menu on its way
+//! ([`RightThrough`]), what shows under it ([`Hover`]), where a button is as
+//! it's pressed ([`Spot`]), the wheel with Ctrl ([`CtrlWheel`]), and a child that keeps the pointer's moves over it from
 //! what it floats over ([`Holds`]).
 
 use iced::{
@@ -162,6 +162,67 @@ impl<M: Clone> Hooks<M> for Holds {
             && at.cursor.is_over(at.bounds)
         {
             shell.capture_event();
+        }
+    }
+}
+
+/// Its child, the layer under a context menu: a right press on it sends
+/// `message` and goes on to what's under the layer, so the press that
+/// closes one menu opens the next. It keeps every other press, and the
+/// pointer, from what's under it.
+pub struct RightThrough<M> {
+    message: M,
+}
+
+/// Whether the event a [`RightThrough`] heard last was a right press it
+/// let through.
+#[derive(Default)]
+pub struct LetThrough(bool);
+
+impl<M: Clone> RightThrough<M> {
+    pub fn new<'a>(child: impl Into<Element<'a, M>>, message: M) -> Wrap<'a, Self, M> {
+        Wrap::new(child, Self { message })
+    }
+}
+
+impl<M: Clone> Hooks<M> for RightThrough<M> {
+    type State = LetThrough;
+
+    fn update(
+        &mut self,
+        through: &mut LetThrough,
+        event: &iced::Event,
+        at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        through.0 = false;
+        child.update(shell);
+        if let iced::Event::Mouse(mouse::Event::ButtonPressed(button)) = event
+            && !shell.is_event_captured()
+            && at.cursor.is_over(at.bounds)
+        {
+            if *button == mouse::Button::Right {
+                shell.publish(self.message.clone());
+                through.0 = true;
+            } else {
+                shell.capture_event();
+            }
+        }
+    }
+
+    /// A stack asks this after each event, and keeps the pointer from the
+    /// layers under one that answers.
+    fn interaction(
+        &self,
+        through: &LetThrough,
+        at: At,
+        child: mouse::Interaction,
+    ) -> mouse::Interaction {
+        if child == mouse::Interaction::None && !through.0 && at.cursor.is_over(at.bounds) {
+            mouse::Interaction::Idle
+        } else {
+            child
         }
     }
 }

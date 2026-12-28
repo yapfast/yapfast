@@ -32,7 +32,7 @@ const YAP: &str = "yap";
 
 /// Thumbnails are made as Appearance opens and reused until it closes.
 pub(super) struct Icons {
-    application: Grid,
+    application: Option<Grid>,
     tray: Option<Grid>,
     picker: Option<widget::Id>,
     error: Option<(IconTarget, String)>,
@@ -55,7 +55,8 @@ impl Icons {
             return None;
         }
         Some(Self {
-            application: Grid::new(root, IconTarget::Application),
+            application: (!prefs.application_icon_follows_theme())
+                .then(|| Grid::new(root, IconTarget::Application)),
             tray: (!prefs.tray_uses_application_icon()).then(|| Grid::new(root, IconTarget::Tray)),
             picker: None,
             error: None,
@@ -64,7 +65,7 @@ impl Icons {
 
     fn grid_mut(&mut self, target: IconTarget) -> Option<&mut Grid> {
         match target {
-            IconTarget::Application => Some(&mut self.application),
+            IconTarget::Application => self.application.as_mut(),
             IconTarget::Tray => self.tray.as_mut(),
         }
     }
@@ -103,6 +104,7 @@ fn thumbnail(root: &Path, target: IconTarget, icon: &IconChoice) -> Option<image
 #[derive(Clone, Debug)]
 pub enum Event {
     Choose(IconTarget, IconChoice),
+    FollowTheme(bool),
     FollowApplication(bool),
     Pick(IconTarget),
     Picked(IconTarget, widget::Id, Option<Result<Arc<[u8]>, String>>),
@@ -124,6 +126,14 @@ impl Settings {
             icons.error = None;
         }
         let (target, choice) = match event {
+            Event::FollowTheme(on) => {
+                cx.layout.prefs.application_icon_follows_theme = Some(on);
+                cx.keep("application_icon_follows_theme", on);
+                icons.application =
+                    (!on).then(|| Grid::new(cx.client.root(), IconTarget::Application));
+                cx.request(Request::Changed(Pref::DesktopIcon(IconTarget::Application)));
+                return Task::none();
+            }
             Event::FollowApplication(on) => {
                 cx.layout.prefs.tray_uses_application_icon = Some(on);
                 cx.keep("tray_uses_application_icon", on);
@@ -180,17 +190,21 @@ impl Settings {
             cx.layout.prefs.tray_uses_application_icon = Some(follows);
             cx.keep("tray_uses_application_icon", follows);
         }
-        let key = match target {
+        match target {
             IconTarget::Application => {
-                cx.layout.prefs.application_icon = choice.clone();
-                "application_icon"
+                // Choosing Yap in the manual picker must keep matching off.
+                if cx.layout.prefs.application_icon_follows_theme.is_none() {
+                    cx.layout.prefs.application_icon_follows_theme = Some(false);
+                    cx.keep("application_icon_follows_theme", false);
+                }
+                cx.keep("application_icon", &choice);
+                cx.layout.prefs.application_icon = choice;
             }
             IconTarget::Tray => {
-                cx.layout.prefs.tray_icon = Some(choice.clone());
-                "tray_icon"
+                cx.keep("tray_icon", &choice);
+                cx.layout.prefs.tray_icon = Some(choice);
             }
-        };
-        cx.keep(key, choice);
+        }
         cx.request(Request::Changed(Pref::DesktopIcon(target)));
         Task::none()
     }
@@ -205,26 +219,35 @@ impl<'a> Page<'a> {
         let prefs = &self.cx.layout.prefs;
         let follows = prefs.tray_uses_application_icon();
         let enabled = icons.picker.is_none();
-        let mut card = self
-            .card(Card::AppIcon)
-            .push(
+        let auto = prefs.application_icon_follows_theme();
+        let mut card = self.card(Card::AppIcon).push(
+            self.switch(
+                Key::AppIconFollowsTheme,
+                auto,
+                enabled.then(|| message(Event::FollowTheme(!auto))),
+            )
+            .view(look),
+        );
+        if let Some(grid) = &icons.application {
+            card = card.push(
                 self.row(Key::AppIcon)
                     .below(self.icon_picker(
                         IconTarget::Application,
                         &prefs.application_icon,
-                        &icons.application,
+                        grid,
                         icons,
                     ))
                     .view(look),
-            )
-            .push(
-                self.switch(
-                    Key::TrayIcon,
-                    follows,
-                    enabled.then(|| message(Event::FollowApplication(!follows))),
-                )
-                .view(look),
             );
+        }
+        card = card.push(
+            self.switch(
+                Key::TrayIcon,
+                follows,
+                enabled.then(|| message(Event::FollowApplication(!follows))),
+            )
+            .view(look),
+        );
         if let Some(grid) = &icons.tray {
             card = card.push(
                 form::setting(tr("Tray icon"))

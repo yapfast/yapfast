@@ -72,13 +72,19 @@ and the app uses them with its one `Message`, so nothing is mapped:
   layout, so the menu never moves.
 - `controls::outside`: the full-window layer under an overlay that takes
   a click outside it, clear, or dimmed under a dialog.
+- `controls::outside_menu`: the same under a context menu. A right click
+  outside the menu closes it and goes on to what's under the layer
+  (`widgets::RightThrough`), so right-clicking something else opens its
+  menu in the old one's place.
 - `widgets::Below`: its child laid out, drawn and pointed at in the room
   under the window's own title bar as if that were the whole window, and
   told to operations as a scrollable that can't scroll, so what they find
   is where it shows.
 - `menus.rs`: a menu taller than the window scrolls, at most the window's
   height less a margin each side, and `Place` keeps one below the pointer,
-  above it, or else pinned to the window's foot.
+  above it, or else pinned to the window's foot. It opens right of the
+  pointer, or left of it without room there, and stays on that side as it
+  widens; only where neither side has room does it cover the pointer.
 - `dialog::dialog`: the frame of every dialog over the dimmed window;
   `dialog::panel` a dialog of a width (and height) of its own on the
   chat's ground, as Roles' questions and Add members are, a click on the
@@ -266,7 +272,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
 - `found::Found` and `found::found_view`: a message found (pinned, a
   search's result, a thread's start) as a card: avatar, name in its role
   colour, when, eight lines of text, its first pictures, its poll's card
-  (not to be voted in) and files; a click or Jump under the pointer shows
+  (not to be voted in), each embed's compact card (its text alone, no
+  pictures) and files; a click or Jump under the pointer shows
   it, and a link in its text opens without showing it.
 - `header_popovers::View::frame`: a popover's frame under a header
   button: icon, heading, detail, buttons at its end,

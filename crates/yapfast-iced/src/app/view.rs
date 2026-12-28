@@ -9,7 +9,7 @@ use iced::{
 };
 
 use crate::{
-    controls::outside,
+    controls::{outside, outside_menu},
     fonts,
     picker::{self, Target},
     theme::Theme,
@@ -844,7 +844,7 @@ impl App {
             .and_then(|menu| crate::menus::view(menu, self.ctx()))
         {
             layers = layers
-                .push(outside(Message::Menu(crate::menus::Event::Close), false))
+                .push(outside_menu(Message::Menu(crate::menus::Event::Close)))
                 .push(menu);
         }
         if let Some(window) = crate::reactions::view(&self.reactions, self.ctx()) {
@@ -987,10 +987,7 @@ impl App {
                 .and_then(|menu| crate::menus::view(menu, self.ctx()))
             {
                 layers = layers
-                    .push(crate::controls::outside(
-                        Message::Menu(crate::menus::Event::Close),
-                        false,
-                    ))
+                    .push(outside_menu(Message::Menu(crate::menus::Event::Close)))
                     .push(menu);
             }
         }
@@ -1075,6 +1072,12 @@ impl App {
         };
         self.themes.choose(self.client.root(), &theme.id);
         self.show_theme(theme);
+        if self.theme_icon_changed() {
+            self.requests
+                .push(crate::ctx::Request::Changed(crate::ctx::Pref::DesktopIcon(
+                    crate::desktop::IconTarget::Application,
+                )));
+        }
         self.theme_applied();
         true
     }
