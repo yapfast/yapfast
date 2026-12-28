@@ -193,7 +193,7 @@ is what the next run starts with.
 An instance is evicted in three cases:
 
 - after the idle timeout with no calls — five minutes unless the person chose
-  another step in Advanced;
+  another step in Options;
 - at once when the window closes to the tray, as the rest of Yapfast gives memory
   back there;
 - under the memory budget, least recently used first.
@@ -313,7 +313,7 @@ suspended, puts it in its walls, then resumes it:
 What is on travels in `Ready` as `sandbox: { applied, missing }`. On Windows the
 helper reads the job and the token back from the kernel for it, so the report
 is what is really on, not what the parent meant. Each missing part is a warning
-in the log, and once such a helper has started, the Plugins page's Advanced tab
+in the log, and once such a helper has started, the Plugins page's Options tab
 says the OS sandbox is unavailable. `yapfast-plugins sandbox-check STORE CACHE
 OUTSIDE` applies the helper's own part of the sandbox and prints what the
 process can still reach; the tests run it, on Windows through the parent's

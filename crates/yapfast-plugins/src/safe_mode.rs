@@ -12,8 +12,8 @@
 //! system lets go of a dead process's locks.
 //!
 //! A clean end ([`end_all`]) deletes both files, as does a system that ends
-//! the process with a signal while nothing hangs (see `yapfast-core`). What
-//! is left at the next start is a session that didn't close properly:
+//! the process while nothing hangs (see `yapfast-core`). What is left at the
+//! next start is a session that didn't close properly:
 //! [`previous`] reads it and [`Record::blame`] says which plugin the evidence
 //! points at, if any. A plugin is only named on evidence: the window hung or
 //! panicked while handling it, it was turned on, updated, installed, rolled

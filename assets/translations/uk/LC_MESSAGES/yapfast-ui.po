@@ -3835,10 +3835,6 @@ msgstr "Утримуй Shift під час видалення вставок, щ
 msgid "HOMESERVER"
 msgstr "ЛОКАЛЬНИЙ СЕРВЕР"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Ступінь переміщення миші або дотику відображає список та поля повідомлень."

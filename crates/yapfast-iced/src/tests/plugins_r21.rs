@@ -181,6 +181,10 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
     let (mut app, _data) = preview();
     let source = folder_plugin();
     load(&mut app, source.path());
+    // Only the column will show the server's icon.
+    app.layout.prefs.plain_folder_icons = true;
+    const SERVER_ICON: &str = "https://cdn.discordapp.com/icons/21/column.png";
+    const WEB_ICON: &str = "https://i.scdn.co/image/column";
     // Two of the preview's servers go into a folder.
     let folder = yapfast_core::chat::ServerFolder {
         id: "discord-folder:21".into(),
@@ -200,6 +204,7 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
             .collect();
         servers[0].folder = Some(folder.clone());
         servers[1].folder = Some(folder.clone());
+        servers[1].icon = Some(SERVER_ICON.into());
         state.servers = servers.into_iter().map(Arc::new).collect();
     });
     app.layout.open_folders.insert(folder.id.clone());
@@ -243,7 +248,7 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
                 kind: ColumnKind::Item,
                 id: "all-read".into(),
                 label: "Mark all read".into(),
-                icon: None,
+                icon: Some(WEB_ICON.into()),
                 badge: "3".into(),
                 unread: true,
                 selected: false,
@@ -290,6 +295,9 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
     assert_eq!(item.name, "Mark all read");
     assert_eq!(item.badge, "3");
     assert!(item.unread);
+    let wanted = app.pictures_shown(true);
+    assert!(wanted.iter().any(|url| url == SERVER_ICON));
+    assert!(!wanted.iter().any(|url| url == WEB_ICON));
     // Without the faces, the servers stand as the rail's own.
     ask(
         &mut app,

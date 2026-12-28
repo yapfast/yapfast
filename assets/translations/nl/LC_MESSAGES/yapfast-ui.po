@@ -3831,10 +3831,6 @@ msgstr "Hou shift ingedrukt tijdens het verwijderen van embeds om deze pop-up ov
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Hoe ver de muisrollen of touchpad beweegt bij lijsten en berichtvelden."

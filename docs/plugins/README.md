@@ -145,12 +145,14 @@ and won't be, whatever a plugin asks for:
   person's own permissions and Yapfast's rate limiter.
 - **Discord's traffic.** A plugin can't see, change or fake the requests and
   gateway frames Yapfast exchanges with Discord: no request interception, no
-  rewritten responses, no spoofed client properties, no "free Nitro" emoji or
-  streaming quality. Those break Discord's terms on the person's account rather
-  than the plugin author's, they are how a malicious plugin would hide what it
-  does, and a client that fakes what it is gets every Yapfast user's account
-  treated as suspect. `discord.com` and its hosts are refused by the network gate
-  for the same reason ([the gate](permissions.md#the-network-gate)).
+  rewritten responses, no spoofed client properties. Those break Discord's terms
+  on the person's account rather than the plugin author's, they are how a
+  malicious plugin would hide what it does, and a client that fakes what it is
+  gets every Yapfast user's account treated as suspect. `discord.com` and its
+  hosts are refused by the network gate for the same reason
+  ([the gate](permissions.md#the-network-gate)). A plugin such as Fake Nitro is
+  fine: it sends locked emoji and stickers as ordinary links or files. Yapfast
+  itself has no such bypass; it stays a plugin that people choose to install.
 - **Native code.** A plugin is JavaScript in a helper process with no
   filesystem, no socket and no syscalls of its own, under an OS sandbox where the
   platform has one ([the helper](host.md#the-os-sandbox)). A native library, a
@@ -168,8 +170,8 @@ your own folders, are worth having: a folder the person picks, the home folder,
 any public website, an endpoint on this computer's loopback behind a token, and
 sending without a keystroke. Each of those is declared, shown in a red install
 dialog the person confirms, off until *Allow powerful plugins* is turned on in
-Advanced, asked about again the first time it is used, marked in red on the
-plugin's row, and revocable with one click ([permissions](permissions.md#the-powerful-tier)).
+Options, asked about again the first time it is used, marked in red on the
+plugin's page, and revocable with one click ([permissions](permissions.md#the-powerful-tier)).
 The three things above stay out of that tier too: no dialog makes a copied
 token, a lying client or native code safe, so none is offered.
 
