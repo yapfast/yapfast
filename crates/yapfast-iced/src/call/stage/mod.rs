@@ -146,6 +146,31 @@ pub(super) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
     layout::camera_shown(person, Some(&app.layout.voice.video_disabled_people))
 }
 
+/// Which of the stage's tiles share its room, by place: those of the streams
+/// watched, while several are and none is shown large. Empty otherwise.
+pub fn wall(app: &App) -> Vec<bool> {
+    let watching = &app.client.state().voice.watching;
+    if watching.len() < 2 {
+        return Vec::new();
+    }
+    let out = popped(app);
+    let stage = call_stage(app).without(&out);
+    if (app.call.focus.as_ref()).is_some_and(|focus| stage.slot(focus).is_some()) {
+        return Vec::new();
+    }
+    let watched = |id: &str| watching.iter().any(|watching| watching.user == id);
+    let wall: Vec<bool> = stage
+        .slots()
+        .into_iter()
+        .map(|slot| stage.streamer(slot).is_some_and(watched))
+        .collect();
+    // Popped out, a stream leaves the stage.
+    if wall.iter().filter(|&&large| large).count() < 2 {
+        return Vec::new();
+    }
+    wall
+}
+
 /// The same on a stage of `size`.
 fn stage_in(app: &App, size: Size) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>, f32) {
     let out = popped(app);
@@ -153,13 +178,13 @@ fn stage_in(app: &App, size: Size) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>,
     let slots = stage.slots();
     let focused = app.call.focus.as_ref().and_then(|focus| stage.slot(focus));
     let full = full_shown(app);
-    let (tiles, content) = tiles(
-        slots.len(),
-        focused,
-        size,
-        full,
-        !full && crate::call::members_hidden(app),
-    );
+    let hidden = !full && crate::call::members_hidden(app);
+    let wall = wall(app);
+    let (tiles, content) = if wall.is_empty() {
+        tiles(slots.len(), focused, size, full, hidden)
+    } else {
+        layout::wall(&wall, size, hidden)
+    };
     (slots, focused, tiles, content)
 }
 
@@ -775,6 +800,7 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
         .into();
     }
     let has_strip = has_strip(app);
+    let wall = wall(app);
     // A click beside the large tile shows the grid again.
     let beside = if focused.is_some() && !full {
         Message::Call(Event::Focus(None))
@@ -796,7 +822,7 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
         && let Some(strip_top) = tiles
             .iter()
             .enumerate()
-            .find(|&(place, _)| focused != Some(place))
+            .find(|&(place, _)| focused != Some(place) && wall.get(place) != Some(&true))
             .map(|(_, bounds)| bounds.y)
     {
         let y = (strip_top + MEMBERS_STRIP_OFFSET).clamp(0.0, (content - MEMBERS_HEIGHT).max(0.0));
@@ -820,10 +846,11 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
 }
 
 /// Whether the Hide/Show Members pill shows: a tile is large beside
-/// others, not full screen.
+/// others, or the streams watched are, not full screen.
 fn has_strip(app: &App) -> bool {
     let (slots, focused, _, _) = stage(app);
-    focused.is_some_and(|place| place < slots.len()) && !full_shown(app) && slots.len() > 1
+    let beside = focused.is_some_and(|place| place < slots.len()) && slots.len() > 1;
+    (beside || wall(app).contains(&false)) && !full_shown(app)
 }
 
 /// The pill toggling the bottom participant strip under a large tile: a

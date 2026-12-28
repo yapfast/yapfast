@@ -60,7 +60,7 @@ pub fn dm_panel_height(app: &App, below_header: f32) -> f32 {
     if !crate::call::stage::voice_here(app) {
         return INVITE;
     }
-    let share = if app.call.focus.is_some() {
+    let share = if app.call.focus.is_some() || !crate::call::stage::wall(app).is_empty() {
         SHARE_FOCUSED
     } else {
         SHARE

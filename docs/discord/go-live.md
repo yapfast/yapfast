@@ -25,9 +25,9 @@ plus beside a tile's Watch stream (Start watching multiple streams, offered
 while another stream is watched), watches it beside the others, and once
 two or more are watched every next one goes beside them. Start watching
 multiple streams leaves what's large as it is; a click on a tile shows its
-stream large. Each watched stream stays in its own tile of the grid, the
-size of the others, with its own Stop watching; stopping the one shown
-large shows the grid again. Discord's client has no control that watches
+stream large. Each watched stream stays in its own tile of the grid, where
+several share the room over everyone else, with its own Stop watching;
+stopping the one shown large shows the grid again. Discord's client has no control that watches
 every stream at once, so Yapfast has none. A stream watched in place of
 another starts large, however watching began, and stays watched in its tile
 after a click beside it. While the call is off screen, the large tile's

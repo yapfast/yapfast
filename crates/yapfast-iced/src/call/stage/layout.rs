@@ -190,6 +190,19 @@ impl<'a> Stage<'a> {
         }
     }
 
+    /// Whose stream the tile `slot` shows once it's watched, by their id.
+    pub fn streamer(&self, slot: Slot) -> Option<&'a str> {
+        let person = match slot {
+            Slot::OwnScreen => return None,
+            Slot::Stream(person) => &self.participants[person],
+            Slot::Person(person) => {
+                let person = &self.participants[person];
+                self.stream_in_tile(person).then_some(person)?
+            }
+        };
+        Some(&person.id)
+    }
+
     /// Where `focus` is, if the stage shows it.
     pub fn slot(&self, focus: &Focus) -> Option<usize> {
         self.slots()
@@ -277,6 +290,105 @@ impl<'a> Stage<'a> {
     }
 }
 
+/// The small tiles in rows under what's large: how wide each is, how many
+/// go in a row, and the height the rows take with the gap over them.
+struct Strip {
+    width: f32,
+    columns: usize,
+    under: f32,
+}
+
+impl Strip {
+    fn of(others: usize, span: f32) -> Self {
+        if others == 0 {
+            return Self {
+                width: 0.0,
+                columns: 1,
+                under: 0.0,
+            };
+        }
+        let width = ((span - (others as f32 - 1.0) * GAP) / others as f32).clamp(120.0, 192.0);
+        let columns = ((span + GAP) / (width + GAP))
+            .floor()
+            .min(others as f32)
+            .max(1.0) as usize;
+        let rows = others.div_ceil(columns) as f32;
+        Self {
+            width,
+            columns,
+            under: rows * (width * ASPECT + GAP),
+        }
+    }
+}
+
+/// `bounds` on whole pixels: a frame made at a tile's size is then copied
+/// in one to one, and the tile's round corners take the renderer's fast
+/// path.
+fn whole(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
+    let (left, top) = (x.round(), y.round());
+    Rectangle::new(
+        Point::new(left, top),
+        Size::new((x + width).round() - left, (y + height).round() - top),
+    )
+}
+
+/// Where each tile goes with none shown large while several streams are
+/// watched, and how tall they are together: the tiles `large` marks share
+/// the stage of `size`, in the columns that make them largest, and the
+/// others go in rows beneath, or nowhere with `hide_members`.
+pub fn wall(large: &[bool], size: Size, hide_members: bool) -> (Vec<Rectangle>, f32) {
+    let count = large.iter().filter(|&&large| large).count().max(1);
+    let others = large.iter().filter(|&&large| !large).count();
+    let span = size.width - 2.0 * INSET;
+    let strip = Strip::of(if hide_members { 0 } else { others }, span);
+    let room = size.height - 2.0 * INSET - strip.under;
+    // Too low a stage scrolls rather than make them unreadable, as with
+    // one tile large.
+    let fitted = |columns: usize| {
+        let rows = count.div_ceil(columns) as f32;
+        let columns = columns as f32;
+        let down = (room - (rows - 1.0) * GAP) / rows;
+        ((span - (columns - 1.0) * GAP) / columns).min(down.max(160.0) / ASPECT)
+    };
+    let columns = (1..=count)
+        .max_by(|a, b| fitted(*a).total_cmp(&fitted(*b)))
+        .unwrap_or(1);
+    let width = fitted(columns);
+    let rows = count.div_ceil(columns) as f32;
+    let height = rows * (width * ASPECT + GAP) - GAP;
+    let top = INSET.max((size.height - height - strip.under) / 2.0);
+    // The `at`th of `count` tiles, `columns` to a row, each row centred.
+    let placed = |at: usize, count: usize, columns: usize, width: f32, top: f32| {
+        let (row, column) = (at / columns, at % columns);
+        let across = columns.min(count - row * columns) as f32;
+        let left = (size.width - across * (width + GAP) + GAP) / 2.0;
+        whole(
+            left + column as f32 * (width + GAP),
+            top + row as f32 * (width * ASPECT + GAP),
+            width,
+            width * ASPECT,
+        )
+    };
+    let (mut streams, mut people) = (0, 0);
+    let rects = large
+        .iter()
+        .map(|&large| {
+            if large {
+                streams += 1;
+                placed(streams - 1, count, columns, width, top)
+            } else if hide_members {
+                Rectangle::new(Point::new(0.0, size.height), Size::ZERO)
+            } else {
+                people += 1;
+                let under = top + height + GAP;
+                placed(people - 1, others, strip.columns, strip.width, under)
+            }
+        })
+        .collect();
+    let content = size.height.max(top + height + strip.under + INSET);
+    (rects, content)
+}
+
 /// Where each tile goes on a stage of `size`, by place, with `focused`
 /// large and the others in rows beneath it, and how tall the tiles are
 /// together. Full screen, or with `hide_members` while a tile is large,
@@ -327,27 +439,8 @@ pub fn tiles(
         })
         .flatten();
     let others = count - 1;
-    let strip_width = if others == 0 {
-        0.0
-    } else {
-        ((span - (others as f32 - 1.0) * gap) / others as f32).clamp(120.0, 192.0)
-    };
-    let strip_columns = ((span + gap) / (strip_width + gap))
-        .floor()
-        .min(others as f32)
-        .max(1.0) as usize;
-    let strip_rows = if alone || others == 0 {
-        0
-    } else {
-        others.div_ceil(strip_columns)
-    };
-    let strip_height =
-        strip_rows as f32 * strip_width * ASPECT + (strip_rows as f32 - 1.0).max(0.0) * gap;
-    let under_focus = if strip_rows > 0 {
-        gap + strip_height
-    } else {
-        0.0
-    };
+    let strip = Strip::of(if alone { 0 } else { others }, span);
+    let under_focus = strip.under;
     let focus_width = if full {
         width
     } else {
@@ -360,14 +453,14 @@ pub fn tiles(
         inset.max((height - focus_height - under_focus) / 2.0)
     };
     let columns = if focusing {
-        strip_columns
+        strip.columns
     } else if count <= 4 {
         best_fit
     } else {
         fit_all.unwrap_or(fewest)
     };
     let tile_width = if focusing {
-        strip_width
+        strip.width
     } else if count <= 4 {
         fitted(columns).max(160.0)
     } else if fit_all.is_some() {
@@ -389,15 +482,6 @@ pub fn tiles(
         height.max(focus_top + focus_height + under_focus + inset)
     } else {
         height.max(grid_height + 2.0 * inset)
-    };
-    // On whole pixels: a frame made at a tile's size is then copied in one
-    // to one, and the tile's round corners take the renderer's fast path.
-    let whole = |x: f32, y: f32, width: f32, height: f32| {
-        let (left, top) = (x.round(), y.round());
-        Rectangle::new(
-            Point::new(left, top),
-            Size::new((x + width).round() - left, (y + height).round() - top),
-        )
     };
     let rects = (0..count)
         .map(|slot| {
@@ -508,6 +592,55 @@ mod tests {
             tiles(3, None, stage, false, true),
             tiles(3, None, stage, false, false)
         );
+    }
+
+    #[test]
+    fn watched_streams_share_the_stage_over_everyone_else() {
+        let stage = Size::new(1500.0, 800.0);
+        let inside = |tile: &Rectangle| {
+            tile.x >= 0.0
+                && tile.y >= 0.0
+                && tile.x + tile.width <= stage.width
+                && tile.y + tile.height <= stage.height
+        };
+        // Two side by side, each half the stage, with three people beneath.
+        let two = [false, true, false, true, false];
+        let (shown, content) = wall(&two, stage, false);
+        assert_eq!(content, stage.height);
+        assert!(shown.iter().all(inside));
+        assert_eq!(shown[1].y, shown[3].y);
+        assert_eq!(shown[1].size(), shown[3].size());
+        assert!(shown[1].width > WIDEST, "wider than the grid's");
+        for person in [0, 2, 4] {
+            assert!(shown[person].width <= 192.0);
+            assert!(shown[person].y >= shown[1].y + shown[1].height);
+        }
+        // Four take two rows of two, and three centre the odd one.
+        let (four, _) = wall(&[true; 4], stage, false);
+        assert_eq!((four[0].y, four[2].y), (four[1].y, four[3].y));
+        assert!(four[2].y > four[0].y && four.iter().all(inside));
+        let (three, _) = wall(&[true; 3], stage, false);
+        assert!((three[2].center_x() - stage.width / 2.0).abs() <= 1.0);
+        // One takes what it would shown large.
+        let (one, _) = wall(&[true, false], stage, false);
+        let (large, _) = tiles(2, Some(0), stage, false, false);
+        assert_eq!(one, large);
+        // Without the others there's more room for the streams.
+        let (alone, _) = wall(&[true, true, true, true, false], stage, true);
+        assert_eq!(alone[4].size(), Size::ZERO);
+        assert_eq!(alone[..4], four[..]);
+        // No two tiles ever overlap, and a low stage scrolls to them all.
+        for size in [stage, Size::new(524.0, 452.0), Size::new(900.0, 200.0)] {
+            for streams in 1..=6 {
+                let large: Vec<bool> = (0..9).map(|place| place < streams).collect();
+                let (shown, content) = wall(&large, size, false);
+                for (place, tile) in shown.iter().enumerate() {
+                    assert!(tile.x >= 0.0 && tile.x + tile.width <= size.width);
+                    assert!(tile.y + tile.height <= content);
+                    assert!(shown[..place].iter().all(|other| !other.intersects(tile)));
+                }
+            }
+        }
     }
 
     #[test]

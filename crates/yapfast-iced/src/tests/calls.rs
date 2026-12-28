@@ -2501,8 +2501,34 @@ fn several_streams_watched_share_the_stage_and_only_those_in_sight_decode() {
     let _ = crate::call::update(&mut app, Event::Full(false));
     assert!(app.video.looks_at(&stream_key(cy)));
 
-    // Off screen, the corner shows the one watched last.
+    // With none large they share the stage, wider than the grid's tiles,
+    // over this account's; Hide Members leaves the two alone, larger.
+    let widths = |app: &App| -> Vec<f32> {
+        let (_, _, tiles, _) = crate::call::stage::stage(app);
+        tiles.iter().map(|tile| tile.width).collect()
+    };
     let _ = crate::call::update(&mut app, Event::Focus(None));
+    let shared = widths(&app);
+    assert_eq!(shared.len(), 3);
+    assert_eq!(shared[1], shared[2]);
+    assert!(shared[1] > 420.0 && shared[0] <= 192.0, "{shared:?}");
+    assert!(app.video.looks_at(&stream_key(bob)));
+    assert!(app.video.looks_at(&stream_key(cy)));
+    interact(&mut app, |ui| {
+        ui.click(iced::widget::Id::new(crate::call::stage::MEMBERS_TOGGLE))
+            .expect("click Hide Members");
+    });
+    let alone = widths(&app);
+    assert!(alone[0] == 0.0 && alone[1] >= shared[1], "{alone:?}");
+    let _ = crate::call::update(&mut app, Event::ToggleMembers);
+    // One alone in the grid is a tile like the others.
+    super::change(&mut app, |state| state.voice.watching.truncate(1));
+    let one = widths(&app);
+    assert!(one.iter().all(|width| *width == one[0]), "{one:?}");
+    let cy_again = watching(cy, "Cy", &cy_frames);
+    super::change(&mut app, move |state| state.voice.watching.push(cy_again));
+
+    // Off screen, the corner shows the one watched last.
     app.client.dispatch(Action::SelectRoom("general".into()));
     let _ = app.sync();
     let corner = crate::call::stage::corner(&app);
