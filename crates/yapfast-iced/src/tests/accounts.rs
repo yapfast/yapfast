@@ -332,6 +332,12 @@ fn add_account_links_another_in_the_dialog_and_back_leaves_it() {
     // A code shows as it does on the sign-in screen, though an account is in
     // use, and a token pasted stays to fix.
     let _ = app.update(Message::SignIn(crate::signin::Event::OpenToken));
+    assert!(shows(
+        &app,
+        "Sign in at discord.com in your browser. Open Developer Tools, \
+         choose Network and reload the page. Select a /users/@me request \
+         and copy the Authorization value from Request Headers."
+    ));
     let _ = app.update(Message::SignIn(crate::signin::Event::Token(
         "a-token".into(),
     )));
