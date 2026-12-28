@@ -103,6 +103,11 @@ unsafe extern "C" {
 
 #[cfg(hwenc)]
 unsafe extern "C" {
+    #[cfg(windows)]
+    fn yapfast_hwenc_capture(encoder: *mut Raw, id: usize, window: c_int, quality: c_uint)
+    -> c_int;
+    #[cfg(windows)]
+    fn yapfast_hwenc_texture(encoder: *mut Raw, keyframe: c_int, is_key: *mut c_int) -> c_long;
     fn yapfast_hwenc_new(
         codec: c_uint,
         width: c_uint,
@@ -309,6 +314,43 @@ impl Encoder {
             self.encode_planes([(y, width), (u, width / 2), (v, width / 2)], pts, keyframe);
         self.planes = planes;
         self.collect(encoded?)
+    }
+
+    /// Move an NVENC or AMF session onto the capture device. The caller
+    /// drops this session on any failure before retrying normal capture.
+    #[cfg(all(windows, hwenc))]
+    pub(crate) fn capture(&mut self, id: usize, window: bool, quality: Effort) -> Result<()> {
+        if !self.hardware() {
+            bail!("software encoder cannot capture textures");
+        }
+        // SAFETY: only hardware encoders own this native handle. Window IDs
+        // are opaque values validated by Windows Graphics Capture.
+        let code = unsafe {
+            yapfast_hwenc_capture(
+                self.raw,
+                id,
+                window.into(),
+                (quality == Effort::High).into(),
+            )
+        };
+        if code < 0 {
+            bail!("D3D11 capture initialization failed ({code:#x})");
+        }
+        Ok(())
+    }
+
+    #[cfg(all(windows, hwenc))]
+    pub(crate) fn texture(&mut self, keyframe: bool) -> Result<Option<Frame>> {
+        if !self.hardware() {
+            bail!("software encoder cannot encode textures");
+        }
+        let mut key = 0;
+        // SAFETY: the native session owns its capture and all GPU buffers.
+        let size = unsafe { yapfast_hwenc_texture(self.raw, keyframe.into(), &mut key) };
+        if size < 0 {
+            bail!("D3D11 capture failed ({size:#x})");
+        }
+        self.collect((size > 0).then_some((size as usize, key != 0)))
     }
 
     /// Encodes an I420 picture of the encoder's size, like [`Self::encode`].
@@ -620,6 +662,25 @@ mod tests {
         }
         let keys: Vec<bool> = frames.iter().map(|(key, _)| *key).collect();
         assert_eq!(keys[..3], [true, false, true]);
+    }
+
+    #[cfg(all(windows, hwenc))]
+    #[test]
+    fn missing_capture_target_can_fall_back_to_a_fresh_encoder() {
+        let open =
+            || test_encoder(Codec::H264, Effort::Light, (640, 360), Some(Effort::Light)).unwrap();
+        let mut encoder = open();
+        if !encoder.hardware() {
+            return;
+        }
+        assert!(encoder.capture(0, true, Effort::Light).is_err());
+        drop(encoder);
+        let mut next = open();
+        assert!(
+            next.encode(&vec![128; 640 * 360 * 4], 0, true)
+                .unwrap()
+                .is_some()
+        );
     }
 
     /// Main profile H264 at `size` that decodes: parameter sets and an IDR

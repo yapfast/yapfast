@@ -530,6 +530,15 @@ logs which encoder each stream got ("encoding the stream", `engine` and
 ("no GPU encoder opened"). The call's Stream tab shows the encoder and the
 codec Discord chose ([Voice](voice.md)).
 
+On Windows, a connected desktop or window share that includes the cursor
+can use Windows Graphics Capture while its local preview is hidden. A D3D11
+video processor fits the captured texture to the stream and writes NV12
+directly into an encoder surface. No raw frame visits the CPU on this path.
+The worker returns to WebRTC for previews, thumbnail generation, source
+switches and changes in output size or codec. If initialization fails,
+the source changes size, or no packet arrives for half a second, the
+worker drops the texture session and uses WebRTC for that source.
+
 FFmpeg is built from `vendor/ffmpeg-src` into the one binary, with only its
 hardware encoders and every symbol prefixed so it can't meet the FFmpeg
 inside libwebrtc. NVIDIA's driver, AMD's AMF runtime and libva load only

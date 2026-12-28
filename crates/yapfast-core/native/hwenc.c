@@ -20,6 +20,16 @@
 #include <unistd.h>
 #endif
 
+#ifdef _WIN32
+#define COBJMACROS
+#include "libavutil/hwcontext_d3d11va.h"
+struct desktop;
+long yapfast_capture_open(ID3D11Device* device, uintptr_t id, _Bool window, unsigned width, unsigned height,
+                          unsigned fps, struct desktop** out);
+void yapfast_capture_close(struct desktop* capture);
+long yapfast_capture_blit(struct desktop* capture, ID3D11Texture2D* target);
+#endif
+
 #include "libavcodec/avcodec.h"
 #include "libavutil/hwcontext.h"
 #include "libavutil/opt.h"
@@ -30,6 +40,9 @@ enum { CODEC_H264, CODEC_HEVC, CODEC_AV1 };
 
 struct yapfast_hwenc {
     AVCodecContext* codec;
+#ifdef _WIN32
+    struct desktop* capture;
+#endif
     /* VA-API's device, and the frame its encoder reads, on the GPU. */
     AVBufferRef* device;
     AVFrame* surface;
@@ -96,6 +109,10 @@ static void set_rate(AVCodecContext* codec, unsigned kbps) {
 }
 
 static void close_encoder(struct yapfast_hwenc* h) {
+#ifdef _WIN32
+    yapfast_capture_close(h->capture);
+    h->capture = NULL;
+#endif
     avcodec_free_context(&h->codec);
     av_frame_free(&h->surface);
     av_frame_free(&h->frame);
@@ -154,6 +171,24 @@ static int open_encoder(struct yapfast_hwenc* h, const AVCodec* found, struct va
     codec->gop_size = (int)fps * 3;
     codec->max_b_frames = 0;
     codec->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : amf ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+#ifdef _WIN32
+    if (h->capture) {
+        codec->pix_fmt = AV_PIX_FMT_D3D11;
+        codec->hw_frames_ctx = av_hwframe_ctx_alloc(h->device);
+        if (!codec->hw_frames_ctx)
+            return AVERROR(ENOMEM);
+        AVHWFramesContext* frames = (AVHWFramesContext*)codec->hw_frames_ctx->data;
+        frames->format = AV_PIX_FMT_D3D11;
+        frames->sw_format = AV_PIX_FMT_NV12;
+        frames->width = codec->width;
+        frames->height = codec->height;
+        AVD3D11VAFramesContext* d3d = frames->hwctx;
+        d3d->BindFlags = D3D11_BIND_RENDER_TARGET;
+        int init = av_hwframe_ctx_init(codec->hw_frames_ctx);
+        if (init < 0)
+            return init;
+    }
+#endif
     /* libyuv converts captured pixels with BT.601's limited range. */
     codec->color_primaries = AVCOL_PRI_SMPTE170M;
     codec->color_trc = AVCOL_TRC_SMPTE170M;
@@ -216,6 +251,10 @@ static int open_encoder(struct yapfast_hwenc* h, const AVCodec* found, struct va
     h->held = av_packet_alloc();
     if (!h->frame || !h->packet || !h->held)
         return AVERROR(ENOMEM);
+#ifdef _WIN32
+    if (h->capture)
+        return 0;
+#endif
     h->frame->format = vaapi || amf ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
     h->frame->width = (int)width;
     h->frame->height = (int)height;
@@ -374,6 +413,46 @@ static int fill(struct yapfast_hwenc* h, const uint8_t* y, int y_stride, const u
     return 0;
 }
 
+static long submit(struct yapfast_hwenc* h, int keyframe, int* is_key);
+
+#ifdef _WIN32
+/* The caller discards the encoder after any failed transition. The old
+ * NVENC session must close before the D3D11 one opens. */
+int yapfast_hwenc_capture(struct yapfast_hwenc* h, uintptr_t id, int window, unsigned quality) {
+    if (!h->codec)
+        return AVERROR(EINVAL);
+    const AVCodec* found = h->codec->codec;
+    unsigned width = h->codec->width, height = h->codec->height;
+    unsigned fps = h->codec->framerate.num, kbps = h->codec->bit_rate / 1000;
+    unsigned codec_id = found->id == AV_CODEC_ID_H264 ? CODEC_H264 :
+                        found->id == AV_CODEC_ID_HEVC ? CODEC_HEVC : CODEC_AV1;
+    close_encoder(h);
+    int ret = av_hwdevice_ctx_create(&h->device, AV_HWDEVICE_TYPE_D3D11VA, NULL, NULL, 0);
+    if (ret < 0)
+        return ret;
+    AVHWDeviceContext* device = (AVHWDeviceContext*)h->device->data;
+    AVD3D11VADeviceContext* d3d = device->hwctx;
+    long hr = yapfast_capture_open(d3d->device, id, window != 0, width, height, fps, &h->capture);
+    if (hr < 0)
+        return (int)hr;
+    struct va_device none = {0};
+    return open_encoder(h, found, none, codec_id, width, height, fps, kbps, quality);
+}
+
+long yapfast_hwenc_texture(struct yapfast_hwenc* h, int keyframe, int* is_key) {
+    if (!h->capture || !h->frame || !h->codec || !h->held)
+        return AVERROR(EINVAL);
+    av_frame_unref(h->frame);
+    int ret = av_hwframe_get_buffer(h->codec->hw_frames_ctx, h->frame, 0);
+    if (ret < 0)
+        return ret;
+    long hr = yapfast_capture_blit(h->capture, (ID3D11Texture2D*)h->frame->data[0]);
+    if (hr != 0)
+        return hr < 0 ? hr : 0;
+    return submit(h, keyframe, is_key);
+}
+#endif
+
 /* Encodes one I420 frame, and keeps the access unit it produced for
  * `yapfast_hwenc_drain` to copy into the caller's buffer: the size it reports
  * may be larger than that buffer, which grows to hold it without the frame
@@ -387,9 +466,18 @@ long yapfast_hwenc_encode(struct yapfast_hwenc* h, const unsigned char* y, int y
     (void)duration;
     first_error[0] = 0;
     encode_stage = "prepare software frame";
+#ifdef _WIN32
+    if (h->capture || !h->frame)
+        return AVERROR(EINVAL);
+#endif
     int ret = fill(h, y, y_stride, u, u_stride, v, v_stride);
     if (ret < 0)
         return ret;
+    return submit(h, keyframe, is_key);
+}
+
+static long submit(struct yapfast_hwenc* h, int keyframe, int* is_key) {
+    int ret;
     AVFrame* frame = h->frame;
     if (h->surface) {
         av_frame_unref(h->surface);
@@ -489,6 +577,8 @@ long yapfast_hwenc_drain(struct yapfast_hwenc* h, unsigned char* out, size_t cap
  * keyframe: patches/ in vendor/ffmpeg-src make NVENC and VA-API follow it.
  * Returns 0. */
 int yapfast_hwenc_set_bitrate(struct yapfast_hwenc* h, unsigned kbps) {
+    if (!h->codec)
+        return AVERROR(EINVAL);
     set_rate(h->codec, kbps);
     return 0;
 }

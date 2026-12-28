@@ -22,6 +22,7 @@ fn main() {
         "picture.c",
         "camera.cc",
         "hwenc.c",
+        "desktop_windows.cc",
         "hevc.c",
         "video_hevc.c",
         "video_hevc.h",
@@ -93,6 +94,18 @@ fn main() {
             ffmpeg.flag("-std=c17").flag("-include").flag(&rename);
         }
         ffmpeg.compile("yapfast_hwenc");
+        if target_os == "windows" {
+            let mut desktop = cc::Build::new();
+            use_clang_cl(&mut desktop);
+            desktop
+                .cpp(true)
+                .std("c++20")
+                .file("native/desktop_windows.cc")
+                .compile("yapfast_desktop");
+            for lib in ["d3d11", "dxgi", "runtimeobject", "windowsapp"] {
+                println!("cargo:rustc-link-lib=dylib={lib}");
+            }
+        }
         println!("cargo:rustc-cfg=hwenc");
         println!("cargo:rustc-cfg=hevcdec");
     }
