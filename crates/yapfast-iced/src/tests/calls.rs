@@ -37,6 +37,76 @@ fn in_call() -> (App, tempfile::TempDir, String) {
 }
 
 #[test]
+fn dm_call_panel_resizes_within_limits_and_remembers_height() {
+    let (mut app, folder, _) = in_call();
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .unwrap();
+        std::sync::Arc::make_mut(riley).capabilities.dm_calls = true;
+        state.voice.room = Some("riley".into());
+    });
+    app.client.dispatch(Action::Open("riley".into()));
+    let _ = app.sync();
+    app.window.height = 1920.0;
+    app.shell.frame = app.window;
+    let height = |app: &App| {
+        crate::call::dm::dm_panel_height(app, app.window.height - crate::header::HEIGHT - 1.0)
+    };
+    let automatic = height(&app);
+    // Exercise the actual bottom edge of the panel with a mouse drag.
+    let messages: Vec<_> = {
+        use iced::{Event as Input, mouse};
+        let panel = crate::call::dm::dm_call_view(&app).expect("the active call panel");
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, panel);
+        let from = Point::new(app.window.width / 2.0, automatic - 1.0);
+        let to = Point::new(from.x, from.y - 50.0);
+        ui.point_at(from);
+        ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(to);
+        ui.simulate([
+            Input::Mouse(mouse::Event::CursorMoved { position: to }),
+            Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(height(&app), automatic - 50.0);
+    let _ = crate::call::update(&mut app, Event::ResetDmPanel);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-50.0));
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-100.0));
+    assert_eq!(height(&app), automatic - 100.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-10000.0));
+    assert_eq!(height(&app), 180.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(10000.0));
+    assert!(height(&app) <= crate::composer::composer_top(&app) - crate::header::HEIGHT - 120.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-100.0));
+    let _ = crate::call::update(&mut app, Event::DmPanelResized);
+    assert_eq!(
+        crate::layout::Layout::read(folder.path()).dm_call_height,
+        Some(automatic - 100.0)
+    );
+    app.window.height = 480.0;
+    app.shell.frame = app.window;
+    assert!(height(&app) < automatic - 100.0);
+    app.window.height = 1920.0;
+    app.shell.frame = app.window;
+    assert_eq!(height(&app), automatic - 100.0);
+    let _ = crate::call::update(&mut app, Event::ResetDmPanel);
+    assert_eq!(height(&app), automatic);
+    assert_eq!(
+        crate::layout::Layout::read(folder.path()).dm_call_height,
+        None
+    );
+}
+
+#[test]
 fn switching_to_video_says_the_camera_will_come_on() {
     let (mut app, _folder, _) = in_call();
     app.client

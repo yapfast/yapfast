@@ -174,6 +174,8 @@ pub struct Call {
     /// The stage's size as the window last laid it out, under whatever
     /// banners sit over the call: what the cameras' frames are placed by.
     pub stage_seen: Cell<Option<iced::Size>>,
+    /// The DM call panel height when its resize drag began.
+    pub dm_panel_drag: Option<f32>,
     /// A call ringing this account, while it rings.
     pub ringer: Option<yapfast_core::ring::Ringer>,
     /// Since when the call has been connected, by its room, and the
@@ -318,6 +320,9 @@ pub enum Event {
     DetailLit(bool),
     /// The line over the call saying it stays connected, closed for good.
     HideHint,
+    ResizeDmPanel(f32),
+    DmPanelResized,
+    ResetDmPanel,
     /// A second of the call's clock.
     Second,
     /// In the connection's details, or on the signal.
@@ -644,6 +649,28 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 crate::call::stage::focus_tile(app, Some(place));
             }
             Action::GoToCall
+        }
+        Event::ResizeDmPanel(by) => {
+            let below_header = dm::below_header(app);
+            let height = dm::dm_panel_height(app, below_header);
+            let from = *app.call.dm_panel_drag.get_or_insert(height);
+            app.layout.dm_call_height =
+                Some(dm::bounded_panel_height(app, below_header, from + by));
+            app.call.stage_seen.set(None);
+            return Task::none();
+        }
+        Event::DmPanelResized | Event::ResetDmPanel => {
+            app.call.dm_panel_drag = None;
+            if matches!(event, Event::ResetDmPanel) {
+                app.layout.dm_call_height = None;
+                app.call.stage_seen.set(None);
+            }
+            crate::layout::store(
+                app.client.root(),
+                "dm_call_height",
+                app.layout.dm_call_height,
+            );
+            return Task::none();
         }
         Event::HideHint => {
             app.layout.hide_voice_hint = true;
