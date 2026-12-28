@@ -42,4 +42,8 @@ ignore = [
     # Replacing the direct uses alone would leave these in the lockfile.
     "RUSTSEC-2026-0543", # chrono via LiveKit, Matrix SDK UI and others
     "RUSTSEC-2026-0192", # ttf-parser via fontdb and owned_ttf_parser
+    # zbus 5.19.1, the version locked here, has the fix (z-galaxy/zbus#2264),
+    # but the advisory lists only 6.9.0 as patched. Remove this once it lists
+    # 5.19.1 too. keyring 4 still needs zbus 5.
+    "RUSTSEC-2026-0724",
 ]
