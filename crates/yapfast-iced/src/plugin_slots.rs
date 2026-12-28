@@ -546,7 +546,6 @@ pub fn follow(app: &mut App) {
         return;
     };
     if let Some(settings) = app.win.settings.get_mut()
-        && settings.plugins.custom
         && let Some(open) = settings.plugins.open.as_deref()
         && let Some(drawn) = slots.drawn_by(open, Slot::SettingsPage)
     {

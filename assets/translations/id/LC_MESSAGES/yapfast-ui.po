@@ -3827,10 +3827,6 @@ msgstr "Tekan Shift saat menghapus embed untuk melewati modal ini."
 msgid "HOMESERVER"
 msgstr "SERVER UTAMA"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Jarak pergerakan mouse wheel atau touchpad untuk daftar dan field pesan."

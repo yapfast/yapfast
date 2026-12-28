@@ -17,7 +17,7 @@ itself is the next step, written against the [TypeScript SDK](../../docs/plugins
 
 Every one of those is a capability the install review lists; `net.listen` and
 `messages.send.agent` are powerful, so they are said in red, need *Allow
-powerful plugins* in Advanced, and each asks once more the first time it is
+powerful plugins* in Options, and each asks once more the first time it is
 used ([permissions](../../docs/plugins/permissions.md#the-powerful-tier)).
 
 ## The protocol

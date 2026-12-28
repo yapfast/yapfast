@@ -858,7 +858,7 @@ is laid out. Nothing else in the API writes outside the plugin's own storage.
 
 ### The powerful tier's calls
 
-Each needs its capability, the switch in Advanced and the person's first-use
+Each needs its capability, the switch in Options and the person's first-use
 answer ([permissions](permissions.md#the-powerful-tier)); the first use waits
 for that answer and then goes on, or is `denied` with the person's no.
 
