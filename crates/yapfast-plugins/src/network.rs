@@ -491,9 +491,10 @@ fn split_authority(authority: &str) -> Result<(String, u16), Denial> {
         return Err(Denial::new(format!("`{host}` isn't a host name")));
     }
     let port = match port {
-        Some(text) => text
+        Some(text) if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) => text
             .parse::<u16>()
             .map_err(|_| Denial::new(format!("`{text}` isn't a port")))?,
+        Some(text) => return Err(Denial::new(format!("`{text}` isn't a port"))),
         None => 443,
     };
     if port == 0 {
@@ -1294,5 +1295,22 @@ pub fn sweep_scratch(scratch: &Path) {
         {
             let _ = std::fs::remove_file(&path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Target;
+
+    #[test]
+    fn port_must_contain_only_ascii_digits() {
+        assert_eq!(
+            Target::parse("https://api.example.com:8443/x")
+                .expect("valid port")
+                .port(),
+            8443
+        );
+        assert!(Target::parse("https://api.example.com:+443/x").is_err());
+        assert!(Target::parse("https://api.example.com:/x").is_err());
     }
 }
