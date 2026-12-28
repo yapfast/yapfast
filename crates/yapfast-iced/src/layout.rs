@@ -115,13 +115,7 @@ pub struct Layout {
     /// The Installed tab's order: `name` (or nothing), `cpu` (the last ten
     /// seconds), `memory` or `total` (processor time since Yapfast started).
     pub plugin_sort: String,
-    /// The marketplace lists plugins as tiles (cards) rather than as rows;
-    /// rows until turned on.
-    pub plugin_market_cards: bool,
-    /// The marketplace's tags switched on, lowercase: a plugin shows when it
-    /// has any of them (its tags, or its category); none shows every one.
-    pub plugin_market_tags: BTreeSet<String>,
-    /// The marketplace's order: `name` (or nothing), `author` or `reach`.
+    /// The marketplace's order: `name` (or nothing) or `reach`.
     pub plugin_market_sort: String,
     /// What marks a plugin heavy on its row: more than this share of one core
     /// over the last ten seconds, in percent, or more than this much memory,
@@ -137,18 +131,12 @@ pub struct Layout {
     /// under styled words), as well as on hover. Off by default: plugins'
     /// drawings look as Yapfast's own, and say whose they are on hover.
     pub plugin_credits: bool,
-    /// Settings → Plugins' "From another client": its hint on Installed was
-    /// closed, and the whole of it hidden (Advanced). Nothing of another
-    /// client's is kept, only these two choices.
-    pub plugin_bring_hint_closed: bool,
-    pub plugin_bring_hidden: bool,
     /// A marketplace plugin that asks for nothing risky installs without its
-    /// review (Settings → Plugins → Advanced); reviewed first until turned on.
+    /// review (Settings → Plugins → Options); reviewed first until turned on.
     pub plugin_skip_review: bool,
-    /// A plugin installed from the marketplace or a URL turns on once it is
-    /// written, after the review it always shows (Settings → Plugins →
-    /// Advanced); left off until turned on.
-    pub plugin_turn_on_installed: bool,
+    /// A plugin installed from the marketplace or a link turns on once it's
+    /// installed (Settings → Plugins → Options); on unless turned off.
+    pub plugin_turn_on_installed: Option<bool>,
     /// How many plugins' rows a menu shows before the rest fold under More
     /// from plugins (`menus::PLUGIN_ROWS` when nothing's chosen, 0 for all),
     /// and the rows pinned to show whatever the count, by plugin and words
