@@ -3847,10 +3847,6 @@ msgstr "اضغط على شيفت عند حذف المحتويات لتجاهل �
 msgid "HOMESERVER"
 msgstr "خادم المنزل"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "مدى حركة عجلة الماوس أو لوحة اللمس لعرض القائمة والحقول النصية."

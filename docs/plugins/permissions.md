@@ -115,7 +115,7 @@ their own, and every one of them is behind four things at once:
    choose*, *This plugin can send your data to any website* — in a red box the
    person has to tick, *I understand what this plugin can do*,
    before Install does anything.
-2. **A switch in Settings → Plugins → Advanced**, *Allow powerful plugins*, off
+2. **A switch in Settings → Plugins → Options**, *Allow powerful plugins*, off
    until the person turns it on. While it is off every powerful call is refused
    with a sentence saying where the switch is. Turning it off closes all
    outgoing plugin sockets and local endpoints, even if a plugin only has
