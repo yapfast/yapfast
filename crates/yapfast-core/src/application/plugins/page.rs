@@ -252,6 +252,13 @@ pub enum Ask {
     Install {
         id: String,
     },
+    /// Install from the plugin's own page, which listed what it can do: the
+    /// access that page showed, from the entry as it was then.
+    InstallRead {
+        id: String,
+        capabilities: Vec<String>,
+        network: Vec<String>,
+    },
     Update {
         id: String,
         /// It fetches the marketplace entry's pin, and is checked against
@@ -273,14 +280,41 @@ pub enum Ask {
 impl Ask {
     fn id(&self) -> &str {
         match self {
-            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } | Ask::Bring { id } => {
-                id
-            }
+            Ask::Install { id }
+            | Ask::InstallRead { id, .. }
+            | Ask::Update { id, .. }
+            | Ask::Bulk { id }
+            | Ask::Bring { id } => id,
         }
     }
 
     fn is_update(&self) -> bool {
         matches!(self, Ask::Update { .. })
+    }
+
+    /// Whether the page the person pressed Install on said everything
+    /// `review` does: no access past what it listed, none marked in red, and
+    /// nothing only a review says (what it needs, more memory than usual,
+    /// holding a message back when it fails).
+    fn said(&self, review: &page::Review) -> bool {
+        let Ask::InstallRead {
+            capabilities,
+            network,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        review
+            .capabilities
+            .iter()
+            .all(|cap| capabilities.contains(cap))
+            && review.network.iter().all(|host| network.contains(host))
+            && !page::danger(&review.capabilities)
+            && review.powerful.is_empty()
+            && !review.blocks
+            && review.memory_pages <= page::DEFAULT_PAGES
+            && review.dependencies.iter().all(|needed| needed.installed)
     }
 }
 
@@ -363,7 +397,8 @@ impl Application {
             Request::Open => self.plugins_catalog_open(),
             Request::Close => self.plugins_catalog_close(),
             Request::LoadCatalog => self.plugins_catalog_ask(true),
-            Request::Install { plugin } => self.plugins_install_listed(&plugin),
+            Request::Install { plugin } => self.plugins_install_listed(&plugin, false),
+            Request::InstallRead { plugin } => self.plugins_install_listed(&plugin, true),
             Request::Update { plugin } => self.plugins_update_fresh(Then::One(plugin)),
             Request::UpdateAll => self.plugins_update_fresh(Then::All),
             Request::UpdateMany { plugins } => self.plugins_update_fresh(Then::Many(plugins)),
@@ -969,14 +1004,15 @@ impl Application {
                 return;
             }
         }
-        // Advanced's switch: one that asks for nothing risky goes in on the
-        // click. An update never does (what it adds is for the person to see),
-        // and a repository's own address isn't reviewed by anyone.
-        if self.plugin_page.skip_review
-            && installed.is_none()
-            && matches!(ask, Ask::Install { .. })
-            && !review.risky()
-        {
+        // Its own page said all of it beside the button, or it asks for
+        // nothing risky and Options' switch says to skip the review: it goes
+        // in on the click. An update never does (what it adds is for the
+        // person to see), and a repository's own address isn't reviewed by
+        // anyone.
+        let skipped = self.plugin_page.skip_review
+            && matches!(ask, Ask::Install { .. } | Ask::InstallRead { .. })
+            && !review.risky();
+        if installed.is_none() && (skipped || ask.said(&review)) {
             self.plugins_install_fetched(fetched, &id, effects);
             return;
         }
@@ -1317,15 +1353,18 @@ impl Application {
         for url in &icons {
             self.state.pictures.remove(url);
         }
+        self.requested_pictures
+            .retain(|url| marketplace::icon_id(url).is_none());
         if !icons.is_empty() {
             self.state.picture_changes += 1;
         }
         !icons.is_empty()
     }
 
-    /// A marketplace row's Install: the entry it lists pins a commit and a
-    /// hash, and the fetch that follows is checked against both.
-    fn plugins_install_listed(&mut self, plugin: &str) -> Vec<AppEffect> {
+    /// Install on a marketplace card, or on the plugin's own page, which was
+    /// `read`: the entry it lists pins a commit and a hash, and the fetch
+    /// that follows is checked against both.
+    fn plugins_install_listed(&mut self, plugin: &str, read: bool) -> Vec<AppEffect> {
         let Some(entry) = self
             .plugin_page
             .registry
@@ -1338,7 +1377,17 @@ impl Application {
             ));
             return Vec::new();
         };
-        self.plugins_find(entry.url(), Some(Ask::Install { id: entry.id }));
+        let url = entry.url();
+        let ask = if read {
+            Ask::InstallRead {
+                id: entry.id,
+                capabilities: entry.capabilities,
+                network: entry.network,
+            }
+        } else {
+            Ask::Install { id: entry.id }
+        };
+        self.plugins_find(url, Some(ask));
         vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
     }
 
@@ -1405,25 +1454,40 @@ impl Application {
         vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
     }
 
-    /// The pictures the marketplace's rows ask for: an icon's address is
-    /// decoded from the catalog's own bytes here, so a row off screen costs
-    /// nothing and a picture is made only where it shows. Everything else goes
-    /// on to the backend, which is what fetches pictures from the network.
+    /// The pictures the page's rows and cards ask for: an icon's address is
+    /// decoded here from the bytes the plugin was installed with, or else the
+    /// catalog's own, so one that isn't listed costs nothing and a picture is
+    /// made only where it shows. Everything else goes on to the backend, which
+    /// is what fetches pictures from the network.
     #[cfg(feature = "plugins")]
     pub(in crate::application) fn plugin_icons(&mut self, urls: Vec<String>) -> Vec<String> {
-        let Some(registry) = self.plugin_page.registry.clone() else {
+        if !urls.iter().any(|url| marketplace::icon_id(url).is_some()) {
             return urls;
-        };
+        }
+        let registry = self.plugin_page.registry.clone();
+        let installed = self
+            .state
+            .plugins
+            .as_deref()
+            .map(|plugins| plugins.page().installed)
+            .unwrap_or_default();
         let mut rest: Vec<String> = Vec::with_capacity(urls.len());
         for url in urls {
-            if marketplace::icon_id(&url).is_none() {
+            let Some(id) = marketplace::icon_id(&url) else {
                 rest.push(url);
                 continue;
-            }
+            };
             if self.state.pictures.contains_key(&url) {
                 continue;
             }
-            let Some(bytes) = registry.icon(&url) else {
+            let own = installed
+                .iter()
+                .find(|plugin| plugin.id == id)
+                .and_then(|plugin| plugin.icon.clone());
+            // One with no picture to give is remembered as asked for, or the
+            // window would ask again as soon as it was answered.
+            let Some(bytes) = own.or_else(|| registry.as_ref()?.icon(&url)) else {
+                self.requested_pictures.insert(url);
                 continue;
             };
             let Some(picture) =
@@ -1433,6 +1497,7 @@ impl Application {
                     bytes = bytes.len(),
                     "could not decode a plugin marketplace icon"
                 );
+                self.requested_pictures.insert(url);
                 continue;
             };
             self.keep_picture(url, Arc::new(picture));
@@ -2863,6 +2928,36 @@ mod tests {
                 "skip {skip}, {capabilities:?}"
             );
             assert_eq!(view.installed.len(), usize::from(!reviewed));
+        }
+    }
+
+    /// Install on a plugin's own page puts up no dialog, as the page listed
+    /// what it can do; a manifest that asks for more than was listed, or for
+    /// access marked in red, still has its review.
+    #[test]
+    fn installing_from_the_page_that_listed_its_access_skips_the_review() {
+        let read = ["storage", "messages.read"];
+        for (asks, listed, reviewed) in [
+            (&read[..], &read[..], false),
+            (&read[..], &["storage"][..], true),
+            (&["microphone"][..], &["microphone"][..], true),
+            (&["net.any"][..], &["net.any"][..], true),
+        ] {
+            let fetched = fetched_plugin("org.example.alpha", "Alpha", asks);
+            let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", listed)]);
+            let url = asked(
+                &mut app,
+                &fetched,
+                Ask::InstallRead {
+                    id: "org.example.alpha".into(),
+                    capabilities: listed.iter().map(|&cap| cap.into()).collect(),
+                    network: Vec::new(),
+                },
+            );
+            app.plugins_fetched(url, Ok(fetched));
+            let view = app.plugins_page();
+            assert_eq!(matches!(view.find, Find::Review(_)), reviewed, "{asks:?}");
+            assert_eq!(view.installed.len(), usize::from(!reviewed), "{asks:?}");
         }
     }
 

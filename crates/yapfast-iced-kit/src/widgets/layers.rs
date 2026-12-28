@@ -8,7 +8,7 @@ use iced::{
     Element, Length, Point, Rectangle, Size, Theme, Vector,
     advanced::{
         Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
-        widget::{Operation, Tree},
+        widget::{Operation, Tree, tree},
     },
 };
 
@@ -50,7 +50,8 @@ const POINTER_GAP: f32 = 4.0;
 pub enum Anchor {
     /// The child's top left corner, moved in to fit.
     Corner,
-    /// As a menu opens at the pointer: below it if it fits, else above it.
+    /// As a menu opens at the pointer: right of it and below it, or left
+    /// of it or above it where it doesn't fit, so it isn't under it.
     Pointer,
     /// The child's bottom left corner, as suggestions sit over the composer.
     Bottom,
@@ -58,6 +59,29 @@ pub enum Anchor {
     /// from it, or above it without room there: as a popout from its
     /// button.
     Span(f32),
+}
+
+/// The side of the pointer an [`Anchor::Pointer`] opened on, and the point:
+/// a menu that widens while it's open (a list folding down in it) doesn't
+/// jump to the other.
+#[derive(Default)]
+struct Side {
+    opened: Option<(Point, bool)>,
+}
+
+impl Side {
+    /// Whether a child `width` wide at `at` goes left of it, in a window
+    /// `room` wide: only where it fits there and not on the right.
+    fn left(&mut self, at: Point, width: f32, room: f32, margin: f32) -> bool {
+        match self.opened {
+            Some((opened, left)) if opened == at => left,
+            _ => {
+                let left = at.x + width > room - margin && at.x - width >= margin;
+                self.opened = Some((at, left));
+                left
+            }
+        }
+    }
 }
 
 impl<'a, M> Place<'a, M> {
@@ -108,6 +132,14 @@ impl<M> Widget<M, Theme, Renderer> for Place<'_, M> {
         Size::new(Length::Fill, Length::Fill)
     }
 
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Side>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Side::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.children_ref().map(Tree::new).collect()
     }
@@ -130,9 +162,17 @@ impl<M> Widget<M, Theme, Renderer> for Place<'_, M> {
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, &free);
         let size = node.size();
-        let x = self
-            .at
-            .x
+        let left = self.anchor == Anchor::Pointer
+            && tree
+                .state
+                .downcast_mut::<Side>()
+                .left(self.at, size.width, room.width, self.margin);
+        let x = if left {
+            self.at.x - size.width
+        } else {
+            self.at.x
+        };
+        let x = x
             .min(room.width - size.width - self.margin)
             .max(self.margin);
         let y = match self.anchor {
@@ -531,5 +571,20 @@ impl<M> Hooks<M> for Corner {
     ) {
         use iced::advanced::Renderer as _;
         renderer.with_layer(at.child.expand(CORNER_SHADOW), |renderer| child(renderer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Point, Side};
+
+    #[test]
+    fn a_menu_that_widens_stays_on_its_side_of_the_pointer() {
+        let mut side = Side::default();
+        let at = Point::new(150.0, 20.0);
+        assert!(!side.left(at, 100.0, 300.0, 8.0), "room on the right");
+        assert!(!side.left(at, 142.5, 300.0, 8.0), "wider, still there");
+        // One opened elsewhere chooses anew.
+        assert!(side.left(Point::new(250.0, 20.0), 100.0, 300.0, 8.0));
     }
 }

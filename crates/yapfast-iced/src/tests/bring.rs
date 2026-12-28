@@ -109,46 +109,36 @@ fn on_plugins() -> (App, tempfile::TempDir) {
     (app, data)
 }
 
+/// Bringing plugins over is offered where there are none yet and in Add
+/// plugin's menu, and nothing is looked at until it's asked for.
 #[test]
-fn the_hint_offers_it_and_nothing_is_read_until_asked() {
-    let (mut app, _data) = on_plugins();
-    assert!(shows(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    assert!(app.client.app.plugins_page().bring.found.is_none());
+fn it_is_offered_and_nothing_is_read_until_asked() {
+    let (mut app, _data) = preview();
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    assert!(shows(&app, "No plugins yet"));
     interact(&mut app, |ui| {
-        let _ = ui.click("Bring them over");
+        let _ = ui.click("Import from another client").expect("the offer");
     });
     assert!(shows(&app, "Look for clients"));
     assert!(shows(&app, "Choose a folder myself"));
     assert!(
         app.client.app.plugins_page().bring.found.is_none(),
-        "the tab opened, and still nothing was looked at"
+        "opened, and still nothing was looked at"
     );
-
-    // Found once, the hint has done its job.
     plugin(&mut app, PluginEvent::Tab(PluginTab::Installed));
-    assert!(!present(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    assert!(app.layout.plugin_bring_hint_closed);
-}
+    assert!(shows(&app, "No plugins yet"));
 
-#[test]
-fn the_hints_x_closes_it_for_good() {
     let (mut app, _data) = on_plugins();
-    assert!(shows(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    bring_event(&mut app, BringEvent::CloseHint);
-    assert!(!present(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    assert!(app.layout.plugin_bring_hint_closed);
+    assert!(!present(&app, "From another client"));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Add plugin").expect("Add plugin");
+    });
+    interact(&mut app, |ui| {
+        let _ = ui.click("From another client").expect("its row");
+    });
+    assert!(shows(&app, "Look for clients"));
 }
 
 #[test]
@@ -249,23 +239,6 @@ fn ticks_start_as_they_were_there_and_flip() {
     assert!(shows(&app, "Bring 1 over"));
     bring_event(&mut app, BringEvent::Settings(false));
     assert!(!present(&app, "1 setting"), "no settings come over");
-}
-
-#[test]
-fn advanced_hides_all_of_it() {
-    let (mut app, _data) = on_plugins();
-    assert!(present(&app, "From another client"));
-    bring_event(&mut app, BringEvent::SetHidden(true));
-    assert!(!present(&app, "From another client"));
-    assert!(!present(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    // A tab chosen before is drawn as Installed.
-    plugin(&mut app, PluginEvent::Tab(PluginTab::FromClient));
-    assert!(!present(&app, "Look for clients"));
-    plugin(&mut app, PluginEvent::Tab(PluginTab::Advanced));
-    assert!(present(&app, "Offer to bring plugins from another client"));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use yapfast_core::{
 };
 use yapfast_plugin_api::hook::HookKind;
 
-use super::{PluginEvent, PluginPage, list_card_padded, plugin_message};
+use super::{PluginEvent, PluginPage, plugin_message};
 use crate::{
     app::Message,
     controls::{self, Kind},
@@ -100,7 +100,7 @@ pub(super) fn sections<'a>(
             tr("Only the first plugin ranks quick switcher results."),
         ));
     }
-    parts.push(list_card_padded(theme, vec![rows(look, view, order)], 4));
+    parts.push(rows(look, view, order));
     parts
 }
 

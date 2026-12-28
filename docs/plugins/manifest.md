@@ -257,7 +257,7 @@ isn't drawn yet.
 All plugins' rows sit after the menu's own as one section, under one line, with no
 line between one plugin's rows and the next's, each one line high; a picture's and a
 sticker's rows sit there too, after the message's own. Past six of them (Settings →
-Plugins → Advanced → Look, **Plugin rows in a menu**: 3 to 12, or all) the rest fold
+Plugins → Options, **Plugin rows in a menu**: 3 to 12, or all) the rest fold
 under one *N more from plugins* row at the section's end, which opens them under
 itself in the same menu and shuts them again. A row pinned there, or with a right
 click on it in a menu, shows whatever the count (`plugin_menu_pins`). A menu taller
