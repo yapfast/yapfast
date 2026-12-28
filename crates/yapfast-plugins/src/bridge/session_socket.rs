@@ -137,10 +137,19 @@ impl Session {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         match sockets.get(plugin).and_then(|open| open.get(&socket)) {
-            Some(handle) if handle.out.send(out).is_ok() => {
-                HostReturn::Ok(serde_json::Value::Bool(true))
-            }
-            _ => HostReturn::Error {
+            Some(handle) => match handle.out.try_send(out) {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => HostReturn::Error {
+                    message: format!(
+                        "{plugin}'s connection {socket} has too many queued sends; \
+                         wait before sending more"
+                    ),
+                },
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => HostReturn::Error {
+                    message: format!("{plugin} has no open connection {socket}: it closed"),
+                },
+            },
+            None => HostReturn::Error {
                 message: format!("{plugin} has no open connection {socket}: it closed"),
             },
         }
