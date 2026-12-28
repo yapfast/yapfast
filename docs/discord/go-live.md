@@ -614,3 +614,5 @@ and [the issue about it](https://github.com/GPUOpen-LibrariesAndSDKs/AMF/issues/
 The Stream tab gives the size Yapfast encodes, before the rounding.
 
 Wine has no AMF runtime, so there AMF fails to open and x264 encodes.
+
+An enhanced local preview follows the share rate while the window takes each frame. If it falls behind, the worker refreshes an outstanding preview at 30 fps until the window catches up. The outgoing stream keeps its selected rate.
