@@ -3835,10 +3835,6 @@ msgstr "이 모달을 건너뛰기 위해 임베디스를 클리어할 때 시 t
 msgid "HOMESERVER"
 msgstr "홈서버"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr "훅 실행 순서"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "마우스 바퀴나 터치패드가 목록과 메시지 필드를 얼마나 멀리 이동하는지"
