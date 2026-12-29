@@ -17,16 +17,17 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef __linux__
+
 #include <unistd.h>
 #endif
 
-#include "libyuv/convert.h"
-#include "libyuv/convert_from_argb.h"
-#include "libyuv/scale.h"
 #include "libavcodec/avcodec.h"
 #include "libavutil/hwcontext.h"
 #include "libavutil/opt.h"
 #include "libavutil/time.h"
+#include "libyuv/convert.h"
+#include "libyuv/convert_from_argb.h"
+#include "libyuv/scale.h"
 
 /* The codecs, as Rust numbers them. */
 enum { CODEC_H264, CODEC_HEVC, CODEC_AV1 };
@@ -387,8 +388,8 @@ struct yapfast_picture {
     int y_stride, u_stride, v_stride;
 };
 
-long yapfast_hwenc_desktop(struct yapfast_hwenc* h, const struct yapfast_picture* src,
-                            const uint8_t* bgra, int stride, int keyframe, int* is_key) {
+long yapfast_hwenc_desktop(struct yapfast_hwenc* h, const struct yapfast_picture* src, const uint8_t* bgra, int stride,
+                           int keyframe, int* is_key) {
     first_error[0] = 0;
     encode_stage = "convert desktop into encoder input";
     AVFrame* f = h->frame;
@@ -398,15 +399,14 @@ long yapfast_hwenc_desktop(struct yapfast_hwenc* h, const struct yapfast_picture
     if (src) {
         if (f->format != AV_PIX_FMT_YUV420P)
             return AVERROR(EINVAL);
-        ret = I420Scale(src->y, src->y_stride, src->u, src->u_stride, src->v, src->v_stride,
-                        src->width, src->height, f->data[0], f->linesize[0], f->data[1], f->linesize[1],
-                        f->data[2], f->linesize[2], f->width, f->height, kFilterBox);
+        ret = I420Scale(src->y, src->y_stride, src->u, src->u_stride, src->v, src->v_stride, src->width, src->height,
+                        f->data[0], f->linesize[0], f->data[1], f->linesize[1], f->data[2], f->linesize[2], f->width,
+                        f->height, kFilterBox);
     } else if (f->format == AV_PIX_FMT_NV12) {
-        ret = ARGBToNV12(bgra, stride, f->data[0], f->linesize[0], f->data[1], f->linesize[1],
-                         f->width, f->height);
+        ret = ARGBToNV12(bgra, stride, f->data[0], f->linesize[0], f->data[1], f->linesize[1], f->width, f->height);
     } else {
-        ret = ARGBToI420(bgra, stride, f->data[0], f->linesize[0], f->data[1], f->linesize[1],
-                         f->data[2], f->linesize[2], f->width, f->height);
+        ret = ARGBToI420(bgra, stride, f->data[0], f->linesize[0], f->data[1], f->linesize[1], f->data[2],
+                         f->linesize[2], f->width, f->height);
     }
     return ret < 0 ? ret : submit(h, keyframe, is_key);
 }
