@@ -1018,6 +1018,11 @@ impl NetworkGate {
                 .iter()
                 .any(|pattern| pattern.matches(host));
         if !declared {
+            if reach == Reach::Picture {
+                return Err(Denial::new(format!(
+                    "`{host}` isn't one of the hosts this plugin's manifest lists"
+                )));
+            }
             let pattern = HostPattern::parse(host).map_err(|_| {
                 Denial::new(format!("`{host}` isn't a host Yapfast can ask you about"))
             })?;
