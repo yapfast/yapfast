@@ -206,7 +206,11 @@ catalog! {
         later("Off, you join muted and unmute when you're ready."), "", "mute";
     NoiseSuppression in Processing: later("Noise suppression"),
         later("Takes background noise out of your microphone."),
-        later("DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away."),
+        if Suppressor::choices().len() == 3 {
+            later("DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.")
+        } else {
+            ""
+        },
         "deepfilternet rnnoise krisp background";
     NoiseStrength in Processing: later("Noise suppression strength"),
         later("How much of the noise it takes out."),
@@ -790,7 +794,9 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
             call(Voice::TalkDelay(DEFAULT_RELEASE_DELAY, true))
         }
         Key::UnmuteOnJoin if !on(layout.unmute_on_join) => call(Voice::UnmuteOnJoin(true)),
-        Key::NoiseSuppression if voice.noise_suppression != Suppressor::default() => {
+        Key::NoiseSuppression
+            if voice.noise_suppression.effective() != Suppressor::default().effective() =>
+        {
             call(Voice::Noise(0))
         }
         Key::NoiseStrength if voice.noise_strength != Strength::default() => {
