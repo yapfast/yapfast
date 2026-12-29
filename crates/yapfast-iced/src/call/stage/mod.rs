@@ -23,7 +23,7 @@ use crate::{
     theme::rgb,
     tile::{self, GLASS, NOTE, Tile},
     video::{self, Video},
-    widgets::Spot,
+    widgets::{At, Hooks, Inner, Spot, Stateless, Wrap},
 };
 use yapfast_core::i18n::{self, later, tr};
 
@@ -118,7 +118,7 @@ pub fn stage_size(app: &App) -> Size {
         // Above a DM's messages, beside its profile panel.
         (
             crate::conversation::chat_right(app),
-            crate::call::dm::dm_panel_height(app, below_header),
+            crate::call::dm::dm_panel_height(app, below_header) - crate::call::dm::DIVIDER,
         )
     };
     let width = right - crate::conversation::chat_left(app);
@@ -1080,21 +1080,29 @@ fn stage_tile(
     if full {
         tile = tile.square();
     }
-    if let Some(viewers) = viewers {
-        tile = tile.top_right(viewers);
-    }
+    let open = stop.is_some_and(|person| volume_open(app, &person.person));
     // A large stream's zoom controls, under the pointer, as Discord's
-    // client has them over a focused stream.
-    if large && pointed && zooms {
+    // client has them over a focused stream. They stay while a drag of the
+    // volume beside them leaves the tile, so its slider keeps its place.
+    let zooms_here = large && zooms && (pointed || open);
+    let zoom = zooms_here.then_some(app.call.stream_zoom);
+    let volume = stop.map(|person| volume_room(app, person, size.width, 1, zoom));
+    if let Some(viewers) = viewers {
+        tile = tile.top_right(match volume {
+            Some((_, true)) => Space::new().into(),
+            _ => viewers,
+        });
+    }
+    if zooms_here {
         tile = tile.top_right(zoom_controls(app, app.call.stream_zoom, None));
     }
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
     let remote_stream = stop.is_some();
-    if let Some(person) = stop
-        && (pointed || large)
+    if let (Some(person), Some((room, _))) = (stop, volume)
+        && (pointed || large || open)
     {
-        tile = tile.top_right(stream_mute_button(app, &person.person));
+        tile = tile.top_right(volume_control(app, &person.person, room, pointed));
         tile = tile.top_right(tile::glass_button(
             app.look(),
             Icon::X,
@@ -1147,7 +1155,225 @@ fn stage_tile(
         .into()
 }
 
-pub(super) fn stream_mute_button<'a>(app: &'a App, person: &str) -> Element<'a, Message> {
+/// What a notch of the wheel over a stream's volume changes, in percent.
+const VOLUME_STEP: f32 = 5.0;
+/// Names a stream's volume on its tile, for tests to find.
+pub const STREAM_VOLUME: &str = "stream-volume";
+
+/// How loud someone's stream plays, on its slider's scale.
+pub fn stream_volume(person: &str) -> u32 {
+    use yapfast_core::volume::{Kind, get, to_slider};
+    to_slider(get(Kind::Stream, person)).round() as u32
+}
+
+/// The volume `notches` of the wheel take `now` to, to a part of a percent.
+pub fn wheel_volume(now: f32, notches: f32) -> f32 {
+    let most = f32::from(yapfast_core::volume::MAX_PERCENT);
+    (now + notches * VOLUME_STEP).clamp(0.0, most)
+}
+
+/// The wheel over someone's stream's volume. What it turned short of a
+/// percent, or of leaving the default a volume near it snaps to, counts
+/// toward its next turn: a touchpad scrolls a few pixels at a time.
+pub(super) fn turn_volume(app: &mut App, person: String, notches: f32) {
+    let now = stream_volume(&person);
+    let open = (app.call.stream_volume.as_ref()).filter(|open| open.person == person);
+    let turned = open.map_or(0.0, |open| open.turned);
+    let to = wheel_volume(now as f32 + turned, notches);
+    if to.round() as u32 != now {
+        change_volume(app, person.clone(), to.round() as u32, true);
+    }
+    let left = to - stream_volume(&person) as f32;
+    if let Some(open) = &mut app.call.stream_volume
+        && open.person == person
+    {
+        open.turned = left;
+    }
+}
+
+/// Plays someone's stream at `value`, heard again if it was muted, unless
+/// that's silent, as Discord's client has it.
+pub(super) fn change_volume(app: &mut App, person: String, value: u32, done: bool) {
+    use super::popups::person::{set_stream_muted, set_volume};
+    use yapfast_core::volume::{Kind, muted};
+    if value > 0 && muted(Kind::Stream, &person) {
+        set_stream_muted(app, person.clone(), false);
+    }
+    set_volume(app, Kind::Stream, person, value, done);
+}
+
+/// The pointer is over someone's stream's volume, or holds its slider.
+pub(super) fn volume_open(app: &App, person: &str) -> bool {
+    (app.call.stream_volume.as_ref()).is_some_and(|open| open.person == person)
+}
+
+/// The pointer left the volume, which stays open while its slider is held.
+pub(super) fn leave_volume(app: &mut App) {
+    if let Some(open) = &mut app.call.stream_volume {
+        open.over = false;
+        if !open.held {
+            app.call.stream_volume = None;
+        }
+    }
+}
+
+/// What Mute Stream takes with a slider at its widest beside it.
+const VOLUME_ROOMY: f32 = 260.0;
+
+/// The room Mute Stream and its volume have on `person`'s stream, `width`
+/// wide, beside its other `buttons` and its `zoom` controls, and whether
+/// its viewers make way for them, as they do while the volume is open where
+/// not all fit; a space keeps their place in the row, so what's under the
+/// pointer stays there.
+pub(super) fn volume_room(
+    app: &App,
+    person: &voice::Participant,
+    width: f32,
+    buttons: u32,
+    zoom: Option<StreamZoom>,
+) -> (f32, bool) {
+    // Its padding, then each button and its gap.
+    let mut room = width - 20.0 - buttons as f32 * 40.0;
+    room -= match zoom {
+        Some(zoom) if zoom.zoomed() => 188.0,
+        Some(_) => 40.0,
+        None => 0.0,
+    };
+    let voice = &app.client.state().voice;
+    let watching = voice.watching.iter().find(|w| w.user == person.id);
+    let viewers = watching.map_or(0, |watching| {
+        let watches =
+            |p: &&voice::Participant| p.id != person.id && watching.viewers.contains(&p.id);
+        voice.participants.iter().filter(watches).count()
+    });
+    if viewers == 0 {
+        return (room, false);
+    }
+    room -= 8.0;
+    let beside = room - viewers_width(viewers);
+    if beside < VOLUME_ROOMY && volume_open(app, &person.person) {
+        (room, true)
+    } else {
+        (beside, false)
+    }
+}
+
+/// Only the pointer moves the slider it wraps. iced's own would also take
+/// the arrow keys from what's typed in while the pointer rests on it, and
+/// neither they nor its Ctrl and the wheel ever let go of it.
+struct ByPointer;
+
+impl Hooks<Message> for ByPointer {
+    type State = Stateless;
+
+    fn update(
+        &mut self,
+        _: &mut Stateless,
+        event: &iced::Event,
+        _: At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut Inner<'_, '_, Message>,
+    ) {
+        use iced::{Event, keyboard, mouse};
+        if !matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed { .. })
+                | Event::Mouse(mouse::Event::WheelScrolled { .. })
+        ) {
+            child.update(shell);
+        }
+    }
+}
+
+/// Mute Stream with the stream's volume to its left, in the `room` they
+/// have: its slider shows while the tile is `pointed`, or on a small tile
+/// while the pointer is over the button. The wheel over them changes it too.
+pub(super) fn volume_control<'a>(
+    app: &'a App,
+    person: &str,
+    room: f32,
+    pointed: bool,
+) -> Element<'a, Message> {
+    let roomy = room >= VOLUME_ROOMY;
+    let open = volume_open(app, person) || pointed && roomy;
+    // Without its padding, the button and the gap between them.
+    let track = (room - 20.0 - 32.0 - 8.0).min(if roomy { 150.0 } else { 100.0 });
+    let slider: Element<'_, Message> = if open && track >= 40.0 {
+        let value = stream_volume(person);
+        let (dragged, released) = (person.to_owned(), person.to_owned());
+        let slider = iced::widget::slider(
+            0..=2 * super::VOLUME_MIDDLE,
+            super::volume_position(value),
+            move |at| {
+                let value = super::volume_percent(at);
+                Message::Call(Event::StreamVolume(dragged.clone(), value, false))
+            },
+        )
+        .on_release(Message::Call(Event::StreamVolume(released, value, true)))
+        .style(video_slider(&app.theme))
+        .width(track);
+        let percent = (room >= 200.0).then(|| {
+            text(format!("{value}%"))
+                .size(12)
+                .font(crate::fonts::BOLD)
+                .color(Color::WHITE)
+                .width(36)
+        });
+        container(
+            row![]
+                .extend(percent.map(Element::from))
+                .push(Wrap::new(slider, ByPointer))
+                .spacing(4)
+                .align_y(Alignment::Center),
+        )
+        .padding([0, 10])
+        .height(32)
+        .align_y(Alignment::Center)
+        .style(|_| rounded(GLASS, 16))
+        .into()
+    } else {
+        Space::new().into()
+    };
+    let group = container(
+        row![slider, stream_mute_button(app, person)]
+            .spacing(if open { 8 } else { 0 })
+            .align_y(Alignment::Center),
+    )
+    .id(iced::widget::Id::new(STREAM_VOLUME));
+    let (over, off, wheel) = (person.to_owned(), person.to_owned(), person.to_owned());
+    // A press beside the slider is no press on the tile.
+    mouse_area(group)
+        .on_press(Message::Nothing)
+        .on_enter(Message::Call(Event::StreamVolumeOver(over, true)))
+        .on_exit(Message::Call(Event::StreamVolumeOver(off, false)))
+        .on_scroll(move |delta| {
+            let notches = crate::media_zoom::notches(delta);
+            Message::Call(Event::StreamVolumeWheel(wheel.clone(), notches))
+        })
+        .into()
+}
+
+/// A slider over a picture: a thin rail and a white knob.
+fn video_slider(
+    theme: &crate::theme::Theme,
+) -> impl Fn(&iced::Theme, iced::widget::slider::Status) -> iced::widget::slider::Style + use<> {
+    let (rail, filled, knob) = (theme.field, theme.accent, Color::WHITE);
+    move |_, _| iced::widget::slider::Style {
+        rail: iced::widget::slider::Rail {
+            backgrounds: (filled.into(), rail.into()),
+            width: 4.0,
+            border: iced::Border::default().rounded(2),
+        },
+        handle: iced::widget::slider::Handle {
+            shape: iced::widget::slider::HandleShape::Circle { radius: 6.0 },
+            background: knob.into(),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+        },
+    }
+}
+
+fn stream_mute_button<'a>(app: &'a App, person: &str) -> Element<'a, Message> {
     let muted = yapfast_core::volume::muted(yapfast_core::volume::Kind::Stream, person);
     let (icon, label) = if muted {
         (Icon::VolumeOff, tr("Unmute"))
@@ -1176,26 +1402,12 @@ pub(crate) fn zoom_controls(
     let step = |by: f32| Message::Call(Event::ZoomTo(window, scale + by));
     let zoom_in = tile::glass_button(app.look(), Icon::ZoomIn, tr("Zoom in"), step(STREAM_STEP));
     if zoom.zoomed() {
-        let theme = &app.theme;
-        let (rail, filled, knob) = (theme.field, theme.accent, Color::WHITE);
         let slider = iced::widget::slider(1.0..=STREAM_MOST, scale, move |scale| {
             Message::Call(Event::ZoomTo(window, scale))
         })
         .step(0.01_f32)
         .width(100)
-        .style(move |_, _| iced::widget::slider::Style {
-            rail: iced::widget::slider::Rail {
-                backgrounds: (filled.into(), rail.into()),
-                width: 4.0,
-                border: iced::Border::default().rounded(2),
-            },
-            handle: iced::widget::slider::Handle {
-                shape: iced::widget::slider::HandleShape::Circle { radius: 6.0 },
-                background: knob.into(),
-                border_width: 0.0,
-                border_color: Color::TRANSPARENT,
-            },
-        });
+        .style(video_slider(&app.theme));
         row![
             tile::glass_button(
                 app.look(),
@@ -1609,6 +1821,19 @@ pub(super) fn own_screen_note(app: &App, height: f32) -> Element<'_, Message> {
         .padding([0, 16])
         .center(Length::Fill)
         .into()
+}
+
+/// About how wide [`viewers`] draws for `people`: its eye, padding and gaps,
+/// the faces, and its 13 px bold digits.
+fn viewers_width(people: usize) -> f32 {
+    let digits = |number: usize| number.to_string().len() as f32 * 8.5;
+    let faces = 26.0 + (people.clamp(1, 3) - 1) as f32 * 15.0;
+    let more = if people > 3 {
+        4.0 + 8.5 + digits(people - 3)
+    } else {
+        0.0
+    };
+    42.0 + digits(people) + faces + more
 }
 
 /// Who watches a stream, over its top right: an eye and how many, the first

@@ -13,4 +13,5 @@ links = "x264"
 path = "src/lib.rs"
 
 [build-dependencies]
+sha2 = "0.11"
 cc = "1.2"

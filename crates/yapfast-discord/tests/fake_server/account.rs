@@ -865,7 +865,7 @@ async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
     assert!(LinkedSession::confirm_pasted("invalid").await.is_err());
     assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
     let candidate = client::TEST_SECOND_TOKEN;
-    // A REST success isn't sufficient to replace Alice with Bea.
+    // Do not send an authenticated REST request for Bea if IDENTIFY fails.
     post_control(server, "/_control/reject-identify", "");
     let error = LinkedSession::confirm_pasted(candidate)
         .await
@@ -880,8 +880,16 @@ async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
     );
     assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
     assert_eq!(discord.snapshots().borrow().status, Status::Online);
+    let reads = || {
+        let counts: serde_json::Value =
+            serde_json::from_str(&control(server, "GET", "/_control/current-user-reads", ""))
+                .unwrap();
+        counts["bea"].as_u64().unwrap()
+    };
+    assert_eq!(reads(), 0);
 
     let linked = LinkedSession::confirm_pasted(candidate).await.unwrap();
+    assert_eq!(reads(), 1, "confirm the user over REST after READY");
     assert_eq!(token::origin(), token::Origin::Pasted);
     let sessions = || control(server, "GET", "/_control/sessions", "");
     let before = sessions();
@@ -892,6 +900,7 @@ async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
     assert_eq!(token::load().unwrap(), candidate);
     assert!(!account.sign_out(token::origin()).await.unwrap());
     assert_eq!(control(server, "GET", "/_control/logouts", ""), "0");
+    assert!(Api::new(candidate.into()).unwrap().me().await.is_ok());
     drop(account);
     let linked = LinkedSession::confirm_qr(candidate.into()).await.unwrap();
     assert_eq!(token::origin(), token::Origin::Qr);
