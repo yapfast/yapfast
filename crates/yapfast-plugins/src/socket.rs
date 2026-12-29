@@ -43,8 +43,11 @@ pub enum Out {
 }
 
 /// One open connection, as the bridge holds it. Dropping it stops the task.
+///
+/// `out` holds one place more than [`limits::MAX_SOCKET_QUEUED_SENDS`]: sends
+/// stop short of it, so the last place is kept for [`Out::Close`].
 pub struct Handle {
-    pub out: mpsc::UnboundedSender<Out>,
+    pub out: mpsc::Sender<Out>,
     task: tokio::task::AbortHandle,
 }
 
@@ -74,7 +77,7 @@ pub fn reachable(address: IpAddr, local: bool) -> Result<(), String> {
 /// `deliver`: [`SocketNews::Connected`] first, then what it hears, and
 /// [`SocketNews::Closed`] last, whatever happens.
 pub fn open(socket: u64, request: NetConnect, local: bool, deliver: Deliver) -> Handle {
-    let (out, mut asked) = mpsc::unbounded_channel();
+    let (out, mut asked) = mpsc::channel(limits::MAX_SOCKET_QUEUED_SENDS + 1);
     let task = tokio::spawn(async move {
         let wait = Duration::from_secs(limits::SOCKET_CONNECT_SECONDS);
         let reason = match tokio::time::timeout(wait, connect(&request, local)).await {
@@ -210,7 +213,7 @@ fn data(socket: u64, bytes: &[u8]) -> SocketNews {
 async fn run(
     socket: u64,
     connection: Connection,
-    asked: &mut mpsc::UnboundedReceiver<Out>,
+    asked: &mut mpsc::Receiver<Out>,
     deliver: &Deliver,
 ) -> String {
     match connection {
@@ -343,7 +346,7 @@ mod tests {
             websocket: None,
         };
         let handle = open(7, request, true, deliver);
-        handle.out.send(Out::Text("ping".into())).unwrap();
+        handle.out.try_send(Out::Text("ping".into())).unwrap();
         until_closed(&heard).await;
         let heard = heard.lock().unwrap();
         assert!(matches!(heard[0], SocketNews::Connected { socket: 7, .. }));

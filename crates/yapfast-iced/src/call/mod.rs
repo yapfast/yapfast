@@ -174,6 +174,8 @@ pub struct Call {
     /// The stage's size as the window last laid it out, under whatever
     /// banners sit over the call: what the cameras' frames are placed by.
     pub stage_seen: Cell<Option<iced::Size>>,
+    /// The DM call panel height when its resize drag began.
+    pub dm_panel_drag: Option<f32>,
     /// A call ringing this account, while it rings.
     pub ringer: Option<yapfast_core::ring::Ringer>,
     /// Since when the call has been connected, by its room, and the
@@ -190,6 +192,20 @@ pub struct Call {
     pub screen: Option<(iced::window::Id, bool)>,
     /// The tiles popped out, each in a window of its own.
     pub popouts: Vec<popout::Popout>,
+    /// The stream whose volume the pointer is over, or holds.
+    pub stream_volume: Option<StreamVolume>,
+}
+
+/// A stream's volume on its tile, while the pointer is over it or its Mute
+/// Stream, or holds its slider.
+#[derive(Clone, Debug)]
+pub struct StreamVolume {
+    /// Whose stream, by the id volumes are kept by.
+    pub person: String,
+    pub over: bool,
+    pub held: bool,
+    /// How far the wheel turned past the volume it's at, in percent.
+    pub turned: f32,
 }
 
 /// The corner picture's grip held: where the pointer took it, and how wide
@@ -278,6 +294,13 @@ pub enum Event {
     /// Someone's voice or stream volume in their menu, and whether it's the
     /// drag's last.
     Volume(yapfast_core::volume::Kind, u32, bool),
+    /// The pointer onto Mute Stream on someone's stream, or its slider, or
+    /// off them; by the id volumes are kept by, as the next two.
+    StreamVolumeOver(String, bool),
+    /// The slider beside it, and whether it's the drag's last.
+    StreamVolume(String, u32, bool),
+    /// The wheel over them, in notches.
+    StreamVolumeWheel(String, f32),
     /// Someone in a call right clicked, by the call's room and their id,
     /// where in the window.
     Person(String, String, Point),
@@ -318,6 +341,9 @@ pub enum Event {
     DetailLit(bool),
     /// The line over the call saying it stays connected, closed for good.
     HideHint,
+    ResizeDmPanel(f32),
+    DmPanelResized,
+    ResetDmPanel,
     /// A second of the call's clock.
     Second,
     /// In the connection's details, or on the signal.
@@ -461,6 +487,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.call.pointed = Some(place);
             } else if app.call.pointed == Some(place) {
                 app.call.pointed = None;
+                stage::leave_volume(app);
             }
             return Task::none();
         }
@@ -547,9 +574,51 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::PopoutReturn(id) => return popout::close(app, id),
         Event::PopoutOnTop(id) => return popout::on_top(app, id),
+        Event::StreamVolumeOver(person, true) => {
+            let held = (app.call.stream_volume.as_ref())
+                .is_some_and(|open| open.held && open.person == person);
+            app.call.stream_volume = Some(StreamVolume {
+                person,
+                over: true,
+                held,
+                turned: 0.0,
+            });
+            return Task::none();
+        }
+        Event::StreamVolumeOver(person, false) => {
+            if stage::volume_open(app, &person) {
+                stage::leave_volume(app);
+            }
+            return Task::none();
+        }
+        Event::StreamVolume(person, value, done) => {
+            if let Some(open) = &mut app.call.stream_volume {
+                open.held = !done;
+                open.turned = 0.0;
+                if done && !open.over {
+                    app.call.stream_volume = None;
+                }
+            }
+            // A release says the volume as last drawn, which a quick click
+            // on the slider has changed since.
+            let value = if done {
+                stage::stream_volume(&person)
+            } else {
+                value
+            };
+            stage::change_volume(app, person, value, done);
+            return Task::none();
+        }
+        Event::StreamVolumeWheel(person, notches) => {
+            stage::turn_volume(app, person, notches);
+            return Task::none();
+        }
         Event::PopoutPoint(id, pointed) => {
             if let Some(popout) = popout::find_mut(app, id) {
                 popout.pointed = pointed;
+            }
+            if !pointed {
+                stage::leave_volume(app);
             }
             return Task::none();
         }
@@ -644,6 +713,28 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 crate::call::stage::focus_tile(app, Some(place));
             }
             Action::GoToCall
+        }
+        Event::ResizeDmPanel(by) => {
+            let below_header = dm::below_header(app);
+            let height = dm::dm_panel_height(app, below_header);
+            let from = *app.call.dm_panel_drag.get_or_insert(height);
+            app.layout.dm_call_height =
+                Some(dm::bounded_panel_height(app, below_header, from + by));
+            app.call.stage_seen.set(None);
+            return Task::none();
+        }
+        Event::DmPanelResized | Event::ResetDmPanel => {
+            app.call.dm_panel_drag = None;
+            if matches!(event, Event::ResetDmPanel) {
+                app.layout.dm_call_height = None;
+                app.call.stage_seen.set(None);
+            }
+            crate::layout::store(
+                app.client.root(),
+                "dm_call_height",
+                app.layout.dm_call_height,
+            );
+            return Task::none();
         }
         Event::HideHint => {
             app.layout.hide_voice_hint = true;
