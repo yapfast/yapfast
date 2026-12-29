@@ -9,6 +9,7 @@ use iced::{
 
 use crate::{
     app::{App, Message},
+    call::stage,
     controls::bar,
 };
 use yapfast_core::themes::layout::{ComposerSide, MembersSide, RailSide};
@@ -308,6 +309,19 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     if let Some(call) = crate::call::dm::dm_call_view(app) {
         chat = chat.push(call);
     }
+    let stream_width = stream_stage_width(app);
+    if stage::stream_chat(app.client.state(), &app.call) && stream_width.is_none() {
+        // A narrow conversation still shows both, with the call above the chat.
+        let height =
+            crate::call::dm::dm_panel_height(app, app.window.height - crate::header::HEIGHT - 1.0);
+        chat = chat
+            .push(
+                container(stage::call_surface(app, stage::call_panel(app)))
+                    .height(height)
+                    .width(Length::Fill),
+            )
+            .push(bar(outline, Length::Fill, 1));
+    }
     let package_layout = app.themes.package_layout(&app.theme.id);
     let chat = match crate::forum::view(app.ctx()) {
         Some(forum) => chat.push(forum),
@@ -386,6 +400,16 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     let mut body = row![];
     if members_left && let Some(members) = members.take() {
         body = body.push(members);
+    }
+    if let Some(width) = stream_width {
+        body = body
+            .push(
+                container(stage::call_surface(app, stage::call_panel(app)))
+                    .width(width)
+                    .height(Length::Fill)
+                    .clip(true),
+            )
+            .push(bar(outline, 1, Length::Fill));
     }
     body = body.push(see_through_ground(app, chat));
     if let Some(search) = crate::search::view(&app.searching, app.ctx()) {
@@ -588,8 +612,13 @@ fn see_through_ground<'a>(
         .into()
 }
 
-/// The conversation column's left edge: the navigation's right.
+/// The chat's left edge, after the stage when it is beside the messages.
 pub fn chat_left(app: &App) -> f32 {
+    conversation_left(app) + stream_stage_width(app).map_or(0.0, |width| width + 1.0)
+}
+
+/// The conversation's left edge before the call divides its space with chat.
+pub fn conversation_left(app: &App) -> f32 {
     let package = app.themes.package_layout(&app.theme.id);
     let chrome = app.themes.chrome(&app.theme.id);
     let gap = app.themes.glass_gap(&app.theme.id);
@@ -608,6 +637,16 @@ pub fn chat_left(app: &App) -> f32 {
         } else {
             0.0
         }
+}
+
+/// Leave enough room for both the call controls and the message composer.
+/// On narrow windows the call goes above the messages instead.
+pub fn stream_stage_width(app: &App) -> Option<f32> {
+    if !stage::stream_chat(app.client.state(), &app.call) {
+        return None;
+    }
+    let available = chat_right(app) - conversation_left(app) - 1.0;
+    (available >= 800.0).then(|| available - (available * 0.35).clamp(260.0, 420.0))
 }
 
 /// The conversation column's right edge: the member list's left.
