@@ -516,6 +516,17 @@ impl Shared {
             || sources.feeds.iter().any(|(id, _)| id == key)
     }
 
+    /// Has the source with this key show a frame, of nothing.
+    #[cfg(test)]
+    pub fn show_blank(&self, key: &str) {
+        self.found(vec![Fresh {
+            key: key.to_owned(),
+            handle: Handle::from_rgba(16, 9, vec![0; 16 * 9 * 4]),
+            size: (16, 9),
+            time: None,
+        }]);
+    }
+
     /// Whether a source has a frame to show.
     pub fn has(&self, key: &str) -> bool {
         self.newest.lock().expect("video frames").contains_key(key)

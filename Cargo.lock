@@ -2398,6 +2398,7 @@ name = "ffmpeg-src"
 version = "9.0.2"
 dependencies = [
  "cc",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -11032,6 +11033,7 @@ dependencies = [
  "cxx-build",
  "glob",
  "pkg-config",
+ "sha2 0.11.3",
  "webrtc-sys-build",
 ]
 
@@ -11810,6 +11812,7 @@ name = "x264-src"
 version = "0.164.0"
 dependencies = [
  "cc",
+ "sha2 0.11.3",
 ]
 
 [[package]]

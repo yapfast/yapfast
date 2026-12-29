@@ -37,6 +37,76 @@ fn in_call() -> (App, tempfile::TempDir, String) {
 }
 
 #[test]
+fn dm_call_panel_resizes_within_limits_and_remembers_height() {
+    let (mut app, folder, _) = in_call();
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .unwrap();
+        std::sync::Arc::make_mut(riley).capabilities.dm_calls = true;
+        state.voice.room = Some("riley".into());
+    });
+    app.client.dispatch(Action::Open("riley".into()));
+    let _ = app.sync();
+    app.window.height = 1920.0;
+    app.shell.frame = app.window;
+    let height = |app: &App| {
+        crate::call::dm::dm_panel_height(app, app.window.height - crate::header::HEIGHT - 1.0)
+    };
+    let automatic = height(&app);
+    // Exercise the actual bottom edge of the panel with a mouse drag.
+    let messages: Vec<_> = {
+        use iced::{Event as Input, mouse};
+        let panel = crate::call::dm::dm_call_view(&app).expect("the active call panel");
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, panel);
+        let from = Point::new(app.window.width / 2.0, automatic - 1.0);
+        let to = Point::new(from.x, from.y - 50.0);
+        ui.point_at(from);
+        ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(to);
+        ui.simulate([
+            Input::Mouse(mouse::Event::CursorMoved { position: to }),
+            Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(height(&app), automatic - 50.0);
+    let _ = crate::call::update(&mut app, Event::ResetDmPanel);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-50.0));
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-100.0));
+    assert_eq!(height(&app), automatic - 100.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-10000.0));
+    assert_eq!(height(&app), 180.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(10000.0));
+    assert!(height(&app) <= crate::composer::composer_top(&app) - crate::header::HEIGHT - 120.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-100.0));
+    let _ = crate::call::update(&mut app, Event::DmPanelResized);
+    assert_eq!(
+        crate::layout::Layout::read(folder.path()).dm_call_height,
+        Some(automatic - 100.0)
+    );
+    app.window.height = 480.0;
+    app.shell.frame = app.window;
+    assert!(height(&app) < automatic - 100.0);
+    app.window.height = 1920.0;
+    app.shell.frame = app.window;
+    assert_eq!(height(&app), automatic - 100.0);
+    let _ = crate::call::update(&mut app, Event::ResetDmPanel);
+    assert_eq!(height(&app), automatic);
+    assert_eq!(
+        crate::layout::Layout::read(folder.path()).dm_call_height,
+        None
+    );
+}
+
+#[test]
 fn switching_to_video_says_the_camera_will_come_on() {
     let (mut app, _folder, _) = in_call();
     app.client
@@ -2524,6 +2594,283 @@ fn several_streams_watched_share_the_stage_and_only_those_in_sight_decode() {
         state.voice.watching.retain(|watching| watching.user != bob);
     });
     assert_eq!(app.call.focus, None, "the grid, with Cy's in it");
+}
+
+/// The volume beside Mute Stream on a watched stream's tile: it shows with
+/// the pointer on the tile, the wheel over it changes and keeps it, a change
+/// unmutes the stream, and none of it is a click on the tile.
+#[test]
+fn a_streams_volume_changes_from_its_tile() {
+    use crate::call::stage::{STREAM_VOLUME, stream_volume, wheel_volume};
+    use iced::{Event as Input, mouse, widget::Id};
+    use yapfast_core::volume::{Kind, muted};
+    let (mut app, folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "volume-bob";
+    super::change(&mut app, |state| {
+        for (id, name) in [(bob, "Bob"), ("volume-cy", "Cy")] {
+            let mut person = state.voice.participants[0].clone();
+            (person.id, person.person, person.user) = (id.into(), id.into(), name.into());
+            (person.local, person.streaming, person.video) = (false, true, None);
+            state.voice.participants.push(person);
+            state.voice.watching.push(voice::Watching {
+                user: id.into(),
+                name: name.into(),
+                opening: false,
+                frames: None,
+                viewers: vec![],
+            });
+        }
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(&mut app);
+    let stored = || crate::layout::Layout::read(folder.path()).voice;
+    // At the group's right end, where the button is, open or not.
+    let over = |app: &mut App, input: Vec<Input>| {
+        interact(app, |ui| {
+            let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+            let bounds = group.visible_bounds().expect("in view");
+            let at = Point::new(bounds.x + bounds.width - 16.0, bounds.center_y());
+            ui.point_at(at);
+            let moved = Input::Mouse(mouse::Event::CursorMoved { position: at });
+            let _ = ui.simulate(std::iter::once(moved).chain(input));
+        });
+    };
+    let wheel = |y| {
+        Input::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y },
+        })
+    };
+
+    interact(&mut app, |ui| {
+        assert!(ui.find(Id::new(STREAM_VOLUME)).is_err(), "nothing pointed");
+    });
+    let _ = crate::call::update(&mut app, Event::Point(1, true));
+    assert_eq!(stream_volume(bob), 54, "Discord's default");
+    assert!(shows(&app, "54%"), "its slider shows");
+    over(&mut app, vec![wheel(-2.0)]);
+    assert_eq!(stream_volume(bob), 44);
+    assert!(shows(&app, "44%"));
+    let kept = stored().stream_volumes.get(bob).copied().expect("kept");
+    assert_eq!(stream_volume("volume-cy"), 54, "Cy's is Cy's");
+
+    // The button mutes, leaving the volume and the tiles as they are, and a
+    // change of volume is heard.
+    let focus = app.call.focus.clone();
+    over(&mut app, iced_test::simulator::click().collect());
+    assert!(muted(Kind::Stream, bob));
+    assert_eq!(stream_volume(bob), 44);
+    assert_eq!(app.call.focus, focus);
+    over(&mut app, vec![wheel(1.0)]);
+    assert!(!muted(Kind::Stream, bob) && stored().muted_streams.is_empty());
+    assert_eq!(stream_volume(bob), 49);
+
+    // A drag that leaves the slider holds it open until it's let go.
+    let kept_now = stored().stream_volumes.get(bob).copied();
+    assert_ne!(kept_now, Some(kept));
+    let person = || bob.to_owned();
+    let _ = crate::call::update(&mut app, Event::StreamVolume(person(), 150, false));
+    let _ = crate::call::update(&mut app, Event::Point(1, false));
+    assert!(app.call.stream_volume.is_some() && shows(&app, "150%"));
+    assert_eq!(stored().stream_volumes.get(bob).copied(), kept_now);
+    let _ = crate::call::update(&mut app, Event::StreamVolume(person(), 150, true));
+    assert!(app.call.stream_volume.is_none());
+    assert_eq!(stream_volume(bob), 150);
+    assert_ne!(stored().stream_volumes.get(bob).copied(), kept_now);
+
+    assert_eq!(wheel_volume(398.0, 1.0), 400.0);
+    assert_eq!(wheel_volume(3.0, -1.0), 0.0);
+}
+
+/// Bob, with this `id`, streaming to `viewers` people and this account,
+/// which has his stream's first picture.
+fn watch_bob(app: &mut App, id: &str, viewers: usize) {
+    use yapfast_core::frames::Frames;
+    let bob = id.to_owned();
+    super::change(app, move |state| {
+        let someone = |id: &str| {
+            let mut person = state.voice.participants[0].clone();
+            (person.id, person.person, person.user) = (id.into(), id.into(), "Bob".into());
+            (person.local, person.streaming, person.video) = (false, false, None);
+            person
+        };
+        let mut people = vec![voice::Participant {
+            streaming: true,
+            ..someone(&bob)
+        }];
+        people.extend((0..viewers).map(|viewer| someone(&format!("viewer-{viewer}"))));
+        state.voice.watching = vec![voice::Watching {
+            user: bob,
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(Frames::create(16, 16).unwrap())),
+            viewers: people[1..].iter().map(|person| person.id.clone()).collect(),
+        }];
+        state.voice.participants.truncate(1);
+        state.voice.participants.extend(people);
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(app);
+    app.video.show_blank(&crate::call::stage::stream_key(id));
+}
+
+/// A touchpad's few pixels at a time add up, also from the default volume,
+/// which a volume a percent off snaps back to.
+#[test]
+fn a_slow_scroll_changes_a_streams_volume() {
+    use crate::call::stage::stream_volume;
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "slow-bob";
+    let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+    let mut turn = |notches: f32| {
+        for _ in 0..100 {
+            let wheel = Event::StreamVolumeWheel(bob.into(), notches);
+            let _ = crate::call::update(&mut app, wheel);
+        }
+        stream_volume(bob)
+    };
+    assert_eq!(turn(0.02), 64);
+    assert_eq!(turn(-0.02), 54);
+    assert_eq!(turn(-0.02), 44);
+    assert_eq!(turn(-1.0), 0, "and it stops at the ends");
+    assert_eq!(turn(0.02), 10);
+}
+
+/// Turning a muted stream's volume to nothing leaves it muted, as in
+/// Discord's client.
+#[test]
+fn a_muted_streams_volume_at_nothing_stays_muted() {
+    use yapfast_core::volume::{Kind, muted};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = || "muted-bob".to_owned();
+    let _ = crate::call::update(&mut app, Event::ToggleStreamMute(bob()));
+    assert!(muted(Kind::Stream, &bob()));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob(), 0, false));
+    assert!(muted(Kind::Stream, &bob()));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob(), 1, false));
+    assert!(!muted(Kind::Stream, &bob()));
+}
+
+/// A quick click on the slider, pressed and let go before it's drawn again,
+/// keeps the volume it chose; the arrow keys leave it to what's typed in.
+#[test]
+fn a_streams_slider_keeps_a_quick_click_and_leaves_the_keys() {
+    use crate::call::stage::{STREAM_VOLUME, stream_volume};
+    use iced::{keyboard::key::Named, widget::Id};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "quick-bob";
+    watch_bob(&mut app, bob, 0);
+    let _ = crate::call::update(&mut app, Event::Point(1, true));
+    // Near the slider's end: the button, the gap and its padding are 50 px.
+    let at = |ui: &mut iced_test::Simulator<'_, crate::app::Message>| {
+        let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+        let bounds = group.visible_bounds().expect("in view");
+        let at = Point::new(bounds.x + bounds.width - 70.0, bounds.center_y());
+        ui.point_at(at);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+    };
+    interact(&mut app, |ui| {
+        at(ui);
+        let _ = ui.simulate(iced_test::simulator::click());
+    });
+    let chosen = stream_volume(bob);
+    assert!(chosen > 200, "where it was clicked: {chosen}");
+    assert!(
+        app.call
+            .stream_volume
+            .as_ref()
+            .is_some_and(|open| !open.held)
+    );
+    interact(&mut app, |ui| {
+        at(ui);
+        let _ = ui.tap_key(Named::ArrowDown);
+    });
+    assert_eq!(stream_volume(bob), chosen);
+    assert!(
+        app.call
+            .stream_volume
+            .as_ref()
+            .is_some_and(|open| !open.held)
+    );
+}
+
+/// A stream's volume leaves the buttons after it whole in a popped out
+/// window of any width, with its viewers and its zoom beside it.
+#[test]
+fn a_streams_volume_leaves_room_for_the_buttons_beside_it() {
+    use crate::call::stage::{Focus, STREAM_VOLUME};
+    use iced::{Settings, widget::Id};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "roomy-bob";
+    watch_bob(&mut app, bob, 0);
+    let _ = crate::call::update(&mut app, Event::PopOut(Focus::Stream(bob.into())));
+    let id = app.call.popouts[0].id;
+    let _ = crate::call::update(&mut app, Event::PopoutPoint(id, true));
+    for (viewers, scale, over) in [0, 1, 3, 12].into_iter().flat_map(|viewers| {
+        [(1.0, false), (1.0, true), (2.0, false), (2.0, true)]
+            .map(|(scale, over)| (viewers, scale, over))
+    }) {
+        watch_bob(&mut app, bob, viewers);
+        let _ = crate::call::update(&mut app, Event::ZoomTo(Some(id), scale));
+        app.call.stream_volume = None;
+        if over {
+            let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+        }
+        // Zoomed, its other buttons alone fill the narrowest window.
+        let least = if over || viewers == 0 { 340 } else { 500 };
+        for width in (least..900).step_by(20) {
+            let size = Size::new(width as f32, 480.0);
+            let view = crate::call::popout::view(&app, id);
+            let mut ui = iced_test::Simulator::with_size(Settings::default(), size, view);
+            let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+            let right = {
+                let bounds = group.visible_bounds().expect("in view");
+                bounds.x + bounds.width
+            };
+            // Stay On Top, Return and the zoom after it, and the padding.
+            let after = if scale > 1.0 { 188.0 } else { 40.0 } + 80.0 + 10.0;
+            assert!(
+                (right - (size.width - after)).abs() < 1.0,
+                "{width} wide, {viewers} viewers, zoom {scale}, over {over}: {right}"
+            );
+        }
+    }
+}
+
+/// A drag of the volume that leaves a large stream's tile keeps the zoom
+/// controls before it in the row: without them its slider would be another
+/// widget, and the drag over.
+#[test]
+fn a_drag_of_a_streams_volume_off_its_tile_goes_on() {
+    use crate::call::stage::Focus;
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "dragged-bob";
+    watch_bob(&mut app, bob, 7);
+    app.call.focus = Some(Focus::Stream(bob.into()));
+    // Its viewers are before the zoom controls, which move them left.
+    let viewers = |app: &mut App| {
+        let mut at = None;
+        interact(app, |ui| {
+            let count = ui.find("7").expect("the viewers");
+            at = Some(count.visible_bounds().expect("in view").x);
+        });
+        at
+    };
+    let _ = crate::call::update(&mut app, Event::Point(0, true));
+    let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob.into(), 80, false));
+    let before = viewers(&mut app);
+    let _ = crate::call::update(&mut app, Event::Point(0, false));
+    assert_eq!(viewers(&mut app), before);
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob.into(), 80, true));
+    assert_ne!(viewers(&mut app), before, "let go, they go");
 }
 
 /// Someone with their camera on, Bob, beside this account in the
