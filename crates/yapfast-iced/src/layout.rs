@@ -160,6 +160,8 @@ pub struct Layout {
     /// The line over a call saying it stays connected while browsing,
     /// closed for good.
     pub hide_voice_hint: bool,
+    /// The preferred height of the call above DM messages, in logical pixels.
+    pub dm_call_height: Option<f32>,
     /// Long messages fold to twelve lines, with Show more.
     pub collapse_long: bool,
     /// Whether a menu row's submenu opens beside the menu, or folds down

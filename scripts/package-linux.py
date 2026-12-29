@@ -27,7 +27,7 @@ from release_package import (
 
 # The release's Cargo features, as nix/package.nix builds them, and the
 # flake's AppDir.
-FEATURES = ["--no-default-features", "--features", "desktop,discord"]
+FEATURES = ["--no-default-features", "--features", "desktop,discord,plugins,deep-filter"]
 APPDIR = ".#appdir"
 
 
