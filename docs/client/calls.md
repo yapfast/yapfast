@@ -12,11 +12,15 @@ The call's views and what they do are in `call/`.
   lays the tiles out in a grid, or one large with the rest in a row under
   it; a click on a tile makes it large, and a click beside it the grid
   again. While a tile is large beside others, a pill on the strip's top
-  edge (Hide Members) hides the strip under it, so its cameras stop
-  decoding and the large tile fills the stage's height; the pill then sits
-  just over the controls (Show Members) to bring it back. Each voice
-  channel keeps its choice while Yapfast runs, through leaving and joining
-  again, as Discord's client keeps it. The stage takes the height left
+  edge (Hide Members) hides the strip under it, so the other participants'
+  cameras in the strip stop decoding and the large tile fills the stage's
+  height. The local camera stays visible in a small preview near the
+  bottom right of the focused tile, including in full screen, while
+  Show My Own Camera is on.
+  The pill then sits just over the controls (Show Members) to bring the
+  strip back. Each voice channel keeps its choice while Yapfast runs,
+  through leaving and joining again, as Discord's client keeps it.
+  The stage takes the height left
   between the line over it and the controls, laid out where it is drawn
   (`responsive`), so a banner over the call (the preview's line, a notice)
   never pushes the tiles under the controls; the size it last had is kept
