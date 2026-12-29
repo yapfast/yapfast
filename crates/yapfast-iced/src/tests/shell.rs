@@ -1432,3 +1432,57 @@ fn under_the_desktops_title_bar_discords_bar_stays_without_moving_the_window() {
     window_bar::fit_window(&mut app);
     assert_eq!(app.window.height, frame.height);
 }
+
+#[test]
+fn release_notice_stays_in_the_top_bar_and_opens_about() {
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    let capture = |app: &App, name: &str| {
+        if let Some(folder) = std::env::var_os("YAPFAST_TEST_UPDATE_SNAPSHOTS") {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                app.shell.frame,
+                app.view(),
+            );
+            ui.snapshot(&iced::Theme::Dark)
+                .expect("drawn")
+                .matches_image(std::path::Path::new(&folder).join(name))
+                .expect("written");
+        }
+    };
+    let offers = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.find(iced::widget::Id::new(window_bar::UPDATE)).is_ok()
+    };
+    assert!(!offers(&app));
+    capture(&app, "before.png");
+
+    app.update_available = true;
+    assert!(offers(&app));
+    capture(&app, "after.png");
+    interact(&mut app, |ui| {
+        ui.click(iced::widget::Id::new(window_bar::UPDATE))
+            .expect("the release notice");
+    });
+    assert_eq!(app.win.settings_section, Section::About);
+    assert!(app.win.settings.is_open());
+    let _ = app.close_settings();
+    assert!(offers(&app));
+
+    app.layout.discord_bar = Some(false);
+    window_bar::fit_window(&mut app);
+    assert_eq!(window_bar::bar_height(&app), window_bar::SLIM);
+    assert!(offers(&app));
+
+    app.shell.own_title_bar = false;
+    app.shell.bar_under_frame = false;
+    window_bar::fit_window(&mut app);
+    assert_eq!(window_bar::bar_height(&app), window_bar::SLIM);
+    assert!(offers(&app));
+
+    app.update_available = false;
+    window_bar::fit_window(&mut app);
+    assert_eq!(window_bar::bar_height(&app), 0.0);
+    assert!(!offers(&app));
+}

@@ -38,7 +38,8 @@ use yapfast_core::i18n::tr;
 /// The bar's height, which moves the window's content down.
 pub const HEIGHT: f32 = 32.0;
 /// The bar Yapfast draws without Discord's parts: the window's buttons
-/// alone, 22 px tall as Discord's Windows frame was before its 2025 bar.
+/// and the update button, 22 px tall as Discord's Windows frame was before
+/// its 2025 bar.
 pub const SLIM: f32 = 22.0;
 
 /// A caption button's width, and its glyph's size: Discord's frame draws
@@ -399,13 +400,13 @@ pub fn fit_window(app: &mut App) {
 
 /// The room the title bar takes at the window's top: Yapfast's own, or
 /// Discord's bar under the desktop's. Yapfast's own without Discord's
-/// parts keeps only the window's buttons, in a slim bar.
+/// parts keeps the window's buttons and update button in a slim bar.
 pub fn bar_height(app: &App) -> f32 {
     if full_screen(app) {
         0.0
     } else if discord_parts(app) {
         HEIGHT
-    } else if app.shell.own_title_bar {
+    } else if app.shell.own_title_bar || app.update_available {
         SLIM
     } else {
         0.0
@@ -1355,32 +1356,37 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     .padding(iced::Padding::ZERO.left(6))
     .align_y(Alignment::Center);
     let mut right = row![].align_y(Alignment::Center);
+    let mut update = app.update_available.then(|| update_button(app, height));
     if workspace && discord {
-        right = right.push(
-            row![
-                bar_button(
-                    app,
-                    Icon::Inbox,
-                    tr("Inbox"),
-                    Some(Event::Inbox),
-                    app.inbox.is_some(),
-                    BarSize::Tool
-                ),
-                bar_button(
-                    app,
-                    Icon::Help,
-                    tr("Help"),
-                    Some(Event::Help),
-                    false,
-                    BarSize::Tool
-                ),
-            ]
-            .spacing(4)
-            .padding(iced::Padding {
-                right: 11.0,
-                ..iced::Padding::ZERO
-            }),
-        );
+        let mut tools = row![
+            bar_button(
+                app,
+                Icon::Inbox,
+                tr("Inbox"),
+                Some(Event::Inbox),
+                app.inbox.is_some(),
+                BarSize::Tool
+            ),
+            bar_button(
+                app,
+                Icon::Help,
+                tr("Help"),
+                Some(Event::Help),
+                false,
+                BarSize::Tool
+            ),
+        ]
+        .spacing(4);
+        if let Some(update) = update.take() {
+            tools = tools.push(update);
+        }
+        right = right.push(tools.padding(iced::Padding {
+            right: 11.0,
+            ..iced::Padding::ZERO
+        }));
+    }
+    if let Some(update) = update {
+        right = right.push(update);
     }
     // The window's buttons, and a ground that moves it, only while Yapfast
     // draws the frame; under the desktop's the bar is Discord's alone.
@@ -1416,7 +1422,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
                 true,
                 height,
             ));
-    } else if workspace {
+    } else if workspace || app.update_available {
         right = right.padding(iced::Padding {
             right: 4.0,
             ..iced::Padding::ZERO
@@ -1547,6 +1553,43 @@ fn bar_button<'a>(
     tooltip(face, controls::tip(theme, label), tooltip::Position::Bottom)
         .gap(6)
         .into()
+}
+
+/// The id of the bar's update button, by which the tests find it.
+pub const UPDATE: &str = "bar-update";
+
+/// A newer release is offered and not skipped: Discord's green download
+/// (`GREEN_360`, 18 px as its bar's other tools) last of the bar's tools,
+/// after Help. Discord's shows while its update downloads and once it's
+/// ready; Yapfast's downloads only on Update and restart, so this tells
+/// of the release and opens About, where that is.
+fn update_button(app: &App, height: f32) -> Element<'_, Message> {
+    let theme = &app.theme;
+    let green = iced::Color::from_rgb8(0x23, 0xa5, 0x5a);
+    let glyph = if height < HEIGHT {
+        BarSize::Arrow.glyph()
+    } else {
+        BarSize::Tool.glyph()
+    };
+    let face = app
+        .look()
+        .glyph(Icon::Download, glyph, green)
+        .boxed(glyph as f32);
+    let face = button(container(face).center(Length::Fill))
+        .padding(0)
+        .width(BarSize::Tool.width())
+        .height((height - 2.0).min(24.0))
+        .on_press(crate::app::settings(crate::settings::Event::Open(
+            crate::settings::Section::About,
+        )))
+        .style(lit_style(None, theme.wash(0.08), 4.0));
+    tooltip(
+        container(face).id(iced::widget::Id::new(UPDATE)),
+        controls::tip(theme, tr("Update available")),
+        tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .into()
 }
 
 /// The window's minimize, maximize and close: close lights red. The three
