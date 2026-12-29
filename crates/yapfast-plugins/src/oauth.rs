@@ -201,7 +201,7 @@ pub fn kept_from(answer: &serde_json::Value, now_ms: u64, old: Option<&Kept>) ->
     Ok(Kept {
         access_token,
         token_type: answer["token_type"].as_str().unwrap_or("Bearer").to_owned(),
-        expires_at_ms: now_ms + expires_in * 1000,
+        expires_at_ms: now_ms.saturating_add(expires_in.saturating_mul(1000)),
         refresh_token: answer["refresh_token"]
             .as_str()
             .map(str::to_owned)
@@ -276,6 +276,55 @@ async fn token_request(service: &OAuthDecl, form: &[(&str, &str)]) -> Result<ser
     Ok(answer)
 }
 
+/// How long a single accepted loopback socket may take to send its request line.
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Waits for the browser redirect on `listener`, ignoring empty preconnect
+/// sockets, stalled reads, and requests for paths other than
+/// [`OAUTH_REDIRECT_PATH`].
+async fn wait_for_code(listener: &tokio::net::TcpListener, state: &str) -> Result<String> {
+    tokio::time::timeout(LOGIN_TIMEOUT, async {
+        loop {
+            let (mut stream, _) = listener.accept().await?;
+            let mut request = vec![0; 8192];
+            let read = match tokio::time::timeout(READ_TIMEOUT, stream.read(&mut request)).await {
+                Ok(Ok(read)) if read > 0 => read,
+                _ => continue,
+            };
+            let text = String::from_utf8_lossy(&request[..read]).into_owned();
+            let line = text.lines().next().unwrap_or_default().to_owned();
+            let path = line
+                .split_whitespace()
+                .nth(1)
+                .map(|target| target.split_once('?').map_or(target, |(path, _)| path));
+            if path != Some(OAUTH_REDIRECT_PATH) {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+                continue;
+            }
+            let result = callback_code(&line, state);
+            let page = match &result {
+                Ok(_) => "Signed in. You can close this tab and go back to Yapfast.",
+                Err(_) => "The sign-in didn't finish. You can close this tab.",
+            };
+            let _ = stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                        page.len()
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            return result;
+        }
+    })
+    .await
+    .map_err(|_| anyhow!("the sign-in wasn't finished within five minutes"))?
+}
+
 /// Signs in: opens a loopback listener, has `open` show the person the
 /// service's page, waits for the redirect, trades its code for tokens and
 /// keeps them.
@@ -295,40 +344,7 @@ pub async fn login(
     let (verifier, challenge) = pkce();
     let state = uuid::Uuid::new_v4().simple().to_string();
     open(authorize_url(service, &redirect, &state, &challenge));
-    let code = tokio::time::timeout(LOGIN_TIMEOUT, async {
-        loop {
-            let (mut stream, _) = listener.accept().await?;
-            let mut request = vec![0; 8192];
-            let read = stream.read(&mut request).await.unwrap_or(0);
-            let text = String::from_utf8_lossy(&request[..read]).into_owned();
-            let line = text.lines().next().unwrap_or_default().to_owned();
-            // A browser asks for a favicon too; only the redirect counts.
-            if line.contains("/favicon") {
-                let _ = stream
-                    .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
-                    .await;
-                continue;
-            }
-            let result = callback_code(&line, &state);
-            let page = match &result {
-                Ok(_) => "Signed in. You can close this tab and go back to Yapfast.",
-                Err(_) => "The sign-in didn't finish. You can close this tab.",
-            };
-            let _ = stream
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
-                        page.len()
-                    )
-                    .as_bytes(),
-                )
-                .await;
-            return result;
-        }
-    })
-    .await
-    .map_err(|_| anyhow!("the sign-in wasn't finished within five minutes"))??;
+    let code = wait_for_code(&listener, &state).await?;
     let answer = token_request(
         service,
         &[
@@ -478,7 +494,9 @@ fn kept_token(token: &str, expires_in: Option<u64>) -> Result<Kept> {
         access_token: token.to_owned(),
         token_type: "Bearer".to_owned(),
         // No end given: kept until `oauth.logout`.
-        expires_at_ms: expires_in.map_or(0, |seconds| now_ms() + seconds * 1000),
+        expires_at_ms: expires_in.map_or(0, |seconds| {
+            now_ms().saturating_add(seconds.saturating_mul(1000))
+        }),
         refresh_token: None,
         scopes: Vec::new(),
     })
@@ -810,5 +828,61 @@ mod tests {
         );
         assert!(!url.contains("code_challenge"));
         assert!(url.ends_with("&state=s1&scope=identify"));
+    }
+
+    #[test]
+    fn huge_expires_in_saturates_instead_of_overflowing() {
+        let kept = kept_from(
+            &serde_json::json!({ "access_token": "a1", "expires_in": u64::MAX }),
+            1_000,
+            None,
+        )
+        .expect("valid token");
+        assert_eq!(kept.expires_at_ms, u64::MAX);
+
+        let pasted = kept_token("tok-123", Some(u64::MAX)).expect("valid token");
+        assert_eq!(pasted.expires_at_ms, u64::MAX);
+    }
+
+    #[test]
+    fn loopback_login_skips_preconnect_and_unrelated_requests() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                .await
+                .expect("listener");
+            let addr = listener.local_addr().expect("addr");
+            let client = tokio::spawn(async move {
+                // Empty preconnect socket closed immediately.
+                let empty = tokio::net::TcpStream::connect(addr).await.expect("connect");
+                drop(empty);
+                // Unrelated browser request.
+                let mut other = tokio::net::TcpStream::connect(addr).await.expect("connect");
+                other
+                    .write_all(b"GET /apple-touch-icon.png HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                    .await
+                    .expect("write");
+                let mut reply = [0u8; 64];
+                let n = other.read(&mut reply).await.expect("read");
+                assert!(String::from_utf8_lossy(&reply[..n]).starts_with("HTTP/1.1 404"));
+                // Actual callback redirect.
+                let mut callback = tokio::net::TcpStream::connect(addr).await.expect("connect");
+                callback
+                    .write_all(
+                        b"GET /callback?code=ok-code&state=s1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                    )
+                    .await
+                    .expect("write");
+                let mut ok = [0u8; 128];
+                let n = callback.read(&mut ok).await.expect("read");
+                assert!(String::from_utf8_lossy(&ok[..n]).starts_with("HTTP/1.1 200"));
+            });
+            let code = wait_for_code(&listener, "s1").await.expect("callback code");
+            assert_eq!(code, "ok-code");
+            client.await.expect("client task");
+        });
     }
 }
