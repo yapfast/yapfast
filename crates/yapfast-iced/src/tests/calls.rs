@@ -2612,6 +2612,112 @@ fn a_streams_volume_changes_from_its_tile() {
     assert_eq!(wheel_volume(3, -1.0), 0);
 }
 
+/// Bob, with this `id`, streaming to `viewers` people and this account,
+/// which has his stream's first picture.
+fn watch_bob(app: &mut App, id: &str, viewers: usize) {
+    use yapfast_core::frames::Frames;
+    let bob = id.to_owned();
+    super::change(app, move |state| {
+        let someone = |id: &str| {
+            let mut person = state.voice.participants[0].clone();
+            (person.id, person.person, person.user) = (id.into(), id.into(), "Bob".into());
+            (person.local, person.streaming, person.video) = (false, false, None);
+            person
+        };
+        let mut people = vec![voice::Participant {
+            streaming: true,
+            ..someone(&bob)
+        }];
+        people.extend((0..viewers).map(|viewer| someone(&format!("viewer-{viewer}"))));
+        state.voice.watching = vec![voice::Watching {
+            user: bob,
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(Frames::create(16, 16).unwrap())),
+            viewers: people[1..].iter().map(|person| person.id.clone()).collect(),
+        }];
+        state.voice.participants.truncate(1);
+        state.voice.participants.extend(people);
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(app);
+    app.video.show_blank(&crate::call::stage::stream_key(id));
+}
+
+/// A stream's volume leaves the buttons after it whole in a popped out
+/// window of any width, with its viewers and its zoom beside it.
+#[test]
+fn a_streams_volume_leaves_room_for_the_buttons_beside_it() {
+    use crate::call::stage::{Focus, STREAM_VOLUME};
+    use iced::{Settings, widget::Id};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "roomy-bob";
+    watch_bob(&mut app, bob, 0);
+    let _ = crate::call::update(&mut app, Event::PopOut(Focus::Stream(bob.into())));
+    let id = app.call.popouts[0].id;
+    let _ = crate::call::update(&mut app, Event::PopoutPoint(id, true));
+    for (viewers, scale, over) in [0, 1, 3, 12].into_iter().flat_map(|viewers| {
+        [(1.0, false), (1.0, true), (2.0, false), (2.0, true)]
+            .map(|(scale, over)| (viewers, scale, over))
+    }) {
+        watch_bob(&mut app, bob, viewers);
+        let _ = crate::call::update(&mut app, Event::ZoomTo(Some(id), scale));
+        app.call.stream_volume = None;
+        if over {
+            let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+        }
+        // Zoomed, its other buttons alone fill the narrowest window.
+        let least = if over || viewers == 0 { 340 } else { 500 };
+        for width in (least..900).step_by(20) {
+            let size = Size::new(width as f32, 480.0);
+            let view = crate::call::popout::view(&app, id);
+            let mut ui = iced_test::Simulator::with_size(Settings::default(), size, view);
+            let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+            let right = {
+                let bounds = group.visible_bounds().expect("in view");
+                bounds.x + bounds.width
+            };
+            // Stay On Top, Return and the zoom after it, and the padding.
+            let after = if scale > 1.0 { 188.0 } else { 40.0 } + 80.0 + 10.0;
+            assert!(
+                (right - (size.width - after)).abs() < 1.0,
+                "{width} wide, {viewers} viewers, zoom {scale}, over {over}: {right}"
+            );
+        }
+    }
+}
+
+/// A drag of the volume that leaves a large stream's tile keeps the zoom
+/// controls before it in the row: without them its slider would be another
+/// widget, and the drag over.
+#[test]
+fn a_drag_of_a_streams_volume_off_its_tile_goes_on() {
+    use crate::call::stage::Focus;
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "dragged-bob";
+    watch_bob(&mut app, bob, 7);
+    app.call.focus = Some(Focus::Stream(bob.into()));
+    // Its viewers are before the zoom controls, which move them left.
+    let viewers = |app: &mut App| {
+        let mut at = None;
+        interact(app, |ui| {
+            let count = ui.find("7").expect("the viewers");
+            at = Some(count.visible_bounds().expect("in view").x);
+        });
+        at
+    };
+    let _ = crate::call::update(&mut app, Event::Point(0, true));
+    let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob.into(), 80, false));
+    let before = viewers(&mut app);
+    let _ = crate::call::update(&mut app, Event::Point(0, false));
+    assert_eq!(viewers(&mut app), before);
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob.into(), 80, true));
+    assert_ne!(viewers(&mut app), before, "let go, they go");
+}
+
 /// Someone with their camera on, Bob, beside this account in the
 /// preview's call, which shows on a 1400 by 760 window.
 fn with_bob(app: &mut App) -> yapfast_core::picture::Feed {

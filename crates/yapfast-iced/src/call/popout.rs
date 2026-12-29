@@ -441,15 +441,19 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
         }
     };
     let mut tile = tile.square();
+    let held = streamer.is_some_and(|person| stage::volume_open(app, &person.person));
+    let zoom = zooms.then_some(popout.zoom);
+    let volume = streamer.map(|person| stage::volume_room(app, person, size.width, 2, zoom));
     if let Some(viewers) = viewers {
-        tile = tile.top_right(viewers);
+        tile = tile.top_right(match volume {
+            Some((_, true)) => Space::new().into(),
+            _ => viewers,
+        });
     }
     // Under the pointer, as Discord's: a stream's volume, its zoom, Stay On
     // Top and Return.
-    let held = streamer.is_some_and(|person| stage::volume_open(app, &person.person));
     if popout.pointed || held {
-        if let Some(person) = streamer {
-            let room = size.width - 140.0;
+        if let (Some(person), Some((room, _))) = (streamer, volume) {
             let pointed = popout.pointed;
             tile = tile.top_right(stage::volume_control(app, &person.person, room, pointed));
         }

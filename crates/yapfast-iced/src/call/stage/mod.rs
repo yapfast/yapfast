@@ -1080,29 +1080,28 @@ fn stage_tile(
     if full {
         tile = tile.square();
     }
-    let volume = stop.filter(|person| volume_open(app, &person.person));
+    let open = stop.is_some_and(|person| volume_open(app, &person.person));
+    // A large stream's zoom controls, under the pointer, as Discord's
+    // client has them over a focused stream. They stay while a drag of the
+    // volume beside them leaves the tile, so its slider keeps its place.
+    let zooms_here = large && zooms && (pointed || open);
+    let zoom = zooms_here.then_some(app.call.stream_zoom);
+    let volume = stop.map(|person| volume_room(app, person, size.width, 1, zoom));
     if let Some(viewers) = viewers {
-        // They make room for the volume on a small tile, their place kept
-        // so what's under the pointer stays there.
-        let covered = volume.is_some() && size.width < 340.0;
-        tile = tile.top_right(if covered {
-            Space::new().into()
-        } else {
-            viewers
+        tile = tile.top_right(match volume {
+            Some((_, true)) => Space::new().into(),
+            _ => viewers,
         });
     }
-    // A large stream's zoom controls, under the pointer, as Discord's
-    // client has them over a focused stream.
-    if large && pointed && zooms {
+    if zooms_here {
         tile = tile.top_right(zoom_controls(app, app.call.stream_zoom, None));
     }
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
     let remote_stream = stop.is_some();
-    if let Some(person) = stop
-        && (pointed || large || volume.is_some())
+    if let (Some(person), Some((room, _))) = (stop, volume)
+        && (pointed || large || open)
     {
-        let room = size.width - 60.0;
         tile = tile.top_right(volume_control(app, &person.person, room, pointed));
         tile = tile.top_right(tile::glass_button(
             app.look(),
@@ -1198,6 +1197,47 @@ pub(super) fn leave_volume(app: &mut App) {
     }
 }
 
+/// What Mute Stream takes with a slider at its widest beside it.
+const VOLUME_ROOMY: f32 = 260.0;
+
+/// The room Mute Stream and its volume have on `person`'s stream, `width`
+/// wide, beside its other `buttons` and its `zoom` controls, and whether
+/// its viewers make way for them, as they do while the volume is open where
+/// not all fit; a space keeps their place in the row, so what's under the
+/// pointer stays there.
+pub(super) fn volume_room(
+    app: &App,
+    person: &voice::Participant,
+    width: f32,
+    buttons: u32,
+    zoom: Option<StreamZoom>,
+) -> (f32, bool) {
+    // Its padding, then each button and its gap.
+    let mut room = width - 20.0 - buttons as f32 * 40.0;
+    room -= match zoom {
+        Some(zoom) if zoom.zoomed() => 188.0,
+        Some(_) => 40.0,
+        None => 0.0,
+    };
+    let voice = &app.client.state().voice;
+    let watching = voice.watching.iter().find(|w| w.user == person.id);
+    let viewers = watching.map_or(0, |watching| {
+        let watches =
+            |p: &&voice::Participant| p.id != person.id && watching.viewers.contains(&p.id);
+        voice.participants.iter().filter(watches).count()
+    });
+    if viewers == 0 {
+        return (room, false);
+    }
+    room -= 8.0;
+    let beside = room - viewers_width(viewers);
+    if beside < VOLUME_ROOMY && volume_open(app, &person.person) {
+        (room, true)
+    } else {
+        (beside, false)
+    }
+}
+
 /// Mute Stream with the stream's volume to its left, in the `room` they
 /// have: its slider shows while the tile is `pointed`, or on a small tile
 /// while the pointer is over the button. The wheel over them changes it too.
@@ -1207,7 +1247,7 @@ pub(super) fn volume_control<'a>(
     room: f32,
     pointed: bool,
 ) -> Element<'a, Message> {
-    let roomy = room >= 280.0;
+    let roomy = room >= VOLUME_ROOMY;
     let open = volume_open(app, person) || pointed && roomy;
     // Without its padding, the button and the gap between them.
     let track = (room - 20.0 - 32.0 - 8.0).min(if roomy { 150.0 } else { 100.0 });
@@ -1734,6 +1774,19 @@ pub(super) fn own_screen_note(app: &App, height: f32) -> Element<'_, Message> {
         .padding([0, 16])
         .center(Length::Fill)
         .into()
+}
+
+/// About how wide [`viewers`] draws for `people`: its eye, padding and gaps,
+/// the faces, and its 13 px bold digits.
+fn viewers_width(people: usize) -> f32 {
+    let digits = |number: usize| number.to_string().len() as f32 * 8.5;
+    let faces = 26.0 + (people.clamp(1, 3) - 1) as f32 * 15.0;
+    let more = if people > 3 {
+        4.0 + 8.5 + digits(people - 3)
+    } else {
+        0.0
+    };
+    42.0 + digits(people) + faces + more
 }
 
 /// Who watches a stream, over its top right: an eye and how many, the first
