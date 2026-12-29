@@ -440,6 +440,8 @@ pub struct Shared {
     /// A frame was told of while the last one waited for the window, so
     /// the window taking that one in looks again.
     skipped: AtomicBool,
+    /// A redraw already queued for the next draw of these sources.
+    pending: AtomicBool,
     changed: Notify,
 }
 
@@ -477,6 +479,7 @@ impl Shared {
             return;
         }
         *current = sources;
+        self.pending.store(false, Ordering::Relaxed);
         self.waiting.lock().expect("video waiting").clear();
         self.changed.notify_one();
     }
@@ -491,8 +494,18 @@ impl Shared {
         }
     }
 
+    /// Whether new frames that ask `asked` must reach the window: a view
+    /// always does, a redraw only when none is queued already, since the
+    /// queued draw reads every source's newest frame.
+    fn request_redraw(&self, asked: Found) -> bool {
+        asked != Found::Redraw || !self.pending.swap(true, Ordering::Relaxed)
+    }
+
     /// A source's newest frame and its size.
     fn frame(&self, key: &str) -> Option<Newest> {
+        // Clear before reading. A frame arriving during the draw must
+        // be able to schedule another one.
+        self.pending.store(false, Ordering::Relaxed);
         self.newest.lock().expect("video frames").get(key).cloned()
     }
 
@@ -614,7 +627,8 @@ impl Shared {
 }
 
 /// New frames as they come, all those found together taken in as their
-/// sources' newest, and what that asks of the window.
+/// sources' newest, and what that asks of the window: a redraw only when
+/// none is queued already.
 pub fn frames(shared: Arc<Shared>) -> impl Stream<Item = Found> + Send + 'static {
     stream::unfold(shared, |shared| async move {
         loop {
@@ -627,15 +641,17 @@ pub fn frames(shared: Arc<Shared>) -> impl Stream<Item = Found> + Send + 'static
             let found = shared.take();
             if !found.is_empty() {
                 let asked = shared.found(found);
-                return Some((asked, shared));
+                if shared.request_redraw(asked) {
+                    return Some((asked, shared));
+                }
             }
         }
     })
 }
 
-/// The window's frames, as [`frames`] finds them: a redraw for each, and a
-/// message, made by `view`, only where the view must change
-/// ([`Found::View`]).
+/// The window's frames, as [`frames`] finds them: one redraw for all those
+/// found before the window draws, and a message, made by `view`, only where
+/// the view must change ([`Found::View`]).
 pub fn follow<M: Send + 'static>(shared: Arc<Shared>, view: fn(Option<u64>) -> M) -> iced::Task<M> {
     iced::Task::run(frames(shared), |found| found).then(move |found| match found {
         Found::Redraw => iced_runtime::task::effect(iced_runtime::Action::Window(
@@ -960,6 +976,18 @@ mod frame_tests {
                 unregister(address);
             }
         }
+    }
+
+    #[test]
+    fn redraws_share_a_draw_but_never_hide_a_view() {
+        let shared = Shared::default();
+        shared.found(vec![fresh("a", None), fresh("b", None)]);
+        let first = shared.frame("b").unwrap().handle.id();
+        assert!(shared.request_redraw(Found::Redraw));
+        assert!(!shared.request_redraw(shared.found(vec![fresh("b", None)])));
+        assert!(shared.request_redraw(Found::View(Some(42))));
+        assert_ne!(shared.frame("b").unwrap().handle.id(), first);
+        assert!(shared.request_redraw(Found::Redraw));
     }
 
     #[test]
