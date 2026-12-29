@@ -28,7 +28,7 @@ pub mod client_sounds;
 pub mod clip;
 pub mod clock;
 pub mod clock_format;
-#[cfg(feature = "discord")]
+#[cfg(feature = "deep-filter")]
 mod declick;
 #[cfg(feature = "discord")]
 pub mod decode;

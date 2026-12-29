@@ -46,11 +46,7 @@ const PREVIEW: (u32, u32) = (400, 225);
 /// How often the gate's meter is drawn anew while it shows.
 const METER_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
-const SUPPRESSORS: [Suppressor; 3] = [
-    Suppressor::DeepFilterNet,
-    Suppressor::RNNoise,
-    Suppressor::Off,
-];
+const SUPPRESSORS: &[Suppressor] = Suppressor::choices();
 const STRENGTHS: [Strength; 3] = [Strength::Full, Strength::Medium, Strength::Light];
 
 /// What Voice runs while it shows.
@@ -294,7 +290,7 @@ impl Settings {
             }
             Event::Noise(index) => {
                 self.open = None;
-                let suppressor = SUPPRESSORS[index.min(2)];
+                let suppressor = SUPPRESSORS[index.min(SUPPRESSORS.len() - 1)];
                 voice.noise_suppression = suppressor;
                 yapfast_core::noise::set(suppressor);
                 crate::layout::store(&root, "noise_suppression", suppressor);
@@ -586,7 +582,7 @@ impl<'a> Page<'a> {
         if linked {
             let noise = SUPPRESSORS
                 .iter()
-                .position(|kind| *kind == voice.noise_suppression)
+                .position(|kind| *kind == voice.noise_suppression.effective())
                 .unwrap_or(0);
             let strength = STRENGTHS
                 .iter()
@@ -600,7 +596,7 @@ impl<'a> Page<'a> {
                         .off(rests)
                         .end(self.end_choice(
                             Drop::NoiseSuppression,
-                            &["DeepFilterNet", "RNNoise", tr("Off")],
+                            &["DeepFilterNet", "RNNoise", tr("Off")][3 - SUPPRESSORS.len()..],
                             noise,
                             super::END,
                             processed,

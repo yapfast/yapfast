@@ -693,7 +693,11 @@ neither: what's sent starts and ends with a whole pair, as the call's frames
 do, and a key pressed during a pair sends its first block, up to 10 ms from
 before the press.
 
-The suppressor is DeepFilterNet 3, through libDF, its Rust implementation on
+The default build enables `deep-filter`. A [lightweight local build](../building.md)
+without it offers RNNoise and Off. A saved DeepFilterNet preference uses
+RNNoise in that build and remains available when the full client returns.
+
+The default suppressor is DeepFilterNet 3, through libDF, its Rust implementation on
 tract (crate `deep_filter`; the code and the model's weights are MIT or
 Apache-2.0). crates.io has only libDF 0.2.5, from before DeepFilterNet 3, so
 Yapfast takes the repository's last commit, `d375b2d`, in `vendor/deep_filter`,

@@ -28,7 +28,20 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed=native/{file}");
     }
-    let include = webrtc_sys_build::webrtc_dir().join("include");
+    for name in [
+        "YAPFAST_NATIVE_CACHE",
+        "LK_CUSTOM_WEBRTC",
+        "LK_DEBUG_WEBRTC",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
+    let webrtc = webrtc_sys_build::webrtc_dir();
+    // The core's shims can start before the bridge finishes downloading
+    // the headers. Both use the same download lock.
+    if !webrtc.exists() && webrtc_sys_build::custom_dir().is_none() {
+        webrtc_sys_build::download_webrtc().expect("WebRTC headers");
+    }
+    let include = webrtc.join("include");
     let third_party = include.join("third_party");
     let mut picture = cc::Build::new();
     picture
