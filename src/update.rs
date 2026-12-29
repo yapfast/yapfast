@@ -12,7 +12,7 @@
 
 use std::cmp::Ordering;
 
-use yapfast_core::i18n::later;
+use yapfast_core::i18n::{later, tr};
 
 use crate::build_info::Channel;
 
@@ -462,11 +462,12 @@ const RELEASES_LIMIT: u64 = 4 << 20;
 
 /// Reads a response body up to `limit` bytes, stripping the URL from errors.
 async fn read_limited(mut response: reqwest::Response, limit: u64) -> Result<Vec<u8>, String> {
+    const TOO_LARGE: &str = later("The release list is too large to be right.");
     if response
         .content_length()
         .is_some_and(|length| length > limit)
     {
-        return Err("The release list is too large to be right.".to_owned());
+        return Err(tr(TOO_LARGE).into());
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
@@ -475,7 +476,7 @@ async fn read_limited(mut response: reqwest::Response, limit: u64) -> Result<Vec
         .map_err(|error| error.without_url().to_string())?
     {
         if (bytes.len() as u64).saturating_add(chunk.len() as u64) > limit {
-            return Err("The release list is too large to be right.".to_owned());
+            return Err(tr(TOO_LARGE).into());
         }
         bytes.extend_from_slice(&chunk);
     }
