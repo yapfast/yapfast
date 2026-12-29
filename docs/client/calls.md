@@ -199,7 +199,10 @@ The call's views and what they do are in `call/`.
   out of the call only while they or the tooltip show, again each second.
   Their words and graph are the core's `call_details`.
 - A DM's call (`call/dm.rs`) shows above its messages, taking more room
-  while a tile is large: the stage and controls while in it, else who is
+  while a tile is large by default. Dragging its bottom edge sets the height,
+  within the available space for the call and messages, and saves it for the
+  next session. Double-clicking the edge restores the automatic height.
+  The panel shows the stage and controls while in it, else who is
   in it with Join the call, or Accept and Decline while it rings. A call
   ringing in a DM that isn't open shows a card at the window's top, its
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn

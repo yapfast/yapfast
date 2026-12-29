@@ -29,6 +29,9 @@ use yapfast_core::i18n::{self, tr};
 /// call, and its height while offering to join.
 const CALL_LEAST: f32 = 260.0;
 const INVITE: f32 = 210.0;
+const MIN_PANEL: f32 = 180.0;
+const MIN_MESSAGES: f32 = 120.0;
+pub(super) const DIVIDER: f32 = 2.0;
 /// How much of the room it takes beside the messages', more while a tile
 /// shows large.
 const SHARE: f32 = 0.8;
@@ -56,7 +59,7 @@ fn dm_call_shown(app: &App) -> Option<&ChatRoom> {
 /// The DM's call panel's height out of the room between the header
 /// and the composer, `below_header` being all below the header.
 pub fn dm_panel_height(app: &App, below_header: f32) -> f32 {
-    let room = (crate::composer::composer_top(app) - (app.window.height - below_header)).max(0.0);
+    let room = available_height(app, below_header);
     if !crate::call::stage::voice_here(app) {
         return INVITE;
     }
@@ -65,28 +68,62 @@ pub fn dm_panel_height(app: &App, below_header: f32) -> f32 {
     } else {
         SHARE
     };
-    (room * share / (1.0 + share)).max(CALL_LEAST)
+    let preferred = app
+        .layout
+        .dm_call_height
+        .unwrap_or_else(|| (room * share / (1.0 + share)).max(CALL_LEAST));
+    bounded_panel_height(app, below_header, preferred)
+}
+
+fn available_height(app: &App, below_header: f32) -> f32 {
+    (crate::composer::composer_top(app) - (app.window.height - below_header)).max(0.0)
+}
+
+/// Reserve room for messages, including when the window shrinks.
+pub(super) fn bounded_panel_height(app: &App, below_header: f32, height: f32) -> f32 {
+    let room = available_height(app, below_header);
+    let max = (room - MIN_MESSAGES).max(MIN_PANEL).min(room);
+    height.clamp(MIN_PANEL.min(max), max)
+}
+
+pub(super) fn below_header(app: &App) -> f32 {
+    app.window.height - crate::header::HEIGHT - 1.0 - 2.0 * app.themes.glass_gap(&app.theme.id)
 }
 
 /// The DM's call above its messages, while it shows.
 pub fn dm_call_view(app: &App) -> Option<Element<'_, Message>> {
     let room = dm_call_shown(app)?;
-    let below_header = app.window.height - crate::header::HEIGHT - 1.0;
+    let below_header = below_header(app);
     let height = dm_panel_height(app, below_header);
-    let body = if crate::call::stage::voice_here(app) {
+    let active = crate::call::stage::voice_here(app);
+    let body = if active {
         crate::call::stage::call_panel(app)
     } else {
         call_invite(app, room)
     };
     let theme = &app.theme;
     let stage = theme.stage;
+    let edge: Element<'_, Message> = if active {
+        crate::widgets::Splitter::new(
+            theme.edge,
+            theme.line,
+            theme.faint,
+            |by| Message::Call(Event::ResizeDmPanel(by)),
+            Message::Call(Event::DmPanelResized),
+            Message::Call(Event::ResetDmPanel),
+        )
+        .horizontal()
+        .into()
+    } else {
+        controls::bar(theme.edge, Length::Fill, 1).into()
+    };
     Some(
         column![
             container(body)
                 .width(Length::Fill)
-                .height(height - 1.0)
+                .height((height - if active { DIVIDER } else { 1.0 }).max(0.0))
                 .style(move |_| fill(stage)),
-            controls::bar(theme.edge, Length::Fill, 1),
+            edge,
         ]
         .into(),
     )
