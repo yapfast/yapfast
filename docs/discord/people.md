@@ -1221,7 +1221,9 @@ tabs, the server list, another section, Close or Escape while it shows
 shakes it instead, as Discord's does, until Save Changes or Reset. What
 Nitro takes shows locked, and its button opens Discord's offer. The main
 profile's tab leaves the name style, server tag, profile effect and avatar
-decoration to the card's Edit Profile, which is unchanged.
+decoration to the card's Edit Profile. Its profile dropdown opens the
+account's Discord server profiles directly on the card. Save or reset
+pending edits before switching profiles.
 
 The preview shows the profile as the server will, the main profile's name,
 pronouns, bio, avatar and banner standing in for each field left empty,
