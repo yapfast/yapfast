@@ -86,9 +86,8 @@ HMONITOR source_monitor(uintptr_t id) {
 
 } // namespace
 
-extern "C" HRESULT yapfast_capture_open(ID3D11Device* device, uintptr_t id, bool window,
-                                        unsigned width, unsigned height, unsigned fps,
-                                        Desktop** out) noexcept {
+extern "C" HRESULT yapfast_capture_open(ID3D11Device* device, uintptr_t id, bool window, unsigned width,
+                                        unsigned height, unsigned fps, Desktop** out) noexcept {
     *out = nullptr;
     // Capture sessions can be replaced while their free-threaded pool is still
     // finishing shutdown. Keep the worker's WinRT apartment alive across switches.
@@ -110,8 +109,7 @@ extern "C" HRESULT yapfast_capture_open(ID3D11Device* device, uintptr_t id, bool
     ComPtr<IDXGIDevice> dxgi;
     ComPtr<IInspectable> runtime;
     if (FAILED(hr = capture->device.As(&capture->video)) ||
-        FAILED(hr = capture->context.As(&capture->processor_context)) ||
-        FAILED(hr = capture->device.As(&dxgi)) ||
+        FAILED(hr = capture->context.As(&capture->processor_context)) || FAILED(hr = capture->device.As(&dxgi)) ||
         FAILED(hr = CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), &runtime)) ||
         FAILED(hr = runtime.As(&capture->runtime_device)))
         return hr;
@@ -129,7 +127,8 @@ extern "C" HRESULT yapfast_capture_open(ID3D11Device* device, uintptr_t id, bool
         FAILED(hr = RoGetActivationFactory(
                    HStringReference(RuntimeClass_Windows_Graphics_Capture_Direct3D11CaptureFramePool).Get(),
                    IID_PPV_ARGS(&pools))) ||
-        FAILED(hr = pools->CreateFreeThreaded(capture->runtime_device.Get(), format, 2, capture->size, &capture->pool)) ||
+        FAILED(
+            hr = pools->CreateFreeThreaded(capture->runtime_device.Get(), format, 2, capture->size, &capture->pool)) ||
         FAILED(hr = capture->pool->CreateCaptureSession(item.Get(), &capture->session)) ||
         FAILED(hr = capture->session->StartCapture()))
         return hr;
@@ -197,7 +196,8 @@ extern "C" HRESULT yapfast_capture_blit(Desktop* capture, ID3D11Texture2D* targe
     out.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
     ComPtr<ID3D11VideoProcessorInputView> input;
     ComPtr<ID3D11VideoProcessorOutputView> output;
-    if (FAILED(hr = capture->video->CreateVideoProcessorInputView(texture.Get(), capture->formats.Get(), &in, &input)) ||
+    if (FAILED(hr =
+                   capture->video->CreateVideoProcessorInputView(texture.Get(), capture->formats.Get(), &in, &input)) ||
         FAILED(hr = capture->video->CreateVideoProcessorOutputView(target, capture->formats.Get(), &out, &output)))
         return hr;
     D3D11_VIDEO_PROCESSOR_STREAM stream{};

@@ -424,8 +424,9 @@ int yapfast_hwenc_capture(struct yapfast_hwenc* h, uintptr_t id, int window, uns
     const AVCodec* found = h->codec->codec;
     unsigned width = h->codec->width, height = h->codec->height;
     unsigned fps = h->codec->framerate.num, kbps = h->codec->bit_rate / 1000;
-    unsigned codec_id = found->id == AV_CODEC_ID_H264 ? CODEC_H264 :
-                        found->id == AV_CODEC_ID_HEVC ? CODEC_HEVC : CODEC_AV1;
+    unsigned codec_id = found->id == AV_CODEC_ID_H264   ? CODEC_H264
+                        : found->id == AV_CODEC_ID_HEVC ? CODEC_HEVC
+                                                        : CODEC_AV1;
     close_encoder(h);
     int ret = av_hwdevice_ctx_create(&h->device, AV_HWDEVICE_TYPE_D3D11VA, NULL, NULL, 0);
     if (ret < 0)
