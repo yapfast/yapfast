@@ -1122,9 +1122,21 @@ fn show_stream_picture(
     } else {
         fit(width, height, maximum)
     };
-    writer.write(size.0, size.1, |pixels| {
-        picture.to_rgba_turned(scratch, turned, pixels, size, turn);
-    });
+    if turn == Turn::default()
+        && size.0.is_multiple_of(2)
+        && size.1.is_multiple_of(2)
+        && size.0 <= 4096
+        && size.1 <= 4096
+        && writer.accepts_yuv()
+    {
+        writer.write_yuv(size.0, size.1, |pixels| {
+            picture.pack_yuv(pixels, size.0, size.1);
+        });
+    } else {
+        writer.write(size.0, size.1, |pixels| {
+            picture.to_rgba_turned(scratch, turned, pixels, size, turn);
+        });
+    }
     size
 }
 
@@ -2327,6 +2339,49 @@ mod tests {
         }
         assert_eq!(share_fps(0), 1);
         assert_eq!(share_fps(144), MOST_FPS);
+    }
+
+    #[test]
+    fn gpu_frames_pack_chroma_side_by_side_and_keep_rotation_in_rgba() {
+        let frames = Frames::create(8, 8).unwrap();
+        let mut writer = Writer::open(&frames.path().unwrap()).unwrap();
+        let picture = I420 {
+            width: 8,
+            height: 4,
+            y: &[82; 32],
+            u: &[90; 8],
+            v: &[240; 8],
+            strides: [8, 4, 4],
+        };
+        let mut draw = |turns, size| {
+            show_stream_picture(
+                &mut writer,
+                picture,
+                Turn { turns, flip: false },
+                size,
+                &mut vec![],
+                &mut vec![],
+            )
+        };
+        draw(0, (8, 4));
+        frames.accept_yuv();
+        assert_eq!(frames.take(|_, _, bytes| bytes.len()), Some(128));
+        for size in [(8, 4), (4, 2)] {
+            draw(0, size);
+            frames
+                .take(|w, h, p| {
+                    let (y, uv) = p.split_at((w * h) as usize);
+                    assert!(y.iter().all(|&v| v == 82));
+                    assert_eq!(uv.len(), y.len() / 2);
+                    for row in uv.chunks_exact(w as usize) {
+                        let (u, v) = row.split_at(w as usize / 2);
+                        assert!(u.iter().all(|&n| n == 90) && v.iter().all(|&n| n == 240));
+                    }
+                })
+                .unwrap();
+        }
+        draw(1, (8, 8));
+        assert_eq!(frames.take(|_, _, bytes| bytes.len()), Some(128));
     }
 
     #[test]

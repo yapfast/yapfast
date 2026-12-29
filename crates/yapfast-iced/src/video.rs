@@ -478,6 +478,11 @@ impl Shared {
         if current.same(&sources) {
             return;
         }
+        if crate::renderer::gpu() {
+            for (_, frames) in &sources.mapped {
+                frames.accept_yuv();
+            }
+        }
         *current = sources;
         self.pending.store(false, Ordering::Relaxed);
         self.waiting.lock().expect("video waiting").clear();
