@@ -2683,6 +2683,52 @@ fn a_muted_streams_volume_at_nothing_stays_muted() {
     assert!(!muted(Kind::Stream, &bob()));
 }
 
+/// A quick click on the slider, pressed and let go before it's drawn again,
+/// keeps the volume it chose; the arrow keys leave it to what's typed in.
+#[test]
+fn a_streams_slider_keeps_a_quick_click_and_leaves_the_keys() {
+    use crate::call::stage::{STREAM_VOLUME, stream_volume};
+    use iced::{keyboard::key::Named, widget::Id};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "quick-bob";
+    watch_bob(&mut app, bob, 0);
+    let _ = crate::call::update(&mut app, Event::Point(1, true));
+    // Near the slider's end: the button, the gap and its padding are 50 px.
+    let at = |ui: &mut iced_test::Simulator<'_, crate::app::Message>| {
+        let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+        let bounds = group.visible_bounds().expect("in view");
+        let at = Point::new(bounds.x + bounds.width - 70.0, bounds.center_y());
+        ui.point_at(at);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+    };
+    interact(&mut app, |ui| {
+        at(ui);
+        let _ = ui.simulate(iced_test::simulator::click());
+    });
+    let chosen = stream_volume(bob);
+    assert!(chosen > 200, "where it was clicked: {chosen}");
+    assert!(
+        app.call
+            .stream_volume
+            .as_ref()
+            .is_some_and(|open| !open.held)
+    );
+    interact(&mut app, |ui| {
+        at(ui);
+        let _ = ui.tap_key(Named::ArrowDown);
+    });
+    assert_eq!(stream_volume(bob), chosen);
+    assert!(
+        app.call
+            .stream_volume
+            .as_ref()
+            .is_some_and(|open| !open.held)
+    );
+}
+
 /// A stream's volume leaves the buttons after it whole in a popped out
 /// window of any width, with its viewers and its zoom beside it.
 #[test]

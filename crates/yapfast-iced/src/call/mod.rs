@@ -594,6 +594,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                     app.call.stream_volume = None;
                 }
             }
+            // A release says the volume as last drawn, which a quick click
+            // on the slider has changed since.
+            let value = if done {
+                stage::stream_volume(&person)
+            } else {
+                value
+            };
             stage::change_volume(app, person, value, done);
             return Task::none();
         }

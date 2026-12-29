@@ -23,7 +23,7 @@ use crate::{
     theme::rgb,
     tile::{self, GLASS, NOTE, Tile},
     video::{self, Video},
-    widgets::Spot,
+    widgets::{At, Hooks, Inner, Spot, Stateless, Wrap},
 };
 use yapfast_core::i18n::{self, later, tr};
 
@@ -1258,6 +1258,33 @@ pub(super) fn volume_room(
     }
 }
 
+/// Only the pointer moves the slider it wraps. iced's own would also take
+/// the arrow keys from what's typed in while the pointer rests on it, and
+/// neither they nor its Ctrl and the wheel ever let go of it.
+struct ByPointer;
+
+impl Hooks<Message> for ByPointer {
+    type State = Stateless;
+
+    fn update(
+        &mut self,
+        _: &mut Stateless,
+        event: &iced::Event,
+        _: At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut Inner<'_, '_, Message>,
+    ) {
+        use iced::{Event, keyboard, mouse};
+        if !matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed { .. })
+                | Event::Mouse(mouse::Event::WheelScrolled { .. })
+        ) {
+            child.update(shell);
+        }
+    }
+}
+
 /// Mute Stream with the stream's volume to its left, in the `room` they
 /// have: its slider shows while the tile is `pointed`, or on a small tile
 /// while the pointer is over the button. The wheel over them changes it too.
@@ -1295,7 +1322,7 @@ pub(super) fn volume_control<'a>(
         container(
             row![]
                 .extend(percent.map(Element::from))
-                .push(slider)
+                .push(Wrap::new(slider, ByPointer))
                 .spacing(4)
                 .align_y(Alignment::Center),
         )
