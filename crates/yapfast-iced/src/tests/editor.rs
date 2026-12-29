@@ -558,6 +558,8 @@ fn escape_on_profiles_closes_a_theme_colours_pad_before_settings() {
 fn the_card_profile_dropdown_lists_discord_servers_and_keeps_the_selected_profile() {
     let mut app = open();
     change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("42".into());
         state.discord_online = true;
         state.servers = vec![
             std::sync::Arc::new(yapfast_core::chat::ChatServer {
