@@ -736,7 +736,13 @@ impl Sink {
             self.preview_scaler = Scaler::default();
             return false;
         }
-        if self.enhanced_preview || self.fps <= 30 {
+        if self.fps <= 30 {
+            return true;
+        }
+        // A visible enhanced preview follows the stream while the window
+        // keeps up. Refresh an outstanding frame at most every 33 ms.
+        if self.enhanced_preview && self.writer.taken() {
+            self.next_local_preview = Some(now + Duration::from_secs(1) / 30);
             return true;
         }
         if self.next_local_preview.is_some_and(|next| now < next) {
@@ -2577,6 +2583,11 @@ mod tests {
 
         sink.enhanced_preview = true;
         assert!(sink.local_preview_due(now + Duration::from_millis(51)));
+        sink.writer.write(2, 2, |pixels| pixels.fill(0));
+        assert!(!sink.local_preview_due(now + Duration::from_millis(68)));
+        assert!(sink.local_preview_due(now + Duration::from_millis(85)));
+        assert_eq!(frames.take(|w, h, _| (w, h)), Some((2, 2)));
+        assert!(sink.local_preview_due(now + Duration::from_millis(86)));
         sink.frame(&picture).unwrap();
         assert_eq!(
             frames.take(|w, h, _| (w, h)),
