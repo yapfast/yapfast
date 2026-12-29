@@ -1191,11 +1191,12 @@ pub(super) fn turn_volume(app: &mut App, person: String, notches: f32) {
     }
 }
 
-/// Plays someone's stream at `value`, heard again if it was muted.
+/// Plays someone's stream at `value`, heard again if it was muted, unless
+/// that's silent, as Discord's client has it.
 pub(super) fn change_volume(app: &mut App, person: String, value: u32, done: bool) {
     use super::popups::person::{set_stream_muted, set_volume};
     use yapfast_core::volume::{Kind, muted};
-    if muted(Kind::Stream, &person) {
+    if value > 0 && muted(Kind::Stream, &person) {
         set_stream_muted(app, person.clone(), false);
     }
     set_volume(app, Kind::Stream, person, value, done);

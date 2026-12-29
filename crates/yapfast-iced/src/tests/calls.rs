@@ -2667,6 +2667,22 @@ fn a_slow_scroll_changes_a_streams_volume() {
     assert_eq!(turn(0.02), 10);
 }
 
+/// Turning a muted stream's volume to nothing leaves it muted, as in
+/// Discord's client.
+#[test]
+fn a_muted_streams_volume_at_nothing_stays_muted() {
+    use yapfast_core::volume::{Kind, muted};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = || "muted-bob".to_owned();
+    let _ = crate::call::update(&mut app, Event::ToggleStreamMute(bob()));
+    assert!(muted(Kind::Stream, &bob()));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob(), 0, false));
+    assert!(muted(Kind::Stream, &bob()));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob(), 1, false));
+    assert!(!muted(Kind::Stream, &bob()));
+}
+
 /// A stream's volume leaves the buttons after it whole in a popped out
 /// window of any width, with its viewers and its zoom beside it.
 #[test]
