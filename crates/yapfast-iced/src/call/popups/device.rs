@@ -214,23 +214,19 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
     if input {
         menu = menu.push(separator(theme)).push(input_level(ctx));
         if ctx.state.discord_user.is_some() {
-            let current = match ctx.layout.voice.noise_suppression {
-                Suppressor::DeepFilterNet => 0,
-                Suppressor::RNNoise => 1,
-                Suppressor::Off => 2,
-            };
+            let choices = Suppressor::choices();
+            let current = choices
+                .iter()
+                .position(|kind| *kind == ctx.layout.voice.noise_suppression.effective())
+                .unwrap_or(0);
             menu = menu.push(separator(theme)).push(
                 column![
                     heading(theme, tr("NOISE SUPPRESSION"), 0.0),
                     controls::choices(
                         theme,
-                        &[tr("DeepFilterNet"), tr("RNNoise"), tr("Off")],
+                        &[tr("DeepFilterNet"), tr("RNNoise"), tr("Off")][3 - choices.len()..],
                         current,
-                        |index| Message::Call(Event::Suppressor(match index {
-                            0 => Suppressor::DeepFilterNet,
-                            1 => Suppressor::RNNoise,
-                            _ => Suppressor::Off,
-                        })),
+                        move |index| Message::Call(Event::Suppressor(choices[index])),
                     ),
                 ]
                 .spacing(2)

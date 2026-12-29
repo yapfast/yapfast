@@ -84,12 +84,19 @@ pub fn custom_dir() -> Option<path::PathBuf> {
     None
 }
 
+fn download_root() -> PathBuf {
+    env::var_os("YAPFAST_NATIVE_CACHE")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| scratch::path(SCRATH_PATH))
+}
+
 /// Location of the downloaded webrtc binaries
 /// The reason why we don't use OUT_DIR is because we sometimes need to share the same binaries
 /// across multiple crates without dependencies constraints
 /// This also has the benefit of not re-downloading the binaries for each crate
 pub fn prebuilt_dir() -> path::PathBuf {
-    let target_dir = scratch::path(SCRATH_PATH);
+    let target_dir = download_root();
     path::Path::new(&target_dir).join(format!(
         "livekit/{}-{}/{}",
         webrtc_triple(),
@@ -197,7 +204,7 @@ pub fn configure_jni_symbols() -> Result<()> {
 }
 
 pub fn download_webrtc() -> Result<()> {
-    let dir = scratch::path(SCRATH_PATH);
+    let dir = download_root();
     // temporary fix to avoid github workflow issue
     fs::create_dir_all(&dir).context("Failed to create scratch_path")?;
     let flock = File::create(dir.join(".lock"))

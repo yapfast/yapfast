@@ -3283,6 +3283,32 @@ fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
     assert_eq!(stored(&folder)["hide_share_cursor"], false);
 }
 
+#[test]
+fn noise_choices_follow_the_build_without_rewriting_the_saved_preference() {
+    use yapfast_core::noise::Suppressor;
+
+    let (mut app, folder) = preview();
+    change(&mut app, |state| state.discord_linked = true);
+    app.layout.voice.noise_suppression = Suppressor::DeepFilterNet;
+    open(&mut app, Section::Voice);
+    let full = Suppressor::choices().contains(&Suppressor::DeepFilterNet);
+    assert!(shows(&app, if full { "DeepFilterNet" } else { "RNNoise" }));
+    assert_eq!(
+        app.layout.voice.noise_suppression,
+        Suppressor::DeepFilterNet
+    );
+    let _ = app.update(crate::app::settings(Event::Drop(
+        crate::settings::Drop::NoiseSuppression,
+    )));
+    assert_eq!(shows(&app, "DeepFilterNet"), full);
+    assert!(shows(&app, "RNNoise"));
+    interact(&mut app, |ui| {
+        ui.click("Off").expect("the last suppressor setting");
+    });
+    assert_eq!(app.layout.voice.noise_suppression, Suppressor::Off);
+    assert_eq!(stored(&folder)["noise_suppression"], "off");
+}
+
 /// Voice's Advanced card is folded until its title is clicked, and what
 /// rests while the microphone goes out raw stays in place, saying why.
 #[test]

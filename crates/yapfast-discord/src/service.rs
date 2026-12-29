@@ -1174,22 +1174,18 @@ pub struct LinkedSession {
 
 impl LinkedSession {
     pub async fn confirm_qr(token: String) -> Result<Self> {
-        Self::confirm(Api::new(token)?, crate::token::Origin::Qr, None).await
+        Self::confirm(Api::new(token)?, crate::token::Origin::Qr).await
     }
 
-    /// Check a pasted login over REST before opening a Gateway for that account.
+    /// Identify with a pasted login before making authenticated HTTP requests.
+    /// READY may supply a refreshed token that the API must use from then on.
     pub async fn confirm_pasted(pasted: &str) -> Result<Self> {
         let api = Api::new(crate::token::clean(pasted)?.to_owned())?;
         api.learn_build_number().await;
-        let user = api.me().await?;
-        Self::confirm(api, crate::token::Origin::Pasted, Some(&user.id)).await
+        Self::confirm(api, crate::token::Origin::Pasted).await
     }
 
-    async fn confirm(
-        api: Api,
-        origin: crate::token::Origin,
-        expected: Option<&str>,
-    ) -> Result<Self> {
+    async fn confirm(api: Api, origin: crate::token::Origin) -> Result<Self> {
         let token = api.current_token();
         let mut reconnects = crate::gateway::Reconnects::default();
         let presence = settings::presence("online", None, now_ms(), settings::Away::default());
@@ -1205,12 +1201,19 @@ impl LinkedSession {
         .await
         .context("Timed out connecting to Discord.")??;
         let user = ready::user_id(&ready).context("Discord's READY had no user")?;
-        anyhow::ensure!(
-            expected.is_none_or(|id| id == user),
-            "Discord returned different accounts while linking. Try again."
-        );
-        if let Some(refreshed) = ready::auth_token(&ready) {
-            api.relogin(&token, refreshed);
+        let refreshed =
+            ready::auth_token(&ready).is_some_and(|refreshed| api.relogin(&token, refreshed));
+        if origin == crate::token::Origin::Pasted {
+            tracing::info!(
+                refreshed,
+                "Discord accepted the pasted login on the gateway"
+            );
+            let account = api.me().await?;
+            anyhow::ensure!(
+                account.id == user,
+                "Discord returned different accounts while linking. Try again."
+            );
+            tracing::info!("Discord confirmed the pasted login over HTTP");
         }
         crate::token::store_as(&api.current_token(), origin)?;
         Ok(Self {

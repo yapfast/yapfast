@@ -92,10 +92,10 @@ impl std::fmt::Display for Closed {
 impl std::error::Error for Closed {}
 
 impl Closed {
-    /// Close codes after which the session can't resume: an unknown sequence
-    /// number, or a session that timed out.
+    /// Close codes after which the session can't resume: not authenticated,
+    /// an unknown sequence number, or a session that timed out.
     fn ends_session(&self) -> bool {
-        self.is_final() || matches!(self.code, 4007 | 4009)
+        self.is_final() || matches!(self.code, 4003 | 4007 | 4009)
     }
 }
 
@@ -1338,10 +1338,10 @@ mod tests {
             code,
             reason: String::new(),
         };
-        for code in [1000, 1001, 1006, 4000, 4001, 4002, 4003, 4005, 4008] {
+        for code in [1000, 1001, 1006, 4000, 4001, 4002, 4005, 4008] {
             assert!(!closed(code).ends_session(), "{code} resumes");
         }
-        for code in [4007, 4009] {
+        for code in [4003, 4007, 4009] {
             assert!(closed(code).ends_session(), "{code} identifies again");
             assert!(!closed(code).is_final(), "{code} identifies again");
         }
@@ -1360,15 +1360,17 @@ mod tests {
         let mut peer = discord.accept(SLOW_HEARTBEAT).await;
         assert_eq!(peer.command().await["op"], RESUME);
 
-        // A timed out session identifies again.
-        peer.close(4009).await;
-        let error = next(&mut gateway).await.err().unwrap();
-        let closed = error.downcast_ref::<Closed>().expect("closed");
-        assert_eq!(closed.code, 4009);
-        assert!(!closed.is_final());
+        // An unauthenticated or timed out session cannot resume.
+        for code in [4003, 4009] {
+            peer.close(code).await;
+            let error = next(&mut gateway).await.err().unwrap();
+            let closed = error.downcast_ref::<Closed>().expect("closed");
+            assert_eq!(closed.code, code);
+            assert!(!closed.is_final());
+            (gateway, peer) = discord.session(SLOW_HEARTBEAT, limiter()).await;
+        }
 
         // A refused login stops.
-        let (mut gateway, mut peer) = discord.session(SLOW_HEARTBEAT, limiter()).await;
         peer.close(4004).await;
         let error = next(&mut gateway).await.err().unwrap();
         assert!(error.downcast_ref::<Closed>().is_some_and(Closed::is_final));

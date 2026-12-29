@@ -872,7 +872,7 @@ for that answer and then goes on, or is `denied` with the person's no.
 | `net.listen` | none | `{ listening, port, url }`, then one more answer per request: `{ request, method, path, headers, body_base64 }` |
 | `net.respond` | `{ request, status?, headers?, text \| body_base64 }` | `true`, or an `error` for a request no longer waiting |
 | `net.connect` | `{ host, port, tls?, websocket? }` | `pending`, then one answer per piece of news: `{ news: "connected", socket, address }`, `{ news: "data", socket, data_base64 }`, `{ news: "text", socket, text }` and last `{ news: "closed", socket, reason }` |
-| `net.send` | `{ socket, text \| data_base64 }` | `true`, or an `error` for a connection that closed |
+| `net.send` | `{ socket, text \| data_base64 }` | `true`, or an `error` for a connection that closed or that has 64 sends still waiting to be written (`limits::MAX_SOCKET_QUEUED_SENDS`) |
 | `net.close` | `{ socket }` | `true`; the `closed` news follows |
 
 ### The microphone
