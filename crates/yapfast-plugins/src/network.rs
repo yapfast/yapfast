@@ -359,12 +359,14 @@ impl Target {
             Some(cut) => &path[..cut],
             None => path,
         };
-        let path = if path.starts_with('/') { path } else { "/" };
-        Ok(Target {
-            host,
-            port,
-            path: path.to_owned(),
-        })
+        let path = if path.starts_with('/') {
+            path.to_owned()
+        } else if path.starts_with('?') {
+            format!("/{path}")
+        } else {
+            "/".to_owned()
+        };
+        Ok(Target { host, port, path })
     }
 
     /// The host, in lowercase, as a request and a grant name it.
@@ -1294,5 +1296,32 @@ pub fn sweep_scratch(scratch: &Path) {
         {
             let _ = std::fs::remove_file(&path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Target;
+
+    #[test]
+    fn root_urls_keep_their_query_string() {
+        let target = Target::parse("https://api.example.com?foo=bar").expect("valid url");
+        assert_eq!(target.host(), "api.example.com");
+        assert_eq!(target.port(), 443);
+        assert_eq!(target.path(), "/?foo=bar");
+        assert_eq!(target.url(), "https://api.example.com/?foo=bar");
+
+        let with_fragment =
+            Target::parse("https://api.example.com?foo=bar#section").expect("valid url");
+        assert_eq!(with_fragment.path(), "/?foo=bar");
+
+        let plain = Target::parse("https://api.example.com#section").expect("valid url");
+        assert_eq!(plain.path(), "/");
+
+        let redirected = plain
+            .resolve_location("//cdn.example.com?token=1#frag")
+            .expect("valid redirect");
+        assert_eq!(redirected.host(), "cdn.example.com");
+        assert_eq!(redirected.path(), "/?token=1");
     }
 }
