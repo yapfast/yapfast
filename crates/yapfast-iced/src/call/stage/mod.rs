@@ -820,6 +820,16 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
         }
         let large = focused == Some(place);
         let tile = stage_tile(app, place, slot, bounds, large, full && large);
+        // The pointer on the preview is off the large tile under it, which
+        // then shows its controls again when the pointer comes back.
+        let over_large = focused.is_some_and(|focused| tiles[focused].intersects(&bounds));
+        let tile: Element<'_, Message> = if !large && over_large {
+            mouse_area(tile)
+                .interaction(iced::mouse::Interaction::Idle)
+                .into()
+        } else {
+            tile
+        };
         layers = layers.push(pin(tile).x(bounds.x).y(bounds.y));
     }
     let toggle_x = ((size.width - MEMBERS_WIDTH) / 2.0).max(0.0);

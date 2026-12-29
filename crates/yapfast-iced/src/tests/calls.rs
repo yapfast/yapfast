@@ -2931,6 +2931,42 @@ fn self_preview_keeps_both_cameras_visible_when_the_other_is_focused() {
     assert!(!app.video.looks_at(&local_id));
 }
 
+/// The pointer that leaves the self preview for the large tile under it is
+/// on the large tile again, which shows its controls.
+#[test]
+fn pointer_back_from_the_self_preview_is_on_the_large_tile() {
+    use crate::call::stage;
+    use iced::{Event as Input, mouse};
+
+    let (mut app, _folder, _) = in_call();
+    let camera = yapfast_core::picture::Feed::new();
+    super::change(&mut app, move |state| {
+        state.voice.participants[0].video = Some(camera);
+    });
+    let _bob = with_bob(&mut app);
+    let _ = crate::call::update(&mut app, Event::Focus(Some(1)));
+    let _ = crate::call::update(&mut app, Event::ToggleMembers);
+    let (_, _, tiles, _) = stage::stage(&app);
+    let (preview, large) = (
+        tiles[0].center(),
+        Point::new(tiles[1].x + 40.0, tiles[1].center_y()),
+    );
+    let messages: Vec<_> = {
+        let size = stage::stage_size(&app);
+        let view = stage::stage_view(&app);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, view);
+        for at in [large, preview, large] {
+            ui.point_at(at);
+            ui.simulate([Input::Mouse(mouse::Event::CursorMoved { position: at })]);
+        }
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.call.pointed, Some(1));
+}
+
 /// Discord's tile pop-out: Pop Out Video in a camera's tile menu opens a
 /// window showing that one tile, named for them, and the call stays in
 /// Yapfast's window without it; Return brings it back, and the window
