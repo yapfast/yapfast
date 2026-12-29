@@ -1570,6 +1570,7 @@ impl Capture {
             };
             (Some(found), title)
         };
+        let mut buffer = None;
         capturer.start_capture(source, move |result| {
             let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             match result {
@@ -1582,11 +1583,10 @@ impl Capture {
                         sink.captured = Some((what, width, height));
                         sink.preview(size, Preview::Desktop(&frame));
                         let taken = if sink.needs_picture(Instant::now()) {
-                            let mut picture = picture_of(&frame);
-                            if size != (width, height) {
-                                picture = picture.scale(size.0 as i32, size.1 as i32);
-                            }
-                            sink.send_picture(&picture)
+                            let picture = desktop_picture(&frame, &mut buffer);
+                            let scaled = (size != (width, height))
+                                .then(|| picture.scale(size.0 as i32, size.1 as i32));
+                            sink.send_picture(scaled.as_ref().unwrap_or(picture))
                         } else {
                             Ok(())
                         };
@@ -1714,9 +1714,28 @@ fn copy_planes(frame: &crate::picture::I420<'_>, picture: &mut I420Buffer) {
 }
 
 /// A captured frame as an I420 picture of its size.
-fn picture_of(frame: &livekit::webrtc::desktop_capturer::DesktopFrame) -> I420Buffer {
+fn picture_of(frame: &DesktopFrame) -> I420Buffer {
+    let mut buffer = None;
+    desktop_picture(frame, &mut buffer);
+    buffer.expect("filled desktop picture")
+}
+
+fn desktop_buffer(buffer: &mut Option<I420Buffer>, width: u32, height: u32) -> &mut I420Buffer {
+    if buffer
+        .as_ref()
+        .is_some_and(|p| (p.width(), p.height()) != (width, height))
+    {
+        *buffer = None;
+    }
+    buffer.get_or_insert_with(|| I420Buffer::new(width, height))
+}
+
+fn desktop_picture<'a>(
+    frame: &DesktopFrame,
+    buffer: &'a mut Option<I420Buffer>,
+) -> &'a mut I420Buffer {
     let (width, height) = (frame.width().max(1) as u32, frame.height().max(1) as u32);
-    let mut picture = I420Buffer::new(width, height);
+    let picture = desktop_buffer(buffer, width, height);
     let (y_stride, u_stride, v_stride) = picture.strides();
     let (y, u, v) = picture.data_mut();
     // libyuv's ARGB is B, G, R, A in memory, as the capturer's frames are.
@@ -2264,6 +2283,15 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::voice::Resolution;
+
+    #[test]
+    fn desktop_storage_tracks_source_size() {
+        let mut buffer = None;
+        let y = desktop_buffer(&mut buffer, 321, 181).data().0.as_ptr();
+        assert_eq!(desktop_buffer(&mut buffer, 321, 181).data().0.as_ptr(), y);
+        let resized = desktop_buffer(&mut buffer, 1280, 720);
+        assert_eq!((resized.width(), resized.height()), (1280, 720));
+    }
 
     #[test]
     fn stream_start_retries_until_the_decoder_outputs_a_picture() {
