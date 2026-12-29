@@ -214,6 +214,13 @@ codegen-units = 1
 lto = "thin"
 strip = true
 
+# The account import's LevelDB reader. Its block cache writes through a raw
+# pointer into a list it also borrows mutably, and optimized ARM builds turn
+# that into a list that points at itself: dropping the database then overflows
+# the stack. Unoptimized it behaves, and it only reads one small copy.
+[profile.release.package.rusty-leveldb]
+opt-level = 0
+
 # Optimized like release, with symbols and incremental builds: for
 # measurements and profiling. Builds people use stay release. LTO and codegen
 # units stay as they were, so local builds stay quick: "off", as false still
