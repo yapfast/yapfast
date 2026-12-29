@@ -920,7 +920,14 @@ impl Sink {
             let source = ((frame.width() as u32, frame.height() as u32) != (width, height))
                 .then(|| picture_of(frame));
             match encoder.desktop(frame.data(), frame.stride(), source.as_ref(), keyframe) {
-                Err(_) if codec == Codec::H264 => encoder.encode_i420(picture(), pts, true),
+                Err(error) if codec == Codec::H264 => {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        engine = encoder.engine(),
+                        "the GPU's encoder failed on the screen's pixels; encoding its I420 picture"
+                    );
+                    encoder.encode_i420(picture(), pts, true)
+                }
                 result => result,
             }
         } else {
