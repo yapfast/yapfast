@@ -2394,6 +2394,8 @@ let generalTopic: string | null =
 let listRequests = 0;
 /** How often clients identified and resumed, for GET /_control/sessions. */
 const sessionCounts = { identifies: 0, resumes: 0 };
+/** Authenticated current-user requests, counted separately for each account. */
+const currentUserReads = { alice: 0, bea: 0 };
 
 function send(ws: Socket, op: number, d: unknown, t: string | null = null) {
   const s = op === 0 ? ++ws.data.sequence : null;
@@ -6879,6 +6881,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
 
   if (method === "GET" && path === "/users/@me") {
+    currentUserReads[login === SECOND_TOKEN ? "bea" : "alice"]++;
     if (login === SECOND_TOKEN) return json({ ...wireUser(BEA), email: "bea@example.org", verified: true });
     return json({ ...wireUser(users.alice), email: world?.email ?? "alice@example.org", verified: true });
   }
@@ -9161,7 +9164,7 @@ const ENV_IDS = 1_450_000_000_000_000_000n;
 const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
   "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
-  "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
+  "stream-move", "sessions", "current-user-reads", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
   "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec",
   "drop-stream-codec-update", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
@@ -10126,6 +10129,7 @@ const server = Bun.serve<SocketData>({
       return new Response(`moved ${key}\n`);
     }
     if (path === "/_control/sessions") return Response.json(sessionCounts);
+    if (path === "/_control/current-user-reads") return Response.json(currentUserReads);
     if (path === "/_control/cookies") return Response.json(cookieCounts);
     if (path === "/_control/list-requests") return Response.json(listRequests);
     if (path === "/_control/note-reads") return Response.json(noteReads);

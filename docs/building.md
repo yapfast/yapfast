@@ -108,6 +108,13 @@ own, `target/fast/`. Use it for tests, local runs and checks: `cargo build
 --profile fast` or `cargo test --profile fast`. Builds to measure then stay
 apart from the ones everyday work replaces.
 
+For local desktop work that does not need DeepFilterNet, build with
+`cargo build --locked --profile fast --no-default-features --features desktop,plugins`.
+This keeps Discord, video and plugins, and uses RNNoise without compiling
+Tract or embedding the DeepFilterNet model. Omit `--workspace`, which
+enables the core's defaults. Use the default build for microphone tests
+and releases.
+
 The Linux x86-64 Nix dev shell links Rust binaries with mold through Clang.
 
 A plain `cargo build`, `cargo build --workspace` (`scripts/check`'s) and
@@ -358,7 +365,7 @@ cargo build --release --features matrix  # Discord and Matrix
 ```
 
 Releases are the Discord-only build: `nix/package.nix` (`buildFeatures`) and
-`scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord`,
+`scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord,plugins,deep-filter`,
 rather than rely on the defaults. The Matrix tools, such as `--voice-demo`,
 `--call-experiment`, the session commands and `scripts/test-voice`, need
 `--features matrix`. Measure with the release's features.
@@ -487,6 +494,23 @@ cargo build --locked --profile fast
 cargo run --locked --profile fast -- --preview
 cargo test --locked --profile fast -p yapfast-core history
 ```
+
+To reuse native builds across profiles and target directories, set an
+absolute path to a private local directory before starting Cargo. For example,
+
+```powershell
+$env:YAPFAST_NATIVE_CACHE = Join-Path $env:LOCALAPPDATA 'Yapfast\native-cache'
+```
+
+On Windows x64 MSVC without debug info, the build scripts cache the FFmpeg
+and x264 archives and the WebRTC C++ bridge. They still generate headers and
+link metadata for each build. The key includes the source paths and contents,
+Cargo.lock, compiler options, tool versions and SDK settings. Different flags
+can require separate entries. The downloaded WebRTC distribution also uses
+this directory unless `LK_CUSTOM_WEBRTC` specifies an existing distribution.
+Use a trusted folder outside the source trees. Cargo clean leaves this cache
+alone when it is outside target. Remove it with builds stopped to reclaim
+space, or unset the variable to disable reuse.
 
 The downloadable package needs none of these tools to run.
 
