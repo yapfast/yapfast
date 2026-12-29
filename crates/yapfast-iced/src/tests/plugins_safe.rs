@@ -17,6 +17,16 @@ const HELD: &str = "Plugins stay off until you choose.";
 /// A data folder with one plugin installed and on, named Crashy, and a
 /// record a run that died left: Crashy turned on in it.
 fn crashed_folder() -> tempfile::TempDir {
+    crashed_folder_with(vec![safe_mode::Change {
+        plugin: STORED.into(),
+        name: "Crashy".into(),
+        how: safe_mode::How::TurnedOn,
+        at: 1,
+    }])
+}
+
+/// [`crashed_folder`], with what that run changed: nothing names nobody.
+fn crashed_folder_with(changed: Vec<safe_mode::Change>) -> tempfile::TempDir {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     let mut store = Store::open(folder.path()).expect("a store");
     let plugin = yapfast_plugin_api::PluginId::parse(STORED).expect("an id");
@@ -44,12 +54,7 @@ fn crashed_folder() -> tempfile::TempDir {
     std::fs::create_dir_all(&sessions).expect("sessions");
     let record = Record {
         on: [(STORED.to_owned(), "Crashy".to_owned())].into(),
-        changed: vec![safe_mode::Change {
-            plugin: STORED.into(),
-            name: "Crashy".into(),
-            how: safe_mode::How::TurnedOn,
-            at: 1,
-        }],
+        changed,
         ..Record::default()
     };
     std::fs::write(
@@ -126,6 +131,29 @@ fn closing_the_question_keeps_the_plugins_off_and_asks_next_start() {
     assert!(on(&app).is_empty(), "off until answered");
 }
 
+/// With no plugin named, closing the question keeps the plugins, which are
+/// running, and the next start doesn't ask again.
+#[test]
+fn closing_a_question_that_names_nobody_keeps_the_plugins() {
+    let folder = crashed_folder_with(Vec::new());
+    {
+        let mut app = super::super::start(&folder, true);
+        open_plugins(&mut app);
+        assert!(shows(&app, TITLE));
+        assert!(!present(&app, HELD), "nothing held off");
+        let _ = app.update(crate::app::Message::Key(
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            Default::default(),
+        ));
+        assert!(!present(&app, TITLE), "closed");
+        assert_eq!(on(&app), vec![STORED.to_owned()], "still on");
+    }
+    let mut app = super::super::start(&folder, true);
+    open_plugins(&mut app);
+    assert!(!present(&app, TITLE), "not asked again");
+    assert_eq!(on(&app), vec![STORED.to_owned()]);
+}
+
 /// Turn X off keeps it off, and the question doesn't come back.
 #[test]
 fn turning_the_named_plugin_off_answers_for_good() {
@@ -144,11 +172,11 @@ fn turning_the_named_plugin_off_answers_for_good() {
     );
 }
 
-/// "Turn all plugins off" on the Installed tab turns every plugin off and
+/// "Turn all off" in the installed plugins' menu turns every plugin off and
 /// remembers them; "Turn them back on" restores the set.
 #[test]
 fn all_plugins_off_and_back_on_from_the_installed_tab() {
-    use crate::settings::{Event, Section};
+    use crate::settings::{Event, PluginEvent, Section};
 
     let (mut app, _data) = preview();
     let source = folder_plugin();
@@ -156,21 +184,21 @@ fn all_plugins_off_and_back_on_from_the_installed_tab() {
     app.shell.frame.height = 1400.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    assert!(shows(&app, "Something not working right?"));
+    assert!(!present(&app, "Turn them back on"));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Dropdown(
+        Some("list-more".into()),
+    ))));
     interact(&mut app, |ui| {
-        ui.click("Turn all plugins off").expect("the button");
+        ui.click("Turn all off").expect("the menu's row");
     });
     assert!(on(&app).is_empty(), "every plugin off");
     assert!(shows(&app, "All plugins were turned off"));
-    assert!(shows(
-        &app,
-        "Window Test was on. Turning them back on restores exactly that set."
-    ));
+    assert!(shows(&app, "Window Test was on."));
     interact(&mut app, |ui| {
         ui.click("Turn them back on").expect("the way back");
     });
     assert_eq!(on(&app), vec![PLUGIN.to_owned()], "restored");
-    assert!(shows(&app, "Something not working right?"));
+    assert!(!present(&app, "All plugins were turned off"));
 }
 
 /// Settings' search finds a plugin's setting by its label or description,

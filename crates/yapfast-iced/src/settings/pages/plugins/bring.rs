@@ -2,14 +2,14 @@
 //! Vencord, Equicord, Vesktop, Equibop or BetterDiscord, the way a browser
 //! imports another's bookmarks.
 //!
-//! It is the person's own doing from start to end. The tab first says which
+//! It is the person's own doing from start to end, opened from Add plugin or
+//! from Installed while it's empty. It first says which
 //! folders would be read and that they are only read; nothing is looked at
 //! until Look for clients (or a folder they choose). The list that follows is
 //! the review: a plugin ticked is installed from the marketplace at its
 //! reviewed version, turned on and given the settings that line up, and a
-//! feature Yapfast has itself is offered as its own switch. Closing the tab
-//! forgets everything read (`Request::ForgetClients`); only the hint's close
-//! and Advanced's switch that hides all of it are kept.
+//! feature Yapfast has itself is offered as its own switch. Leaving it forgets
+//! everything read (`Request::ForgetClients`).
 
 use std::collections::BTreeSet;
 
@@ -54,10 +54,6 @@ pub struct BringPage {
 /// What the tab sends.
 #[derive(Clone, Debug)]
 pub enum BringEvent {
-    /// The hint on Installed was closed.
-    CloseHint,
-    /// Advanced's switch: the tab and the hint show, or not.
-    SetHidden(bool),
     Look,
     /// Opens the system's folder picker (`plugin_dialog`).
     ChooseFolder,
@@ -438,17 +434,6 @@ fn starts_ticked(row: &Row<'_>, layout: &Layout) -> bool {
 impl Settings {
     pub(in crate::settings) fn bring_event(&mut self, event: BringEvent, cx: &mut Cx<'_>) {
         match event {
-            BringEvent::CloseHint => {
-                cx.layout.plugin_bring_hint_closed = true;
-                cx.keep("plugin_bring_hint_closed", true);
-            }
-            BringEvent::SetHidden(hidden) => {
-                cx.layout.plugin_bring_hidden = hidden;
-                cx.keep("plugin_bring_hidden", hidden);
-                if hidden {
-                    self.forget_clients(cx);
-                }
-            }
             BringEvent::Look => cx.plugin_request(Request::LookForClients),
             BringEvent::ChooseFolder => {}
             BringEvent::Folder(path) => {
@@ -590,67 +575,6 @@ fn ask_url(name: &str) -> String {
 }
 
 impl<'a> Page<'a> {
-    /// Installed's hint, until it's closed or the whole of it is hidden. It
-    /// says nothing of what is on this computer: nothing has been looked at.
-    pub(super) fn bring_hint(self, theme: &Theme) -> Option<Element<'a, Message>> {
-        let layout = self.cx.layout;
-        if layout.plugin_bring_hint_closed || layout.plugin_bring_hidden {
-            return None;
-        }
-        let look = self.cx.look;
-        let words = column![
-            text("Coming from Vencord, Equicord or BetterDiscord?")
-                .size(15)
-                .font(BOLD)
-                .color(theme.text),
-            form::note(
-                theme,
-                "Bring your plugins over. Nothing is read until you say so.",
-            ),
-        ]
-        .spacing(4)
-        .width(Length::Fill);
-        let body = row![
-            look.glyph(crate::pictures::Icon::Plugins, 24, theme.secondary),
-            words,
-            controls::action(
-                theme,
-                "Bring them over",
-                ActionKind::Primary,
-                Some(plugin_message(PluginEvent::Tab(Tab::FromClient))),
-            )
-            .small(),
-            look.icon_button(
-                crate::pictures::Icon::X,
-                "Close",
-                bring_message(BringEvent::CloseHint),
-            )
-            .size(28.0, 16),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
-        Some(form::card(theme, body))
-    }
-
-    /// Advanced's switch for all of it.
-    pub(super) fn bring_switch(self) -> Element<'a, Message> {
-        let shown = !self.cx.layout.plugin_bring_hidden;
-        section(
-            self.cx.look.theme,
-            "OTHER CLIENTS",
-            [form::switch(
-                "Offer to bring plugins from another client",
-                shown,
-                Some(bring_message(BringEvent::SetHidden(shown))),
-            )
-            .description(
-                "The From another client tab and its hint on Installed. Yapfast never looks at \
-                 another client's folders on its own: only when you press Look for clients there.",
-            )
-            .view(self.cx.look)],
-        )
-    }
-
     pub(super) fn bring_tab(
         self,
         theme: &'a Theme,
