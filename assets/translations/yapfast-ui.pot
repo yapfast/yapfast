@@ -2632,6 +2632,10 @@ msgstr ""
 msgid "Delete Emoji"
 msgstr ""
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr ""
@@ -2786,6 +2790,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Discord and Matrix show"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Discord application ID (get one at https://discord.com/developers/applications)"
 msgstr ""
 
 #: crates/yapfast-iced/src/server_dialogs.rs
@@ -3153,7 +3161,7 @@ msgid "Enter a username"
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Enter an executable and a name of up to 128 characters, without line breaks."
+msgid "Enter an executable and a name of up to 128 characters, without line breaks. An image needs a Discord application ID."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
@@ -3438,6 +3446,18 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Fold down"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
 msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs
@@ -3956,6 +3976,10 @@ msgstr ""
 msgid "IMAGE"
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Image key or link (optional)"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/desktop_icons.rs
 msgid "Images"
 msgstr ""
@@ -4202,6 +4226,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Join thread"
+msgstr ""
+
+#: crates/yapfast-iced/src/header.rs
+msgid "Join Video Call"
 msgstr ""
 
 #: crates/yapfast-iced/src/profile/activity.rs
@@ -4780,6 +4808,18 @@ msgstr ""
 msgid "Marketplace"
 msgstr ""
 
+#: crates/yapfast-iced/src/forum.rs
+msgid "Match All"
+msgstr ""
+
+#: crates/yapfast-iced/src/forum.rs
+msgid "Match Some"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Match the application icon to the theme"
+msgstr ""
+
 #: crates/yapfast-iced/src/signin.rs
 msgid "MATRIX ID"
 msgstr ""
@@ -5112,7 +5152,7 @@ msgstr ""
 msgid "Mute Soundboard"
 msgstr ""
 
-#: crates/yapfast-iced/src/place_menus.rs
+#: crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Mute Stream"
 msgstr ""
 
@@ -6694,7 +6734,7 @@ msgstr ""
 msgid "Reset Banner"
 msgstr ""
 
-#: crates/yapfast-iced/src/settings/font.rs
+#: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/settings/font.rs
 msgid "Reset to default"
 msgstr ""
 
@@ -7180,6 +7220,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Server Discovery"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
 msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
@@ -7914,6 +7958,10 @@ msgstr ""
 msgid "Switch voice channel?"
 msgstr ""
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "Switch with your camera on?"
+msgstr ""
+
 #: crates/yapfast-core/src/emoji.rs
 msgid "Symbols"
 msgstr ""
@@ -7948,6 +7996,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SYSTEM MESSAGES CHANNEL"
+msgstr ""
+
+#: crates/yapfast-iced/src/forum.rs
+msgid "TAG MATCHING"
 msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs
@@ -9124,6 +9176,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Use the system title bar"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Use the Yapfast icon for themes without a matching icon."
 msgstr ""
 
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs

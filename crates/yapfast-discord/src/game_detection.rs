@@ -64,9 +64,7 @@ async fn resolve_activity_image(
     activity: Option<Arc<Value>>,
     cache: &mut HashMap<(String, String), String>,
 ) -> Option<Arc<Value>> {
-    let Some(activity) = activity else {
-        return None;
-    };
+    let activity = activity?;
     let Some(image) = activity["assets"]["large_image"].as_str() else {
         return Some(activity);
     };
