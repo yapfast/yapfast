@@ -45,6 +45,20 @@ pub fn prepare(path: &Path) -> Result<Vec<u8>, String> {
     let mut resized = match reader.format() {
         None => {
             let rendered = rasterize(&bytes, ICON_SIZE).ok_or(invalid)?;
+            // Text, raster pictures and linked files are not drawn, which can leave nothing.
+            if rendered
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 0)
+            {
+                return Err(
+                    "Choose an SVG drawn with shapes. Text, pictures and linked \
+                     files in it are left out."
+                        .into(),
+                );
+            }
             RgbaImage::from_raw(rendered.width, rendered.height, rendered.pixels).ok_or(invalid)?
         }
         Some(ImageFormat::Png | ImageFormat::Ico | ImageFormat::Jpeg | ImageFormat::WebP) => {
@@ -492,6 +506,28 @@ mod tests {
         let invalid = root.join("invalid.svg");
         std::fs::write(&invalid, b"not an image").unwrap();
         assert!(prepare(&invalid).is_err());
+    }
+
+    #[test]
+    fn an_svg_that_draws_nothing_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let linked = root.join("linked.svg");
+        std::fs::write(&linked, br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#28b43c"/></svg>"##).unwrap();
+        let source = root.join("source.svg");
+        std::fs::write(
+            &source,
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><image href="{}" width="8" height="8"/><text y="8">A</text></svg>"#,
+                linked.display()
+            ),
+        )
+        .unwrap();
+        assert!(
+            prepare(&source)
+                .unwrap_err()
+                .starts_with("Choose an SVG drawn")
+        );
     }
 
     #[cfg(target_os = "linux")]
