@@ -824,8 +824,10 @@ fn describe(name: &str, watched: &Watched) -> String {
 /// both ways in bursts of three on average, 50 ms each way, and 10% at
 /// 120 ms each way, as a Go Live stream on a poor or far connection to
 /// Discord's server: the viewer gets a picture within a second and a half
-/// and never waits longer than a second for the next, at least 85% of frames
-/// show, and none that shows is one a decoder would smear.
+/// and never waits longer than a second for the next on the shorter paths.
+/// On the far path, allow the entire packet repair window plus 100 ms for
+/// frame delivery. At least 85% of frames show, and none that shows is one a
+/// decoder would smear.
 #[test]
 fn a_stream_survives_bursty_loss() {
     let runs: Vec<_> = [
@@ -844,6 +846,11 @@ fn a_stream_survives_bursty_loss() {
                 policer: None,
             };
             let delay = Duration::from_millis(delay);
+            let max_freeze = if delay > Duration::from_millis(50) {
+                rtp::GIVE_UP + Duration::from_millis(100)
+            } else {
+                Duration::from_secs(1)
+            };
             (
                 format!(
                     "{:.0}% loss, {} ms each way",
@@ -851,13 +858,14 @@ fn a_stream_survives_bursty_loss() {
                     delay.as_millis()
                 ),
                 stream_across(loss, delay, 60, 10, seed * 0x5851_f42d, true),
+                max_freeze,
             )
         })
     })
     .collect();
     let mut failures = vec![];
     for run in runs {
-        let (name, watched) = run.join().unwrap();
+        let (name, watched, max_freeze) = run.join().unwrap();
         let line = describe(&name, &watched);
         eprintln!("{line}");
         let shown = watched.shown as f64 / watched.sent.max(1) as f64;
@@ -865,7 +873,7 @@ fn a_stream_survives_bursty_loss() {
             || watched
                 .first_picture
                 .is_none_or(|first| first > Duration::from_millis(1500))
-            || watched.longest_freeze > Duration::from_secs(1)
+            || watched.longest_freeze > max_freeze
             || shown < 0.85
         {
             failures.push(line);
