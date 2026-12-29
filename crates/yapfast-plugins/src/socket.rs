@@ -34,9 +34,6 @@ use yapfast_plugin_api::limits;
 /// answer on the pipe, which is a frame of [`yapfast_plugin_api::frame::MAX_FRAME`].
 pub const MAX_WEBSOCKET_MESSAGE: usize = 512 << 10;
 
-/// Maximum outbound messages queued per plugin socket before backpressure applies.
-pub const MAX_OUTBOUND_QUEUE: usize = 64;
-
 /// What the plugin asks of a connection it holds.
 #[derive(Debug)]
 pub enum Out {
@@ -46,6 +43,9 @@ pub enum Out {
 }
 
 /// One open connection, as the bridge holds it. Dropping it stops the task.
+///
+/// `out` holds one place more than [`limits::MAX_SOCKET_QUEUED_SENDS`]: sends
+/// stop short of it, so the last place is kept for [`Out::Close`].
 pub struct Handle {
     pub out: mpsc::Sender<Out>,
     task: tokio::task::AbortHandle,
@@ -77,7 +77,7 @@ pub fn reachable(address: IpAddr, local: bool) -> Result<(), String> {
 /// `deliver`: [`SocketNews::Connected`] first, then what it hears, and
 /// [`SocketNews::Closed`] last, whatever happens.
 pub fn open(socket: u64, request: NetConnect, local: bool, deliver: Deliver) -> Handle {
-    let (out, mut asked) = mpsc::channel(MAX_OUTBOUND_QUEUE);
+    let (out, mut asked) = mpsc::channel(limits::MAX_SOCKET_QUEUED_SENDS + 1);
     let task = tokio::spawn(async move {
         let wait = Duration::from_secs(limits::SOCKET_CONNECT_SECONDS);
         let reason = match tokio::time::timeout(wait, connect(&request, local)).await {
@@ -377,17 +377,5 @@ mod tests {
             panic!("{heard:?}");
         };
         assert!(reason.contains("socket-local"), "{reason}");
-    }
-
-    #[test]
-    fn outbound_queue_is_bounded() {
-        let (tx, _rx) = mpsc::channel(MAX_OUTBOUND_QUEUE);
-        for _ in 0..MAX_OUTBOUND_QUEUE {
-            tx.try_send(Out::Text("x".into())).expect("queue has room");
-        }
-        assert!(matches!(
-            tx.try_send(Out::Text("overflow".into())),
-            Err(mpsc::error::TrySendError::Full(_))
-        ));
     }
 }
