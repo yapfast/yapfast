@@ -8882,6 +8882,10 @@ msgstr ""
 msgid "Update AutoMod Rule"
 msgstr ""
 
+#: crates/yapfast-iced/src/window_bar.rs
+msgid "Update available"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Update available · {}"
 msgstr ""

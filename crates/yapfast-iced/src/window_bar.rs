@@ -38,7 +38,8 @@ use yapfast_core::i18n::tr;
 /// The bar's height, which moves the window's content down.
 pub const HEIGHT: f32 = 32.0;
 /// The bar Yapfast draws without Discord's parts: the window's buttons
-/// alone, 22 px tall as Discord's Windows frame was before its 2025 bar.
+/// and the update notice, 22 px tall as Discord's Windows frame was before
+/// its 2025 bar.
 pub const SLIM: f32 = 22.0;
 
 /// A caption button's width, and its glyph's size: Discord's frame draws
@@ -399,13 +400,13 @@ pub fn fit_window(app: &mut App) {
 
 /// The room the title bar takes at the window's top: Yapfast's own, or
 /// Discord's bar under the desktop's. Yapfast's own without Discord's
-/// parts keeps only the window's buttons, in a slim bar.
+/// parts keeps the window's buttons and update notice in a slim bar.
 pub fn bar_height(app: &App) -> f32 {
     if full_screen(app) {
         0.0
     } else if discord_parts(app) {
         HEIGHT
-    } else if app.shell.own_title_bar {
+    } else if app.shell.own_title_bar || app.update_available {
         SLIM
     } else {
         0.0
@@ -1333,7 +1334,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         .align_y(Alignment::Center);
     let back = workspace && !settings_open && state.can_go_back();
     let forward = workspace && !settings_open && state.can_go_forward();
-    let left = row![
+    let mut left = row![
         bar_button(
             app,
             Icon::ArrowLeft,
@@ -1355,6 +1356,29 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     .padding(iced::Padding::ZERO.left(6))
     .align_y(Alignment::Center);
     let mut right = row![].align_y(Alignment::Center);
+    if app.update_available {
+        let accent = theme.accent;
+        let notice = button(
+            text(tr("Update available"))
+                .size(12)
+                .font(BOLD)
+                .color(accent),
+        )
+        .padding([2, 8])
+        .on_press(crate::app::settings(crate::settings::Event::Open(
+            crate::settings::Section::About,
+        )))
+        .style(lit_style(
+            Some(iced::Color { a: 0.14, ..accent }),
+            iced::Color { a: 0.22, ..accent },
+            4.0,
+        ));
+        if discord {
+            left = left.push(notice);
+        } else {
+            right = right.push(notice);
+        }
+    }
     if workspace && discord {
         right = right.push(
             row![

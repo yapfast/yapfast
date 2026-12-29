@@ -48,8 +48,9 @@ pub struct Shell {
 /// tasks write their results here.
 #[derive(Default)]
 struct Updating {
-    /// The releases GitHub listed, or why it couldn't.
-    found: Option<Result<Vec<Release>, String>>,
+    /// The last successful list of releases, kept across failed checks.
+    found: Option<Vec<Release>>,
+    check_error: String,
     checking: bool,
     /// The last look's task and the last update's: dropping one stops it,
     /// and a finished one is replaced by the next.
@@ -59,6 +60,19 @@ struct Updating {
     install_error: String,
     /// An update that is ready for `main` to finish once the window closes.
     prepared: Option<Prepared>,
+}
+
+impl Updating {
+    fn checked(&mut self, found: Result<Vec<Release>, String>) {
+        self.checking = false;
+        match found {
+            Ok(found) => {
+                self.found = Some(found);
+                self.check_error.clear();
+            }
+            Err(error) => self.check_error = error,
+        }
+    }
 }
 
 impl Shell {
@@ -561,8 +575,7 @@ impl yapfast_iced::Updates for Shell {
             let mut updating = shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            updating.checking = false;
-            updating.found = Some(found);
+            updating.checked(found);
             drop(updating);
             if let Some(tell) = tell {
                 tell(Heard::Updates);
@@ -581,18 +594,17 @@ impl yapfast_iced::Updates for Shell {
         let updating = self.lock_updates();
         let mut shown = UpdatesShown {
             manager: tr(update::source().manager().unwrap_or_default()).to_owned(),
+            error: updating.check_error.clone(),
             install_error: updating.install_error.clone(),
             installing: updating.installing.is_some() || updating.prepared.is_some(),
             ..UpdatesShown::default()
         };
         shown.status = match &updating.found {
             _ if updating.checking => UpdateStatus::Checking,
+            None if !shown.error.is_empty() => UpdateStatus::Failed,
             None => UpdateStatus::Idle,
-            Some(Err(why)) => {
-                shown.error.clone_from(why);
-                UpdateStatus::Failed
-            }
-            Some(Ok(found)) => match outcome(choices, found) {
+            Some(found) => match outcome(choices, found) {
+                None | Some(Outcome::UpToDate) if !shown.error.is_empty() => UpdateStatus::Failed,
                 None | Some(Outcome::UpToDate) => UpdateStatus::Current,
                 Some(Outcome::FromSource) => UpdateStatus::Source,
                 Some(Outcome::Available(release)) => {
@@ -632,9 +644,7 @@ impl yapfast_iced::Updates for Shell {
 
     fn offered(&self, choices: &UpdateChoices) -> Option<Offered> {
         let updating = self.lock_updates();
-        let Some(Ok(found)) = &updating.found else {
-            return None;
-        };
+        let found = updating.found.as_ref()?;
         let (release, skipped) = match outcome(choices, found)? {
             Outcome::Available(release) => (release, false),
             Outcome::Skipped(release) => (release, true),
@@ -652,7 +662,7 @@ impl yapfast_iced::Updates for Shell {
         if updating.installing.is_some() || updating.prepared.is_some() {
             return;
         }
-        let Some(Ok(found)) = &updating.found else {
+        let Some(found) = &updating.found else {
             return;
         };
         let Some(Outcome::Available(release)) = outcome(choices, found) else {
@@ -764,5 +774,33 @@ fn pasted_files(pasted: &Mutex<Option<tempfile::TempDir>>) -> Option<Vec<PathBuf
             Some(vec![path])
         }
         paste::Clipboard::Other => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_release_check_keeps_the_last_successful_result() {
+        let mut updating = Updating::default();
+        let release = Release {
+            version: Version::parse("v9.0.0").unwrap(),
+            tag: "v9.0.0".into(),
+            page: String::new(),
+            assets: Vec::new(),
+            notes: String::new(),
+        };
+        updating.checked(Ok(vec![release.clone()]));
+        updating.checking = true;
+        updating.checked(Err("offline".into()));
+
+        assert!(!updating.checking);
+        assert_eq!(updating.check_error, "offline");
+        assert_eq!(updating.found.as_deref(), Some(&[release][..]));
+
+        updating.checked(Ok(Vec::new()));
+        assert!(updating.check_error.is_empty());
+        assert_eq!(updating.found.as_deref(), Some(&[][..]));
     }
 }
