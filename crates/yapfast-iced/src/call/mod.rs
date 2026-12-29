@@ -202,6 +202,8 @@ pub struct StreamVolume {
     pub person: String,
     pub over: bool,
     pub held: bool,
+    /// How far the wheel turned past the volume it's at, in percent.
+    pub turned: f32,
 }
 
 /// The corner picture's grip held: where the pointer took it, and how wide
@@ -574,6 +576,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 person,
                 over: true,
                 held,
+                turned: 0.0,
             });
             return Task::none();
         }
@@ -586,6 +589,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::StreamVolume(person, value, done) => {
             if let Some(open) = &mut app.call.stream_volume {
                 open.held = !done;
+                open.turned = 0.0;
                 if done && !open.over {
                     app.call.stream_volume = None;
                 }
@@ -594,11 +598,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::StreamVolumeWheel(person, notches) => {
-            let now = stage::stream_volume(&person);
-            let to = stage::wheel_volume(now, notches);
-            if to != now {
-                stage::change_volume(app, person, to, true);
-            }
+            stage::turn_volume(app, person, notches);
             return Task::none();
         }
         Event::PopoutPoint(id, pointed) => {

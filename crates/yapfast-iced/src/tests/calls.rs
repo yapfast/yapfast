@@ -2608,8 +2608,8 @@ fn a_streams_volume_changes_from_its_tile() {
     assert_eq!(stream_volume(bob), 150);
     assert_ne!(stored().stream_volumes.get(bob).copied(), kept_now);
 
-    assert_eq!(wheel_volume(398, 1.0), 400);
-    assert_eq!(wheel_volume(3, -1.0), 0);
+    assert_eq!(wheel_volume(398.0, 1.0), 400.0);
+    assert_eq!(wheel_volume(3.0, -1.0), 0.0);
 }
 
 /// Bob, with this `id`, streaming to `viewers` people and this account,
@@ -2642,6 +2642,29 @@ fn watch_bob(app: &mut App, id: &str, viewers: usize) {
     app.shell.frame = Size::new(1400.0, 760.0);
     crate::window_bar::fit_window(app);
     app.video.show_blank(&crate::call::stage::stream_key(id));
+}
+
+/// A touchpad's few pixels at a time add up, also from the default volume,
+/// which a volume a percent off snaps back to.
+#[test]
+fn a_slow_scroll_changes_a_streams_volume() {
+    use crate::call::stage::stream_volume;
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "slow-bob";
+    let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+    let mut turn = |notches: f32| {
+        for _ in 0..100 {
+            let wheel = Event::StreamVolumeWheel(bob.into(), notches);
+            let _ = crate::call::update(&mut app, wheel);
+        }
+        stream_volume(bob)
+    };
+    assert_eq!(turn(0.02), 64);
+    assert_eq!(turn(-0.02), 54);
+    assert_eq!(turn(-0.02), 44);
+    assert_eq!(turn(-1.0), 0, "and it stops at the ends");
+    assert_eq!(turn(0.02), 10);
 }
 
 /// A stream's volume leaves the buttons after it whole in a popped out

@@ -1166,10 +1166,29 @@ pub fn stream_volume(person: &str) -> u32 {
     to_slider(get(Kind::Stream, person)).round() as u32
 }
 
-/// The volume `notches` of the wheel take `now` to.
-pub fn wheel_volume(now: u32, notches: f32) -> u32 {
-    let to = (now as f32 + notches * VOLUME_STEP).round().max(0.0) as u32;
-    to.min(u32::from(yapfast_core::volume::MAX_PERCENT))
+/// The volume `notches` of the wheel take `now` to, to a part of a percent.
+pub fn wheel_volume(now: f32, notches: f32) -> f32 {
+    let most = f32::from(yapfast_core::volume::MAX_PERCENT);
+    (now + notches * VOLUME_STEP).clamp(0.0, most)
+}
+
+/// The wheel over someone's stream's volume. What it turned short of a
+/// percent, or of leaving the default a volume near it snaps to, counts
+/// toward its next turn: a touchpad scrolls a few pixels at a time.
+pub(super) fn turn_volume(app: &mut App, person: String, notches: f32) {
+    let now = stream_volume(&person);
+    let open = (app.call.stream_volume.as_ref()).filter(|open| open.person == person);
+    let turned = open.map_or(0.0, |open| open.turned);
+    let to = wheel_volume(now as f32 + turned, notches);
+    if to.round() as u32 != now {
+        change_volume(app, person.clone(), to.round() as u32, true);
+    }
+    let left = to - stream_volume(&person) as f32;
+    if let Some(open) = &mut app.call.stream_volume
+        && open.person == person
+    {
+        open.turned = left;
+    }
 }
 
 /// Plays someone's stream at `value`, heard again if it was muted.
