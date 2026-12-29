@@ -494,8 +494,9 @@ impl Shared {
         }
     }
 
-    // A queued draw reads the latest handles, including other sources
-    // that arrived in the meantime. Never drop a view or seek update.
+    /// Whether new frames that ask `asked` must reach the window: a view
+    /// always does, a redraw only when none is queued already, since the
+    /// queued draw reads every source's newest frame.
     fn request_redraw(&self, asked: Found) -> bool {
         asked != Found::Redraw || !self.pending.swap(true, Ordering::Relaxed)
     }
@@ -626,7 +627,8 @@ impl Shared {
 }
 
 /// New frames as they come, all those found together taken in as their
-/// sources' newest, and what that asks of the window.
+/// sources' newest, and what that asks of the window: a redraw only when
+/// none is queued already.
 pub fn frames(shared: Arc<Shared>) -> impl Stream<Item = Found> + Send + 'static {
     stream::unfold(shared, |shared| async move {
         loop {
@@ -647,9 +649,9 @@ pub fn frames(shared: Arc<Shared>) -> impl Stream<Item = Found> + Send + 'static
     })
 }
 
-/// The window's frames, as [`frames`] finds them: a redraw for each, and a
-/// message, made by `view`, only where the view must change
-/// ([`Found::View`]).
+/// The window's frames, as [`frames`] finds them: one redraw for all those
+/// found before the window draws, and a message, made by `view`, only where
+/// the view must change ([`Found::View`]).
 pub fn follow<M: Send + 'static>(shared: Arc<Shared>, view: fn(Option<u64>) -> M) -> iced::Task<M> {
     iced::Task::run(frames(shared), |found| found).then(move |found| match found {
         Found::Redraw => iced_runtime::task::effect(iced_runtime::Action::Window(
