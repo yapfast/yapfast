@@ -1450,33 +1450,39 @@ fn release_notice_stays_in_the_top_bar_and_opens_about() {
                 .expect("written");
         }
     };
-    assert!(!shows(&app, "Update available"));
+    let offers = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.find(iced::widget::Id::new(window_bar::UPDATE)).is_ok()
+    };
+    assert!(!offers(&app));
     capture(&app, "before.png");
 
     app.update_available = true;
-    assert!(shows(&app, "Update available"));
+    assert!(offers(&app));
     capture(&app, "after.png");
     interact(&mut app, |ui| {
-        ui.click("Update available").expect("the release notice");
+        ui.click(iced::widget::Id::new(window_bar::UPDATE))
+            .expect("the release notice");
     });
     assert_eq!(app.win.settings_section, Section::About);
     assert!(app.win.settings.is_open());
     let _ = app.close_settings();
-    assert!(shows(&app, "Update available"));
+    assert!(offers(&app));
 
     app.layout.discord_bar = Some(false);
     window_bar::fit_window(&mut app);
     assert_eq!(window_bar::bar_height(&app), window_bar::SLIM);
-    assert!(shows(&app, "Update available"));
+    assert!(offers(&app));
 
     app.shell.own_title_bar = false;
     app.shell.bar_under_frame = false;
     window_bar::fit_window(&mut app);
     assert_eq!(window_bar::bar_height(&app), window_bar::SLIM);
-    assert!(shows(&app, "Update available"));
+    assert!(offers(&app));
 
     app.update_available = false;
     window_bar::fit_window(&mut app);
     assert_eq!(window_bar::bar_height(&app), 0.0);
-    assert!(!shows(&app, "Update available"));
+    assert!(!offers(&app));
 }

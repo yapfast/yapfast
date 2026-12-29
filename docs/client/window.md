@@ -310,9 +310,9 @@ clipboard worker.
   release shows in About with its notes, Update and restart (which
   downloads and checks it, its progress shown and Cancel offered, then
   ends the window so `main` finishes it), View release and Skip this
-  version, and as a banner under Settings' sections. An Update available
-  button stays in the title bar and opens About until the release is skipped
-  or no newer release is offered. A failed refresh keeps the last known
+  version, and as a banner under Settings' sections. A green download
+  button, Discord's, stays last of the bar's tools (after Help) and opens
+  About until the release is skipped or no newer release is offered. A failed refresh keeps the last known
   release. A look nobody asked for tells of a newer release once in a
   notification that opens About.
 
