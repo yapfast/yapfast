@@ -59,6 +59,59 @@ pub(crate) fn start(
     receiver
 }
 
+async fn resolve_activity_image(
+    api: &Api,
+    activity: Option<Arc<Value>>,
+    cache: &mut HashMap<(String, String), String>,
+) -> Option<Arc<Value>> {
+    let Some(activity) = activity else {
+        return None;
+    };
+    let Some(image) = activity["assets"]["large_image"].as_str() else {
+        return Some(activity);
+    };
+    if !(image.starts_with("http://") || image.starts_with("https://")) {
+        return Some(activity);
+    }
+    let Some(app_id) = activity["application_id"].as_str() else {
+        return Some(activity);
+    };
+    let key = (app_id.to_owned(), image.to_owned());
+    if let Some(resolved) = cache.get(&key) {
+        let mut value = (*activity).clone();
+        value["assets"]["large_image"] = json!(resolved);
+        return Some(Arc::new(value));
+    }
+    match api.rpc_external_assets(app_id, &[image]).await {
+        Ok(value) => {
+            let resolved = value
+                .as_array()
+                .and_then(|items| items.first())
+                .and_then(|item| item["external_asset_path"].as_str())
+                .map(|path| {
+                    if path.starts_with("mp:") {
+                        path.to_owned()
+                    } else {
+                        format!("mp:{path}")
+                    }
+                });
+            if let Some(resolved) = resolved {
+                cache.insert(key, resolved.clone());
+                let mut value = (*activity).clone();
+                value["assets"]["large_image"] = json!(resolved);
+                Some(Arc::new(value))
+            } else {
+                tracing::warn!("could not resolve custom game image: missing external asset path");
+                Some(activity)
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "could not resolve custom game image");
+            Some(activity)
+        }
+    }
+}
+
 async fn run(
     api: Arc<Api>,
     custom: Option<PathBuf>,
@@ -98,6 +151,7 @@ async fn run(
     let mut next_refresh =
         Instant::now() + age.map_or(catalog::MAX_AGE, |age| catalog::MAX_AGE.saturating_sub(age));
     let mut scanned_for_rpc = None;
+    let mut image_cache: HashMap<(String, String), String> = HashMap::new();
     loop {
         tokio::select! {
             biased;
@@ -142,8 +196,9 @@ async fn run(
                 }).await?;
                 detector = scanned.0;
                 detected.publish(detector.detected());
+                let activity = resolve_activity_image(&api, scanned.1, &mut image_cache).await;
                 shown.send_if_modified(|previous| {
-                    if *previous == scanned.1 { false } else { *previous = scanned.1; true }
+                    if *previous == activity { false } else { *previous = activity; true }
                 });
                 if let Some(reply) = scanned_for_rpc.take() {
                     let _ = reply.send(());
@@ -234,6 +289,9 @@ impl Selection {
             let mut value = json!({"type":0,"name":found.game.name,"timestamps":{"start":started}});
             if let Some(id) = &found.game.id {
                 value["application_id"] = json!(id.to_string());
+            }
+            if let Some(image) = &found.game.image {
+                value["assets"] = json!({"large_image": image.as_ref()});
             }
             Active {
                 found,
@@ -415,11 +473,14 @@ impl Detector {
             .iter()
             .filter(|game| !game.executable.trim().is_empty() && !game.name.trim().is_empty())
             .map(|game| {
+                let image = game.image.trim();
+                let application_id = game.application_id.trim();
                 (
                     game.executable.trim().to_owned(),
                     Arc::new(GameInfo {
-                        id: None,
+                        id: application_id.parse().ok(),
                         name: game.name.trim().into(),
+                        image: (!image.is_empty()).then(|| image.into()),
                     }),
                 )
             })
@@ -687,6 +748,7 @@ mod tests {
         let title = Arc::new(GameInfo {
             id: None,
             name: "Custom".into(),
+            image: None,
         });
         let names = vec![("Game.exe".into(), title.clone())];
         assert!(custom_match(&names, "C:\\Games\\GAME.EXE", true).is_some());
@@ -753,6 +815,7 @@ mod tests {
             Some(Arc::new(GameInfo {
                 id: None,
                 name: name.into(),
+                image: None,
             }))
         };
         for (pid, game) in [
@@ -780,6 +843,7 @@ mod tests {
             game: Arc::new(GameInfo {
                 id: Some(42),
                 name: name.into(),
+                image: None,
             }),
         }
     }
@@ -917,6 +981,8 @@ mod tests {
         custom_games::CustomGame {
             executable: executable.into(),
             name: name.into(),
+            image: String::new(),
+            application_id: String::new(),
         }
     }
 

@@ -185,6 +185,8 @@ async fn plays_through_rpc(discord: &Discord, server: &str, directory: &std::pat
         custom_games::set(vec![CustomGame {
             executable: "yapfast_detected_game".into(),
             name: "My custom game".into(),
+            image: String::new(),
+            application_id: String::new(),
         }]);
         presence_where(server, |p| {
             p["activities"]

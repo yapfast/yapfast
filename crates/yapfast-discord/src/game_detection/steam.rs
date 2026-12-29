@@ -197,6 +197,7 @@ impl Steam {
                     Arc::new(GameInfo {
                         id: None,
                         name: name.clone(),
+                        image: None,
                     })
                 });
                 (path.clone(), game)

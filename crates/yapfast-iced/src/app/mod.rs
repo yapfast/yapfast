@@ -371,7 +371,14 @@ impl App {
         // Restore voice, language and clock settings before drawing the window.
         layout.voice.apply();
         layout.prefs.apply_language();
-        yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
+        yapfast_core::discord::set_custom_games(layout.prefs.game_executables.iter().map(|g| {
+            (
+                g.executable.clone(),
+                g.name.clone(),
+                g.image.clone(),
+                g.application_id.clone(),
+            )
+        }));
         layout.prefs.apply_blocked_games();
         client.share_typing = layout.prefs.share_typing.unwrap_or(true);
         // The window opens at its size in the desktop's pixels whatever the

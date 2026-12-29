@@ -205,6 +205,10 @@ pub enum AccountEvent {
 pub struct GameDraft {
     pub executable: String,
     pub name: String,
+    /// Image URL/key for the Rich Presence (optional).
+    pub image: String,
+    /// Discord application ID used to resolve the image (optional).
+    pub application_id: String,
     pub editing: Option<usize>,
     pub invalid: bool,
     /// What is being written to add to the games never shown, and whether the
@@ -228,6 +232,8 @@ pub enum GameEvent {
     History(String, bool),
     Executable(String),
     Name(String),
+    Image(String),
+    ApplicationId(String),
     /// The system's file dialog opens to choose an executable for a field,
     /// and what it gave: the executable as kept (`games::picked_executable`).
     Browse(GameField),

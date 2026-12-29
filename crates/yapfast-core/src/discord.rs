@@ -42,17 +42,19 @@ pub const KEPT_MESSAGES: usize = 200;
 
 /// The games this device names itself: an executable, by file name or full
 /// path, and the game to show for it. Detection running takes them at once.
-pub fn set_custom_games(games: &[(String, String)]) {
+pub fn set_custom_games(games: impl IntoIterator<Item = (String, String, String, String)>) {
     #[cfg(feature = "discord")]
     yapfast_discord::game_detection::custom_games::set(
         games
-            .iter()
-            .map(
-                |(executable, name)| yapfast_discord::game_detection::custom_games::CustomGame {
-                    executable: executable.clone(),
-                    name: name.clone(),
-                },
-            )
+            .into_iter()
+            .map(|(executable, name, image, application_id)| {
+                yapfast_discord::game_detection::custom_games::CustomGame {
+                    executable,
+                    name,
+                    image,
+                    application_id,
+                }
+            })
             .collect(),
     );
     #[cfg(not(feature = "discord"))]
