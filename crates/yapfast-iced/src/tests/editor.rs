@@ -600,3 +600,28 @@ fn the_card_profile_dropdown_lists_discord_servers_and_keeps_the_selected_profil
     let core = app.client.state().profile_editor.as_ref().expect("open");
     assert!(!core.page && core.main());
 }
+
+#[test]
+fn choosing_another_profile_with_unsaved_changes_shakes_the_bar_instead() {
+    let mut app = open();
+    change(&mut app, |state| {
+        state.servers = vec![std::sync::Arc::new(yapfast_core::chat::ChatServer {
+            id: "discord:10".into(),
+            name: "Profile Test Server".into(),
+            discord: true,
+            ..Default::default()
+        })];
+    });
+    let _ = app.update(edit(EditorEvent::Write(ProfileText::Name, "Alicia".into())));
+    assert!(shows(&app, BAR));
+    interact(&mut app, |ui| {
+        ui.click("Main Profile").expect("the profile dropdown");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Profile Test Server").expect("the server option");
+    });
+    let core = app.client.state().profile_editor.as_ref().expect("open");
+    assert!(core.main() && core.name == "Alicia", "the edit stays");
+    let editor = app.profiles.editor.get().expect("the card");
+    assert!(editor.shake.red, "the bar shakes");
+}

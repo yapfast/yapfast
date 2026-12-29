@@ -105,6 +105,8 @@ pub enum Event {
     Pick(ProfilePicture),
     Picked(ProfilePicture, PathBuf, Option<String>),
     SwitchProfile(Option<String>),
+    /// The bar's shake steps, after a switch refused for unsaved changes.
+    Shake(crate::form::ShakeStep),
     Reset(ProfilePicture),
     Pop(Option<Pop>),
     /// A theme colour chosen on its pad.
@@ -161,6 +163,9 @@ pub struct Editor {
     pub(crate) style: Option<crate::profile::name_style::Window>,
     /// The core's editor and lists changes its card was made at.
     made: (u64, u64),
+    /// Switches refused for unsaved changes, and the bar's shake.
+    nudge: u32,
+    pub(crate) shake: crate::form::Shake,
 }
 
 impl Editor {
@@ -215,6 +220,8 @@ impl Editor {
             bio: Draft::default(),
             style: None,
             made: (0, 0),
+            nudge: 0,
+            shake: crate::form::Shake::default(),
         }
     }
 
@@ -494,7 +501,18 @@ impl Editor {
             }
             Event::SwitchProfile(server) => {
                 editor.stop_editing();
+                // With unsaved changes the profile isn't left: the bar
+                // shakes instead, as Discord's does.
+                if cx.state().profile_editor.as_ref().is_some_and(unsaved) {
+                    editor.nudge = editor.nudge.wrapping_add(1);
+                    return editor
+                        .shake
+                        .start(editor.nudge, |step| message(Event::Shake(step)));
+                }
                 cx.dispatch(Action::SwitchProfile(server));
+            }
+            Event::Shake(step) => {
+                return editor.shake.step(step, |step| message(Event::Shake(step)));
             }
             Event::Reset(kind) => {
                 editor.pop = None;
@@ -795,6 +813,12 @@ fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, reveal: f32, main: bool) -> f32
     (column - if main { 2.0 * PREVIEW_INSET } else { 0.0 }).max(1.0)
 }
 
+/// Whether leaving the profile would lose what was written, or what's
+/// being saved.
+fn unsaved(core: &ProfileEditor) -> bool {
+    core.change().is_some() || core.saving
+}
+
 /// The profile picker stays available even when the styles panel is hidden.
 fn profile_choice<'a>(
     ctx: crate::ctx::Ctx<'a>,
@@ -827,7 +851,7 @@ fn profile_choice<'a>(
     )
     .width(Length::Fill)
     .height(32.0)
-    .enabled(core.can_switch())
+    .enabled(core.can_switch() || unsaved(core))
     .pictures(pictures)
     .view(ctx.look)
 }
