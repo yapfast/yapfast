@@ -247,6 +247,24 @@ impl Status {
         }
     }
 
+    /// What is wrong with it, in words that say what happened and not what
+    /// the runtime calls it; `None` while nothing is.
+    pub fn trouble(&self) -> Option<String> {
+        Some(match self {
+            Status::Off | Status::Idle | Status::Running | Status::Updating => return None,
+            Status::Faulted(why) => format!("Didn't work the last time: {}", first_line(why)),
+            Status::Suspended(Suspension::OutOfMemory) => "Stopped: it ran out of memory".into(),
+            Status::Suspended(Suspension::Crashed) => "Stopped: it kept crashing".into(),
+            Status::Suspended(Suspension::TooSlow) => "Stopped: it took too long to answer".into(),
+            Status::Suspended(Suspension::Needs(name)) => {
+                format!("Stopped: it needs {name}, which is off or not installed")
+            }
+            Status::Suspended(Suspension::Failed(why)) => {
+                format!("Stopped: {}", first_line(why))
+            }
+        })
+    }
+
     pub fn tone(&self) -> Tone {
         match self {
             Status::Running => Tone::Success,
@@ -254,6 +272,12 @@ impl Status {
             Status::Off | Status::Idle | Status::Updating => Tone::Muted,
         }
     }
+}
+
+/// What an error says without the calls that led to it, which are in the log.
+fn first_line(why: &str) -> &str {
+    let line = why.trim().lines().next().unwrap_or_default().trim_end();
+    line.strip_prefix("Error: ").unwrap_or(line)
 }
 
 /// A newer version of an installed plugin.
@@ -346,6 +370,46 @@ pub struct Listing {
     /// [`crate::bring`].
     pub ported_from: Vec<crate::bring::Original>,
     pub import: Option<Arc<crate::bring::Spec>>,
+    /// The page that shows its source at the commit it pins, on its host;
+    /// empty when that has none ([`code_page`]).
+    pub code: String,
+    pub license: String,
+    /// What its settings are called, a line each.
+    pub setting_labels: Arc<str>,
+}
+
+/// The page that shows a plugin's source at the commit it is pinned to, or
+/// its repository's on a host whose addresses aren't known here. Empty for a
+/// repository that isn't on the web, which has no page to open.
+pub fn code_page(repo: &str, path: &str, commit: &str) -> String {
+    let Some(rest) = repo.strip_prefix("https://") else {
+        return String::new();
+    };
+    let repo = repo.trim_end_matches('/').trim_end_matches(".git");
+    let folder = match rest.split('/').next().unwrap_or_default() {
+        "github.com" => "tree",
+        "gitlab.com" => "-/tree",
+        "codeberg.org" => "src/commit",
+        _ => return repo.to_owned(),
+    };
+    if commit.is_empty() {
+        return repo.to_owned();
+    }
+    let mut page = format!("{repo}/{folder}/{commit}");
+    if !path.is_empty() {
+        page.push('/');
+        page.push_str(path);
+    }
+    page
+}
+
+/// `text` in lower case without its spaces, dashes and underscores, so
+/// "call timer", "Call-Timer" and "CallTimer" are one name.
+fn squashed(text: &str) -> String {
+    text.chars()
+        .filter(|each| !each.is_whitespace() && !matches!(each, '-' | '_'))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 impl Listing {
@@ -354,15 +418,27 @@ impl Listing {
         reach(&self.capabilities, &self.network)
     }
 
-    /// Whether `query` is in its name, description, author or tags,
+    /// Whether `query` is in its name, description, author, category or
+    /// tags, or in the name another client has the plugin it ports under,
     /// ignoring case.
     pub fn matches(&self, query: &str) -> bool {
-        let query = query.trim().to_lowercase();
-        query.is_empty()
-            || [&self.name, &self.description, &self.author]
+        let lower = query.trim().to_lowercase();
+        lower.is_empty()
+            || self.named(query)
+            || [&self.description, &self.author, &self.category]
                 .into_iter()
                 .chain(&self.tags)
-                .any(|text| text.to_lowercase().contains(&query))
+                .any(|text| text.to_lowercase().contains(&lower))
+    }
+
+    /// Whether `query` is in its own name or an original's, however either
+    /// is spaced: "call timer" finds CallTimer.
+    pub fn named(&self, query: &str) -> bool {
+        let query = squashed(query);
+        !query.is_empty()
+            && std::iter::once(&self.name)
+                .chain(self.ported_from.iter().map(|original| &original.name))
+                .any(|name| squashed(name).contains(&query))
     }
 }
 
@@ -609,7 +685,7 @@ pub struct Dependency {
     pub installed: bool,
 }
 
-/// Settings in Advanced, at the page's foot.
+/// What Options says of the helper that runs plugins.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Advanced {
     /// The sum of live instances' caps above which the least recently used
@@ -673,6 +749,13 @@ pub enum Request {
     },
     /// Fetch a marketplace entry, and show its review.
     Install {
+        plugin: String,
+    },
+    /// Fetch a marketplace entry, and install it without a dialog: its own
+    /// page listed what it can do beside the button. The review still comes
+    /// up when what was fetched asks for anything that page didn't say, or
+    /// for access marked in red.
+    InstallRead {
         plugin: String,
     },
     /// Fetch a git URL, and show its review.
@@ -870,6 +953,43 @@ fn powerful(capabilities: &[String]) -> impl Iterator<Item = Capability> {
         .filter(|cap| cap.is_powerful())
 }
 
+/// The one thing about a plugin's access that its card in the marketplace
+/// says: what it can do without the person, or could learn or record. `None`
+/// for access that needs no warning; the plugin's page lists all of it.
+pub fn caution(capabilities: &[String], hosts: &[String]) -> Option<(&'static str, Tone)> {
+    let has = |name: &str| capabilities.iter().any(|each| each == name);
+    let red = [
+        ("messages.send.background", "Sends messages by itself"),
+        ("messages.send.agent", "Sends messages by itself"),
+        ("fs.full", "Reads files on this computer"),
+        ("fs.folder", "Reads files on this computer"),
+        ("net.any", "Can reach any website"),
+        ("net.socket", "Can reach any server"),
+        ("net.listen", "Lets other apps connect to it"),
+        ("microphone", "Can record your microphone"),
+        ("voice.camera", "Can turn on your camera"),
+        ("voice.screen", "Can share your screen"),
+        ("keys.read", "Sees the keys you press"),
+        ("voice.soundboard", "Plays soundboard sounds as you"),
+    ];
+    if let Some((_, words)) = red.into_iter().find(|(name, _)| has(name)) {
+        return Some((words, Tone::Danger));
+    }
+    if danger(capabilities) {
+        return Some(("Asks for risky access", Tone::Danger));
+    }
+    (has("messages.read") && !hosts.is_empty())
+        .then_some(("Reads messages and goes online", Tone::Warning))
+}
+
+/// Whether any of it is access the page marks in red, which always has a
+/// review of its own.
+pub fn danger(capabilities: &[String]) -> bool {
+    capabilities
+        .iter()
+        .any(|name| capability(name).1 == Tone::Danger)
+}
+
 /// First-use questions like profile changes do not require the powerful tier.
 pub fn has_powerful(capabilities: &[String]) -> bool {
     powerful(capabilities).next().is_some()
@@ -923,21 +1043,23 @@ pub fn permission_groups(capabilities: &[String], hosts: &[String]) -> Vec<Permi
         );
     }
     for name in capabilities {
-        // Each declared site already has a line. Discord can only preview
-        // links to those sites. Other connections require a separate prompt.
-        let line = match name.as_str() {
-            "network" if hosts.is_empty() => {
-                ("Can ask to connect to websites".into(), Tone::Normal)
-            }
-            "network" => (
-                "Can request link previews using your Discord account".into(),
-                Tone::Normal,
-            ),
-            _ => capability(name),
-        };
-        add(Reach::of(name), line);
+        add(Reach::of(name), beside_hosts(name, !hosts.is_empty()));
     }
     groups
+}
+
+/// A capability's line in a list that names the hosts apart. Each declared
+/// site already has a line. Discord can only preview links to those sites.
+/// Other connections require a separate prompt.
+fn beside_hosts(name: &str, hosts: bool) -> (String, Tone) {
+    match (name, hosts) {
+        ("network", false) => ("Can ask to connect to websites".into(), Tone::Normal),
+        ("network", true) => (
+            "Can request link previews using your Discord account".into(),
+            Tone::Normal,
+        ),
+        _ => capability(name),
+    }
 }
 
 /// How a line of what a plugin can do is drawn.
@@ -1094,19 +1216,34 @@ impl Installed {
         out
     }
 
-    /// What it can do, a line each, as its page shows it: its capabilities,
-    /// the hosts it declared and those answered in the popup, and the
-    /// sentence for a risky combination.
-    pub fn permission_lines(&self) -> Vec<Line> {
-        let mut lines = capability_lines(&self.capabilities);
-        lines.extend(grant_lines(&self.grants));
-        let allowed = self
-            .grants
-            .iter()
-            .filter(|grant| grant.allowed)
-            .map(|grant| grant.host.as_str());
-        lines.extend(risk(&self.capabilities, allowed));
-        lines
+    /// What it can do in the kinds the review has, for its page: the hosts it
+    /// declared and those answered in the popup first, each line with what
+    /// revoking it takes away.
+    pub fn access(&self) -> Vec<(Reach, Vec<Line>)> {
+        let mut kinds: std::collections::BTreeMap<Reach, Vec<Line>> = Default::default();
+        if !self.grants.is_empty() {
+            kinds.insert(Reach::Network, grant_lines(&self.grants));
+        }
+        for name in &self.capabilities {
+            let (text, tone) = beside_hosts(name, !self.grants.is_empty());
+            let lines = kinds.entry(Reach::of(name)).or_default();
+            if lines.iter().any(|line| line.text == text) {
+                continue;
+            }
+            let asked = named_capability(name).is_some_and(Capability::asks_first);
+            lines.push(Line {
+                text,
+                tone,
+                permission: asked.then(|| Permission::Capability(name.clone())),
+            });
+        }
+        kinds.into_iter().collect()
+    }
+
+    /// Where it could send the messages it reads, if anywhere.
+    pub fn message_risk(&self) -> Option<Line> {
+        let allowed = self.grants.iter().filter(|grant| grant.allowed);
+        risk(&self.capabilities, allowed.map(|grant| grant.host.as_str()))
     }
 }
 
@@ -1180,7 +1317,9 @@ fn grant_lines(grants: &[Grant]) -> Vec<Line> {
                 } else {
                     Tone::Muted
                 },
-                permission: Some(Permission::Host(grant.host.clone())),
+                // A declared host is the manifest's own, which only an
+                // uninstall takes away.
+                permission: (!grant.declared).then(|| Permission::Host(grant.host.clone())),
             }
         })
         .collect()
@@ -1623,7 +1762,7 @@ impl Source for Fixture {
                     plugin.status = Status::Idle;
                 }
             }
-            Request::Install { plugin } => {
+            Request::Install { plugin } | Request::InstallRead { plugin } => {
                 if let Some(listing) = self.listings.iter().find(|listing| listing.id == plugin) {
                     self.view.find = Find::Review(Box::new(Self::review_of(listing)));
                 }
@@ -1954,6 +2093,70 @@ mod tests {
     }
 
     #[test]
+    fn a_listing_is_found_by_the_name_another_client_has_it_under() {
+        let listing = Listing {
+            name: "Call Length".into(),
+            category: "Voice".into(),
+            ported_from: vec![crate::bring::Original {
+                family: None,
+                name: "CallTimer".into(),
+            }],
+            ..Listing::default()
+        };
+        for found in ["", "calltimer", "call timer", "Call-Length", "voice"] {
+            assert!(listing.matches(found), "{found}");
+        }
+        assert!(listing.named("call t") && !listing.named("voice"));
+        assert!(!listing.named("") && !listing.matches("timers"));
+    }
+
+    #[test]
+    fn a_card_warns_of_the_riskiest_access_and_of_nothing_ordinary() {
+        let strings =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+        let said = |capabilities: &[&str], hosts: &[&str]| {
+            caution(&strings(capabilities), &strings(hosts))
+        };
+        assert_eq!(said(&["storage", "messages.read"], &[]), None);
+        assert_eq!(said(&["network"], &["example.com"]), None);
+        assert_eq!(
+            said(&["messages.read", "network"], &["example.com"]),
+            Some(("Reads messages and goes online", Tone::Warning))
+        );
+        assert_eq!(
+            said(&["messages.read", "net.any"], &["example.com"]),
+            Some(("Can reach any website", Tone::Danger))
+        );
+        // Every permission marked in red has a warning on its card.
+        for cap in Capability::ALL {
+            let name = cap.as_str();
+            if capability(name).1 == Tone::Danger {
+                let (words, tone) = said(&[name], &[]).expect(name);
+                assert_eq!(tone, Tone::Danger, "{name}");
+                assert_ne!(words, "Asks for risky access", "{name} has its own words");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plugins_source_opens_at_the_commit_it_is_pinned_to() {
+        let page = |repo| code_page(repo, "packages/a", "abc");
+        assert_eq!(
+            page("https://github.com/yapfast/plugins"),
+            "https://github.com/yapfast/plugins/tree/abc/packages/a"
+        );
+        assert_eq!(
+            page("https://codeberg.org/ada/filter.git"),
+            "https://codeberg.org/ada/filter/src/commit/abc/packages/a"
+        );
+        assert_eq!(
+            page("https://git.example.org/a"),
+            "https://git.example.org/a"
+        );
+        assert_eq!(page("file:///home/ada/a"), "");
+    }
+
+    #[test]
     fn a_review_that_asks_for_nothing_risky_says_so() {
         let review = |capabilities: &[&str], network: &[&str]| Review {
             capabilities: capabilities.iter().map(ToString::to_string).collect(),
@@ -2105,15 +2308,39 @@ mod tests {
             ],
             ..Installed::default()
         };
+        let access = plugin.access();
+        assert_eq!(access[0].0, Reach::Reads);
+        assert_eq!(texts(&access[0].1), ["Reads your messages"]);
+        assert_eq!(access[1].0, Reach::Network);
         assert_eq!(
-            texts(&plugin.permission_lines()),
+            texts(&access[1].1),
             [
-                "Reads your messages",
                 "Connects to api.example.com",
                 "Never asks again for tracker.example.net",
-                "This plugin could send your messages to api.example.com.",
             ]
         );
+        assert_eq!(
+            plugin.message_risk().expect("a warning").text,
+            "This plugin could send your messages to api.example.com."
+        );
+    }
+
+    /// A script's error comes with the calls that led to it, which only the
+    /// log has room for.
+    #[test]
+    fn what_went_wrong_is_one_line() {
+        let why = "Error: no audio device\n    at start (plugin.js:2:11)\n";
+        assert_eq!(
+            Status::Faulted(why.into()).trouble().as_deref(),
+            Some("Didn't work the last time: no audio device")
+        );
+        assert_eq!(
+            Status::Suspended(Suspension::Failed(why.into()))
+                .trouble()
+                .as_deref(),
+            Some("Stopped: no audio device")
+        );
+        assert_eq!(Status::Running.trouble(), None);
     }
 
     #[test]

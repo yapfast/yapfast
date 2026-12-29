@@ -2,7 +2,7 @@
 //! handed, with their timing and size, and the processor time its code took.
 //!
 //! Nothing is kept while the devtools are off, which they are until a person
-//! turns them on in Settings → Plugins → Advanced: every hook here starts by
+//! turns them on in Settings → Plugins → Options: every hook here starts by
 //! reading one flag ([`on`]), so a session that never opens them pays a
 //! relaxed atomic load per call. Once on, each plugin keeps its last
 //! [`CALLS`] records, and turning them off forgets everything.

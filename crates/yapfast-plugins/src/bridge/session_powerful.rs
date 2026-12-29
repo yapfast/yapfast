@@ -1,6 +1,6 @@
 //! The powerful tier's calls: a plugin's folder, its thumbnails and its local
 //! endpoint, each answered here only after three gates — the capability in the
-//! manifest, the switch in Advanced, and the person's answer the first time.
+//! manifest, the switch in Options, and the person's answer the first time.
 
 use super::*;
 

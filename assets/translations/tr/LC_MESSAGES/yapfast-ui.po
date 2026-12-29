@@ -3831,10 +3831,6 @@ msgstr "Eklemeleri temizlerken bu modalı atlamak için Shift tuşunu basılı t
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Fare tekerleme veya dokunmatik panonun ne kadar hareket etmesi mesaj ve liste alanlarını gösterir."

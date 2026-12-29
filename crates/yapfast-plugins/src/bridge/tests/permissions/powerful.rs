@@ -64,7 +64,7 @@ fn a_powerful_call_needs_its_capability_the_switch_and_a_first_yes() {
         let (wake, notices_on) = notice_channel();
         let shared = shared(directory.path(), wake);
         let answer = call_host(&shared, &plugin, method, payload.clone());
-        assert!(denied(&answer).contains("Advanced"), "{method}");
+        assert!(denied(&answer).contains("Options"), "{method}");
         assert!(
             notices_on.try_recv().is_err(),
             "{method}: nothing is asked while the switch is off"
@@ -203,7 +203,7 @@ fn an_agent_sends_without_a_keystroke_only_when_allowed_and_at_its_rate() {
     let shared = shared(directory.path(), wake);
     let send = serde_json::json!({ "room": "room-1", "body": "from the agent" });
     let answer = call_host(&shared, &plugin, call::method::MESSAGES_SEND, send.clone());
-    assert!(denied(&answer).contains("Advanced"), "the switch first");
+    assert!(denied(&answer).contains("Options"), "the switch first");
     shared.powerful.set_enabled(true).expect("saved");
     shared
         .grant(&plugin, Capability::MessagesSendAgent, None)
