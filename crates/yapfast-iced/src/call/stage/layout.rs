@@ -435,8 +435,9 @@ pub(super) fn self_preview(focused: Rectangle, local: Rectangle) -> Option<Recta
     let margin = GAP;
     // Keep the focused tile's full-screen button below the preview.
     let bottom = margin + 40.0;
+    // Discord's client starts its camera preview 160 wide.
     let width = (focused.width / 4.0)
-        .min(192.0)
+        .min(160.0)
         .min((focused.height - margin - bottom) / ASPECT)
         .round();
     if width < 64.0 {
