@@ -502,10 +502,24 @@ impl Gateway {
         });
         if let Some((channel, ranges)) = list {
             subscription["channels"] = json!({channel: ranges});
+            subscription["thread_member_lists"] = json!([]);
         }
         self.send(
             GUILD_SUBSCRIPTIONS_BULK,
             json!({"subscriptions": {guild_id: subscription}}),
+        )
+        .await
+    }
+
+    /// Subscribes to the complete participant list of a thread. Discord
+    /// answers with THREAD_MEMBER_LIST_UPDATE.
+    pub async fn subscribe_thread_members(&mut self, guild: &str, thread: &str) -> Result<()> {
+        self.send(
+            GUILD_SUBSCRIPTIONS_BULK,
+            json!({"subscriptions": {guild: {
+                "typing": true, "activities": true, "threads": true,
+                "channels": {}, "thread_member_lists": [thread]
+            }}}),
         )
         .await
     }

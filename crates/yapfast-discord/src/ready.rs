@@ -762,16 +762,28 @@ impl Server {
         }
     }
 
-    /// Who can read `channel`, as Discord's id for its member list, which
-    /// channels with the same readers share: `everyone` when @everyone sees
+    /// The parent whose member list a text-channel thread shares. Forum
+    /// posts have their own lists.
+    pub fn member_list_parent(&self, channel: &str) -> Option<&Channel> {
+        let channel = self.channel(channel)?;
+        channel.thread.as_ref()?;
+        self.parent(channel).filter(|parent| parent.forum.is_none())
+    }
+
+    /// Key for a member list: a unique key for a forum post, else
+    /// shared by channels with the same readers: `everyone` when @everyone sees
     /// it and no overwrite hides it, else a hash of the overwrites that allow
     /// or deny seeing it. Discord's client works it out the same way.
     pub fn readers(&self, channel: &str) -> String {
         let Some(mut channel) = self.channel(channel) else {
             return format!("channel:{channel}");
         };
-        // A thread lists its channel's readers.
+        // Forum posts have their own participant lists, keyed by post id.
+        // Text-channel threads list their parent channel's readers.
         if let Some(parent) = channel.thread.as_ref().and_then(|_| self.parent(channel)) {
+            if parent.forum.is_some() {
+                return format!("thread:{}", channel.id);
+            }
             channel = parent;
         }
         // Without the server's roles, @everyone is taken to see channels,
@@ -2721,6 +2733,38 @@ mod tests {
         // Where @everyone sees nothing, a role's overwrite is the list.
         server.roles = HashMap::from([("10".into(), 0)]).into();
         assert_eq!(server.readers("5"), murmur3(b"allow:30").to_string());
+    }
+
+    #[test]
+    fn forum_posts_have_their_own_member_lists() {
+        let mut server = Server {
+            text_channels: vec![Channel {
+                id: "forum".into(),
+                forum: Some(Box::default()),
+                ..Default::default()
+            }],
+            threads: Arc::new(
+                ["first", "second"]
+                    .into_iter()
+                    .map(|id| Channel {
+                        id: id.into(),
+                        parent: Some("forum".into()),
+                        thread: Some(Box::default()),
+                        ..Default::default()
+                    })
+                    .collect(),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(server.readers("first"), "thread:first");
+        assert_eq!(server.readers("second"), "thread:second");
+        assert!(server.member_list_parent("first").is_none());
+        assert!(server.member_list_parent("second").is_none());
+        assert_eq!(server.readers("forum"), "everyone");
+
+        server.text_channels[0].forum = None;
+        assert_eq!(server.readers("first"), "everyone");
+        assert_eq!(server.member_list_parent("first").unwrap().id, "forum");
     }
 
     #[test]

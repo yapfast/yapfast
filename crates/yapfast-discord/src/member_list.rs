@@ -173,8 +173,8 @@ pub struct MemberList {
     guild: String,
     /// The channel it shows for, of those sharing it.
     channel: String,
-    /// Who can read its channels, as Discord's id for the list; see
-    /// [`Server::readers`]. Channels with the same readers share a list.
+    /// The list's key; see [`Server::readers`]. Channels with the same
+    /// readers share a list, and each forum post has its own.
     readers: String,
     /// When Discord last sent anything for it; not saved, so a saved list
     /// is asked for again.
@@ -192,7 +192,7 @@ pub struct MemberList {
     /// rows; empty in a list saved before Yapfast kept it.
     #[serde(default)]
     order: Vec<String>,
-    /// How many people can read the channel.
+    /// How many members the list has.
     count: Option<u64>,
     /// The listed members' roles and presence, by user id.
     people: HashMap<String, Person>,
@@ -231,6 +231,10 @@ impl MemberList {
         &self.readers
     }
 
+    pub fn is_thread(&self) -> bool {
+        self.readers.starts_with("thread:")
+    }
+
     /// Whether Discord sent anything for it within `within`.
     pub fn heard_within(&self, within: std::time::Duration) -> bool {
         self.heard.is_some_and(|heard| heard.elapsed() < within)
@@ -241,7 +245,7 @@ impl MemberList {
         self.heard.map(|heard| heard + within)
     }
 
-    /// How many people can read the channel, once Discord has said.
+    /// How many members the list has, once Discord has said.
     pub fn count(&self) -> Option<u64> {
         self.count
     }
@@ -381,6 +385,78 @@ impl MemberList {
         let listed: HashSet<&str> = self.rows.iter().filter_map(Row::user).collect();
         self.people.retain(|user, _| listed.contains(user.as_str()));
         true
+    }
+
+    /// Replaces the participants of a subscribed thread, or applies its
+    /// membership changes after the initial list has arrived.
+    pub fn apply_thread(&mut self, data: &Value, names: &mut Names, snapshot: bool) -> bool {
+        let thread = if snapshot {
+            &data["thread_id"]
+        } else {
+            &data["id"]
+        };
+        if !self.is_thread()
+            || data["guild_id"] != self.guild.as_str()
+            || thread != self.channel.as_str()
+        {
+            return false;
+        }
+        if snapshot {
+            let Some(members) = data["members"].as_array() else {
+                return false;
+            };
+            self.rows.clear();
+            self.people.clear();
+            self.add_thread_members(members, names);
+            self.synced = true;
+        } else {
+            if !self.synced {
+                return false;
+            }
+            if let Some(removed) = data["removed_member_ids"].as_array() {
+                for user in removed.iter().filter_map(Value::as_str) {
+                    self.people.remove(user);
+                }
+            }
+            self.rows.retain(|row| {
+                row.user()
+                    .is_some_and(|user| self.people.contains_key(user))
+            });
+            if let Some(added) = data["added_members"].as_array() {
+                self.add_thread_members(added, names);
+            }
+        }
+        let count = self.rows.len() as u64;
+        self.count = Some(count);
+        self.counts.clear();
+        self.order.clear();
+        if count != 0 {
+            let group = "members".to_owned();
+            self.counts.insert(group.clone(), count);
+            self.order.push(group.clone());
+            self.rows.insert(0, Row::Group(group));
+        }
+        self.heard = Some(Instant::now());
+        true
+    }
+
+    fn add_thread_members(&mut self, members: &[Value], names: &mut Names) {
+        for item in members {
+            let Some(user) = item["user_id"].as_str() else {
+                continue;
+            };
+            let known = self.people.contains_key(user);
+            if item["member"].is_object() {
+                names.learn_member(&self.guild, &item["member"]);
+            }
+            self.people.insert(
+                user.to_owned(),
+                person(&self.guild, user, &item["presence"], names),
+            );
+            if !known {
+                self.rows.push(Row::Member(user.to_owned()));
+            }
+        }
     }
 
     /// Applies a PRESENCE_UPDATE to a listed member; returns whether it changed.
@@ -534,16 +610,17 @@ fn row(guild: &str, item: &Value, names: &mut Names, people: &mut HashMap<String
     };
     names.learn_member(guild, member);
     let presence = &member["presence"];
-    people.insert(
-        user.to_owned(),
-        Person {
-            roles: names.shared_roles(guild, user).unwrap_or_default(),
-            presence: Presence::parse(presence),
-            activity: activity(&presence["activities"]),
-            activities: activities(&presence["activities"]),
-        },
-    );
+    people.insert(user.to_owned(), person(guild, user, presence, names));
     Row::Member(user.to_owned())
+}
+
+fn person(guild: &str, user: &str, presence: &Value, names: &Names) -> Person {
+    Person {
+        roles: names.shared_roles(guild, user).unwrap_or_default(),
+        presence: Presence::parse(presence),
+        activity: activity(&presence["activities"]),
+        activities: activities(&presence["activities"]),
+    }
 }
 
 /// What Discord shows under a member's name: their custom status, else what
@@ -596,6 +673,38 @@ mod tests {
 
     fn member(id: &str, name: &str) -> Value {
         json!({"member": {"user": {"id": id, "username": name}, "roles": [], "nick": null}})
+    }
+
+    #[test]
+    fn thread_member_lists_track_only_their_participants() {
+        let mut list = MemberList::new("10".into(), "20".into(), "thread:20".into());
+        let mut names = Names::default();
+        let joined = |id: &str, name: &str| {
+            json!({
+                "user_id": id, "member": member(id, name)["member"],
+                "presence": {"status": "online"}
+            })
+        };
+        let sync = json!({"guild_id": "10", "thread_id": "20", "members": [joined("2", "Bob")]});
+        assert!(list.apply_thread(&sync, &mut names, true));
+        assert_eq!(list.count(), Some(1));
+        assert_eq!(list.members(None, &names)[0].name, "Bob");
+        assert_eq!(list.members(None, &names)[0].presence, Presence::Online);
+        assert!(!list.apply_thread(
+            &json!({"guild_id": "10", "thread_id": "21", "members": []}),
+            &mut names,
+            true
+        ));
+        let change = json!({"guild_id": "10", "id": "20", "added_members": [joined("3", "Carol")], "removed_member_ids": ["2"]});
+        assert!(list.apply_thread(&change, &mut names, false));
+        assert_eq!(list.count(), Some(1));
+        assert_eq!(list.members(None, &names)[0].name, "Carol");
+        assert!(!list.lists("2"));
+        assert!(
+            list.apply_thread(&change, &mut names, false),
+            "replayed changes are safe"
+        );
+        assert_eq!(list.count(), Some(1));
     }
 
     #[test]
