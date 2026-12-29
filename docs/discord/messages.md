@@ -174,7 +174,9 @@ comes; rows of a range Discord stops sending (INVALIDATE) go back to
 placeholders. Forum posts subscribe to their own participants with
 `thread_member_lists` in op 37. `THREAD_MEMBER_LIST_UPDATE` sends the whole
 list, and `THREAD_MEMBERS_UPDATE` changes its membership. Yapfast holds that
-list while the post is open. Discord keeps one list for all other channels
+list while the post is open and groups it itself, as the client's
+ThreadMemberListStore does: those online under their highest hoisted role,
+else Online, then Offline, each group by name. Discord keeps one list for all other channels
 with the same readers, and
 its id says who they are: `everyone` when @everyone sees the channel and no
 overwrite hides it, else a MurmurHash3 of the overwrites that allow or deny

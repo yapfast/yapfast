@@ -194,6 +194,9 @@ pub struct Server {
     /// grants or takes them by hand.
     #[serde(default)]
     pub managed_roles: Arc<HashSet<String>>,
+    /// Roles whose members a member list shows apart (`hoist`), by id.
+    #[serde(default)]
+    pub hoisted_roles: Arc<HashSet<String>>,
     /// Which messages notify its members unless they choose: Discord's
     /// `default_message_notifications`.
     #[serde(default)]
@@ -1348,6 +1351,11 @@ impl Server {
             } else {
                 Arc::make_mut(&mut self.mentionable_roles).remove(&id);
             }
+            if value["hoist"].as_bool() == Some(true) {
+                Arc::make_mut(&mut self.hoisted_roles).insert(id.clone());
+            } else {
+                Arc::make_mut(&mut self.hoisted_roles).remove(&id);
+            }
             match value["icon"].as_str().filter(|hash| !hash.is_empty()) {
                 Some(hash) => {
                     Arc::make_mut(&mut self.role_icons)
@@ -1396,6 +1404,16 @@ impl Server {
         Arc::make_mut(&mut self.role_positions).remove(id);
         Arc::make_mut(&mut self.mentionable_roles).remove(id);
         Arc::make_mut(&mut self.managed_roles).remove(id);
+        Arc::make_mut(&mut self.hoisted_roles).remove(id);
+    }
+
+    /// The highest of `roles` whose members a member list shows apart.
+    pub fn hoisted_role<'a>(&self, roles: &'a [String]) -> Option<&'a str> {
+        roles
+            .iter()
+            .filter(|role| self.hoisted_roles.contains(*role))
+            .max_by_key(|role| self.role_positions.get(*role).copied().unwrap_or_default())
+            .map(String::as_str)
     }
 
     /// Whether `user`, holding `roles`, may mention @everyone, @here and every role
