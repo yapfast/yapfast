@@ -523,7 +523,8 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 With "Decode streams with the GPU" in Settings, Voice & Video, on unless
 turned off, a watched H264, H265 or AV1 stream decodes on the graphics card
-on Linux. VA-API comes first (`native/hwdec.c`), where it has a driver
+on Windows x86-64 through D3D11VA on the default adapter. On Linux,
+VA-API comes first (`native/hwdec.c`), where it has a driver
 Yapfast knows: AMD, Intel, virtio-gpu and Apple silicon. Then NVIDIA's NVDEC
 (`native/nvdec.c`), straight through the driver's `libcuda` and `libnvcuvid`,
 which load as it opens. A laptop with both decodes on its AMD or Intel
@@ -531,8 +532,25 @@ graphics and leaves the NVIDIA card asleep. The worker runs with
 `CUDA_DISABLE_PERF_BOOST=1`: without it the driver holds the card at its
 compute clocks (P2) for as long as a stream is watched.
 
-The picture is copied back
-as NV12, then scaled and converted as any other. The setting lives in
+With both GPU rendering and GPU decoding enabled on Windows x86-64,
+the DX12 window offers a shared BGRA texture for each of the three
+frame slots. The first picture for a slot and pictures that resize it
+use the ordinary pixel path. Once the two devices agree, the worker's
+D3D11 video processor scales and converts the decoded NV12 surface
+directly into that texture. It waits for completion before publishing
+the slot. Only the dimensions and texture identifier cross the mapping.
+The window samples the texture in place and keeps it reserved until its
+last GPU submission finishes. No video pixels travel through CPU memory
+on this path.
+
+A busy slot, incompatible adapters, a rotated or mirrored stream, or
+a renderer without DX12 uses the pixel path. On Windows this copies
+the decoded NV12 surface to a reusable
+read-only staging texture. It waits for a D3D11 completion event, then
+reads the mapped planes directly for scaling or conversion. The mapping
+lasts until the next decode or teardown. A failed readback or a wait
+over 100 ms switches the stream to software. Linux uses the planes
+returned by VA-API or NVDEC. The setting lives in
 `layout.json` and reaches the worker with each `Job::Watch`, so it applies to
 the next stream watched.
 

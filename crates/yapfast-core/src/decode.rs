@@ -1,6 +1,6 @@
 //! Decoding a watched Go Live stream: VP8 with libvpx, AV1 with dav1d,
-//! and H264 and H265 with FFmpeg or macOS VideoToolbox; on Linux, on the
-//! graphics card through VA-API or NVIDIA's NVDEC where it can.
+//! and H264 and H265 with FFmpeg or macOS VideoToolbox. Watched streams can use
+//! D3D11VA on Windows or VA-API and NVDEC on Linux.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 #[cfg(hwdec)]
@@ -106,7 +106,19 @@ unsafe extern "C" {
         size: usize,
         picture: *mut RawPicture,
     ) -> c_int;
+    #[cfg(windows)]
+    fn yapfast_hwdec_output(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+        target: *const SharedTarget,
+    ) -> c_int;
     fn yapfast_hwdec_free(decoder: *mut Raw);
+}
+
+#[cfg(all(hwdec, target_os = "linux"))]
+unsafe extern "C" {
     fn yapfast_nvdec_new(codec: c_int) -> *mut Raw;
     fn yapfast_nvdec_decode(
         decoder: *mut Raw,
@@ -143,6 +155,23 @@ pub const DECODES: &[Codec] = if cfg!(any(
 } else {
     &[Codec::Av1, Codec::H264, Codec::Vp8]
 };
+
+#[cfg(windows)]
+#[repr(C)]
+struct SharedTarget {
+    token: u64,
+    slot: u32,
+    width: u32,
+    height: u32,
+    input_width: u32,
+    input_height: u32,
+}
+
+pub enum WatchFrame<'a> {
+    Pixels(Picture<'a>),
+    #[cfg(windows)]
+    Shared,
+}
 
 pub struct Decoder {
     raw: *mut Raw,
@@ -222,7 +251,7 @@ fn threads_for_a_large_stream() -> u32 {
     std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4) as u32)
 }
 
-/// The graphics card's decoder for `codec`, with its name. VA-API comes first:
+/// The graphics card's decoder for `codec`, with its name. On Linux VA-API comes first:
 /// in a laptop with an NVIDIA card beside AMD or Intel graphics, that card
 /// stays asleep.
 #[cfg(hwdec)]
@@ -235,11 +264,17 @@ fn open_hardware(codec: Codec) -> Option<(&'static str, *mut Raw, DecodeFn, Free
     // its driver or a card that decodes the codec.
     let raw = unsafe { yapfast_hwdec_new(slot as c_int) };
     if !raw.is_null() {
-        return Some(("VA-API", raw, yapfast_hwdec_decode, yapfast_hwdec_free));
+        let engine = if cfg!(windows) { "D3D11VA" } else { "VA-API" };
+        return Some((engine, raw, yapfast_hwdec_decode, yapfast_hwdec_free));
     }
-    // SAFETY: as above.
-    let raw = unsafe { yapfast_nvdec_new(slot as c_int) };
-    (!raw.is_null()).then_some(("NVDEC", raw, yapfast_nvdec_decode, yapfast_nvdec_free))
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: as above.
+        let raw = unsafe { yapfast_nvdec_new(slot as c_int) };
+        (!raw.is_null()).then_some(("NVDEC", raw, yapfast_nvdec_decode, yapfast_nvdec_free))
+    }
+    #[cfg(windows)]
+    None
 }
 
 impl Decoder {
@@ -332,10 +367,74 @@ impl Decoder {
 
     /// Decodes a whole frame. None while the decoder holds it back.
     pub fn decode(&mut self, frame: &[u8]) -> Result<Option<Picture<'_>>> {
+        match self.output(
+            frame,
+            #[cfg(windows)]
+            None,
+        )? {
+            Some(WatchFrame::Pixels(picture)) => Ok(Some(picture)),
+            None => Ok(None),
+            #[cfg(windows)]
+            Some(WatchFrame::Shared) => unreachable!("no shared texture offered"),
+        }
+    }
+
+    /// A shared frame has already been published to the window. On a
+    /// resize, the first frame uses pixels to negotiate a matching target.
+    pub fn decode_watch(
+        &mut self,
+        frame: &[u8],
+        _writer: &mut crate::frames::Writer,
+        _input: (u32, u32),
+        _maximum: (u32, u32),
+        _turn: crate::picture::Turn,
+    ) -> Result<Option<WatchFrame<'_>>> {
+        #[cfg(windows)]
+        let target = _writer
+            .shared_target(self.gpu == Some("D3D11VA") && _turn == crate::picture::Turn::default())
+            .map(|(slot, token)| {
+                let (width, height) = crate::picture::fit(_input.0, _input.1, _maximum);
+                SharedTarget {
+                    slot,
+                    token,
+                    width,
+                    height,
+                    input_width: _input.0,
+                    input_height: _input.1,
+                }
+            });
+        let decoded = self.output(
+            frame,
+            #[cfg(windows)]
+            target.as_ref(),
+        )?;
+        #[cfg(windows)]
+        if let (Some(WatchFrame::Shared), Some(t)) = (&decoded, target) {
+            _writer.write_shared(t.width, t.height, t.token);
+        }
+        Ok(decoded)
+    }
+
+    fn output(
+        &mut self,
+        frame: &[u8],
+        #[cfg(windows)] target: Option<&SharedTarget>,
+    ) -> Result<Option<WatchFrame<'_>>> {
         let mut raw = RawPicture::zeroed();
         // SAFETY: the frame outlives the call; the picture points into the
         // decoder, which `Picture` borrows.
-        let mut decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
+        let mut decoded = unsafe {
+            #[cfg(all(windows, hwdec))]
+            if let Some(target) = target {
+                // Only the D3D11VA decoder receives targets. The target
+                // describes a texture, never an address in another process.
+                yapfast_hwdec_output(self.raw, frame.as_ptr(), frame.len(), &mut raw, target)
+            } else {
+                (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw)
+            }
+            #[cfg(not(all(windows, hwdec)))]
+            (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw)
+        };
         if self.gpu.is_some() && decoded < 0 {
             self.consecutive_failures += 1;
             let limit = if self.decoded_any {
@@ -364,6 +463,10 @@ impl Decoder {
                 self.decoded_any = true;
                 self.restarting = false;
                 self.consecutive_failures = 0;
+                #[cfg(windows)]
+                if decoded == 2 && target.is_some() {
+                    return Ok(Some(WatchFrame::Shared));
+                }
                 let nv12 = raw.v.is_null() && raw.v_stride == 0;
                 if raw.width <= 0
                     || raw.height <= 0
@@ -382,7 +485,7 @@ impl Decoder {
                 let plane = |data: *const c_uchar, stride: c_int, rows: usize| unsafe {
                     std::slice::from_raw_parts(data, stride as usize * rows)
                 };
-                Ok(Some(Picture {
+                Ok(Some(WatchFrame::Pixels(Picture {
                     width,
                     height,
                     y: plane(raw.y, raw.y_stride, height as usize),
@@ -397,7 +500,7 @@ impl Decoder {
                         raw.u_stride as u32,
                         if nv12 { 0 } else { raw.v_stride as u32 },
                     ],
-                }))
+                })))
             }
         }
     }
@@ -431,8 +534,40 @@ impl Drop for Decoder {
     }
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod fixtures {
+    /// The first access unit of an Annex B recording: up to its second
+    /// delimiter, whose NAL header starts with `delimiter`.
+    pub fn first_unit(file: &[u8], delimiter: u8) -> &[u8] {
+        let second = (1..file.len() - 4)
+            .find(|&at| file[at..at + 5] == [0, 0, 0, 1, delimiter])
+            .unwrap();
+        &file[..second]
+    }
+
+    /// The first temporal unit of an AV1 recording: its OBUs, each giving
+    /// its size, up to the second temporal delimiter (type 2).
+    pub fn first_temporal_unit(file: &[u8]) -> Vec<u8> {
+        let mut at = 0;
+        loop {
+            let (mut size, mut used) = (0, 0);
+            while file[at + 1 + used] & 0x80 != 0 {
+                size |= usize::from(file[at + 1 + used] & 0x7f) << (7 * used);
+                used += 1;
+            }
+            size |= usize::from(file[at + 1 + used]) << (7 * used);
+            let next = at + 2 + used + size;
+            if at > 0 && (file[at] >> 3) & 0x0f == 2 {
+                return file[..at].to_vec();
+            }
+            at = next;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::fixtures::{first_temporal_unit, first_unit};
     use super::*;
 
     fn fixture(name: &str) -> Vec<u8> {
@@ -558,31 +693,56 @@ mod tests {
         }
     }
 
-    /// The first access unit of an Annex B recording: up to its second
-    /// delimiter, whose NAL header starts with `delimiter`.
-    fn first_unit(file: &[u8], delimiter: u8) -> &[u8] {
-        let second = (1..file.len() - 4)
-            .find(|&at| file[at..at + 5] == [0, 0, 0, 1, delimiter])
-            .unwrap();
-        &file[..second]
-    }
-
-    /// The first temporal unit of an AV1 recording: its OBUs, each giving
-    /// its size, up to the second temporal delimiter (type 2).
-    fn first_temporal_unit(file: &[u8]) -> Vec<u8> {
-        let mut at = 0;
-        loop {
-            let (mut size, mut used) = (0, 0);
-            while file[at + 1 + used] & 0x80 != 0 {
-                size |= usize::from(file[at + 1 + used] & 0x7f) << (7 * used);
-                used += 1;
+    #[cfg(all(windows, hwdec))]
+    #[test]
+    #[ignore = "requires a D3D11 adapter with H264, HEVC and AV1 decoding"]
+    fn d3d11va_decodes_without_software_fallback() {
+        let h264 = fixture("stream-h264.h264");
+        let hevc = fixture("stream-h265.h265");
+        let av1 = first_temporal_unit(&fixture("stream-av1.obu"));
+        for (codec, unit) in [
+            (Codec::H264, first_unit(&h264, 9)),
+            (Codec::H265, first_unit(&hevc, 35 << 1)),
+            (Codec::Av1, av1.as_slice()),
+        ] {
+            // Exercise D3D11VA directly. The fallback test disables H264
+            // for the process, and software must not satisfy this check.
+            let slot = hwdec_slot(codec).unwrap() as c_int;
+            // SAFETY: the codec slot is valid. Decoder owns the result and
+            // calls the matching free function, even on assertion failure.
+            let raw = unsafe { yapfast_hwdec_new(slot) };
+            assert!(!raw.is_null(), "{codec:?}");
+            let mut hw = Decoder {
+                raw,
+                codec,
+                threads: 1,
+                gpu: Some("D3D11VA"),
+                decoded_any: false,
+                consecutive_failures: 0,
+                restarting: false,
+                decode: yapfast_hwdec_decode,
+                free: yapfast_hwdec_free,
+            };
+            let mut sw = Decoder::new(codec).unwrap();
+            let mut expected = vec![0; 320 * 180 * 3 / 2];
+            let mut actual = vec![0; expected.len()];
+            let mut scratch = Vec::new();
+            sw.decode(unit).unwrap().unwrap().i420().pack_yuv(
+                &mut scratch,
+                &mut expected,
+                320,
+                180,
+            );
+            // Reuse the staging texture. The 180 visible rows end before
+            // the padded luma plane, so a wrong UV offset changes the pixels.
+            for _ in 0..2 {
+                let frame = hw.decode(unit).unwrap().unwrap();
+                assert_eq!((frame.width, frame.height), (320, 180));
+                assert!(frame.i420().is_nv12());
+                frame.i420().pack_yuv(&mut scratch, &mut actual, 320, 180);
+                assert_eq!(hw.engine(), "D3D11VA");
+                assert!(actual == expected, "{codec:?} YUV differs from software");
             }
-            size |= usize::from(file[at + 1 + used]) << (7 * used);
-            let next = at + 2 + used + size;
-            if at > 0 && (file[at] >> 3) & 0x0f == 2 {
-                return file[..at].to_vec();
-            }
-            at = next;
         }
     }
 

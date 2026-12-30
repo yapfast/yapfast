@@ -1,14 +1,13 @@
 # FFmpeg for Yapfast
 
-Go Live's hardware encoders and Linux VA-API hardware decoders: FFmpeg
-9.0.2's NVENC encoders for NVIDIA, on Linux and Windows, on Windows its AMF
-ones for AMD, and on Linux its VA-API encoders and hwaccel decoders
-(H264, HEVC, AV1) for AMD, Intel, virtio-gpu and Apple silicon; and its
-HEVC decoder, for watching H265 streams and video attachments, which
-libwebrtc's FFmpeg can't decode, with its x86-64 assembly. Nothing else of
-FFmpeg is built: no other decoders, formats or filters.
+Yapfast builds a subset of FFmpeg 9.0.2 for Go Live and HEVC attachments.
+On Windows and Linux it includes NVIDIA's NVENC encoders. Windows also
+uses AMF for AMD encoding and D3D11VA for H264, HEVC and AV1 decoding.
+Linux uses VA-API for encoding and decoding on AMD, Intel, virtio-gpu and
+Apple silicon. The software HEVC decoder handles H265 streams and video
+attachments that libwebrtc's FFmpeg can't decode.
 `crates/yapfast-core/native/hwenc.c` drives the encoders,
-`native/hwdec.c` the VA-API decoders, `native/hevc.c` the software HEVC
+`native/hwdec.c` the VA-API and D3D11VA decoders, `native/hevc.c` the software HEVC
 stream decoder and `native/video_hevc.c` the file decoder.
 
 `update.sh` makes everything here except `src/` and `patches/`. It downloads

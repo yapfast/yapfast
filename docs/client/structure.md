@@ -155,7 +155,9 @@ what costs is kept out of the view:
   `README.yapfast.md`, see [the toolkit](toolkit.md)) copies or scales
   them into the window with libyuv, or with the core's own scaler
   (`picture/smooth.rs`) for the own share's preview, whose colours libyuv's
-  would shift when it's on the screen it shows. The GPU renderer uploads
+  would shift when it's on the screen it shows. On Windows, compatible
+  D3D11VA workers can write straight into shared DX12 video textures
+  (see [Go Live](../discord/go-live.md)). Otherwise the GPU renderer uploads
   new frames into a texture per visible source and window. It reuses the
   texture until the frame size changes, and drops it after a draw that
   omits that source. Both paths use the same placement and clipping. The

@@ -676,8 +676,7 @@ impl<'a> Page<'a> {
             preview = preview.below(container(self.camera_preview()).max_width(PREVIEW.0 as f32));
         }
         let encode = voice.gpu_encoding.unwrap_or(true);
-        // Only Linux decodes streams on the GPU by choice.
-        let decode = cfg!(target_os = "linux").then(|| {
+        let decode = yapfast_core::stream_worker::HAS_HARDWARE_DECODING.then(|| {
             let decode = voice.gpu_decoding.unwrap_or(true);
             self.switch(
                 Key::GpuDecoding,

@@ -20,7 +20,7 @@ NVH_SHA256=bfb3306f22c169fedcfc5489b344f414089eec796ffd528412677b0c872bc6e2
 # The oldest FFmpeg takes: the driver's AMF runtime must be as new.
 AMF_VERSION=1.5.2
 AMF_SHA256=d3c12eb324edf05e214608b6a395a51dd95770ed9d45520185d6c3a206811c99
-# Hardware encoders, VA-API decoders on Linux, and the HEVC decoder for
+# Hardware encoders, VA-API and D3D11VA decoders, and the HEVC decoder for
 # watching H265 streams, which libwebrtc's FFmpeg lacks: the libraries hold
 # nothing else.
 LINUX_ENCODERS=h264_nvenc,hevc_nvenc,av1_nvenc,h264_vaapi,hevc_vaapi,av1_vaapi
@@ -78,7 +78,7 @@ build() {  # target, nm, then configure's arguments
   local gen=$work/gen/$target
   mkdir -p "$gen/libavutil" "$gen/libavcodec"
   cp "$out/config.h" "$out/config_components.h" "$out/config.asm" "$gen/"
-  if [[ "$target" == linux-x86_64 && -f "$out/config_components.asm" ]]; then
+  if [[ "$target" == *-x86_64 && -f "$out/config_components.asm" ]]; then
     cp "$out/config_components.asm" "$gen/"
   fi
   cp "$out/libavutil/avconfig.h" "$out/libavutil/ffversion.h" "$gen/libavutil/"
@@ -144,7 +144,8 @@ chmod +x "$work/bin/lib"
   build windows-x86_64 llvm-nm --toolchain=msvc --cc="$windows" --cxx="$windows" --ld=lld-link \
     --ar=lib --nm=llvm-nm --target-os=win64 --arch=x86_64 --enable-cross-compile \
     --enable-ffnvcodec --enable-nvenc --enable-amf --enable-encoder="$WINDOWS_ENCODERS" \
-    --enable-decoder=hevc
+    --enable-d3d11va --enable-decoder=h264,hevc,av1 \
+    --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,av1_d3d11va,av1_d3d11va2
 )
 
 if grep -En '/(tmp|nix|home)/' "$work"/gen/*/config.{h,asm}; then
