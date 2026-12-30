@@ -129,6 +129,9 @@ pub enum Job {
         /// How loud its sound plays; see [`crate::volume`].
         #[serde(default = "as_it_comes")]
         volume: f32,
+        /// Decoding on the graphics card, where it can.
+        #[serde(default)]
+        hardware: bool,
     },
     /// Plays the video file at `file`, which may still be downloading,
     /// writing pictures that fit `width` by `height` to the frames file at
@@ -592,6 +595,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             speakers,
             deafened,
             volume,
+            hardware,
         } => {
             let writer = Writer::open(&frames)?;
             report(Report::Ready);
@@ -602,7 +606,15 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 volume: Arc::new(stream_audio::Volume::new(volume)),
                 controls: received,
             };
-            watch(server, writer, (width, height), sound, &stop, report)
+            watch(
+                server,
+                writer,
+                (width, height),
+                sound,
+                hardware,
+                &stop,
+                report,
+            )
         }
         Job::Play {
             file,
@@ -1190,6 +1202,7 @@ fn watch(
     mut writer: Writer,
     (max_width, max_height): (u32, u32),
     sound: Sound,
+    hardware: bool,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
@@ -1286,7 +1299,11 @@ fn watch(
             .as_ref()
             .is_none_or(|decoder| decoder.codec() != frame.codec)
         {
-            decoder = Some(Decoder::new(frame.codec)?);
+            decoder = Some(if hardware {
+                Decoder::on_gpu(frame.codec)?
+            } else {
+                Decoder::new(frame.codec)?
+            });
         }
         let Some(decoder) = decoder.as_mut() else {
             continue;
@@ -1907,6 +1924,9 @@ mod base64_pixels {
 /// Whether streams encode on the GPU where it has an encoder: Settings'
 /// choice, on until the UI says.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
+/// Whether watched streams decode on the graphics card where it can: Settings'
+/// choice, on until the UI says.
+static HARDWARE_DECODING: AtomicBool = AtomicBool::new(true);
 static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
 static HIDE_CURSOR: AtomicBool = AtomicBool::new(false);
 
@@ -1922,6 +1942,11 @@ pub fn set_enhanced_preview(on: bool) {
 /// Encodes streams started from now on with the GPU's encoder, or not.
 pub fn set_hardware_encoding(on: bool) {
     HARDWARE.store(on, Ordering::Relaxed);
+}
+
+/// Decodes streams watched from now on on the graphics card, or not.
+pub fn set_hardware_decoding(on: bool) {
+    HARDWARE_DECODING.store(on, Ordering::Relaxed);
 }
 
 /// Yapfast's handle on a running worker. Dropping it stops the worker.
@@ -2016,6 +2041,7 @@ impl Worker {
             speakers,
             deafened,
             volume,
+            hardware: HARDWARE_DECODING.load(Ordering::Relaxed),
         };
         let (worker, reports) = Self::start(&job)?;
         Ok((worker, frames, reports))

@@ -120,6 +120,7 @@ pub enum Pref {
     EachSound(usize, u32, bool),
     GpuRendering(bool),
     GpuEncoding(bool),
+    GpuDecoding(bool),
     EnhancedLivePreview(bool),
     HideShareCursor(bool),
     CloseToTray(bool),
@@ -490,6 +491,11 @@ impl Settings {
                 cx.layout.voice.gpu_encoding = Some(on);
                 yapfast_core::stream_worker::set_hardware_encoding(on);
                 cx.keep("gpu_encoding", on);
+            }
+            Pref::GpuDecoding(on) => {
+                cx.layout.voice.gpu_decoding = Some(on);
+                yapfast_core::stream_worker::set_hardware_decoding(on);
+                cx.keep("gpu_decoding", on);
             }
             Pref::EnhancedLivePreview(on) => {
                 cx.layout.voice.enhanced_live_preview = on;

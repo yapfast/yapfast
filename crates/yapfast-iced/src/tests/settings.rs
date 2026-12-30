@@ -3282,6 +3282,30 @@ fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
     assert_eq!(stored(&folder)["hide_share_cursor"], false);
 }
 
+/// Watched streams decode on the GPU until turned off, on Linux, the only
+/// system with a choice.
+#[test]
+fn decoding_streams_with_the_gpu_is_on_until_turned_off() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Voice);
+    let label = "Decode streams with the GPU";
+    if !cfg!(target_os = "linux") {
+        assert!(!shows(&app, label));
+        return;
+    }
+    assert_eq!(app.layout.voice.gpu_decoding, None);
+    interact(&mut app, |ui| {
+        ui.click(label).expect("the switch");
+    });
+    assert_eq!(app.layout.voice.gpu_decoding, Some(false));
+    assert_eq!(stored(&folder)["gpu_decoding"], false);
+    interact(&mut app, |ui| {
+        ui.click("Reset")
+            .expect("the Video and streams card's Reset");
+    });
+    assert_eq!(app.layout.voice.gpu_decoding, Some(true));
+}
+
 #[test]
 fn noise_choices_follow_the_build_without_rewriting_the_saved_preference() {
     use yapfast_core::noise::Suppressor;
