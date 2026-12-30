@@ -57,3 +57,5 @@ Changes, marked `Yapfast port` in the source:
   use.
 - `src/quad/solid.rs` keeps up to 1,024 solid instances per layer to skip
   repeated uploads while video plays.
+- `src/image/video.rs`, `src/image/atlas` and `src/shader/image.wgsl` upload
+  and sample packed 4:2:0 video for the web-colors renderer.

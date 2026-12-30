@@ -3,13 +3,14 @@
 //! loaded. A test binary of its own: a face loaded here is tried for every
 //! character after the fallbacks, which would change what the unit tests'
 //! fonts draw.
-#![cfg(all(unix, not(target_os = "macos")))]
+#![cfg(unix)]
 
 use iced::advanced::graphics::text::{cosmic_text, font_system};
 use yapfast_iced_kit::fonts;
 
 /// A sample of each script, the language fontconfig knows it by, and
 /// whether it reads right to left.
+#[cfg(not(target_os = "macos"))]
 const SAMPLES: &[(&str, &str, bool)] = &[
     ("ياسمين", "ar", true),
     ("שלום עולם", "he", true),
@@ -45,6 +46,7 @@ fn shape(text: &str) -> Vec<(bool, Vec<u16>)> {
 
 /// Whether the system has a font fontconfig says covers `language`; a
 /// script without one is skipped.
+#[cfg(not(target_os = "macos"))]
 fn system_covers(language: &str) -> bool {
     std::process::Command::new("fc-match")
         .args(["-f", "%{lang}", &format!(":lang={language}")])
@@ -58,6 +60,7 @@ fn system_covers(language: &str) -> bool {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn every_script_draws_without_boxes_in_its_direction() {
     fonts::install(&[]);
     let samples: Vec<_> = SAMPLES
@@ -102,6 +105,20 @@ fn every_script_draws_without_boxes_in_its_direction() {
         assert!(
             joined.iter().all(|glyph| *glyph != alone[0]),
             "joined {joined:?}, alone {alone:?}"
+        );
+    }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_displays_cyrillic_and_symbols_with_system_fonts() {
+    fonts::install(&[]);
+    for sample in ["Привет", "שלום עולם", "⏏"] {
+        let lines = shape(sample);
+        let mut glyphs = lines.iter().flat_map(|(_, glyphs)| glyphs);
+        assert!(
+            glyphs.next().is_some_and(|&glyph| glyph != 0) && glyphs.all(|&glyph| glyph != 0),
+            "{sample} has missing glyphs: {lines:?}"
         );
     }
 }

@@ -65,13 +65,16 @@ pub fn list() -> Vec<Device> {
             name: "Test pattern".into(),
         });
     }
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     native::list(&mut devices);
     devices
 }
 
-/// libwebrtc's capture module, through `native/camera.cc`.
-#[cfg(any(target_os = "linux", windows))]
+/// Whether this build can open a system camera.
+pub(crate) const AVAILABLE: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
+
+/// The platform camera shim.
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod native {
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
@@ -185,7 +188,7 @@ mod native {
 /// A camera filming until dropped.
 #[derive(Default)]
 pub struct Camera {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     _native: Option<native::Camera>,
     /// The thread that films, told to stop through the flag: the test
     /// pattern's, or on Windows the one holding the native camera.
@@ -244,7 +247,7 @@ impl Camera {
         Ok(camera)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn native(id: &str, size: Size, sink: Sink) -> Result<Self> {
         Ok(Self {
             _native: Some(native::Camera::open(id, size, sink)?),
@@ -281,9 +284,9 @@ impl Camera {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     fn native(_: &str, _: Size, _: Sink) -> Result<Self> {
-        bail!("Cameras work on Linux and Windows for now.")
+        bail!("Camera capture is unavailable on this platform.")
     }
 
     /// Runs `film` on the camera's thread until it returns; it's told to
@@ -295,7 +298,7 @@ impl Camera {
             .name("yapfast-camera".into())
             .spawn(move || film(&stopped))?;
         Ok(Self {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             _native: None,
             thread: Some((stop, thread)),
         })

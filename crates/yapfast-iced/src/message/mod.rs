@@ -451,11 +451,16 @@ pub fn message_content<'a>(
             ),
         );
     }
+    let mut next_card_part = crate::components::CARD_PARTS;
     for (place, card) in message.cards.iter().enumerate() {
         if card.from_embed && !link_previews {
             continue;
         }
         if let Some(bodies) = look.body.cards.get(place) {
+            let first = next_card_part;
+            for body in bodies {
+                crate::timeline::EmbedText::number_body(&mut next_card_part, body);
+            }
             let rendered = if card.spoiler
                 && !ctx
                     .lanes
@@ -476,7 +481,7 @@ pub fn message_content<'a>(
                 .interaction(iced::mouse::Interaction::Pointer)
                 .into()
             } else {
-                crate::components::app_card(ctx, index, message, card, bodies)
+                crate::components::app_card(ctx, index, message, card, bodies, first)
             };
             content = content.push(ctx.cover_message(
                 if card.from_embed && message.can_suppress_embeds {
