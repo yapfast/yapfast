@@ -167,6 +167,8 @@ dependency in Cargo.toml:
 - `winit`: winit 0.30.13, which makes iced's windows, with windows on
   wlr-layer-shell's overlay layer, which Wayland compositors keep over
   full-screen games.
+- `softbuffer`: softbuffer 0.4.8, which shows the CPU renderer's frames,
+  keeping their alpha on Wayland for the transparent Game Overlay.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
   font that covers them, and scaling each glyph from its font's default
