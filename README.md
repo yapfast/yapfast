@@ -359,12 +359,10 @@ installed them.
 
 ### macOS
 
-Yapfast is in testing on macOS 15 Sequoia and later, on both Intel and Apple
-Silicon. Follow the [macOS pull request](https://github.com/yapfast/yapfast/pull/481)
-for test builds and updates.
+macOS support is new and has had less testing than Windows and Linux. It
+needs macOS 15 Sequoia or later, on an Intel or Apple Silicon Mac.
 
-Yapfast requires macOS 15 or newer. If your chosen release includes macOS
-packages, download `macos-arm64` for Apple Silicon (M-series) or
+If your chosen release includes macOS packages, download `macos-arm64` for Apple Silicon (M-series) or
 `macos-x86_64` for Intel. Extract the ZIP, move `Yapfast.app` to
 Applications and open it. [GitHub Releases](https://github.com/yapfast/yapfast/releases)
 
@@ -376,6 +374,12 @@ Security**. [Apple's instructions](https://support.apple.com/guide/mac-help/mh40
 Allow Microphone and Camera access for calls, Screen & System Audio
 Recording for Go Live, and Input Monitoring for global keybinds. The
 packaged app asks for notification permission when it has an alert to show.
+
+Yapfast isn't signed with an Apple developer certificate, so after an update
+macOS can ask for your Keychain password and these permissions again. If Go
+Live or global keybinds stop working, remove Yapfast from their lists in
+**Privacy & Security** and add it again.
+
 See [the macOS build and test guide](docs/building.md#macos),
 [keybinds](docs/keybinds.md) and [the tray and links](docs/tray.md).
 
