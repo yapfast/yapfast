@@ -730,11 +730,12 @@ impl Video {
 
 /// The codecs offered before H264 when advanced encoding is enabled and
 /// an encoder opens for the requested size.
-const ADVANCED_CODECS: [Codec; 2] = if cfg!(target_os = "macos") {
-    // Prefer VideoToolbox to software AV1 for real-time screen sharing.
-    [Codec::H265, Codec::Av1]
+const ADVANCED_CODECS: &[Codec] = if cfg!(target_os = "macos") {
+    // VideoToolbox encodes no AV1 for Yapfast, and libaom would take much more
+    // of the processor than its H264 does for viewers without H265.
+    &[Codec::H265]
 } else {
-    [Codec::Av1, Codec::H265]
+    &[Codec::Av1, Codec::H265]
 };
 
 fn log_encoder(encoder: &Encoder) {
