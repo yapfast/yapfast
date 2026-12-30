@@ -1830,18 +1830,15 @@ impl Tracker {
         })
     }
 
-    /// The channel whose member list shows for a channel: a thread's
-    /// channel, as Discord sends no list for a thread.
+    /// The channel whose member list shows for a channel: the post itself
+    /// for a forum, or the parent for a text-channel thread.
     pub(super) fn listed_channel(&self, guild: &str, channel: String) -> String {
         let parent = self
             .servers
             .iter()
             .find(|server| server.id == guild)
-            .and_then(|server| {
-                let known = server.channel(&channel)?;
-                known.thread.as_ref()?;
-                known.parent.clone()
-            });
+            .and_then(|server| server.member_list_parent(&channel))
+            .map(|parent| parent.id.clone());
         parent.unwrap_or(channel)
     }
 

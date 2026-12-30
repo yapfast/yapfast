@@ -427,6 +427,49 @@ pub fn tiles(
     (rects, content)
 }
 
+/// A local camera whose tile is hidden can sit over the focused tile.
+pub(super) fn self_preview(focused: Rectangle, local: Rectangle) -> Option<Rectangle> {
+    if local.width > 0.0 {
+        return None;
+    }
+    let margin = GAP;
+    // Keep the focused tile's full-screen button below the preview.
+    let bottom = margin + 40.0;
+    // Discord's client starts its camera preview 160 wide.
+    let width = (focused.width / 4.0)
+        .min(160.0)
+        .min((focused.height - margin - bottom) / ASPECT)
+        .round();
+    if width < 64.0 {
+        return None;
+    }
+    let height = (width * ASPECT).round();
+    Some(Rectangle::new(
+        Point::new(
+            focused.x + focused.width - width - margin,
+            focused.y + focused.height - height - bottom,
+        ),
+        Size::new(width, height),
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn hidden_local_camera_fits_inside_the_focused_tile() {
+    let stage = Size::new(1000.0, 600.0);
+    let (hidden, _) = tiles(2, Some(1), stage, false, true);
+    let preview = self_preview(hidden[1], hidden[0]).unwrap();
+    assert!(preview.x > hidden[1].x);
+    assert!(preview.x + preview.width < hidden[1].x + hidden[1].width);
+    assert!(preview.y + preview.height < hidden[1].y + hidden[1].height);
+    assert!(shown_at(preview, 0.0, stage.height, 1.0).is_some());
+    let (visible, _) = tiles(2, Some(1), stage, false, false);
+    assert!(self_preview(visible[1], visible[0]).is_none());
+    let (full, _) = tiles(2, Some(1), stage, true, false);
+    assert!(self_preview(full[1], full[0]).is_some());
+    assert!(self_preview(full[1], full[1]).is_none());
+}
+
 /// The pixels a tile of `bounds` shows at in a window of `scale` pixels
 /// to the unit, while any of it is in the stage's `height` scrolled
 /// `scrolled` down.

@@ -2,7 +2,8 @@
 //! (`desktop.rs`); this asks for a look when the check is turned on, on
 //! Check now, once at start with the check on and every six hours after,
 //! shows what it found, and tells of a newer release once in a
-//! notification that opens About. Nothing installs unless Update and
+//! notification and a persistent title bar button that open About. Nothing
+//! installs unless Update and
 //! restart is pressed; once the update is ready, the window ends so `main`
 //! can finish it. It runs with Settings closed; About only shows it
 //! (`settings/updates.rs`).
@@ -76,6 +77,7 @@ pub fn updates_heard(app: &mut App) -> Task<Message> {
         return app.quit();
     }
     let choices = update_choices(app);
+    refresh_available(app);
     if app.announce_updates && updates.shown(&choices).status != UpdateStatus::Checking {
         app.announce_updates = false;
         announce_update(app, updates.offered(&choices));
@@ -116,6 +118,14 @@ fn announce_update(app: &mut App, offered: Option<desktop::Offered>) {
     }
 }
 
+/// Refresh the title bar only when release information or choices change.
+pub fn refresh_available(app: &mut App) {
+    app.update_available = desktop::desktop()
+        .updates()
+        .and_then(|updates| updates.offered(&update_choices(app)))
+        .is_some_and(|offered| !offered.skipped);
+}
+
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     let Some(updates) = desktop::desktop().updates() else {
         return Task::none();
@@ -134,6 +144,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             if let Some(offered) = updates.offered(&choices).filter(|offered| !offered.skipped) {
                 crate::layout::store(app.client.root(), "skipped_update", &offered.tag);
                 app.layout.prefs.skipped_update = Some(offered.tag);
+                refresh_available(app);
             }
         }
         Event::View => {
