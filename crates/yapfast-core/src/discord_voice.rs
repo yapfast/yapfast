@@ -682,7 +682,7 @@ async fn attempt(
     let result = async {
         let mut speakers = Some(open_discord_speakers(state, &played, &hearing)?);
         Chosen::write(remembered, state);
-        state.can_film = cfg!(any(target_os = "linux", windows));
+        state.can_film = crate::camera::AVAILABLE;
         if state.deafened {
             hearing.set_deafened(true);
             discord.set_self(guild, &channel, true, true, false);
@@ -858,7 +858,7 @@ async fn attempt(
                             }
                             if unmute && in_audience(&discord_states.borrow(), guild, &channel, &me) {
                                 state.muted = false;
-                            } else if unmute {
+                            } else if unmute && capture.is_none() {
                                 capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
                             }
                         }

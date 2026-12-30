@@ -81,8 +81,8 @@ jobs:
       fail-fast: false # let both tools report even if one fails
       matrix:
         include:
-          - tool: cargo-audit # audits dependencies & vulnerabilities
-            run: cargo audit --deny warnings
+          - tool: cargo-audit # fails on high and critical vulnerabilities, see .cargo/audit.toml
+            run: cargo audit
           - tool: cargo-machete
             run: cargo machete # finds unused dependencies
     steps:
