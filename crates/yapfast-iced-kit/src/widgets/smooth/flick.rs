@@ -28,11 +28,13 @@ const SPEED_MEMORY: Duration = Duration::from_millis(200);
 const SCROLL_FILTER: Duration = Duration::from_millis(800);
 /// How far, squared, the pointer may move and still count as put.
 const FILTER_DISTANCE_SQUARED: f32 = 4.0;
-/// The last part of a swipe that gives its speed at the lift.
+/// How much of the end of a swipe sets its speed at the lift.
 const SWIPE_WINDOW: Duration = Duration::from_millis(100);
-/// Fingers still for this long before the lift leave the list put.
+/// If the fingers were still for longer than this before the lift, the list
+/// does not move.
 const SWIPE_STALE: Duration = Duration::from_millis(50);
-/// The shortest span a speed is read from: events handled together say none.
+/// The shortest time span used to compute a speed. Events handled in the same
+/// batch have nearly equal times.
 const SWIPE_SPAN: Duration = Duration::from_millis(10);
 /// A fling's speed falls by e in this time, in seconds.
 const FLING_DECAY: f32 = 0.325;
