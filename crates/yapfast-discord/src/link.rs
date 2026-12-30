@@ -213,7 +213,10 @@ fn place(guild: &str) -> bool {
 /// gives them. This accepts the short ids of tests as readily as today's
 /// nineteen-digit ones.
 fn snowflake(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 20 && id.bytes().all(|byte| byte.is_ascii_digit())
+    !id.is_empty()
+        && id.len() <= 20
+        && id.bytes().all(|byte| byte.is_ascii_digit())
+        && id.parse::<u64>().is_ok()
 }
 
 #[cfg(test)]
@@ -387,6 +390,8 @@ mod tests {
             "https://discord.com/channels/10//12",
             "https://discord.com/users/not-a-user",
             "https://discord.com/users/123456789012345678901",
+            "https://discord.com/users/18446744073709551616",
+            "https://discord.com/users/99999999999999999999",
             "discord.gg/vanity",
             "javascript://discord.com/channels/10/11",
         ] {

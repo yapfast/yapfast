@@ -56,8 +56,8 @@ the next start. Each actual change also keeps the replaced id as
 `previous_theme`; Settings → Themes offers **Back to _name_** while that
 theme still exists. Re-choosing the current theme leaves the existing Back
 target intact, and restoring a theme after Turn off consumes that target.
-`Ctrl+Shift+T` is the emergency turn-off shortcut for a theme package (a
-colour-only theme stays as it is), held keys counting once, and is
+`Ctrl+Shift+T` (⌘⇧T on macOS) is the emergency turn-off shortcut for a theme
+package (a colour-only theme stays as it is), held keys counting once, and is
 handled above settings and other overlays, and while a field such as the
 composer has the keys, so a problematic package cannot trap the person
 behind themed UI. Sign-in, a link's confirmation (leaving Yapfast, an app's
@@ -298,8 +298,8 @@ on one with no window (`crates/yapfast-iced/src/theme_cli.rs`):
   chosen and shows it again each time a file in it is saved (looked at twice
   a second, two folders deep, off the window's thread). What fails the checks
   is logged and the look before stays, and the folder isn't checked again
-  until the next save. Ctrl+Shift+T turns the dev theme off for the rest of
-  the run.
+  until the next save. Ctrl+Shift+T (⌘⇧T on macOS) turns the dev theme off
+  for the rest of the run.
 - `yapfast theme check FOLDER [--marketplace]` prints the checks an install
   runs, and with `--marketplace` those for a listing, and on a pass the
   `sha256` a catalog entry pins. A theme gets into the marketplace with a pull

@@ -359,12 +359,14 @@ impl Target {
             Some(cut) => &path[..cut],
             None => path,
         };
-        let path = if path.starts_with('/') { path } else { "/" };
-        Ok(Target {
-            host,
-            port,
-            path: path.to_owned(),
-        })
+        let path = if path.starts_with('/') {
+            path.to_owned()
+        } else if path.starts_with('?') {
+            format!("/{path}")
+        } else {
+            "/".to_owned()
+        };
+        Ok(Target { host, port, path })
     }
 
     /// The host, in lowercase, as a request and a grant name it.
@@ -491,9 +493,10 @@ fn split_authority(authority: &str) -> Result<(String, u16), Denial> {
         return Err(Denial::new(format!("`{host}` isn't a host name")));
     }
     let port = match port {
-        Some(text) => text
+        Some(text) if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) => text
             .parse::<u16>()
             .map_err(|_| Denial::new(format!("`{text}` isn't a port")))?,
+        Some(text) => return Err(Denial::new(format!("`{text}` isn't a port"))),
         None => 443,
     };
     if port == 0 {
@@ -1016,6 +1019,11 @@ impl NetworkGate {
                 .iter()
                 .any(|pattern| pattern.matches(host));
         if !declared {
+            if reach == Reach::Picture {
+                return Err(Denial::new(format!(
+                    "`{host}` isn't one of the hosts this plugin's manifest lists"
+                )));
+            }
             let pattern = HostPattern::parse(host).map_err(|_| {
                 Denial::new(format!("`{host}` isn't a host Yapfast can ask you about"))
             })?;
@@ -1294,5 +1302,44 @@ pub fn sweep_scratch(scratch: &Path) {
         {
             let _ = std::fs::remove_file(&path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Target;
+
+    #[test]
+    fn port_must_contain_only_ascii_digits() {
+        assert_eq!(
+            Target::parse("https://api.example.com:8443/x")
+                .expect("valid port")
+                .port(),
+            8443
+        );
+        assert!(Target::parse("https://api.example.com:+443/x").is_err());
+        assert!(Target::parse("https://api.example.com:/x").is_err());
+    }
+
+    #[test]
+    fn root_urls_keep_their_query_string() {
+        let target = Target::parse("https://api.example.com?foo=bar").expect("valid url");
+        assert_eq!(target.host(), "api.example.com");
+        assert_eq!(target.port(), 443);
+        assert_eq!(target.path(), "/?foo=bar");
+        assert_eq!(target.url(), "https://api.example.com/?foo=bar");
+
+        let with_fragment =
+            Target::parse("https://api.example.com?foo=bar#section").expect("valid url");
+        assert_eq!(with_fragment.path(), "/?foo=bar");
+
+        let plain = Target::parse("https://api.example.com#section").expect("valid url");
+        assert_eq!(plain.path(), "/");
+
+        let redirected = plain
+            .resolve_location("//cdn.example.com?token=1#frag")
+            .expect("valid redirect");
+        assert_eq!(redirected.host(), "cdn.example.com");
+        assert_eq!(redirected.path(), "/?token=1");
     }
 }

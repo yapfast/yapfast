@@ -680,7 +680,7 @@ impl Api {
 
     /// The application a game's Rich Presence names, for its name, as the
     /// desktop client asks when a game connects.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) async fn rpc_application(&self, id: &str) -> Result<Value> {
         let path = format!("/oauth2/applications/{id}/rpc");
         self.json(self.request(Method::GET, &path)).await

@@ -325,9 +325,7 @@ pub fn catalog(snapshot: &Snapshot, out: &Scratch) -> anyhow::Result<Catalog> {
             Ok(text) => text,
             Err(_) => continue,
         };
-        let icon = serde_json::from_str::<Entry>(&text)
-            .ok()
-            .and_then(|entry| entry.icon);
+        let icon = catalog_icon(id, &text);
         entries.push((path, text));
         if let Some(named) = icon {
             // A file the cap refuses, or one that isn't there, leaves this
@@ -355,6 +353,18 @@ pub fn catalog(snapshot: &Snapshot, out: &Scratch) -> anyhow::Result<Catalog> {
         entries,
         icons,
     })
+}
+
+/// The registry icon path allowed for `id`: `icons/<id>.webp` and nothing else.
+fn catalog_icon(id: &str, text: &str) -> Option<String> {
+    if PluginId::parse(id).is_err() {
+        return None;
+    }
+    let expected = format!("{ICON_DIR}/{id}.webp");
+    serde_json::from_str::<Entry>(text)
+        .ok()
+        .and_then(|entry| entry.icon)
+        .filter(|named| named == &expected)
 }
 
 /// What a maintainer's CI gets from checking one entry.
@@ -867,5 +877,25 @@ mod tests {
         assert!(error.to_string().contains("no code"), "{error}");
         // A kind this build doesn't know isn't read as a plugin.
         assert!(Entry::parse(&with("sound-pack"), file).is_err());
+    }
+
+    #[test]
+    fn catalog_only_reads_the_entrys_own_icon_path() {
+        let id = "com.example.word-filter";
+        let valid = entry_text(id);
+        assert_eq!(
+            catalog_icon(id, &valid).as_deref(),
+            Some("icons/com.example.word-filter.webp")
+        );
+        let arbitrary = valid.replace(
+            "\"icon\": \"icons/com.example.word-filter.webp\"",
+            "\"icon\": \"plugins/other.json\"",
+        );
+        assert_eq!(catalog_icon(id, &arbitrary), None);
+        let other = valid.replace(
+            "\"icon\": \"icons/com.example.word-filter.webp\"",
+            "\"icon\": \"icons/com.example.other.webp\"",
+        );
+        assert_eq!(catalog_icon(id, &other), None);
     }
 }
