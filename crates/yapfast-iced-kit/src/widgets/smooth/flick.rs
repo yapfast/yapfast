@@ -2,7 +2,8 @@
 //!
 //! A wheel notch moves the list on Flutter's power curve. A notch while
 //! one moves adds what was left of it. A wheel spun fast moves farther
-//! for each notch. A touchpad event applies its pixel delta immediately.
+//! for each notch. A touchpad event applies its pixel delta immediately, and
+//! with kinetic scrolling on, a swipe lifted while moving coasts on.
 //!
 //! Distances here are how far the list moves its view, down or right
 //! positive, from where it starts.
@@ -27,6 +28,20 @@ const SPEED_MEMORY: Duration = Duration::from_millis(200);
 const SCROLL_FILTER: Duration = Duration::from_millis(800);
 /// How far, squared, the pointer may move and still count as put.
 const FILTER_DISTANCE_SQUARED: f32 = 4.0;
+/// The last part of a swipe that gives its speed at the lift.
+const SWIPE_WINDOW: Duration = Duration::from_millis(100);
+/// Fingers still for this long before the lift leave the list put.
+const SWIPE_STALE: Duration = Duration::from_millis(50);
+/// The shortest span a speed is read from: events handled together say none.
+const SWIPE_SPAN: Duration = Duration::from_millis(10);
+/// A fling's speed falls by e in this time, in seconds.
+const FLING_DECAY: f32 = 0.325;
+/// The slowest swipe that flings, and the speed a fling ends at, in pixels
+/// a second.
+const FLING_LEAST: f32 = 100.0;
+const FLING_END: f32 = 20.0;
+/// The fastest a fling starts.
+const FLING_MOST: f32 = 8000.0;
 
 thread_local! {
     /// How far the wheel and the touchpad scroll, as a multiple of their
@@ -35,6 +50,9 @@ thread_local! {
     /// Whether a wheel's notch glides, or moves the list at once: Settings
     /// → Accessibility's Smooth scrolling.
     static SMOOTH: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// Whether a touchpad swipe coasts on after the lift: Settings →
+    /// Accessibility's Kinetic scrolling.
+    static KINETIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether motion is reduced: a list's bar thickens at once.
     static REDUCED_MOTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -47,6 +65,11 @@ pub fn set_scroll_speed(multiplier: f32) {
 /// Whether the wheel's notches glide, set on the window's UI thread.
 pub fn set_smooth(smooth: bool) {
     SMOOTH.set(smooth);
+}
+
+/// Whether touchpad swipes coast, set on the window's UI thread.
+pub fn set_kinetic(kinetic: bool) {
+    KINETIC.set(kinetic);
 }
 
 /// Whether motion is reduced, set on the window's UI thread.
@@ -84,12 +107,14 @@ pub struct Rooms {
     pub y: Room,
 }
 
-/// One axis's wheel motion on Flutter's power curve.
+/// One axis's motion: a wheel notch on Flutter's power curve, or a fling.
 #[derive(Clone, Copy, Debug)]
 struct Glide {
     start: Instant,
     distance: f32,
     traveled: f32,
+    duration: Duration,
+    fling: bool,
     done: bool,
 }
 
@@ -100,15 +125,32 @@ impl Glide {
             start,
             distance,
             traveled: 0.0,
+            duration: WHEEL_DURATION,
+            fling: false,
             done: false,
         }
     }
 
+    /// Coasts from `speed` pixels a second, slowing to [`FLING_END`].
+    fn fling(start: Instant, speed: f32) -> Self {
+        let seconds = FLING_DECAY * (speed.abs() / FLING_END).ln();
+        Self {
+            distance: (speed - FLING_END.copysign(speed)) * FLING_DECAY,
+            duration: Duration::from_secs_f32(seconds),
+            fling: true,
+            ..Self::wheel(start, 0.0)
+        }
+    }
+
     fn sample(&self, elapsed: Duration) -> f32 {
-        if elapsed >= WHEEL_DURATION {
+        if elapsed >= self.duration {
             return self.distance;
         }
-        let t = elapsed.as_secs_f32() / WHEEL_DURATION.as_secs_f32();
+        if self.fling {
+            let gone = |time: Duration| 1.0 - (-time.as_secs_f32() / FLING_DECAY).exp();
+            return self.distance * gone(elapsed) / gone(self.duration);
+        }
+        let t = elapsed.as_secs_f32() / self.duration.as_secs_f32();
         // Android's deceleration rate, ln(0.78) / ln(0.9).
         let rate = 0.78f32.log10() / 0.9f32.log10();
         self.distance * (1.0 - (1.0 - t).powf(rate))
@@ -139,7 +181,7 @@ impl Glide {
         if past {
             by = limit - room.offset;
         }
-        self.done = past || elapsed >= WHEEL_DURATION;
+        self.done = past || elapsed >= self.duration;
         by
     }
 }
@@ -171,6 +213,8 @@ pub enum ScrollKind {
 pub struct Flick {
     /// The moves running, across and down.
     glides: [Option<Glide>; 2],
+    /// The touchpad's recent moves, kept while kinetic scrolling is on.
+    swipe: Vec<(Instant, Vector)>,
     /// When it last scrolled, where the pointer was, and what moved it.
     last_scroll: Option<(Instant, Point, ScrollKind)>,
     /// When the wheel's last notch came, the recent notches, each weighing
@@ -255,12 +299,33 @@ impl Flick {
         self.notches = None;
         self.last_scroll = Some((now, at, ScrollKind::Touchpad));
         let delta = delta * SCROLL_SPEED.get();
+        if KINETIC.get() && !REDUCED_MOTION.get() {
+            self.swipe
+                .retain(|(time, _)| now.saturating_duration_since(*time) <= SWIPE_WINDOW);
+            self.swipe.push((now, delta));
+        }
         let moved = Vector::new(rooms.x.moved(delta.x), rooms.y.moved(delta.y));
         Outcome { taken: true, moved }
     }
 
-    /// Lets the next touchpad gesture go to the list's contents first.
-    pub fn end_touchpad(&mut self) {
+    /// The fingers lifted: flings on if they were still moving, and lets
+    /// the next touchpad gesture go to the list's contents first.
+    pub fn end_touchpad(&mut self, now: Instant) {
+        let swipe = std::mem::take(&mut self.swipe);
+        if let (Some((first, _)), Some((last, _))) = (swipe.first(), swipe.last()) {
+            let span = last.saturating_duration_since(*first);
+            if span >= SWIPE_SPAN && now.saturating_duration_since(*last) <= SWIPE_STALE {
+                // The first move was made before the span began.
+                let moved = swipe[1..]
+                    .iter()
+                    .fold(Vector::ZERO, |sum, (_, delta)| sum + *delta);
+                let glide = |distance: f32| {
+                    let speed = (distance / span.as_secs_f32()).clamp(-FLING_MOST, FLING_MOST);
+                    (speed.abs() >= FLING_LEAST).then(|| Glide::fling(now, speed))
+                };
+                self.glides = [glide(moved.x), glide(moved.y)];
+            }
+        }
         if let Some((_, _, ScrollKind::Touchpad)) = self.last_scroll {
             self.last_scroll = None;
         }
@@ -494,7 +559,35 @@ mod tests {
 
         flick.touchpad(now, delta, AT, rooms(0.0));
         assert!(flick.intercepts(now, delta, AT, rooms(2.0), kind));
-        flick.end_touchpad();
+        flick.end_touchpad(now);
         assert!(!flick.intercepts(now, delta, AT, rooms(2.0), kind));
+    }
+
+    /// Swipes 20 px down every 10 ms, lifts `held` ms after the last move,
+    /// and says how far the list coasts.
+    fn coast(held: u64) -> f32 {
+        let start = Instant::now();
+        let mut flick = Flick::default();
+        for index in 0..5 {
+            let delta = Vector::new(0.0, 20.0);
+            flick.touchpad(start + ms(index * 10), delta, AT, rooms(0.0));
+        }
+        let lift = start + ms(40 + held);
+        flick.end_touchpad(lift);
+        let end = run(&mut flick, lift, 16, 3000, 0.0);
+        assert!(!flick.moving(), "it comes to rest");
+        end
+    }
+
+    #[test]
+    fn a_swipe_lifted_while_moving_coasts_only_with_kinetic_scrolling() {
+        assert_eq!(coast(8), 0.0, "off by default");
+        set_kinetic(true);
+        let flung = coast(8);
+        let held = coast(200);
+        set_kinetic(false);
+        // 2000 px a second, decaying over 0.325 s.
+        assert!((flung - (2000.0 - 20.0) * 0.325).abs() < 1.0, "{flung}");
+        assert_eq!(held, 0.0, "fingers stopped before the lift");
     }
 }
