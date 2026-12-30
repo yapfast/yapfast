@@ -328,9 +328,8 @@ fn the_chat_offers_conversations_and_sends_what_is_written() {
     assert!(has(&mut app, &direct.1));
     send(&mut app, Event::Chosen(direct.0.clone()));
     assert_eq!(app.client.state().selected.as_ref(), Some(&direct.0));
-    send(&mut app, Event::Draft("on my way".into()));
-    send(&mut app, Event::Send);
-    assert!(app.overlay.draft.is_empty());
+    say(&mut app, "on my way");
+    assert!(app.composer.draft.text().is_empty());
     let last = app.client.state().messages.last().unwrap();
     assert_eq!(last.body, "on my way");
     assert!(has(&mut app, "on my way"));
@@ -382,8 +381,7 @@ fn the_chat_draws_messages_by_the_display_setting() {
     let room = direct(&app)[0].clone();
     open(&mut app, &room);
     send(&mut app, Event::Toggle);
-    send(&mut app, Event::Draft("on my way".into()));
-    send(&mut app, Event::Send);
+    say(&mut app, "on my way");
     // The only message, so its author's name shows once.
     super::change(&mut app, |state| {
         let messages = std::sync::Arc::make_mut(&mut state.messages);
@@ -400,6 +398,30 @@ fn the_chat_draws_messages_by_the_display_setting() {
     app.layout.prefs.message_display_compact = true;
     let _ = app.sync();
     assert!(apart(&mut app) < 10.0, "the name is beside the words");
+}
+
+/// Writes `text` in the message box and presses Enter.
+fn say(app: &mut App, text: &str) {
+    use crate::composer::{Event, Writing, replace_text};
+    replace_text(app, Writing::Draft, text.into(), text.len());
+    let enter = Event::Field(Writing::Draft, crate::field::Event::Send);
+    let _ = app.update(Message::Write(enter));
+}
+
+#[test]
+fn escape_cancels_a_reply_before_it_closes() {
+    let (mut app, _folder) = playing();
+    let room = direct(&app)[0].clone();
+    open(&mut app, &room);
+    send(&mut app, Event::Toggle);
+    say(&mut app, "on my way");
+    let item = app.client.state().messages.last().unwrap().item.clone();
+    app.client
+        .dispatch(yapfast_core::application::Action::Reply(item));
+    let _ = app.sync();
+    send(&mut app, Event::Escape);
+    assert!(app.client.state().compose().is_none());
+    assert!(overlay::has_keys(&app), "still open");
 }
 
 /// Someone in the call who's live.

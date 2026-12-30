@@ -8,14 +8,11 @@ use iced::{
         text, tooltip,
     },
 };
-use yapfast_core::{
-    i18n::{self, tr},
-    voice,
-};
+use yapfast_core::{i18n::tr, voice};
 
 use super::{
-    Event, FIELD, Part, Toast, marked_corner, offers, over_game, parts, pinned, place, place_of,
-    recent, recent::Recent,
+    Event, Part, Toast, marked_corner, offers, over_game, parts, pinned, place, place_of, recent,
+    recent::Recent,
 };
 use crate::{
     app::{App, Message},
@@ -27,7 +24,7 @@ use crate::{
     privacy::Detail,
     style::{self, faded},
     theme::rgb,
-    widgets::RightPress,
+    widgets::{Anchor, Place, RightPress},
 };
 use place::{Corner, Hold};
 
@@ -131,6 +128,23 @@ fn board(app: &App, monitor: Size, open: bool) -> Element<'_, Message> {
                 .align_y(Alignment::End)
                 .padding(place::MARGIN),
         );
+        if let Some(picker) = app.win.picker.get() {
+            // By the conversation's message box.
+            let chat = place_of(app, Part::Chat, monitor);
+            let at = Point::new(
+                chat.x + chat.width - picker.size().width,
+                chat.y + chat.height - 60.0,
+            );
+            layers = layers
+                .push(controls::outside(
+                    Message::Picker(crate::picker::Event::Close),
+                    false,
+                ))
+                .push(
+                    Place::new(crate::picker::view(picker, app.ctx()), at, 8.0)
+                        .anchor(Anchor::Bottom),
+                );
+        }
         if let Some(menu) = app.win.menu.as_ref()
             && menu
                 .window
@@ -157,6 +171,16 @@ fn board(app: &App, monitor: Size, open: bool) -> Element<'_, Message> {
                     crate::call::Event::Close,
                 )))
                 .push(popup);
+        }
+        // What a message's menu asks about or with.
+        if let Some(dialog) = crate::forward::view(&app.forward, app.ctx()) {
+            layers = layers.push(dialog);
+        }
+        if let Some(window) = crate::reactions::view(&app.reactions, app.ctx()) {
+            layers = layers.push(window);
+        }
+        if let Some(modal) = app.delete_preview.view(app.confirm_focus, app.ctx()) {
+            layers = layers.push(modal);
         }
         // While a widget is held, the pointer is the drag's wherever it is.
         if app.overlay.drag.is_some() {
@@ -1085,14 +1109,13 @@ fn strip_tile<'a>(
 }
 
 /// The conversation open in Yapfast: its last messages, and with the
-/// overlay open a field to answer in.
+/// overlay open its message box.
 fn conversation(app: &App, width: f32) -> Element<'_, Message> {
     let theme = &app.theme;
-    let state = app.client.state();
     if app.overlay.open && app.overlay.choosing {
         return conversations(app);
     }
-    let Some(room) = room(app).filter(|room| !room.forum) else {
+    if room(app).filter(|room| !room.forum).is_none() {
         if app.overlay.open {
             return conversations(app);
         }
@@ -1119,39 +1142,23 @@ fn conversation(app: &App, width: f32) -> Element<'_, Message> {
     };
     let mut filled = column![messages];
     if app.overlay.open {
-        let writes = state.can_write_in(&room.id);
-        // As the window's field says it.
-        let hidden = room.direct && ctx.privacy.covers(Detail::DisplayNames);
-        let said = if !writes {
-            tr("You can't write here").to_owned()
-        } else if hidden {
-            tr("Message").to_owned()
-        } else if room.direct {
-            i18n::fill(tr("Message {}"), &[&room.name])
-        } else {
-            i18n::fill(tr("Message #{}"), &[&room.name])
-        };
-        let mut field =
-            controls::field(theme, FIELD, &said, &app.overlay.draft, false, writes).size(14);
-        if writes {
-            field = field
-                .on_input(|text| send(Event::Draft(text)))
-                .on_submit(send(Event::Send));
-        }
-        filled = filled.push(container(field).padding(8));
+        // Yapfast's own message box: replies, emoji, GIFs, stickers, files,
+        // mentions and commands, with the draft it has there.
+        let (hint, composer) = crate::composer::parts(ctx);
+        filled = filled.push(hint).push(composer);
     }
     filled.into()
 }
 
 /// What a message's parts do on the overlay: what shows in the message
-/// itself. The rest opens in Yapfast's window, which is under the game.
+/// itself, its buttons, menu and edit. The rest opens in Yapfast's window,
+/// which is under the game.
 fn answered(message: Message) -> Message {
-    use crate::timeline::Event as Row;
     match message {
-        Message::Timeline(
-            Row::Reveal(..) | Row::RevealCard(..) | Row::Unfold(_) | Row::ShowBlocked(_),
-        )
-        | Message::Menu(crate::menus::Event::React(..))
+        Message::Timeline(_)
+        | Message::Menu(_)
+        | Message::Write(_)
+        | Message::QuickDelete(_)
         | Message::Poll(_) => message,
         Message::Link(link, at) if yapfast_core::spoiler::target(&link).is_some() => {
             Message::Link(link, at)

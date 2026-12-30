@@ -652,6 +652,10 @@ pub fn gifs_key(
 
 /// The picker's: its edge dragged widens it in the room it has.
 pub fn picker_event(app: &mut App, event: Event) -> Task<Message> {
+    // On the Game Overlay, its own Escape closes the picker.
+    if app.overlay.open && matches!(event, Event::Field(field::Event::Escape)) {
+        return Task::none();
+    }
     let room = picker_room(app);
     let mut cx = cx!(app);
     let Some(picker) = app.win.picker.get_mut() else {

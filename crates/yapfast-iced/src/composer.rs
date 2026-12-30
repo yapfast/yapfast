@@ -443,6 +443,8 @@ fn field_event(app: &mut App, which: Writing, event: field::Event) -> Task<Messa
             Task::none()
         }
         field::Event::Choose => crate::suggest::choose_suggestion(app, which),
+        // On the Game Overlay, its own Escape takes these in turn.
+        field::Event::Escape if app.overlay.open => Task::none(),
         field::Event::Escape => {
             if crate::suggest::dismiss_suggestions(app) {
                 return Task::none();

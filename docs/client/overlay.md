@@ -121,6 +121,11 @@ A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
 - The bar: mute, deafen and the camera, each with its devices in a menu beside
   it, sharing, disconnect, the widgets, Yapfast's window. The menus are the
   call's own, which the window leaves to the overlay while it's open.
+- Messages: the conversation as the window draws it, with its hover buttons,
+  right-click menu, editing and Yapfast's own message box, sharing its draft.
+  The emoji picker, delete prompt, forward and reactions windows show on the
+  overlay too. Choosing a file closes it, as the dialog would open under it.
+  Escape takes what's open one at a time before it closes the overlay.
 
 ## Previews of streams
 

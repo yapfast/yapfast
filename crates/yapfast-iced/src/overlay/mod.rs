@@ -56,8 +56,6 @@ pub use widgets::view;
 /// The application ID of the overlay's window, by which `vendor/winit`
 /// makes it a layer surface; compositors' rules may name it.
 pub const APP_ID: &str = "yapfast-overlay";
-/// The message field's id.
-const FIELD: &str = "overlay-message";
 /// The friends' search field's id.
 const SEARCH: &str = "overlay-friends";
 /// How long a new message shows, and the most shown at once.
@@ -348,7 +346,6 @@ pub struct Overlay {
     raised: Vec<Part>,
     pub toasts: VecDeque<Toast>,
     toasts_made: u64,
-    pub draft: String,
     /// The conversations to choose from show in place of the messages.
     pub choosing: bool,
     /// Its surface is away while the desktop's own dialog asks what to
@@ -385,8 +382,6 @@ pub enum Event {
     ToastDone(u64),
     /// A message clicked: its conversation shows.
     Read(u64),
-    Draft(String),
-    Send,
     /// The conversations to choose from, and one chosen.
     Choose,
     Chosen(String),
@@ -674,8 +669,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 if !crate::call::popups::share::close_side(app) {
                     crate::call::close_popup(app);
                 }
+            } else if app.win.picker.get().is_some() {
+                return crate::picker::picker_event(app, crate::picker::Event::Close);
             } else if app.win.menu.take().is_none() {
-                return set_open(app, false);
+                return back_out(app);
             }
         }
         Event::Sized(id, size) => {
@@ -800,17 +797,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 return choose(app, toast.room);
             }
         }
-        Event::Draft(text) => app.overlay.draft = text,
-        Event::Send => {
-            let room = app.client.state().selected.clone();
-            if let Some(room) = room.filter(|room| app.client.state().can_write_in(room))
-                && !app.overlay.draft.trim().is_empty()
-            {
-                let text = std::mem::take(&mut app.overlay.draft);
-                app.client.dispatch(Action::SendText { room, text });
-                return app.sync();
-            }
-        }
         Event::Choose => app.overlay.choosing = !app.overlay.choosing,
         Event::Chosen(room) => {
             return choose(app, room);
@@ -822,7 +808,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Write(user) => {
             app.overlay.choosing = false;
-            app.overlay.draft.clear();
             app.client.dispatch(Action::MessagePerson(user));
             return show_chat(app);
         }
@@ -887,6 +872,12 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
     app.overlay.filter.clear();
     close_menu(app);
     crate::call::close_popup(app);
+    // Its own, not one left open in Yapfast's window.
+    let picker = if app.win.picker.get().is_some() {
+        crate::picker::picker_event(app, crate::picker::Event::Close)
+    } else {
+        Task::none()
+    };
     recent::settle(app);
     stage::place_videos(app);
     if open {
@@ -898,16 +889,54 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
             app.client.dispatch(Action::LoadOwnProfile);
             app.client.dispatch(Action::CloseOwnProfile);
         }
-        return app.sync();
+        return Task::batch([picker, app.sync()]);
     }
-    Task::none()
+    picker
+}
+
+/// Escape with no menu or picker open: ends what's being done in the
+/// conversation, and only then closes the overlay.
+fn back_out(app: &mut App) -> Task<Message> {
+    if app.client.state().confirm_delete.is_some() {
+        app.client.dispatch(Action::CancelDelete);
+    } else if crate::suggest::dismiss_suggestions(app) || crate::commands::close_command(app, false)
+    {
+    } else if app.client.state().edit().is_some() {
+        app.client.dispatch(Action::CancelEdit);
+    } else if app.client.state().compose().is_some() {
+        app.client.dispatch(Action::CancelCompose);
+    } else {
+        return set_open(app, false);
+    }
+    Task::batch([app.sync(), operation::focus(crate::composer::COMPOSER)])
+}
+
+/// Out of the way of a desktop dialog, which would open under it.
+pub fn close(app: &mut App) -> Task<Message> {
+    set_open(app, false)
+}
+
+/// A menu opened from the overlay shows on it, where the pointer pressed:
+/// whoever opened it placed it for Yapfast's window.
+fn claim_menu(app: &mut App) {
+    if !app.overlay.open {
+        return;
+    }
+    let place = app.overlay.window.zip(app.overlay.monitor);
+    let at = app.pressed.get();
+    if let Some(place) = place
+        && let Some(menu) = app.win.menu.as_mut()
+        && menu.window.is_none()
+    {
+        menu.window = Some(place);
+        menu.at = at;
+    }
 }
 
 /// A conversation opens in the chat.
 fn choose(app: &mut App, room: String) -> Task<Message> {
     app.overlay.choosing = false;
     if app.client.state().selected.as_ref() != Some(&room) {
-        app.overlay.draft.clear();
         app.client.dispatch(Action::OpenChat(room));
     }
     show_chat(app)
@@ -926,7 +955,7 @@ fn show_chat(app: &mut App) -> Task<Message> {
         );
     }
     raise(app, Part::Chat);
-    Task::batch([app.sync(), operation::focus(FIELD)])
+    Task::batch([app.sync(), operation::focus(crate::composer::COMPOSER)])
 }
 
 /// The desktop is being asked what to share.
@@ -1207,6 +1236,7 @@ pub fn settle(app: &mut App) -> Task<Message> {
         app.overlay.keys = Some(keys);
         crate::desktop::desktop().take_overlay_keys(keys);
     }
+    claim_menu(app);
     let aside = step_aside(app);
     let shows =
         on && !app.overlay.away && (app.overlay.open || !parts(app).is_empty() || toasts_show(app));

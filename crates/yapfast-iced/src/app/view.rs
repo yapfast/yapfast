@@ -674,7 +674,10 @@ impl App {
         }
         // The picker for a dialog's emoji opens over the dialog.
         let mut over_dialogs = None;
-        if let Some(picker) = self.win.picker.get() {
+        // One opened on the Game Overlay shows there.
+        if !self.overlay.open
+            && let Some(picker) = self.win.picker.get()
+        {
             let shown = picker::view(picker, self.ctx());
             let size = picker.size();
             let place = match &picker.target {
