@@ -676,7 +676,18 @@ impl<'a> Page<'a> {
             preview = preview.below(container(self.camera_preview()).max_width(PREVIEW.0 as f32));
         }
         let encode = voice.gpu_encoding.unwrap_or(true);
-        self.card(Card::Video)
+        // Only Linux decodes streams on the GPU by choice.
+        let decode = cfg!(target_os = "linux").then(|| {
+            let decode = voice.gpu_decoding.unwrap_or(true);
+            self.switch(
+                Key::GpuDecoding,
+                decode,
+                Some(pref_message(Pref::GpuDecoding(!decode))),
+            )
+            .view(look)
+        });
+        let card = self
+            .card(Card::Video)
             .push(
                 self.row(Key::Camera)
                     .off(
@@ -696,23 +707,27 @@ impl<'a> Page<'a> {
                     Some(pref_message(Pref::GpuEncoding(!encode))),
                 )
                 .view(look),
+            );
+        let card = match decode {
+            Some(decode) => card.push(decode),
+            None => card,
+        };
+        card.push(
+            self.switch(
+                Key::LivePreview,
+                voice.enhanced_live_preview,
+                Some(pref_message(Pref::EnhancedLivePreview(
+                    !voice.enhanced_live_preview,
+                ))),
             )
-            .push(
-                self.switch(
-                    Key::LivePreview,
-                    voice.enhanced_live_preview,
-                    Some(pref_message(Pref::EnhancedLivePreview(
-                        !voice.enhanced_live_preview,
-                    ))),
-                )
-                .view(look),
-            )
-            .push(self.flip(
-                Key::HideShareCursor,
-                voice.hide_share_cursor,
-                Pref::HideShareCursor,
-            ))
-            .view(look)
+            .view(look),
+        )
+        .push(self.flip(
+            Key::HideShareCursor,
+            voice.hide_share_cursor,
+            Pref::HideShareCursor,
+        ))
+        .view(look)
     }
 
     /// The camera's preview, 16:9 at the column's width: black in every

@@ -1922,17 +1922,18 @@ fn deadline_fault(what: &str) -> Fault {
 const USAGE_EVERY: Duration = Duration::from_secs(1);
 
 /// The processor time this thread has taken, which is the guest's while a
-/// worker runs one call: the thread's own clock on Linux and Windows,
+/// worker runs one call: the thread's own clock on Linux, macOS and Windows,
 /// elsewhere the wall clock since the helper started.
 fn thread_cpu() -> Duration {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let mut now = libc::timespec {
             tv_sec: 0,
             tv_nsec: 0,
         };
         // SAFETY: `now` is a valid timespec this call writes, and the clock id
-        // is one Linux defines; a failure leaves it zero, which charges nothing.
+        // is one the system defines; a failure leaves it zero, which charges
+        // nothing.
         let failed =
             unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut now) } != 0;
         if failed {
@@ -1973,7 +1974,7 @@ fn thread_cpu() -> Duration {
         // Both in 100-nanosecond units.
         Duration::from_nanos((ticks(kernel) + ticks(user)).saturating_mul(100))
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         static STARTED: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
         STARTED.elapsed()
@@ -2500,4 +2501,23 @@ impl State {
 /// anything but the exports the host drives and the module's start-up code.
 pub fn callable(function: &str) -> bool {
     !(function.is_empty() || function.starts_with("yf_") || function.starts_with('_'))
+}
+
+#[cfg(test)]
+mod thread_cpu_tests {
+    use super::*;
+
+    /// Waiting on a sleep is not processor time, so a call that only waits is
+    /// charged near nothing.
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn a_sleeping_thread_is_charged_little_processor_time() {
+        let before = thread_cpu();
+        std::thread::sleep(Duration::from_millis(200));
+        let spent = thread_cpu().saturating_sub(before);
+        assert!(
+            spent < Duration::from_millis(20),
+            "a thread that slept 200 ms was charged {spent:?}"
+        );
+    }
 }

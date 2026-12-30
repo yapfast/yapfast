@@ -943,6 +943,8 @@ pub struct Voice {
     pub video_disabled_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
+    /// Decoding a watched stream on the GPU; on unless turned off.
+    pub gpu_decoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
     /// Omit the mouse pointer from shared screens and windows.
@@ -1015,6 +1017,7 @@ impl Voice {
             volume::mute_soundboard(person, true);
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
+        yapfast_core::stream_worker::set_hardware_decoding(self.gpu_decoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
         yapfast_core::stream_worker::set_hide_cursor(self.hide_share_cursor);
     }

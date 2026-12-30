@@ -129,6 +129,9 @@ pub enum Job {
         /// How loud its sound plays; see [`crate::volume`].
         #[serde(default = "as_it_comes")]
         volume: f32,
+        /// Decoding on the graphics card, where it can.
+        #[serde(default)]
+        hardware: bool,
     },
     /// Plays the video file at `file`, which may still be downloading,
     /// writing pictures that fit `width` by `height` to the frames file at
@@ -295,14 +298,34 @@ fn screens_and_windows() -> Vec<Shareable> {
     screens.chain(windows).collect()
 }
 
+/// The options to capture `kind` with. On macOS a screen is captured by its
+/// display id, which the patched webrtc-sys lists: libwebrtc's default there
+/// is the system's picker, which asks before each capture and lists one
+/// source under a new id every time.
+fn capturer_options(
+    kind: livekit::webrtc::desktop_capturer::DesktopCaptureSourceType,
+) -> livekit::webrtc::desktop_capturer::DesktopCapturerOptions {
+    #[cfg(target_os = "macos")]
+    let system_picker = !matches!(
+        kind,
+        livekit::webrtc::desktop_capturer::DesktopCaptureSourceType::Screen
+    );
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(unused_mut, reason = "Only macOS configures the system picker")
+    )]
+    let mut options = livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind);
+    #[cfg(target_os = "macos")]
+    options.set_sck_system_picker(system_picker);
+    options
+}
+
 fn sources(
     kind: livekit::webrtc::desktop_capturer::DesktopCaptureSourceType,
 ) -> Vec<livekit::webrtc::desktop_capturer::CaptureSource> {
-    livekit::webrtc::desktop_capturer::DesktopCapturer::new(
-        livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind),
-    )
-    .map(|capturer| capturer.get_source_list())
-    .unwrap_or_default()
+    livekit::webrtc::desktop_capturer::DesktopCapturer::new(capturer_options(kind))
+        .map(|capturer| capturer.get_source_list())
+        .unwrap_or_default()
 }
 
 /// What [`Source::Screen`] shares: the pick from [`shareable`] in the share
@@ -594,6 +617,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             speakers,
             deafened,
             volume,
+            hardware,
         } => {
             let writer = Writer::open(&frames)?;
             report(Report::Ready);
@@ -604,7 +628,15 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 volume: Arc::new(stream_audio::Volume::new(volume)),
                 controls: received,
             };
-            watch(server, writer, (width, height), sound, &stop, report)
+            watch(
+                server,
+                writer,
+                (width, height),
+                sound,
+                hardware,
+                &stop,
+                report,
+            )
         }
         Job::Play {
             file,
@@ -730,9 +762,15 @@ impl Video {
     }
 }
 
-/// The codecs only a GPU encodes, most wanted first, offered before H264
-/// where the GPU's encoder for them opens.
-const GPU_CODECS: [Codec; 2] = [Codec::Av1, Codec::H265];
+/// The codecs offered before H264 when advanced encoding is enabled and
+/// an encoder opens for the requested size.
+const ADVANCED_CODECS: &[Codec] = if cfg!(target_os = "macos") {
+    // VideoToolbox encodes no AV1 for Yapfast, and libaom would take much more
+    // of the processor than its H264 does for viewers without H265.
+    &[Codec::H265]
+} else {
+    &[Codec::Av1, Codec::H265]
+};
 
 fn log_encoder(encoder: &Encoder) {
     let (width, height) = encoder.size();
@@ -966,12 +1004,11 @@ impl Sink {
     }
 
     /// The codecs to offer Discord, most wanted first, and an encoder for
-    /// the first: AV1, then H265, where the GPU's encoder for each opens,
-    /// then H264. Discord streams the first every viewer decodes. Each is
-    /// opened to see that it opens and closed before the next, as
-    /// [`Encoder::new`] asks, and the first then opened again.
+    /// the first. Advanced codecs that open are offered before H264.
+    /// Discord streams the first every viewer decodes. Each probe closes
+    /// its encoder before the next opens, as [`Encoder::new`] requires.
     fn offers(&self, width: u32, height: u32) -> Result<(Vec<Codec>, Encoder)> {
-        let mut offers: Vec<Codec> = GPU_CODECS
+        let mut offers: Vec<Codec> = ADVANCED_CODECS
             .iter()
             .copied()
             .filter(|&codec| self.hardware.is_some() && self.open(codec, width, height).is_ok())
@@ -1152,7 +1189,7 @@ fn show_stream_picture(
         && writer.accepts_yuv()
     {
         writer.write_yuv(size.0, size.1, |pixels| {
-            picture.pack_yuv(pixels, size.0, size.1);
+            picture.pack_yuv(scratch, pixels, size.0, size.1);
         });
     } else {
         writer.write(size.0, size.1, |pixels| {
@@ -1187,6 +1224,7 @@ fn watch(
     mut writer: Writer,
     (max_width, max_height): (u32, u32),
     sound: Sound,
+    hardware: bool,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
@@ -1283,7 +1321,11 @@ fn watch(
             .as_ref()
             .is_none_or(|decoder| decoder.codec() != frame.codec)
         {
-            decoder = Some(Decoder::new(frame.codec)?);
+            decoder = Some(if hardware {
+                Decoder::on_gpu(frame.codec)?
+            } else {
+                Decoder::new(frame.codec)?
+            });
         }
         let Some(decoder) = decoder.as_mut() else {
             continue;
@@ -1569,7 +1611,7 @@ impl Capture {
             return Self::camera(id, sink);
         }
         use livekit::webrtc::desktop_capturer::{
-            CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+            CaptureError, DesktopCaptureSourceType, DesktopCapturer,
         };
         let portal = portal_picks();
         let what = match source {
@@ -1592,7 +1634,7 @@ impl Capture {
             Source::Window(_) => DesktopCaptureSourceType::Window,
             _ => DesktopCaptureSourceType::Screen,
         };
-        let mut options = DesktopCapturerOptions::new(kind);
+        let mut options = capturer_options(kind);
         options.set_include_cursor(include_cursor);
         let mut capturer = DesktopCapturer::new(options)
             .context("Screen sharing isn't available on this system.")?;
@@ -1747,6 +1789,7 @@ impl Capture {
 
 /// Copies a camera's picture into `picture`, of the same size.
 fn copy_planes(frame: &crate::picture::I420<'_>, picture: &mut I420Buffer) {
+    debug_assert!(!frame.is_nv12(), "copy_planes requires planar I420");
     let (width, height) = (frame.width as usize, frame.height as usize);
     let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
     let (y_stride, u_stride, v_stride) = picture.strides();
@@ -1859,9 +1902,9 @@ fn glance(
 /// A picture of the display or window listed by `id`, at its own size.
 fn glance_at(id: u64, window: bool, stop: &AtomicBool) -> Result<Option<I420Buffer>> {
     use livekit::webrtc::desktop_capturer::{
-        CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+        CaptureError, DesktopCaptureSourceType, DesktopCapturer,
     };
-    let mut capturer = DesktopCapturer::new(DesktopCapturerOptions::new(if window {
+    let mut capturer = DesktopCapturer::new(capturer_options(if window {
         DesktopCaptureSourceType::Window
     } else {
         DesktopCaptureSourceType::Screen
@@ -1920,6 +1963,9 @@ mod base64_pixels {
 /// Whether streams encode on the GPU where it has an encoder: Settings'
 /// choice, on until the UI says.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
+/// Whether watched streams decode on the graphics card where it can: Settings'
+/// choice, on until the UI says.
+static HARDWARE_DECODING: AtomicBool = AtomicBool::new(true);
 static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
 static HIDE_CURSOR: AtomicBool = AtomicBool::new(false);
 
@@ -1935,6 +1981,11 @@ pub fn set_enhanced_preview(on: bool) {
 /// Encodes streams started from now on with the GPU's encoder, or not.
 pub fn set_hardware_encoding(on: bool) {
     HARDWARE.store(on, Ordering::Relaxed);
+}
+
+/// Decodes streams watched from now on on the graphics card, or not.
+pub fn set_hardware_decoding(on: bool) {
+    HARDWARE_DECODING.store(on, Ordering::Relaxed);
 }
 
 /// Yapfast's handle on a running worker. Dropping it stops the worker.
@@ -2029,6 +2080,7 @@ impl Worker {
             speakers,
             deafened,
             volume,
+            hardware: HARDWARE_DECODING.load(Ordering::Relaxed),
         };
         let (worker, reports) = Self::start(&job)?;
         Ok((worker, frames, reports))
@@ -2113,6 +2165,12 @@ impl Worker {
         crate::logging::configure_worker(&mut command);
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
+        }
+        // NVIDIA's driver holds a card that decodes at the clocks it computes
+        // at, about 115 W on an RTX 3090 for one stream. This leaves the
+        // clocks to the work; a driver that doesn't know it ignores it.
+        if matches!(job, Job::Watch { hardware: true, .. }) {
+            command.env("CUDA_DISABLE_PERF_BOOST", "1");
         }
         let mut child = command
             .spawn()
@@ -2607,7 +2665,7 @@ mod tests {
         let (offers, encoder) = sink.offers(320, 180).unwrap();
         eprintln!("offering {offers:?}, encoding with {}", encoder.engine());
         assert_eq!(offers.last(), Some(&Codec::H264));
-        let mut order = [Codec::Av1, Codec::H265, Codec::H264].iter();
+        let mut order = ADVANCED_CODECS.iter().chain([&Codec::H264]);
         assert!(
             offers.iter().all(|codec| order.any(|next| next == codec)),
             "in order"

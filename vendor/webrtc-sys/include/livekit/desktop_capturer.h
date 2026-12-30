@@ -34,10 +34,12 @@ namespace livekit_ffi {
 class DesktopCapturer : public webrtc::DesktopCapturer::Callback {
  public:
   explicit DesktopCapturer(std::unique_ptr<webrtc::DesktopCapturer> capturer,
-                           std::shared_ptr<void> kept = nullptr)
+                           bool lists_displays,
+                           std::shared_ptr<void> kept)
       : kept(std::move(kept)),
         capturer(std::move(capturer)),
-        callback(std::nullopt) {}
+        callback(std::nullopt),
+        lists_displays(lists_displays) {}
 
   void OnCaptureResult(webrtc::DesktopCapturer::Result result,
                        std::unique_ptr<webrtc::DesktopFrame> frame) final;
@@ -52,6 +54,9 @@ class DesktopCapturer : public webrtc::DesktopCapturer::Callback {
   std::shared_ptr<void> kept;
   std::unique_ptr<webrtc::DesktopCapturer> capturer;
   std::optional<rust::Box<DesktopCapturerCallbackWrapper>> callback;
+  // macOS, capturing screens without the system picker: libwebrtc lists no
+  // source then, and takes a display's id in SelectSource.
+  bool lists_displays;
 };
 
 class DesktopFrame {
