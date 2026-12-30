@@ -47,6 +47,15 @@ pub fn pause(paused: bool) {
     PAUSED.store(paused, Ordering::Relaxed);
 }
 
+/// Whether the Game Overlay's keys are Yapfast's alone. Else the window in
+/// front gets them, where the desktop leaves that to Yapfast: under X11 and
+/// Hyprland.
+#[cfg(target_os = "linux")]
+pub fn take_overlay_keys(take: bool) {
+    linux::take_overlay_keys(take);
+    crate::hyprland::take_keys(take);
+}
+
 /// Which keybinds hold, from keys going down and up. It allocates only when
 /// made: each event looks through the few keys bound.
 struct Matcher {
@@ -403,7 +412,7 @@ mod linux {
     use std::{
         collections::HashMap,
         sync::{
-            Arc,
+            Arc, Mutex, PoisonError, Weak,
             atomic::{AtomicBool, Ordering},
         },
     };
@@ -770,6 +779,62 @@ mod linux {
         }
     }
 
+    /// The overlay's keys, grabbed on a connection of their own: the one that
+    /// grabs a key gets no raw events of it until it's up.
+    struct Grabs {
+        connection: RustConnection,
+        root: xproto::Window,
+        keys: Vec<(u8, xproto::ModMask)>,
+    }
+
+    impl Grabs {
+        fn take(&self, take: bool) {
+            for &(code, modifiers) in &self.keys {
+                if take {
+                    keep_from_others(&self.connection, self.root, code, modifiers);
+                } else {
+                    leave_to_others(&self.connection, self.root, code, modifiers);
+                }
+            }
+        }
+    }
+
+    /// Whether the overlay's keys are to be grabbed, and what grabs them now.
+    static GRABS: Mutex<(bool, Weak<Grabs>)> = Mutex::new((true, Weak::new()));
+
+    pub(super) fn take_overlay_keys(take: bool) {
+        let mut grabs = GRABS.lock().unwrap_or_else(PoisonError::into_inner);
+        if grabs.0 != take {
+            grabs.0 = take;
+            if let Some(grabs) = grabs.1.upgrade() {
+                grabs.take(take);
+            }
+        }
+    }
+
+    fn leave_to_others(
+        connection: &RustConnection,
+        root: xproto::Window,
+        code: u8,
+        modifiers: xproto::ModMask,
+    ) {
+        let locks = [xproto::ModMask::LOCK, xproto::ModMask::M2];
+        for lock in [
+            xproto::ModMask::default(),
+            locks[0],
+            locks[1],
+            locks[0] | locks[1],
+        ] {
+            let left = connection
+                .ungrab_key(code, root, modifiers | lock)
+                .map_err(anyhow::Error::from)
+                .and_then(|cookie| Ok(cookie.check()?));
+            if let Err(error) = left {
+                tracing::info!(%error, "couldn't leave the overlay's keys to others");
+            }
+        }
+    }
+
     /// XInput 2's raw key events from the root window, which come whatever
     /// window has the focus and leave the key to it. A thread waits on them.
     pub struct X11 {
@@ -817,16 +882,22 @@ mod linux {
                 }],
             )?;
             connection.flush()?;
-            // On a connection of their own: the one that grabs a key gets no
-            // raw events of it until it's up.
             let grabs = (!kept.is_empty())
                 .then(|| x11rb::connect(None))
                 .transpose()?
-                .map(|(grabs, _)| grabs);
+                .map(|(connection, _)| {
+                    Arc::new(Grabs {
+                        connection,
+                        root,
+                        keys: kept.to_vec(),
+                    })
+                });
             if let Some(grabs) = &grabs {
-                for &(code, modifiers) in kept {
-                    keep_from_others(grabs, root, code, modifiers);
+                let mut now = GRABS.lock().unwrap_or_else(PoisonError::into_inner);
+                if now.0 {
+                    grabs.take(true);
                 }
+                now.1 = Arc::downgrade(grabs);
             }
             let connection = Arc::new(connection);
             let stop = Arc::new(AtomicBool::new(false));
@@ -837,8 +908,9 @@ mod linux {
                     let out = &mut |action, down| sink.act(action, down);
                     while !stopped.load(Ordering::Relaxed) {
                         // What the grabs hear was heard here as well.
-                        while let Some(Ok(Some(_))) =
-                            grabs.as_ref().map(|grabs| grabs.poll_for_event())
+                        while let Some(Ok(Some(_))) = grabs
+                            .as_ref()
+                            .map(|grabs| grabs.connection.poll_for_event())
                         {
                         }
                         // X11 keycodes are evdev's plus 8.
@@ -994,6 +1066,24 @@ mod linux {
                     std::thread::sleep(Duration::from_millis(10));
                 }
             }
+            // Another program can take them only while they're left to others.
+            let (other, screen) = x11rb::connect(None).unwrap();
+            let root = other.setup().roots[screen].root;
+            let free = || {
+                let mode = xproto::GrabMode::ASYNC;
+                let grab = other
+                    .grab_key(true, root, kept[0].1, kept[0].0, mode, mode)
+                    .unwrap();
+                let free = grab.check().is_ok();
+                let left = other.ungrab_key(kept[0].0, root, kept[0].1).unwrap();
+                left.check().unwrap();
+                free
+            };
+            assert!(!free());
+            take_overlay_keys(false);
+            assert!(free(), "no game is in front");
+            take_overlay_keys(true);
+            assert!(!free());
             drop(x11);
             assert_eq!(*toggles.lock().unwrap(), [Action::ToggleOverlay; 3]);
         }

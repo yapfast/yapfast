@@ -52,6 +52,7 @@ fn someone(app: &App) -> String {
 #[test]
 fn it_opens_only_once_turned_on() {
     let (mut app, _folder, _) = in_call();
+    send(&mut app, Event::Front(Some(game("steam_app_1"))));
     send(&mut app, Event::Toggle);
     assert!(!app.overlay.open);
     app.layout.overlay.on = true;
@@ -62,6 +63,41 @@ fn it_opens_only_once_turned_on() {
     assert!(has(&mut app, &name));
     send(&mut app, Event::Escape);
     assert!(!app.overlay.open);
+}
+
+#[test]
+fn it_opens_only_over_a_game_unless_told_otherwise() {
+    let (mut app, _folder) = playing();
+    let kitty = || {
+        Event::Front(Some(Front {
+            game: false,
+            ..game("kitty")
+        }))
+    };
+    send(&mut app, kitty());
+    send(&mut app, Event::Toggle);
+    assert!(!app.overlay.open, "a terminal is in front");
+    send(&mut app, Event::Front(Some(game("steam_app_1"))));
+    send(&mut app, Event::Toggle);
+    assert!(app.overlay.open);
+    // Some desktops say no window is in front while it has the keyboard.
+    send(&mut app, Event::Front(Some(Front::default())));
+    assert!(app.overlay.open);
+    send(&mut app, kitty());
+    assert!(!app.overlay.open, "the game was left");
+    // Nor over a game it's turned off for.
+    app.layout.overlay.games[0].off = true;
+    send(&mut app, Event::Front(Some(game("steam_app_1"))));
+    send(&mut app, Event::Toggle);
+    assert!(!app.overlay.open);
+    super::settings::open(&mut app, crate::settings::Section::Overlay);
+    assert!(super::present(&app, "Only open over a game"));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Pref(
+        crate::settings::Pref::OverlayGamesOnly(false),
+    )));
+    send(&mut app, kitty());
+    send(&mut app, Event::Toggle);
+    assert!(app.overlay.open);
 }
 
 #[test]
@@ -392,4 +428,21 @@ fn going_live_leaves_the_overlay_open() {
     send(&mut app, Event::Share);
     assert!(app.overlay.open);
     assert_eq!(app.call.popup, None, "no menu to go through");
+}
+
+#[test]
+fn the_accounts_banner_moves_only_while_the_overlay_is_open() {
+    let (mut app, _folder) = playing();
+    super::change(&mut app, |state| {
+        state.account_profile = Some(std::sync::Arc::new(yapfast_core::chat::Profile {
+            banner: Some("https://cdn.example/banners/1/a_moves.png?size=480".into()),
+            ..Default::default()
+        }));
+    });
+    let moving = "https://cdn.example/banners/1/a_moves.gif?size=480".to_owned();
+    app.shell.focused = false;
+    send(&mut app, Event::Toggle);
+    assert!(overlay::wanted(&app).contains(&moving));
+    send(&mut app, Event::Toggle);
+    assert!(!overlay::wanted(&app).contains(&moving));
 }

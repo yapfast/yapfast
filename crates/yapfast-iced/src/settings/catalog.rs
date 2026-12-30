@@ -496,6 +496,10 @@ catalog! {
         later("It's a layer of your desktop over the game and never touches the game itself. A game in exclusive full screen covers it: play in a borderless window."),
         "hud widget in game";
     OverlayShortcut in Overlay: later("Open it with"), "", "", "keybind hotkey shortcut";
+    OverlayGamesOnly in Overlay: later("Only open over a game"),
+        later("The shortcut does nothing unless a game is in front."),
+        later("That's any game listed below with its switch on. Playing a new one adds it. Turn this off to arrange the overlay without a game."),
+        "desktop focus window";
     OverlayOpacity in OverlayDisplay: later("Background opacity"),
         later("How solid pinned widgets are while you play."), "", "transparency";
     OverlaySpeaking in OverlayDisplay: later("Only show people speaking"),
@@ -943,6 +947,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::OverlayOpacity if layout.overlay.opacity != crate::overlay::OPACITY => {
             pref(Pref::OverlayOpacity(crate::overlay::OPACITY, true))
         }
+        Key::OverlayGamesOnly if !layout.overlay.games_only => pref(Pref::OverlayGamesOnly(true)),
         Key::OverlaySpeaking => back_off(layout.overlay.speaking_only, Pref::OverlaySpeaking),
         Key::OverlayMessages if !layout.overlay.messages => pref(Pref::OverlayMessages(true)),
         Key::CloseToTray => back_on(prefs.close_to_tray, Pref::CloseToTray),

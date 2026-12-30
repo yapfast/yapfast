@@ -452,6 +452,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     #[cfg(target_os = "linux")]
+    fn take_overlay_keys(&self, take: bool) {
+        crate::keybinds::take_overlay_keys(take);
+    }
+
     #[cfg(target_os = "linux")]
     fn watch_front(&self, tell: Tell) -> Option<Box<dyn std::any::Any>> {
         Some(Box::new(crate::front::watch(tell)?))

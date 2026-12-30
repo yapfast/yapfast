@@ -207,6 +207,8 @@ pub struct Kept {
     pub messages: bool,
     /// Only those speaking show while the overlay is closed.
     pub speaking_only: bool,
+    /// It opens only while a game is in front.
+    pub games_only: bool,
     pub parts: BTreeMap<String, Left>,
     /// Each widget's place, for each size of monitor, as `x y width height`.
     pub places: BTreeMap<String, BTreeMap<String, [f32; 4]>>,
@@ -227,6 +229,7 @@ impl Default for Kept {
             opacity: OPACITY,
             messages: true,
             speaking_only: false,
+            games_only: true,
             parts: BTreeMap::from([
                 (
                     Part::Voice.key(),
@@ -335,6 +338,8 @@ pub struct Overlay {
     pub open: bool,
     /// The window in front, while the desktop tells which it is.
     front: Option<Front>,
+    /// Whether the desktop was told to keep the shortcut's keys for it.
+    keys: Option<bool>,
     watcher: Option<Box<dyn Any>>,
     pub tiles: Vec<Tile>,
     drag: Option<Drag>,
@@ -492,6 +497,21 @@ fn over_game(app: &App) -> bool {
     }
 }
 
+/// Whether the shortcut opens it now.
+fn can_open(app: &App) -> bool {
+    !app.layout.overlay.games_only || over_game(app)
+}
+
+/// Another window than a game came in front of the open overlay. The
+/// overlay itself, no window at all, which some desktops say while it has the
+/// keyboard, and the desktop's dialog of what to share don't count.
+fn left_the_game(app: &App) -> bool {
+    let window = app.overlay.front.as_ref();
+    window.is_some_and(|front| !front.id.is_empty() && front.id != APP_ID)
+        && !app.overlay.asking
+        && !can_open(app)
+}
+
 impl Overlay {
     /// Whether there's a surface.
     #[cfg(test)]
@@ -630,6 +650,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             }
             let open = !app.overlay.open;
+            if open && !can_open(app) {
+                return Task::none();
+            }
             return set_open(app, open);
         }
         Event::Close => return set_open(app, false),
@@ -661,6 +684,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             app.overlay.front = front;
             stage::place_videos(app);
+            if app.overlay.open && left_the_game(app) {
+                return set_open(app, false);
+            }
         }
         Event::Show(part) => match part {
             Part::Tile(number) => return close_tile(app, number),
@@ -832,6 +858,7 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
         return Task::none();
     }
     app.overlay.open = open;
+    app.client.dispatch(Action::MoveOwnBanner(open));
     app.overlay.drag = None;
     app.overlay.choosing = false;
     app.overlay.statuses = false;
@@ -1129,8 +1156,14 @@ pub fn settle(app: &mut App) -> Task<Message> {
             .and_then(|tell| crate::desktop::desktop().watch_front(tell));
         if !on {
             app.overlay.front = None;
-            app.overlay.open = false;
+            let _closed = set_open(app, false);
         }
+    }
+    // Its keys type as ever where they wouldn't open it.
+    let keys = on && (app.overlay.open || can_open(app));
+    if app.overlay.keys != Some(keys) {
+        app.overlay.keys = Some(keys);
+        crate::desktop::desktop().take_overlay_keys(keys);
     }
     let aside = step_aside(app);
     let shows =

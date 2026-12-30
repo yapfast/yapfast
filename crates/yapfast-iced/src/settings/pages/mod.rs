@@ -136,6 +136,7 @@ pub enum Pref {
     /// kept), what shows there, and whether a game has it, by its id.
     Overlay(bool),
     OverlayOpacity(u8, bool),
+    OverlayGamesOnly(bool),
     OverlaySpeaking(bool),
     OverlayMessages(bool),
     OverlayGame(String, bool),
@@ -560,6 +561,10 @@ impl Settings {
                 if done {
                     crate::overlay::keep(cx);
                 }
+            }
+            Pref::OverlayGamesOnly(on) => {
+                cx.layout.overlay.games_only = on;
+                crate::overlay::keep(cx);
             }
             Pref::OverlaySpeaking(on) => {
                 cx.layout.overlay.speaking_only = on;

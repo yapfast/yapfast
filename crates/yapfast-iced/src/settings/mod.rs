@@ -1281,6 +1281,7 @@ impl<'a> Page<'a> {
         let has = match key {
             Key::Overlay => crate::overlay::supported(),
             Key::OverlayShortcut
+            | Key::OverlayGamesOnly
             | Key::OverlayOpacity
             | Key::OverlaySpeaking
             | Key::OverlayMessages => crate::overlay::supported() && self.cx.layout.overlay.on,

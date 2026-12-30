@@ -251,6 +251,9 @@ pub trait Desktop: Send + Sync {
     fn watch_front(&self, _tell: Tell) -> Option<Box<dyn std::any::Any>> {
         None
     }
+    /// Whether the Game Overlay's keys are Yapfast's alone, or the window in
+    /// front gets them, where that's Yapfast's to say.
+    fn take_overlay_keys(&self, _take: bool) {}
     /// Brings a shown window forward with a later start's token.
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
     /// Asks the desktop to blur what's behind the see-through `window`, with

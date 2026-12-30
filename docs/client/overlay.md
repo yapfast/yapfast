@@ -9,6 +9,10 @@ Open, it dims the game and takes the pointer and the keyboard. Closed, only
 pinned widgets stay, only while a game is in front, and every click and key
 goes to the game under them.
 
+It opens only while a game is in front, and closes when another window comes
+there, unless "Only open over a game" is off. `yapfast --overlay open` goes by
+that too.
+
 ## What it never does
 
 The overlay is a surface of the desktop's, over the game's window. It never
@@ -65,6 +69,11 @@ binds this one over Hyprland's socket while Yapfast runs, never keys that do
 something already, and writes no configuration. It's bound again when
 Hyprland reads its configuration, and taken back when Yapfast ends.
 
+Where the shortcut wouldn't open it, its keys go to the window in front, so
+Shift+\` types a tilde: `Desktop::take_overlay_keys` takes back Hyprland's bind
+or X11's grab until a game is in front. The portal can't do that without a new
+session, so on KDE Plasma the desktop keeps the keys all the time.
+
 A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
 `close`) from a shortcut of its own, such as Sway's
 `bindsym Shift+grave exec yapfast --overlay toggle`.
@@ -84,7 +93,8 @@ A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
   first and one for each server (`overlay/recent.rs`). Ctrl+Tab goes to the
   next and Ctrl+Shift+Tab to the one before; their order holds while the
   overlay is open. `layout.json` keeps it.
-- Friends: this account, whose status a click changes, over the friends in a
+- Friends: this account on its banner, which moves only while the overlay is
+  open, and whose status a click changes, over the friends in a
   game and online, the DMs, or the voice channels with people in them. A click
   on a friend opens their DM in Messages.
 - Notifications: where new messages show in place of the desktop's

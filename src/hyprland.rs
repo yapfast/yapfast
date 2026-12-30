@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -29,10 +29,19 @@ struct Bind {
     label: String,
 }
 
-/// The binds made, each by which [`Bound`] holds it.
-static BOUND: Mutex<Vec<(u64, Bind)>> = Mutex::new(Vec::new());
+/// The binds held, each by which [`Bound`] holds it.
+struct Binds {
+    /// Hyprland has them. Not while the keys are for what's in front.
+    made: bool,
+    held: Vec<(u64, Bind)>,
+}
 
-fn bound() -> std::sync::MutexGuard<'static, Vec<(u64, Bind)>> {
+static BOUND: Mutex<Binds> = Mutex::new(Binds {
+    made: true,
+    held: Vec::new(),
+});
+
+fn bound() -> std::sync::MutexGuard<'static, Binds> {
     BOUND.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -79,12 +88,16 @@ impl Bound {
             label: label.to_owned(),
         };
         let mut bound = bound();
-        make(&bind)?;
+        if bound.made {
+            make(&bind)?;
+        } else {
+            free(&bind)?;
+        }
         let keys = bind.keys.clone();
         // An older one's for the same keys is replaced: it's no longer its
         // to take back.
-        bound.retain(|(_, other)| other.keys != keys);
-        bound.push((self.0, bind));
+        bound.held.retain(|(_, other)| other.keys != keys);
+        bound.held.push((self.0, bind));
         Ok(keys)
     }
 }
@@ -92,9 +105,44 @@ impl Bound {
 impl Drop for Bound {
     fn drop(&mut self) {
         let mut bound = bound();
-        for (_, bind) in bound.extract_if(.., |(holder, _)| *holder == self.0) {
-            taken_back(&bind);
+        let made = bound.made;
+        for (_, bind) in bound.held.extract_if(.., |(holder, _)| *holder == self.0) {
+            if made {
+                taken_back(&bind);
+            }
         }
+    }
+}
+
+/// Has Hyprland take the keys for Yapfast, or leaves them to the window in
+/// front. Away from the caller, as it waits for Hyprland's answers.
+pub fn take_keys(take: bool) {
+    static WANTED: AtomicBool = AtomicBool::new(true);
+    WANTED.store(take, Ordering::Relaxed);
+    if !runs() {
+        return;
+    }
+    let apply = || {
+        let mut bound = bound();
+        // The latest wish, whichever thread gets here last.
+        let take = WANTED.load(Ordering::Relaxed);
+        if bound.made == take {
+            return;
+        }
+        bound.made = take;
+        if take {
+            make_all(&bound);
+        } else {
+            for (_, bind) in &bound.held {
+                taken_back(bind);
+            }
+        }
+    };
+    if let Err(error) = std::thread::Builder::new()
+        .name("yapfast-hyprland".into())
+        .spawn(apply)
+    {
+        tracing::warn!(%error, "couldn't change the overlay's keys");
     }
 }
 
@@ -116,8 +164,12 @@ pub fn take_back_on_signals() {
             };
             tokio::spawn(async move {
                 told.recv().await;
-                for (_, bind) in bound().drain(..) {
-                    taken_back(&bind);
+                let mut bound = bound();
+                let made = bound.made;
+                for (_, bind) in bound.held.drain(..) {
+                    if made {
+                        taken_back(&bind);
+                    }
                 }
                 // SAFETY: neither call takes a pointer. The signal's own
                 // action ends the process, without running anything else.
@@ -132,7 +184,14 @@ pub fn take_back_on_signals() {
 
 /// Reading its configuration again dropped the binds that aren't in it.
 pub fn bind_again() {
-    for (_, bind) in bound().iter() {
+    let bound = bound();
+    if bound.made {
+        make_all(&bound);
+    }
+}
+
+fn make_all(bound: &Binds) {
+    for (_, bind) in &bound.held {
         if let Err(error) = make(bind) {
             tracing::info!(
                 error = format!("{error:#}"),
@@ -142,13 +201,18 @@ pub fn bind_again() {
     }
 }
 
-fn make(bind: &Bind) -> Result<()> {
+/// Fails if the keys do something else already.
+fn free(bind: &Bind) -> Result<()> {
     match holder(&ask("j/binds")?, &bind.keys) {
         // Left by a Yapfast that ended without taking it back.
-        Some(label) if label.starts_with(OURS) => unbind(bind)?,
+        Some(label) if label.starts_with(OURS) => unbind(bind),
         Some(label) => bail!("the keys already do something else ({label})"),
-        None => {}
+        None => Ok(()),
     }
+}
+
+fn make(bind: &Bind) -> Result<()> {
+    free(bind)?;
     let label = format!("{OURS}{}", bind.label);
     // Its configuration is Lua from 0.55, and its requests with it.
     let made = ask(&format!(

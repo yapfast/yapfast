@@ -946,6 +946,9 @@ pub struct AppState {
     /// effect, frame and badge pictures are asked for while it is, and its
     /// large effect and frame pictures are let go as it closes.
     pub account_card_open: bool,
+    /// Whether the account's banner moves somewhere besides its card, on the
+    /// Game Overlay: its moving version is let go otherwise.
+    pub account_banner_moves: bool,
     pub account_status: Option<String>,
     pub preview: bool,
     pub busy: bool,
@@ -3162,6 +3165,9 @@ pub enum Action {
     /// The account's card closed: its profile stays for the next opening, but
     /// its effect and frame pictures are let go.
     CloseOwnProfile,
+    /// The account's banner starts or stops moving on the Game Overlay; see
+    /// [`AppState::account_banner_moves`].
+    MoveOwnBanner(bool),
     /// Pick the server whose tag to wear in the profile editor; empty for none.
     ChooseServerTag(String),
     /// Set the name style from its window; colours are hex, joined by commas.
@@ -4274,6 +4280,15 @@ impl Application {
                         .is_some_and(|effect| effect.pictures().any(|src| src == url))
             });
             if shown {
+                return true;
+            }
+            if state.account_banner_moves
+                && url.contains(".gif?")
+                && state.account_profile.as_ref().is_some_and(|profile| {
+                    let banner = state.cosmetics.background(profile.banner.as_deref());
+                    banner.and_then(chat::moving_banner).as_ref() == Some(url)
+                })
+            {
                 return true;
             }
             // While the account's own card is open, it shows its large frame
@@ -5859,6 +5874,10 @@ impl Application {
             Action::LoadOwnProfile => {
                 self.state.account_card_open = true;
                 self.load_own_profile()
+            }
+            Action::MoveOwnBanner(moves) => {
+                self.state.account_banner_moves = moves;
+                vec![]
             }
             Action::CloseOwnProfile => {
                 self.state.account_card_open = false;

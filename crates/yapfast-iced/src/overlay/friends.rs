@@ -3,7 +3,7 @@
 //! a game first, the DMs, or the voice channels with people in them.
 
 use iced::{
-    Alignment, Element, Length, Padding, Point, Size,
+    Alignment, Element, Length, Padding, Point, Rectangle, Size,
     widget::{Space, button, column, container, row, stack, text},
 };
 use yapfast_core::{
@@ -17,6 +17,7 @@ use crate::{
     controls,
     elide::elide,
     fonts::{MEDIUM, SEMIBOLD},
+    layout::AnimationKind,
     looks::Status,
     people::StatusInk,
     pictures::{Face, Icon, Mark},
@@ -87,6 +88,15 @@ fn banner(app: &App) -> Option<&str> {
     state.cosmetics.background(profile.banner.as_deref())
 }
 
+/// The banner's moving version, while it plays: only with the overlay open, as
+/// pinned over a game it would have the overlay drawn for each frame.
+fn moving_banner(app: &App) -> Option<String> {
+    let plays = app.overlay.open && app.ctx().plays_kind(AnimationKind::Other);
+    banner(app)
+        .filter(|_| plays)
+        .and_then(yapfast_core::chat::moving_banner)
+}
+
 /// The pictures it shows, by address.
 pub fn wanted(app: &App) -> Vec<String> {
     let mut urls = Vec::new();
@@ -95,6 +105,7 @@ pub fn wanted(app: &App) -> Vec<String> {
     }
     urls.extend(app.account.avatar.clone());
     urls.extend(banner(app).map(str::to_owned));
+    urls.extend(moving_banner(app));
     for friend in listed(app).into_iter().flatten() {
         urls.extend(friend.avatar.clone());
         let game = playing(friend).and_then(|game| game.large_image.as_deref());
@@ -125,8 +136,15 @@ fn own(app: &App, width: f32) -> Element<'_, Message> {
     let theme = &app.theme;
     let ctx = app.ctx();
     let account = &app.account;
-    let picture = banner(app)
+    let room = Size::new(width, BANNER);
+    let still = banner(app)
         .and_then(|url| ctx.picture(url, width.round().max(1.0) as u32, BANNER as u32, true));
+    let moving =
+        moving_banner(app).and_then(|url| ctx.moving(&url, room, Rectangle::with_size(room), true));
+    let picture: Option<Element<'_, Message>> = match (moving, still) {
+        (Some(moving), still) => Some(moving.still(still).into()),
+        (None, still) => still.map(|still| Pic::new(still, room).into()),
+    };
     let dot = account
         .presence
         .map(|presence| (presence, rgb(theme.panel), Point::new(26.0, 26.0)));
@@ -174,7 +192,7 @@ fn own(app: &App, width: f32) -> Element<'_, Message> {
                 .add_stop(0.2, clear)
                 .add_stop(0.85, ground);
             stack![
-                Pic::new(picture, Size::new(width, BANNER)),
+                picture,
                 container(Space::new())
                     .width(Length::Fill)
                     .height(BANNER)

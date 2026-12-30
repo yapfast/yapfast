@@ -118,6 +118,18 @@ fn hyprland(stop: &AtomicBool, teller: &mut Teller) -> Result<()> {
     let ask = || -> Result<Option<Window>> {
         let answer = crate::hyprland::ask("j/activewindow")?;
         let window: serde_json::Value = serde_json::from_str(&answer)?;
+        // The overlay has the keyboard while it's open, and the game stays
+        // the active window on a workspace that's no longer shown.
+        if window["class"].is_string() {
+            let monitors = serde_json::from_str(&crate::hyprland::ask("j/monitors")?)?;
+            if !on_a_monitor(&window, &monitors) {
+                return Ok(Some(Window {
+                    class: "another workspace".to_owned(),
+                    title: String::new(),
+                    pid: None,
+                }));
+            }
+        }
         Ok(window["class"].as_str().map(|class| Window {
             class: class.to_owned(),
             title: window["title"].as_str().unwrap_or_default().to_owned(),
@@ -139,6 +151,17 @@ fn hyprland(stop: &AtomicBool, teller: &mut Teller) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// Whether the workspace of Hyprland's `window` is on one of `monitors`.
+fn on_a_monitor(window: &serde_json::Value, monitors: &serde_json::Value) -> bool {
+    let on = &window["workspace"]["id"];
+    window["pinned"] == true
+        || monitors.as_array().is_none_or(|monitors| {
+            monitors.iter().any(|monitor| {
+                monitor["activeWorkspace"]["id"] == *on || monitor["specialWorkspace"]["id"] == *on
+            })
+        })
 }
 
 /// niri answers one request a connection, and one of them with events.
@@ -397,6 +420,20 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(first.as_deref(), Some(own.trim_end()));
+    }
+
+    #[test]
+    fn hyprlands_active_window_may_be_on_another_workspace() {
+        let monitors = serde_json::json!([
+            { "activeWorkspace": { "id": 3 }, "specialWorkspace": { "id": 0 } },
+            { "activeWorkspace": { "id": 7 }, "specialWorkspace": { "id": -98 } },
+        ]);
+        let on = |id: i32| {
+            let window = serde_json::json!({ "workspace": { "id": id }, "pinned": false });
+            on_a_monitor(&window, &monitors)
+        };
+        assert!(on(3) && on(7) && on(-98));
+        assert!(!on(2));
     }
 
     #[test]

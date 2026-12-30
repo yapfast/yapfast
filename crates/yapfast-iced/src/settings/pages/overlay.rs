@@ -49,6 +49,14 @@ impl<'a> Page<'a> {
                 ))
                 .view(look),
         );
+        card = card.push(
+            self.switch(
+                Key::OverlayGamesOnly,
+                kept.games_only,
+                Some(pref(Pref::OverlayGamesOnly(!kept.games_only))),
+            )
+            .view(look),
+        );
         let least = u32::from(OPACITY_LEAST);
         let opacity = u32::from(kept.opacity).max(least);
         let display = self
