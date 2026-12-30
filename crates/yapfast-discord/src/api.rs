@@ -2897,8 +2897,38 @@ impl Api {
         file: &mut std::fs::File,
         limit: u64,
     ) -> Result<u64> {
+        self.download_into_policy(url, file, limit, false).await
+    }
+
+    /// Downloads a file the person explicitly chose to save, wherever it
+    /// is: Discord hosts as [`Self::download_into`], or any public HTTPS
+    /// host under [`allowed_save_host`]'s rules. Automatic downloads
+    /// keep the narrower [`allowed`] list.
+    pub async fn download_into_for_save(
+        &self,
+        url: &str,
+        file: &mut std::fs::File,
+        limit: u64,
+    ) -> Result<u64> {
+        self.download_into_policy(url, file, limit, true).await
+    }
+
+    async fn download_into_policy(
+        &self,
+        url: &str,
+        file: &mut std::fs::File,
+        limit: u64,
+        for_save: bool,
+    ) -> Result<u64> {
         use std::io::Write;
-        allowed(url)?;
+        if for_save {
+            if allowed(url).is_err() {
+                let host = allowed_save_host(url)?;
+                ensure_public_host(&host).await?;
+            }
+        } else {
+            allowed(url)?;
+        }
         let mut response = self.get_file(url).await?;
         if response.content_length().is_some_and(|size| size > limit) {
             return Err(TooLarge.into());
@@ -3579,6 +3609,133 @@ fn discord_file(url: &str) -> bool {
     proxy || host == "cdn.discordapp.com" || host == "media.discordapp.net"
 }
 
+/// Whether an explicit attachment save may fetch `url` from outside the
+/// Discord hosts [`allowed`] permits for automatic downloads: the person
+/// chose the file and the folder, so any public HTTPS host is in bounds,
+/// but credentials in the URL, a non-standard port and literal non-public
+/// addresses are not. Returns the host for [`ensure_public_host`].
+fn allowed_save_host(url: &str) -> Result<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .context("only https file downloads are supported")?;
+    let authority = rest.split_once('/').map(|(head, _)| head).unwrap_or(rest);
+    if authority.is_empty() || authority.contains('@') {
+        bail!("not a saveable file address");
+    }
+    let (host, port) = if let Some(inside) = authority.strip_prefix('[') {
+        let (host, tail) = inside.split_once(']').context("bad file address")?;
+        let port = tail.strip_prefix(':').map(str::to_owned);
+        if !tail.is_empty() && port.is_none() {
+            bail!("bad file address");
+        }
+        (host, port)
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+                (host, Some(port.to_owned()))
+            }
+            _ => (authority, None),
+        }
+    };
+    if let Some(port) = &port
+        && port != "443"
+    {
+        bail!("only the standard https port is supported");
+    }
+    let host = host.to_ascii_lowercase();
+    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") {
+        bail!("not a saveable file address");
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>()
+        && !public_ip(ip)
+    {
+        bail!("not a public address");
+    }
+    Ok(host)
+}
+
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast())
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return public_ip(IpAddr::V4(v4));
+            }
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local())
+        }
+    }
+}
+
+/// Checks every address `host` resolves to is public, so a name cannot
+/// point a save at the local network. The HTTP client resolves again
+/// when connecting, so this bounds the exposure to names that stay put
+/// between the two lookups.
+async fn ensure_public_host(host: &str) -> Result<()> {
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if public_ip(ip) {
+            return Ok(());
+        }
+        bail!("not a public address");
+    }
+    let mut addrs = tokio::net::lookup_host((host, 443))
+        .await
+        .context("could not look up the file's server")?;
+    let Some(first) = addrs.next() else {
+        bail!("could not look up the file's server");
+    };
+    if !public_ip(first.ip()) {
+        bail!("not a public address");
+    }
+    for addr in addrs {
+        if !public_ip(addr.ip()) {
+            bail!("not a public address");
+        }
+    }
+    Ok(())
+}
+
+/// The extension a downloaded file's first bytes say it is, for a save
+/// whose chosen name has none: some hosts serve a file from a bare
+/// generated URL with no filename extension at all.
+pub(crate) fn sniff_extension(data: &[u8]) -> Option<&'static str> {
+    if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        return Some("webp");
+    }
+    if data.len() >= 8 && &data[4..8] == b"ftyp" {
+        return Some("mp4");
+    }
+    match data {
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("gif"),
+        _ => None,
+    }
+}
+
+/// `path` with the extension its first bytes sniff as, when it has none
+/// of its own and they name one.
+pub(crate) fn with_sniffed_extension(path: &Path, data: &[u8]) -> std::path::PathBuf {
+    if path.extension().is_some() {
+        return path.to_path_buf();
+    }
+    match sniff_extension(data) {
+        Some(ext) => path.with_extension(ext),
+        None => path.to_path_buf(),
+    }
+}
+
 mod plugin_rest;
 
 /// The query of a search of a channel's threads, in the order Discord's
@@ -3611,6 +3768,95 @@ fn search_threads_path(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_save_may_come_from_a_public_https_host() {
+        use super::allowed_save_host;
+        assert_eq!(
+            allowed_save_host("https://offload.tnktok.com/generate/image/7722900711838584077/1")
+                .unwrap(),
+            "offload.tnktok.com"
+        );
+        assert!(allowed_save_host("https://cdn.discordapp.com/x/y.png").is_ok());
+        assert!(allowed_save_host("https://8.8.8.8/x").is_ok());
+    }
+
+    #[test]
+    fn a_save_may_not_come_from_a_non_public_address() {
+        use super::allowed_save_host;
+        for url in [
+            "http://offload.tnktok.com/x",
+            "https://user:pw@offload.tnktok.com/x",
+            "https://offload.tnktok.com:8080/x",
+            "https://localhost/x",
+            "https://foo.localhost/x",
+            "https://127.0.0.1/x",
+            "https://10.0.0.5/x",
+            "https://172.16.0.5/x",
+            "https://192.168.1.5/x",
+            "https://169.254.1.1/x",
+            "https://[::1]/x",
+            "https://[fe80::1]/x",
+            "https://[fd00::1]/x",
+        ] {
+            assert!(allowed_save_host(url).is_err(), "{url} should be refused");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_name_must_resolve_to_public_addresses() {
+        use super::ensure_public_host;
+        assert!(ensure_public_host("localhost").await.is_err());
+        assert!(ensure_public_host("192.168.1.5").await.is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "fetches the live offload.tnktok.com image; run manually"]
+    async fn a_saved_offload_image_downloads_as_jpeg() {
+        use super::{allowed_save_host, ensure_public_host};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let url = "https://offload.tnktok.com/generate/image/7722900711838584077/1";
+        let host = allowed_save_host(url).expect("offload host is saveable");
+        ensure_public_host(&host)
+            .await
+            .expect("offload host is public");
+        let bytes = reqwest::get(url)
+            .await
+            .expect("download")
+            .bytes()
+            .await
+            .expect("body");
+        assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]), "jpeg magic");
+        assert!(bytes.len() > 100_000);
+    }
+
+    #[test]
+    fn a_bare_save_name_gains_the_sniffed_extension() {
+        use super::{sniff_extension, with_sniffed_extension};
+        use std::path::{Path, PathBuf};
+        assert_eq!(
+            with_sniffed_extension(Path::new("downloads/1"), &[0xFF, 0xD8, 0xFF, 0xE0]),
+            PathBuf::from("downloads/1.jpg")
+        );
+        assert_eq!(sniff_extension(&[0x89, b'P', b'N', b'G', 0]), Some("png"));
+        assert_eq!(sniff_extension(b"GIF89a"), Some("gif"));
+        assert_eq!(sniff_extension(b"RIFFxxxxWEBP"), Some("webp"));
+        assert_eq!(sniff_extension(b"\0\0\0\x18ftypmp42"), Some("mp4"));
+        assert_eq!(sniff_extension(b"plain text"), None);
+    }
+
+    #[test]
+    fn a_named_save_keeps_its_extension() {
+        use super::with_sniffed_extension;
+        use std::path::{Path, PathBuf};
+        assert_eq!(
+            with_sniffed_extension(
+                Path::new("downloads/picture.png"),
+                &[0xFF, 0xD8, 0xFF, 0xE0]
+            ),
+            PathBuf::from("downloads/picture.png")
+        );
+    }
+
     #[tokio::test]
     async fn bounds_json_with_and_without_content_length() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};

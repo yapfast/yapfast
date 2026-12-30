@@ -5032,8 +5032,23 @@ impl Discord {
     pub async fn save_attachment(&self, url: &str, path: &Path, limit: u64) -> Result<()> {
         let folder = path.parent().unwrap_or(Path::new("."));
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
-        self.download_into(url, file.as_file_mut(), limit).await?;
-        file.persist(path).map_err(|error| error.error)?;
+        self.download_into_for_save(url, file.as_file_mut(), limit)
+            .await?;
+        // A host that serves the file from a bare generated URL gives
+        // the chosen name no extension to keep: take one from the
+        // file's first bytes instead of saving an extensionless file.
+        let final_path = {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut header = [0u8; 16];
+            let read = file
+                .as_file_mut()
+                .seek(SeekFrom::Start(0))
+                .ok()
+                .and_then(|_| file.as_file_mut().read(&mut header).ok())
+                .unwrap_or(0);
+            crate::api::with_sniffed_extension(path, &header[..read])
+        };
+        file.persist(final_path).map_err(|error| error.error)?;
         Ok(())
     }
 
@@ -5046,6 +5061,18 @@ impl Discord {
         limit: u64,
     ) -> Result<u64> {
         self.api.download_into(url, file, limit).await
+    }
+
+    /// Downloads a file the person explicitly chose to save, from a
+    /// Discord host or any public HTTPS host: see
+    /// `crate::api::Api::download_into_for_save`.
+    pub async fn download_into_for_save(
+        &self,
+        url: &str,
+        file: &mut std::fs::File,
+        limit: u64,
+    ) -> Result<u64> {
+        self.api.download_into_for_save(url, file, limit).await
     }
 
     /// Asks Discord's CDN for a file's bytes from `from`, up to `to`, as
