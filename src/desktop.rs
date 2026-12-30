@@ -160,7 +160,14 @@ impl yapfast_iced::Tray for Tray {
         self.0.available()
     }
 
-    fn show(&self, unread: bool, call: bool, voice: yapfast_iced::TrayVoice) {
+    fn show(&self, unread: u8, call: bool, voice: yapfast_iced::TrayVoice) {
+        #[cfg(not(target_os = "macos"))]
+        let unread = unread > 0;
+        let voice = if cfg!(target_os = "macos") {
+            yapfast_iced::TrayVoice::Disconnected
+        } else {
+            voice
+        };
         self.0.show(crate::tray::Shown {
             unread,
             call,
@@ -190,6 +197,14 @@ impl yapfast_iced::Desktop for Shell {
         #[cfg(target_os = "linux")]
         watch_wayland_drops(tell.clone());
         let _ = self.tell.set(tell.clone());
+        #[cfg(target_os = "macos")]
+        crate::motion::watch(tell.clone());
+        #[cfg(target_os = "macos")]
+        watch_for_termination();
+        #[cfg(target_os = "macos")]
+        if !self.preview {
+            crate::protocol::macos::listen(tell.clone());
+        }
         self.instance
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -228,6 +243,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn notifier(&self, root: &Path, tell: Tell) -> Option<Box<dyn yapfast_iced::Notifier>> {
+        #[cfg(target_os = "macos")]
+        if self.preview {
+            return None;
+        }
         let notifier =
             crate::notify::Notifier::start(Arc::new(move |room| tell(Heard::Opened(room))), root);
         Some(Box::new(Notifier(notifier)))
@@ -245,8 +264,16 @@ impl yapfast_iced::Desktop for Shell {
         window: &dyn yapfast_iced::Window,
         scale: f64,
     ) -> Option<Box<dyn yapfast_iced::PointerAt>> {
-        crate::drop::Pointer::of(window, scale)
-            .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            crate::drop::Pointer::of(window, scale)
+                .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = (window, scale);
+            None
+        }
     }
 
     fn blur_behind(
@@ -349,10 +376,15 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn supports_desktop_icons(&self) -> bool {
-        cfg!(any(windows, target_os = "linux"))
+        cfg!(any(windows, target_os = "linux", target_os = "macos"))
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    fn set_application_icon(&self, root: &Path, choice: &IconChoice) {
+        crate::icon::set_application(&Artwork::load(root, IconTarget::Application, choice));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn icon_preview(
         &self,
         root: &Path,
@@ -387,6 +419,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn discord_links(&self, root: &Path) -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        if !crate::protocol::macos::available() {
+            return None;
+        }
         (crate::protocol::SUPPORTED && !self.preview)
             .then(|| crate::protocol::discord_enabled(root))
     }
@@ -459,6 +495,28 @@ fn win32(window: &dyn yapfast_iced::Window) -> Option<windows_sys::Win32::Founda
         raw_window_handle::RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as _),
         _ => None,
     }
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_watch_for_termination(callback: extern "C" fn());
+}
+
+/// AppKit posts `NSApplicationWillTerminateNotification` for Cmd+Q, the
+/// application menu's Quit and a logout, and exits before iced's event loop
+/// returns. The observer runs the same end-of-run work the code after the
+/// loop does. The tray's Quit and Restart end through iced instead and reach
+/// it after the loop returns.
+#[cfg(target_os = "macos")]
+fn watch_for_termination() {
+    extern "C" fn ended() {
+        yapfast_iced::run_ended();
+    }
+
+    // SAFETY: called from `Shell::start` on AppKit's main thread before the
+    // event loop runs. The observer lives for the process and its callback
+    // has no borrowed state.
+    unsafe { yapfast_watch_for_termination(ended) };
 }
 
 /// Files dragged over a Wayland window, through Iced's clipboard device.
@@ -741,6 +799,7 @@ impl yapfast_iced::Updates for Shell {
     }
 }
 
+#[cfg(any(target_os = "linux", windows))]
 impl yapfast_iced::PointerAt for crate::drop::Pointer {
     fn at(&self) -> Option<(f64, f64)> {
         crate::drop::Pointer::at(self)

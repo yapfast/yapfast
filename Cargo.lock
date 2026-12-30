@@ -11868,6 +11868,7 @@ version = "0.5.1"
 dependencies = [
  "anyhow",
  "arboard",
+ "cc",
  "futures-util",
  "image",
  "ksni",

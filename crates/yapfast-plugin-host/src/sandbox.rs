@@ -28,7 +28,10 @@
 //! helper reads them back from the kernel and reports them, then does to
 //! itself what it can: Low integrity, no privileges, the process mitigation
 //! policies ([`windows`]). The report's shape is the same on both, so the
-//! parent and the Plugins page read it the same way. macOS isn't supported.
+//! parent and the Plugins page read it the same way.
+//!
+//! macOS has one part, **Seatbelt** ([`macos`]): the helper refuses itself
+//! everything but reading the plugin store and dev directory.
 
 use std::path::{Path, PathBuf};
 
@@ -75,7 +78,11 @@ pub unsafe fn apply(paths: &Paths) -> Report {
     {
         windows::apply(paths)
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::apply(paths)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = paths;
         Report {
@@ -84,6 +91,9 @@ pub unsafe fn apply(paths: &Paths) -> Report {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 /// The job and AppContainer read back, and what a process does to itself.
 mod windows;
@@ -543,6 +553,10 @@ pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
 /// `127.0.0.1:9`) is where the probe datagram goes, so a test can listen
 /// there: on Windows an AppContainer's `send_to` succeeds while the network
 /// isolation drops the datagram, so only the listener can say whether it left.
+/// On macOS it is also where a TCP connect goes, and the output adds `mach`
+/// (a lookup of `com.apple.SecurityServer`), `other_process` (the parent's
+/// `KERN_PROCARGS2` reads), `connect`, `signal` (`kill(parent, 0)`),
+/// `write_store` and `local_time` (the timezone file opens).
 /// The tests run it in a process of its own, because a sandbox can't be taken
 /// off the test runner again.
 ///
@@ -620,10 +634,102 @@ pub fn check(arguments: Vec<String>) -> i32 {
     println!("sent={sent}");
     println!("exec={exec}");
     println!("thread={thread}");
+    #[cfg(target_os = "macos")]
+    {
+        println!("mach={}", mach_lookup());
+        println!("other_process={}", parent_process_info());
+        println!("connect={}", std::net::TcpStream::connect(send_to).is_ok());
+        // Safety: `kill` with signal 0 checks whether the parent exists.
+        println!("signal={}", unsafe { libc::kill(libc::getppid(), 0) } == 0);
+        println!(
+            "write_store={}",
+            std::fs::write(Path::new(store).join("probe"), b"ok").is_ok()
+        );
+        println!(
+            "local_time={}",
+            std::fs::File::open("/private/etc/localtime").is_ok()
+        );
+    }
     if let Some(script) = script {
         println!("compile={}", compile_probe(Path::new(script)));
     }
     0
+}
+
+/// Whether a lookup of `com.apple.SecurityServer` succeeds, without printing
+/// anything the lookup returned.
+#[cfg(target_os = "macos")]
+fn mach_lookup() -> bool {
+    // From <servers/bootstrap.h>, in libSystem.
+    unsafe extern "C" {
+        static bootstrap_port: libc::mach_port_t;
+        #[link_name = "mach_task_self_"]
+        static mach_task_self: libc::mach_port_t;
+        fn bootstrap_look_up(
+            bootstrap: libc::mach_port_t,
+            service: *const std::ffi::c_char,
+            port: *mut libc::mach_port_t,
+        ) -> libc::kern_return_t;
+        fn mach_port_deallocate(
+            task: libc::mach_port_t,
+            name: libc::mach_port_t,
+        ) -> libc::kern_return_t;
+    }
+    let mut port = 0;
+    // Safety: the service name is NUL-terminated, `port` is a valid pointer,
+    // and the statics are the bootstrap port and this task's port.
+    let looked_up = unsafe {
+        bootstrap_look_up(
+            bootstrap_port,
+            c"com.apple.SecurityServer".as_ptr(),
+            &raw mut port,
+        )
+    } == 0;
+    if looked_up {
+        // Safety: the port came from the lookup above, and is released once.
+        unsafe { mach_port_deallocate(mach_task_self, port) };
+    }
+    looked_up
+}
+
+/// Whether the parent process's arguments and environment can be read. Only
+/// whether the read succeeds is used; the contents are ignored.
+#[cfg(target_os = "macos")]
+fn parent_process_info() -> bool {
+    // Safety: `getppid` takes no arguments and can't fail.
+    let parent = unsafe { libc::getppid() };
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, parent];
+    let mut size = 0usize;
+    // Safety: `mib` is a valid array, the size pointer is valid, and a null
+    // buffer asks for the size.
+    let queried = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            std::ptr::null_mut(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if queried != 0 || size == 0 {
+        return false;
+    }
+    let mut buffer = vec![0u8; size];
+    let mut written = size;
+    // Safety: `mib` is valid, `buffer` has `size` bytes and `written` says how
+    // many, and the kernel fills at most that.
+    let read = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            buffer.as_mut_ptr().cast(),
+            &raw mut written,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    read == 0
 }
 
 /// Compiles the script inside the sandbox.
