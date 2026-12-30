@@ -4,7 +4,10 @@ use iced::{
     Alignment, Color, Element, Length,
     widget::{Row, container, mouse_area, row, text},
 };
-use yapfast_core::chat::{ChatMessage, Reacts};
+use yapfast_core::{
+    chat::{ChatMessage, Reacts},
+    emoji::shortcode,
+};
 
 use crate::{
     app::Message,
@@ -15,30 +18,24 @@ use crate::{
 };
 
 use super::REACTION_EMOJI;
+use yapfast_core::i18n::{self, tr};
 
 /// What a reaction's tooltip says, worded as Discord's client words it.
 pub fn reaction_words(emoji: &str, names: &[String], count: usize) -> String {
     let others = count.saturating_sub(names.len());
-    let more = match others {
-        1 => "1 other".to_owned(),
-        others => format!("{others} others"),
-    };
+    let more = i18n::trn("{n} other", "{n} others", others);
     let people = match (names, others) {
         ([one], 0) => one.clone(),
-        ([one], _) => format!("{one} and {more}"),
-        ([one, two], 0) => format!("{one} and {two}"),
-        ([one, two], _) => format!("{one}, {two}, and {more}"),
-        ([one, two, three], 0) => format!("{one}, {two}, and {three}"),
-        ([one, two, three, ..], _) => format!("{one}, {two}, {three}, and {more}"),
-        _ => format!("{count} people"),
+        ([one], _) => i18n::fill(tr("{0} and {1}"), &[&one, &more]),
+        ([one, two], 0) => i18n::fill(tr("{0} and {1}"), &[&one, &two]),
+        ([one, two], _) => i18n::fill(tr("{0}, {1}, and {2}"), &[&one, &two, &more]),
+        ([one, two, three], 0) => i18n::fill(tr("{0}, {1}, and {2}"), &[&one, &two, &three]),
+        ([one, two, three, ..], _) => {
+            i18n::fill(tr("{0}, {1}, {2}, and {3}"), &[&one, &two, &three, &more])
+        }
+        _ => i18n::fill(tr("{} people"), &[&count]),
     };
-    format!("{emoji} reacted by {people}")
-}
-
-/// A reaction's emoji as Discord's client names it: `:name:` for a custom
-/// one, the first shortcode that's a word for a Unicode one.
-pub fn emoji_shortcode(key: &str) -> String {
-    yapfast_core::emoji::shortcode(key)
+    i18n::fill(tr("{0} reacted by {1}"), &[&emoji, &people])
 }
 
 /// What reacting this account may do in row `index`'s timeline: the
@@ -122,30 +119,43 @@ pub(super) fn reactions<'a>(
             .chrome(&theme.id)
             .and_then(|chrome| chrome.font)
             .map_or("body", yapfast_core::themes::package::Role::name);
-        let chip = container(
-            row![
-                face,
-                // iced's default size with no theme, as main's; a theme's
-                // chips at Slint's 14 px.
-                {
-                    let count = text(count_words)
-                        .font(theme.font(count_font, BOLD))
-                        .color(count);
-                    if theme.packaged() {
-                        count.size(14)
-                    } else {
-                        count
-                    }
+        let inside = row![
+            face,
+            // iced's default size with no theme, as main's; a theme's
+            // chips at Slint's 14 px.
+            {
+                let count = text(count_words)
+                    .font(theme.font(count_font, BOLD))
+                    .color(count);
+                if theme.packaged() {
+                    count.size(14)
+                } else {
+                    count
                 }
-            ]
-            // Main's 4 px with no theme; a theme's chips as Slint drew them.
-            .spacing(if theme.packaged() { 6 } else { 4 })
-            .align_y(Alignment::Center),
-        )
-        .padding([0, 8])
-        .height(CHIP_HEIGHT)
-        .align_y(Alignment::Center)
-        .style(move |_| crate::style::outlined(ground, edge, radius));
+            }
+        ]
+        // Main's 4 px with no theme; a theme's chips as Slint drew them.
+        .spacing(if theme.packaged() { 6 } else { 4 })
+        .align_y(Alignment::Center);
+        // What plugins add after the count: who reacted, as small round
+        // pictures stacked over one another, and a few words.
+        #[cfg(feature = "plugins")]
+        let inside = {
+            let mut inside = inside;
+            if let Some(slots) = ctx.state.plugin_slots.as_deref() {
+                for (plugin, added) in
+                    crate::plugin_slots::reaction_chips(slots, &message.item, &reaction.key)
+                {
+                    inside = inside.push(plugin_addition(ctx, plugin, added, count));
+                }
+            }
+            inside
+        };
+        let chip = container(inside)
+            .padding([0, 8])
+            .height(CHIP_HEIGHT)
+            .align_y(Alignment::Center)
+            .style(move |_| crate::style::outlined(ground, edge, radius));
         let mut chip = mouse_area(chip);
         if clicks {
             chip = chip
@@ -155,6 +165,25 @@ pub(super) fn reactions<'a>(
                 )))
                 .interaction(iced::mouse::Interaction::Pointer);
         }
+        // What plugins add about the emoji: a custom one by its markup
+        // (`<:name:id>`, `<a:name:id>`), from the message's own emoji, which
+        // the menu hands on as `name:id`; a unicode one by its character.
+        #[cfg(feature = "plugins")]
+        let chip = chip.on_right_press(Message::PluginRows(
+            yapfast_core::plugins::ui::Target::Emoji,
+            message
+                .emoji
+                .iter()
+                .find(|known| known.text == reaction.key)
+                .map_or_else(
+                    || reaction.key.clone(),
+                    |known| {
+                        let name = known.text.trim_matches(':');
+                        let kind = if known.animated { "a" } else { "" };
+                        format!("<{kind}:{name}:{}>", known.id)
+                    },
+                ),
+        ));
         let tip = reaction_tip(ctx, &message.item, &reaction.key, clicks);
         let has_tip = tip.is_some();
         let mut chip = chip.on_enter(Message::Timeline(crate::timeline::Event::PointReaction(
@@ -205,6 +234,73 @@ pub(super) fn reactions<'a>(
 /// The reaction chips' height.
 pub const CHIP_HEIGHT: f32 = 30.0;
 
+/// A plugin's pictures of who reacted, each round and set over the one before
+/// it, and its words after them, in the chip's ink; its tooltip, or the
+/// plugin's name, on hover.
+#[cfg(feature = "plugins")]
+fn plugin_addition<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    plugin: &'a str,
+    added: &'a yapfast_plugin_api::message::ReactionChip,
+    ink: Color,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    // The chip's emoji's size, the theme's avatar corner at that size.
+    let side = CHIP_EMOJI;
+    let radius = theme.avatar_radius(side, side / 2.0);
+    let step = (side * 0.7).round();
+    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+    for (place, url) in added.addresses().enumerate() {
+        let shift = step * place as f32;
+        let picture = ctx.picture(&url, side as u32, side as u32, true);
+        let face: Element<'a, Message> = match picture {
+            Some(handle) => Pic::square(handle, side).radius(radius).into(),
+            // Its room until the picture comes, so the chip doesn't jump.
+            None => container(iced::widget::Space::new())
+                .width(side)
+                .height(side)
+                .style(move |_| crate::style::rounded(theme.raised, radius))
+                .into(),
+        };
+        layers.push(
+            container(face)
+                .padding(iced::Padding::ZERO.left(shift))
+                .into(),
+        );
+    }
+    let mut parts = row![].spacing(4).align_y(Alignment::Center);
+    if !layers.is_empty() {
+        let width = side + step * (layers.len() - 1) as f32;
+        parts = parts.push(
+            iced::widget::Stack::with_children(layers)
+                .width(width)
+                .height(side),
+        );
+    }
+    if !added.text.is_empty() {
+        let words = text(added.text.as_str()).color(ink);
+        parts = parts.push(if theme.packaged() {
+            words.size(14)
+        } else {
+            words
+        });
+    }
+    let tip = if added.tooltip.is_empty() {
+        plugin.to_owned()
+    } else {
+        format!("{} ({plugin})", added.tooltip)
+    };
+    iced::widget::tooltip(
+        parts,
+        controls::tip(theme, tip),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(6)
+    .delay(std::time::Duration::from_millis(500))
+    .style(|_| container::Style::default())
+    .into()
+}
+
 /// The button after a message's reactions, 34 by 30, which opens the
 /// reaction picker; its edge shows under the pointer.
 fn add_chip<'a>(
@@ -216,7 +312,7 @@ fn add_chip<'a>(
     let (ground, hover) = (theme.raised, theme.wash(0.15));
     let at = super::hover_bar::bar_menu_at(ctx, index);
     let press = Message::Menu(crate::menus::Event::Act(
-        crate::menus::MenuAct::AddReaction,
+        Box::new(crate::menus::MenuAct::AddReaction),
         message.item.clone(),
         at,
     ));
@@ -260,8 +356,12 @@ pub(super) fn reaction_tip<'a>(
         return None;
     }
     let theme = ctx.look.theme;
-    let names = tip_of.names.as_deref().unwrap_or_default();
-    let words = reaction_words(&emoji_shortcode(key), names, reaction.count);
+    let names = tip_of
+        .names
+        .as_deref()
+        .filter(|_| !ctx.privacy.covers(crate::privacy::Detail::DisplayNames))
+        .unwrap_or_default();
+    let words = reaction_words(&shortcode(key), names, reaction.count);
     let picture =
         yapfast_core::emoji::unicode_glyph(key).and_then(|key| ctx.emoji_picture(key, 32));
     let face: Element<'a, Message> = match picture {
@@ -312,20 +412,39 @@ mod tests {
 
     #[test]
     fn a_reactions_tooltip_names_up_to_three_then_counts_the_others() {
-        let names = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            reaction_words(":tada:", &names(&["Alice"]), 1),
-            ":tada: reacted by Alice"
-        );
-        assert_eq!(
-            reaction_words(":tada:", &names(&["Alice", "Bob", "Carol"]), 4),
-            ":tada: reacted by Alice, Bob, Carol, and 1 other"
-        );
-        assert_eq!(emoji_shortcode("🎉"), ":tada:");
+        let names = ["Alice", "Bob", "Carol"].map(str::to_owned);
+        for (known, count, people) in [
+            (0, 4, "4 people"),
+            (1, 1, "Alice"),
+            (1, 2, "Alice and 1 other"),
+            (2, 2, "Alice and Bob"),
+            (2, 4, "Alice, Bob, and 2 others"),
+            (3, 3, "Alice, Bob, and Carol"),
+            (3, 4, "Alice, Bob, Carol, and 1 other"),
+        ] {
+            assert_eq!(
+                reaction_words(":tada:", &names[..known], count),
+                format!(":tada: reacted by {people}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_reactions_tooltip_reads_in_the_language_chosen() {
+        // On a thread of its own, so the language stays out of other tests.
+        std::thread::spawn(|| {
+            i18n::pin_language(Some(i18n::Language::from_code("de").expect("German")));
+            let names = ["Alice", "Bob", "Carol"].map(String::from);
+            assert_eq!(
+                reaction_words(":tada:", &names, 4),
+                ":tada: reagierte, von Alice, Bob, Carol und 1 weitere Person"
+            );
+            assert_eq!(
+                reaction_words(":tada:", &names, 5),
+                ":tada: reagierte, von Alice, Bob, Carol und 2 weitere Personen"
+            );
+        })
+        .join()
+        .expect("the German reading");
     }
 }

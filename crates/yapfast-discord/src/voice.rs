@@ -41,6 +41,12 @@ pub const CHANNELS: u16 = 2;
 /// Samples per channel in one 20 ms frame.
 pub const FRAME: usize = SAMPLE_RATE as usize / 50;
 
+/// An expired voice session needs a fresh gateway assignment, even if the
+/// close arrived during resume rather than the first identify.
+pub fn invalid_session(error: &anyhow::Error) -> bool {
+    matches!(call_connection::closed(error), Some(4006 | 4009))
+}
+
 /// Receives a call's audio and connection changes, on the call's thread.
 pub trait Listener: Send + Sync + 'static {
     /// Every 20 ms: each speaking user's decoded audio, as interleaved stereo
@@ -48,6 +54,10 @@ pub trait Listener: Send + Sync + 'static {
     fn tick(&self, voices: &[(u64, &[i16])]);
     /// The call ended after a voice failure, including any wait for a move.
     fn disconnected(&self, reason: &str);
+    /// The old session cannot be resumed or identified again.
+    fn invalidated(&self) {
+        self.disconnected("Discord invalidated the voice session.");
+    }
     /// Once, on the call's thread, before it connects. The thread decodes
     /// and mixes what plays, so this can raise its priority.
     fn on_call_thread(&self) {}
@@ -169,8 +179,10 @@ pub struct Call {
 }
 
 /// Cameras' frames waiting to be decoded; beyond this many, decoding is
-/// behind and the call waits for a keyframe.
-const VIDEO_BACKLOG: usize = 8;
+/// behind and the call waits for a keyframe. A missing packet holds a
+/// camera's frames for up to [`rtp::GIVE_UP`], and they come at once when it
+/// does: 33 at 30 fps.
+const VIDEO_BACKLOG: usize = 48;
 
 impl Call {
     /// Connects to the voice server for a channel in `guild_id`, or with

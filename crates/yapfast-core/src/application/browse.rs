@@ -225,12 +225,16 @@ impl Application {
                     settings.of(channel).follow_flags(follow),
                 )]
             } else {
-                // Every channel but the one cleared; a category ticked
-                // joins them.
+                // Follow the visible channels outside the cleared channel
+                // or category.
                 known
                     .text_channels()
                     .chain(known.voice_channels())
-                    .filter(|known| known.marks.access != Access::Hidden && known.id != channel)
+                    .filter(|known| {
+                        known.marks.access != Access::Hidden
+                            && known.id != channel
+                            && (follow || known.parent.as_deref() != Some(channel))
+                    })
                     .map(|known| known.channel.id.as_str())
                     .chain(follow.then_some(channel))
                     .map(|id| (id.to_owned(), settings.of(id).follow_flags(true)))

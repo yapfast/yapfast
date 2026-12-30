@@ -138,7 +138,9 @@ pub(crate) fn xdg_home(variable: &str, fallback: &str) -> Option<PathBuf> {
 /// Readable by all, as a package installs it, not the temporary file's 0600.
 pub(crate) fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
     use std::{io::Write, os::unix::fs::PermissionsExt};
-    let folder = path.parent().expect("the file is in a folder");
+    let folder = path.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "desktop entry has no parent")
+    })?;
     std::fs::create_dir_all(folder)?;
     let mut file = tempfile::NamedTempFile::new_in(folder)?;
     file.write_all(contents)?;

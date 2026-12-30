@@ -60,24 +60,31 @@ start_fake() {
 }
 
 if command -v cargo-nextest >/dev/null; then
-  nextest=(cargo nextest run --locked --cargo-profile fast --run-ignored only --no-fail-fast)
+  # Every run builds the whole workspace's tests, as `cargo test --workspace`
+  # does, and picks the binaries with -E. Building only some (-p, --test)
+  # leaves out the other packages' dev-dependencies, which changes the
+  # dependencies' features and rebuilds hundreds of crates that
+  # scripts/check and CI's test job have just built.
+  nextest=(cargo nextest run --locked --cargo-profile fast --workspace --run-ignored only --no-fail-fast)
   no_tests=()
   if [[ $# -gt 0 ]]; then
     # A filter can match only the core or example environment tests below.
     no_tests=(--no-tests=pass)
   fi
-  "${nextest[@]}" -p yapfast-discord --test fake_server --test fake_interactions --test fake_commands \
-    -E 'not test(=waits_as_detected_game)' "${no_tests[@]}" "$@"
+  "${nextest[@]}" "${no_tests[@]}" -E 'package(yapfast-discord)
+    & (binary(fake_server) | binary(fake_interactions) | binary(fake_commands))
+    & not test(=waits_as_detected_game)' "$@"
 
   # The core's tests share a fake. Run them serially across Nextest's processes.
   start_fake target/fake-discord.log
-  YAPFAST_DISCORD_TEST_SERVER=$server "${nextest[@]}" -p yapfast-core --lib --test-threads 1 \
-    -E 'test(discord_text::tests::) | test(discord_voice::tests::) | test(application::tests::pickers::)' \
-    "${no_tests[@]}" "$@"
+  YAPFAST_DISCORD_TEST_SERVER=$server "${nextest[@]}" --test-threads 1 "${no_tests[@]}" \
+    -E 'package(yapfast-core) & kind(lib)
+      & (test(discord_text::tests::) | test(discord_voice::tests::) | test(application::tests::pickers::))' \
+    "$@"
 
   start_fake target/fake-discord-env.log --env testing/envs/example.json
-  YAPFAST_DISCORD_TEST_SERVER=$server "${nextest[@]}" -p yapfast-discord --test fake_env \
-    "${no_tests[@]}" "$@"
+  YAPFAST_DISCORD_TEST_SERVER=$server "${nextest[@]}" "${no_tests[@]}" \
+    -E 'package(yapfast-discord) & binary(fake_env)' "$@"
   exit 0
 fi
 

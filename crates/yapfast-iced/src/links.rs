@@ -13,12 +13,17 @@ use crate::app::{App, Message, Messages};
 pub const AUTHOR_LINK: &str = "yapfast:author/";
 pub const JUMP_LINK: &str = "yapfast:jump/";
 pub const PINS_LINK: &str = "yapfast:pins";
+pub const EDIT_GROUP_LINK: &str = "yapfast:edit-group";
 
 /// A link in the timeline's text was clicked: a spoiler shows, a
 /// mention or author opens their card, a jump goes to its message, a
 /// web address opens in the browser (a masked one once asked).
 pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> {
     if let Some((item, index)) = yapfast_core::spoiler::target(link) {
+        if item == crate::composer::PREVIEW_ITEM {
+            crate::composer::reveal_preview(app, index);
+            return Task::none();
+        }
         app.timeline.revealed.insert(format!("{item}/{index}"));
         let found = |messages: &Messages| messages.iter().position(|message| message.item == item);
         if let Some(row) = found(&app.timeline.messages)
@@ -43,6 +48,13 @@ pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> 
     }
     if link == PINS_LINK {
         app.client.dispatch(Action::ShowPins(true));
+        return app.sync();
+    }
+    // A group's name or icon notice opens Edit Group for the group.
+    if link == EDIT_GROUP_LINK {
+        if let Some(room) = app.client.state().selected.clone() {
+            app.client.dispatch(Action::OpenGroupEdit(room));
+        }
         return app.sync();
     }
     let user = link
@@ -76,12 +88,32 @@ pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> 
             Err(task) => task,
         };
     }
-    // A masked link, whose words aren't where it goes, asks first.
+    // A masked link, whose words aren't where it goes, asks first, unless a
+    // plugin asked that it open at once (`ui.link_options`) and none offers
+    // to open it.
     if let Some(target) = yapfast_core::links::masked(link) {
+        #[cfg(feature = "plugins")]
+        if !ask_plugins(app, target)
+            && app.client.app.plugin_links().ask_masked == Some(false)
+            && yapfast_core::links::openable(target)
+        {
+            crate::browser::open(target);
+            return Task::none();
+        }
         app.leaving = Some(target.to_owned());
+        app.leaving_from = None;
         return operation::focus(crate::app::NOBODY);
     }
     if yapfast_core::links::openable(link) {
+        // A plugin that offers to open links on this host makes the leaving
+        // dialog show, with its offer beside Visit site, so the person
+        // chooses between the app and the browser.
+        #[cfg(feature = "plugins")]
+        if ask_plugins(app, link) {
+            app.leaving = Some(link.to_owned());
+            app.leaving_from = None;
+            return operation::focus(crate::app::NOBODY);
+        }
         crate::browser::open(link);
     }
     Task::none()
@@ -122,6 +154,22 @@ pub(crate) fn discord_link(
         }
         DiscordRoute::Authorize { query } => Action::OpenOAuthLink(query),
         DiscordRoute::Gift { code } => Action::OpenGiftLink(code),
+        #[cfg(feature = "plugins")]
+        DiscordRoute::PluginSignIn { plugin, query } => {
+            Action::Plugin(yapfast_core::application::plugins::Action::SignInLink { plugin, query })
+        }
+        #[cfg(not(feature = "plugins"))]
+        DiscordRoute::PluginSignIn { .. } => return None,
         DiscordRoute::Event { guild, event } => Action::OpenEventLink { guild, event },
     }))
+}
+
+/// Asks the plugins that offer to open links on `link`'s host; whether any
+/// was asked.
+#[cfg(feature = "plugins")]
+fn ask_plugins(app: &mut App, link: &str) -> bool {
+    app.client.dispatch(Action::Plugin(
+        yapfast_core::application::plugins::Action::AskLink(link.to_owned()),
+    ));
+    app.client.state().plugin_link.is_some()
 }

@@ -281,10 +281,10 @@ pub fn chip<'a, M: Clone + 'a>(
     live: bool,
     note: Option<&'a str>,
 ) -> Element<'a, M> {
-    chip_in(look, marks, name, BOLD, live, note)
+    chip_in(look, marks, name, BOLD, live, note, None)
 }
 
-/// [`chip`] with the name in `font`: a name style's own, in a call.
+/// [`chip`] with the name in `font` and an optional speaking ring.
 pub fn chip_in<'a, M: Clone + 'a>(
     look: Look<'a>,
     marks: Vec<(Icon, Color)>,
@@ -292,6 +292,7 @@ pub fn chip_in<'a, M: Clone + 'a>(
     font: iced::Font,
     live: bool,
     note: Option<&'a str>,
+    ring: Option<Color>,
 ) -> Element<'a, M> {
     let theme = look.theme;
     let mut face = row![].spacing(6).align_y(Alignment::Center);
@@ -299,7 +300,6 @@ pub fn chip_in<'a, M: Clone + 'a>(
         face = face.push(look.glyph(icon, 14, ink));
     }
     face = face.push(
-        // As Slint's tile chip: 14 px bold in the window's face.
         text(name)
             .size(14.0)
             .font(font)
@@ -318,9 +318,12 @@ pub fn chip_in<'a, M: Clone + 'a>(
                 .wrapping(text::Wrapping::None),
         );
     }
-    // Slint's tile chip takes the theme's radii, not the `chip` shape
-    // (which dresses reaction chips): no border or shadow.
-    let border = iced::Border::default().rounded(theme.radius(6.0));
+    // The tile chip uses the theme's radii. Its speaking ring fits inside
+    // the chip so the name stays put as the speaker changes.
+    let mut border = Border::default().rounded(theme.radius(6.0));
+    if let Some(color) = ring {
+        border = border.color(color).width(2.0);
+    }
     let shadow = Shadow::default();
     container(face)
         .padding([0, 8])

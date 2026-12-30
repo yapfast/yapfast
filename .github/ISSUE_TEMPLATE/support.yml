@@ -1,0 +1,46 @@
+name: Support
+description: Get help setting up or using Yapfast.
+title: "[Support]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!TIP]
+        > The [README](https://github.com/yapfast/yapfast#readme) covers installation.
+
+        > [!CAUTION]
+        > This issue is public. Leave tokens, passwords, and private messages out of your post and attachments.
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you need help with?
+      description: Tell us what you were trying to do and where you got stuck.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Yapfast version
+      description: If you've installed Yapfast, copy it from **Settings → About → Copy version** or run `yapfast --version`.
+  - type: input
+    id: system
+    attributes:
+      label: What's your setup?
+      description: If it helps, share your OS and version, CPU type (x64 or ARM64), and how you got Yapfast.
+  - type: textarea
+    id: attempts
+    attributes:
+      label: What have you tried?
+      description: Tell us what you've already tried and paste any error messages you saw.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched existing issues to verify this has not been reported before.
+          required: true
+        - label: I have verified that no private Discord tokens, credentials, or sensitive personal data are included.
+          required: true
+        - label: I am using the latest release or main branch commit.
+          required: false

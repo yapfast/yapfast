@@ -9,18 +9,6 @@ use yapfast_discord::ready::permission;
 
 const SERVER: &str = "discord:10";
 
-/// `discord_server`, with Alice's Mods role holding `bits`.
-fn granting(bits: u64) -> Application {
-    let mut app = discord_server();
-    change_server(&mut app, |server| {
-        server.put_role(
-            &serde_json::json!({"id": "20", "name": "Mods", "position": 2,
-                                "permissions": bits.to_string()}),
-        );
-    });
-    app
-}
-
 fn open(app: &mut Application, section: SettingsSection) -> Vec<Effect> {
     app.dispatch(Action::OpenServerSettings(SERVER.into()));
     app.dispatch(Action::ServerSettingsSection(section))
@@ -108,9 +96,9 @@ fn members_shows_for_moderators_and_invites_for_manage_server() {
         app.settings_sections(SERVER),
         [SettingsSection::Members, SettingsSection::Roles]
     );
-    let app = granting(permission::MANAGE_NICKNAMES);
+    let app = discord_server_granting(permission::MANAGE_NICKNAMES);
     assert_eq!(app.settings_sections(SERVER), [SettingsSection::Members]);
-    let app = granting(permission::MANAGE_GUILD);
+    let app = discord_server_granting(permission::MANAGE_GUILD);
     let sections = app.settings_sections(SERVER);
     let at = |section| sections.iter().position(|&known| known == section).unwrap();
     assert!(at(SettingsSection::BoostPerks) < at(SettingsSection::Members));
@@ -285,7 +273,8 @@ fn invite(code: &str, inviter: &str, expires: Option<u64>) -> ServerInvite {
 
 /// Invites open, for Alice holding Manage Server and Create Invite.
 fn invites_open(settings: GuildSettings) -> Application {
-    let mut app = granting(permission::MANAGE_GUILD | permission::CREATE_INSTANT_INVITE);
+    let mut app =
+        discord_server_granting(permission::MANAGE_GUILD | permission::CREATE_INSTANT_INVITE);
     open(&mut app, SettingsSection::Invites);
     app.apply(Event::ServerSettingsLoaded {
         server: SERVER.into(),

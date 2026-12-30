@@ -333,6 +333,49 @@ fn pinning_a_message_takes_leave_and_unpins_a_pinned_one() {
 }
 
 #[test]
+fn suppressing_previews_keeps_the_messages_own_components() {
+    let mut app = connected();
+    let mut sample = message("d:10", true);
+    sample.can_suppress_embeds = true;
+    sample.cards = vec![
+        chat::Card::default(),
+        chat::Card {
+            from_embed: true,
+            ..Default::default()
+        },
+    ];
+    let messages = timeline(vec![sample]);
+    app.samples.insert("dm".into(), messages.clone());
+    app.state.preview = true;
+    app.state.messages = Arc::new(messages);
+
+    app.dispatch(Action::SuppressEmbeds("d:10".into()));
+    let updated = &app.state.messages[0];
+    assert_eq!(updated.cards, [chat::Card::default()]);
+    assert!(!updated.can_suppress_embeds);
+}
+
+#[test]
+fn suppressing_embeds_asks_the_backend_only_when_allowed() {
+    let mut app = connected();
+    let mut allowed = message("d:10", true);
+    allowed.can_suppress_embeds = true;
+    app.apply(Event::Timeline {
+        room: "dm".into(),
+        messages: timeline(vec![message("d:9", false), allowed]),
+    });
+    assert!(
+        app.dispatch(Action::SuppressEmbeds("d:9".into()))
+            .is_empty()
+    );
+    assert!(matches!(
+        app.dispatch(Action::SuppressEmbeds("d:10".into())).as_slice(),
+        [Effect::Backend(Command::SuppressEmbeds { room, item })]
+            if room == "dm" && item == "d:10"
+    ));
+}
+
+#[test]
 fn only_an_answer_only_this_account_sees_is_dismissed() {
     let mut app = connected();
     let mut ephemeral = message("d:5", false);
@@ -695,6 +738,7 @@ fn notifications_say_whether_they_mention_this_account() {
         body: "@alice co-op?".into(),
         avatar: None,
         mention: true,
+        ..Default::default()
     }));
     assert!(matches!(effects.as_slice(), [Effect::Notify(alert)] if alert.mention && !alert.call));
 }

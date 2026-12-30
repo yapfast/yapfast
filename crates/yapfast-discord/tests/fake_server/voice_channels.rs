@@ -4,6 +4,31 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn reports_an_activity_start_once() {
+    let fixture = Fixture::start("activity_start").await;
+    let mut live = fixture.discord.live();
+    let started = |event| match event {
+        Live::ActivityStarted { channel } => Some(channel),
+        _ => None,
+    };
+    let update = |query: &str| {
+        let path = format!("/_control/voice-activity{query}");
+        post_control(fixture.server, &path, "");
+    };
+    update("");
+    assert_eq!(live_where(&mut live, started).await, fixture.lounge);
+
+    // The same one updating, and ending, says nothing: what's told next is
+    // one that starts after, in another channel.
+    update("");
+    update("?stop");
+    post_control(fixture.server, "/_control/hidden-voice", "");
+    update("?user=carol&instance=1420621242070732951");
+    assert_ne!(live_where(&mut live, started).await, fixture.lounge);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn plays_the_soundboard() {
     let Fixture {
         _fake,
@@ -33,6 +58,8 @@ async fn plays_the_soundboard() {
     .await;
     let names: Vec<&str> = sounds.iter().map(|sound| sound.name.as_str()).collect();
     assert_eq!(names, ["Bob's laugh", "Applause"]);
+    // The list alone names the server needed to play its sounds elsewhere.
+    assert_eq!(sounds[0].guild.as_deref(), Some(guild.as_str()));
     assert_eq!(sounds[0].emoji_id.as_deref(), Some("1400000000000000300"));
 
     // Playing one takes being in the call; then everyone there hears of

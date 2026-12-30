@@ -81,10 +81,15 @@ no such dialog, and libwebrtc uses the portal only on Wayland, so elsewhere,
 as on Windows and in an X11 session such as XFCE's, the share menu lists the
 screens and windows libwebrtc's capturers find (`stream_worker::shareable`),
 and the worker captures the one picked by its id; see the
-[Windows guide](../windows-beta.md#go-live-on-windows). On X11 the capturers
-read the X server, and Yapfast's own windows are listed too. Libwebrtc
+[Windows guide](../windows-beta.md#go-live-on-windows). On Windows, if the
+preferred screen capturer misses active monitors, listing and capture fall
+back to GDI. On X11 the capturers read the X server, and Yapfast's own
+windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
-On Wayland, the PipeWire capturer includes the cursor from the portal stream.
+On Wayland, libwebrtc composites the cursor from PipeWire stream metadata.
+With Hide cursor when sharing enabled in Settings → Voice & Video, the
+worker asks libwebrtc to omit the pointer instead. The worker takes this
+setting when the stream starts and keeps it across source switches.
 `stream_worker::portal_picks` makes the choice as libwebrtc does:
 `XDG_SESSION_TYPE` starting with `wayland` and `WAYLAND_DISPLAY` set. The
 ignored `glances_at_the_listed_screens` and `shares_a_listed_screen_and_window`
@@ -98,7 +103,7 @@ one goes on. The encoder takes the new size on the same connection.
 `YAPFAST_STREAM_TEST_PATTERN=1` shares moving colour bars instead of a screen.
 
 A camera can be shared too, such as OBS's virtual camera (v4l2loopback on
-Linux, its DirectShow filter on Windows). The share menu lists the cameras
+Linux, DirectShow on Windows and AVFoundation on macOS). The share menu lists the cameras
 [the call's camera](voice.md#camera-video) lists, under CAMERAS, after the
 screens and windows; on Wayland, where the portal picks a screen or window, a
 "Screen or window" choice comes first. The menu stays available while live
@@ -116,8 +121,8 @@ there (`yapfast_discord::stream_connection`). The connection is a call's
 heartbeats acknowledge the last sequence number, and binary DAVE messages start
 with one. It identifies with the stream's RTC server and `video: true`,
 discovers its address, then uses `aead_aes256_gcm_rtpsize` transport
-encryption. Yapfast offers H264, and AV1 then H265 before it where the GPU
-encodes them ([Encoding on the GPU](#encoding-on-the-gpu)), and announces its
+encryption. Yapfast offers H264 and puts available advanced codecs before it
+([Encoding on the GPU](#encoding-on-the-gpu)). It announces its
 size with op 12, again whenever someone connects. H264 frames come from x264 (`vendor/x264-src`,
 built from source) through `native/h264.c`, with a keyframe at least every 3 s
 and whenever RTCP asks for one, at most one a half second: every viewer who
@@ -166,16 +171,28 @@ resends wait their turn (`rtp::Resends`) and go out eight at once, then a batch
 a turn of the loop at 2.5 times the target: a NACK names up to 128 packets
 because a burst just left a queue full, and answering it as one burst fills it
 again. A request repeated while its answer is still on its way, half the
-lowest round trip and no more than 100 ms (short of the 300 ms a viewer holds a
-gap for), is the same lost packet, not another, and isn't answered twice. The
+lowest round trip and no more than 100 ms (no longer than a viewer waits to ask
+again), is the same lost packet, not another, and isn't answered twice. As
+libwebrtc's retransmission rate limiter keeps them, the resends of the last
+half second don't pass the target's rate: one that would isn't sent, and a
+viewer still missing it asks again. And as libwebrtc's FEC controller gives its
+encoder the estimate less the share NACK resends took, the encoder gets the
+target less the share of what went out over the last half second that was
+resent, half of it at most, set with each frame. The
 camera in a call still resends at once. An RTCP sender report goes out every
 second.
 
-Before sharing, the share button's menu picks a resolution and a frame rate, as
-Discord's client asks for them: 720p, 1080p, 1440p or the screen's own size
-(Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A resolution taller than the screen
-picked is disabled, as scaling never enlarges, and a remembered one that is
+The share button's menu picks a resolution and a frame rate before sharing.
+While live, Stream Quality changes both on the existing stream. The worker
+keeps the capture and its audio, and reopens the encoder at the new format
+when needed. The stream connection announces the new size, frame rate and
+bitrate cap with its next frame in that format.
+
+The quality presets are 720p, 1080p, 1440p or the screen's own size
+(Source, up to 4K), at 5, 15, 30 or 60 fps. It adds 480p, which Discord's
+client keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+frame rate from 1 to 120, and the worker shares at the one asked. A resolution
+taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
 Discord's client doesn't have, has the encoder work harder on each frame: x264
 with "Encode streams with the GPU" off, and with it on the GPU's encoder, or
@@ -194,14 +211,23 @@ and 9 Mbit/s above, the cap op 12 announces, with the frame rate as its
 `max_framerate`. Discord's client allows accounts without Nitro 720p30, but
 trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
-encodes those; the preview is the same picture scaled down to the size the
-window draws it, at most 720p and 30 fps, or up to the stream's size and frame
-rate with "Enhanced live preview quality" in Settings, Advanced. The window
-takes preview frames only while the preview is on screen, and once one has
-waited untaken for a quarter of a second the worker makes no more until it's
-taken, so a share hidden behind a game costs no preview. The window also
-pauses it at once when its tile leaves the view, and while the window isn't
-focused, as Discord's client does by default
+encodes those. The share's own preview is made from the captured desktop's
+RGB pixels instead, as it may be on the screen being shared: each frame then
+shows the one before it, and a trip through YUV would shift the colours a
+little further every time. Its scaler (`picture/smooth.rs`) smooths as
+libyuv's does but leaves a flat colour exactly as it is, and the CPU renderer
+uses it too where the window shows the preview at another size. A shared
+camera's preview is the stream's picture. The preview is scaled down to the
+size the window draws it, at most 720p and 30 fps, or up to the stream's size
+and frame rate with "Enhanced live preview quality" in Settings, Voice &
+Video. An enhanced preview follows the stream's frame rate while the window
+takes each frame, and while one waits untaken the worker replaces it at most
+30 times a second until the window catches up; the stream sent keeps its
+rate. The window takes preview frames only while the preview is on screen,
+and once one has waited untaken for a quarter of a second the worker makes no
+more until it's taken, so a share hidden behind a game costs no preview. The
+window also pauses it at once when its tile leaves the view, and while the
+window isn't focused, as Discord's client does by default
 (`pauseSelfStreamPreviewWhenUnfocused`): the tile keeps its last picture under
 Discord's "Your stream is still running!" and "We’ve paused this preview to
 save your resources." Discord's thumbnails go on being made.
@@ -267,9 +293,17 @@ stopping the share cancels it.
 
 The share menu's Audio choices apply before Go Live and immediately
 while sharing, independently of the video source: No audio, All applications,
-or on Windows an application selected by its window title. The latter captures
+or one application. Linux lists playback streams from the sound server when
+the menu opens, independently of the screen or window picker. It groups them
+by application name and program, excluding the call just as All applications
+does. Selecting a group shares its current and new streams. The choice is
+saved by name and program. When no matching stream is playing, the menu shows
+Unavailable application and the stream sends no sound.
+
+Windows selects an application by window title. It captures
 the window's owning process and its child processes using WASAPI's include
-process-tree mode. This shares an application's audio, not an individual browser
+process-tree mode. macOS also selects an application by window title and uses a
+ScreenCaptureKit filter for the owning application. This shares an application's audio, not an individual browser
 tab or one window within the same process. A closed or unsupported window gives
 an audio error and keeps the video running without falling back to all applications.
 Choosing No audio stops and releases capture; choosing another source opens a
@@ -278,7 +312,7 @@ fresh capture on the same stream connection.
 Yapfast remembers the choice with the stream's quality (`devices.json`, its
 `audio`), as Discord's client keeps its Share Audio switch with the resolution
 and frame rate (`soundshareEnabled` in its `ApplicationStreamingSettingsStore`).
-A window's id ends with its window, so an application is remembered by its
+On Windows a window's id ends with its window, so an application is remembered by its
 program's file name, such as `game.exe` (`audio_io::window_programs`, kept in
 `voice::State::stream_app`). When the share menu lists the windows, before
 going live, a window of that program becomes the choice. While the application
@@ -308,10 +342,12 @@ as plain Opus RTP on the stream's audio SSRC, DAVE-encrypted, with sender
 reports, and op 5 marks them as shared sound (speaking flag 2). Nothing is
 sent while no application plays. On Windows, WASAPI's process loopback hears
 everything but Yapfast's own process tree as one stream, from Windows 10's 2004
-update on; it can't leave other Discord clients out. Other systems share
-video only for now, and so does the test pattern. Two ignored tests check the capture against the
-machine's sound server with a quiet tone: another process's is heard, and
-Yapfast's own is not.
+update on; it can't leave other Discord clients out. On macOS, ScreenCaptureKit
+captures a stereo mix and excludes Yapfast and known Discord clients running when
+capture starts. macOS asks for Screen & System Audio Recording permission.
+The test pattern shares video only. The ignored Linux capture tests use a private PulseAudio server
+and a quiet tone. They check that another process is heard, Yapfast's own
+sound is excluded, and stopping a chosen player leaves the other one out.
 
 On Windows, the opt-in `captures_and_encodes_selected_application_audio_on_windows`
 test plays two quiet tones in separate processes and checks all-app capture,
@@ -339,6 +375,9 @@ davey's `set_channel_id` keeps the key package already sent, so the streamer's
 welcome still opens. Yapfast accepts the people op 11 names into the group, and
 also those named in video attributes (op 12) or in the stream key.
 
+Only debug logging builds the RTCP descriptions. NACK summaries count every
+requested packet and list up to twelve sequence numbers.
+
 With `YAPFAST_LOG=debug`, Yapfast logs every 5 s while sharing what it sent and the
 RTCP that came back (`stream sent`): receiver reports with the highest
 sequence number Discord's server got and its echo of our sender reports
@@ -350,8 +389,9 @@ change of the target is logged as "changing the stream's bitrate", with
 `kbps`, the `reason`, the report's `round_trip_ms` and `lost` (out of 256),
 and the lowest round trip (`lowest_ms`); the encoder following it logs "the
 encoder follows the stream's target". The voice connection logs the voice server's RTCP too, to compare
-with a sender Discord accepts. Messages the stream server sends are logged
-too, except those carrying keys.
+with a sender Discord accepts. With `YAPFAST_LOG=trace`, the stream gateway
+records opcodes while sharing or watching, omitting ready, session description
+and heartbeat acknowledgment events.
 
 On Windows, when a Go Live UDP send returns WSAENOBUFS (10055), the
 stream continues and counts the rejected packet in `send_buffer_drops`
@@ -361,29 +401,68 @@ keyframe through RTCP.
 Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
-connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
-only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
-learns the streamer's SSRCs and codec from op 12 and op 14, then puts RTP
-packets back in order (`rtp::Reorder`) and together into frames
+connects as a viewer, offers AV1, H264 and VP8 for decoding, and asks for
+video with op 15. It also offers H265 on macOS and builds with FFmpeg's
+HEVC assembly. On macOS, VideoToolbox decodes both H264 and H265. The worker
+learns the streamer's SSRCs and codec from op 12 and op 14, taking the RTX
+SSRC from the entry in `streams` that matches the advertised video SSRC.
+The first media packet starts the sequence. Padding can't start it, and
+retransmissions only count within the range already seen. Until the first
+whole frame, if two consecutive media packets precede that start, the
+viewer starts again from the pair. This keeps a stray first packet from
+making the rest of the stream look late. The viewer puts RTP packets back
+in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's
 OBU elements as OBUs, the last without its size, as DAVE's decryptor needs
 it and dav1d takes it). As
-Discord's client does, it asks for a missing packet again at once with a
-generic NACK, again every 80 ms up to three times, and takes the resend from
-the streamer's RTX SSRC (RFC 4588); padding there, which probes the path, is
-dropped. Packets after a gap wait for it at most 300 ms. A frame still missing
-a packet is dropped, and so is everything after it until the next keyframe. So
-are frames while none has come yet, and after one the decoder was too far
-behind to take. The connection asks for a keyframe with a picture loss
-indication, at most every 500 ms. It sends a receiver report every second
+libwebrtc's `NackRequester` in Discord's native clients does, it asks for a
+missing packet at once with a generic NACK, then again every 100 ms (its
+default round trip, a viewer's own being unknown) up to ten times, and takes
+the resend from the streamer's RTX SSRC (RFC 4588); padding there, which
+probes the path, is dropped. Packets after a gap wait for it at most 1.1 s,
+the last ask and a round trip for its answer, and at most 2048 of them, as
+libwebrtc's packet buffer holds. A frame still missing a packet is dropped,
+and so is everything after it until the next keyframe. So are frames while
+none has come yet, and after one the decoder was too far behind to take: up
+to 144 whole frames wait for the decoder, since a repaired gap hands on every
+frame held behind it at once (66 at 60 fps).
+It sends transport-wide congestion control feedback (RTCP 205/15,
+`rtp::Arrivals`) about every packet that carries a transport-wide sequence
+number (extension 5), as libwebrtc's receivers in Discord's native clients
+send it when that extension and `transport-cc` are in use (docs.discord.food
+lists `transport-cc` and `goog-remb` in the feedback of the video sections of
+Discord's WebRTC answers, and extension 5 as transport-wide congestion
+control): every 100 ms, from the first packet not yet reported to the newest,
+each received with its arrival in quarter-millisecond steps or not, about the SSRC of the last
+numbered packet. A packet that arrives after a feedback called it lost moves
+the start back, so the next one reports it, as libwebrtc's periodic feedback
+does. Discord's server sends a streamer this feedback about its uplink, so it
+runs a transport-wide estimate on that leg; whether it runs one on each
+viewer's leg isn't known, and where it does, a viewer without feedback leaves
+it only receiver reports to measure a slow or throttled downlink by. `rtp::tests` reads a feedback packet libwebrtc's
+`rtcp::TransportFeedback` built.
+`stream_connection::loss_tests` streams through a fake server that drops
+packets in bursts and delays them, and checks the frames the viewer gets. The
+fake numbers its own leg to the viewer, reads the viewer's feedback, and on a
+policed path sends the streamer its estimate as a REMB: down to 85% of what
+the viewer received when more than 10% is lost or the one-way delay climbs
+60 ms over its lowest, and otherwise up 8% a second. Through a policer at 1 and
+2 Mbit/s the stream comes under it and the viewer gets a picture. The connection asks for a keyframe with a picture loss
+indication, at most every 500 ms. It asks on joining and keeps asking at
+that interval until the worker shows its first picture, even when the
+decoder accepts frames without producing a picture. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
-time, is counted received once (the 256 sequence numbers below the highest
+time, is counted received once (the 2048 sequence numbers below the highest
 are remembered), so reordering isn't reported as loss the streamer would back
 off for. With `YAPFAST_LOG=debug` it logs what it received every 5 s (`stream
-received`): packets out of order, resent, recovered, given up on, and keyframes
-asked for. The worker decodes with libvpx or with the FFmpeg H264 decoder in
+received`): packets out of order, resent, recovered, given up on, keyframes
+asked for, the packets that carried a transport-wide sequence number
+(`numbered`), the feedback sent about them, and the header extension ids that
+came (`extensions`, as bits). At debug level, each voice and stream connection
+records the negotiated transport encryption mode and whether the gateway
+included experiment fields. The worker decodes with libvpx or with the FFmpeg H264 decoder in
 libwebrtc's archive (`native/decode.c`), AV1 with the dav1d in the same
 archive (`native/av1.c`), a picture out for each frame in, or H265 with the
 HEVC decoder of `vendor/ffmpeg-src`'s FFmpeg (`native/hevc.c`), which
@@ -441,15 +520,23 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 ## Encoding on the GPU
 
-With "Encode streams with the GPU" in Settings, Advanced, on unless turned off,
+With "Encode streams with the GPU" in Settings, Voice & Video, on unless turned off,
 a stream's H264 goes to the graphics card's encoder where it has one:
 `native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
+On macOS `native/hwenc-macos.c` uses VideoToolbox for hardware H.264 and
+HEVC encoding, with x264 as the software H.264 fallback.
+With GPU encoding enabled, macOS offers hardware HEVC first when available,
+then H.264. It doesn't offer AV1, which only WebRTC's libaom encodes there,
+on the processor. With GPU encoding disabled, Go Live offers software H.264.
 It's on by default because it takes almost no processor time and looks better
 than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
 The setting lives in `layout.json` and reaches the worker with each
 `Job::Share`; the camera stays on x264. When the GPU's H264 encoder fails
-during a stream, x264 takes over from that frame with a keyframe. The worker
+during a stream, x264 takes over from that frame with a keyframe. When a
+stream that had a GPU encoder goes on with x264, the voice panel shows a
+warning while it does; one on x264 from the start, as on Intel graphics on
+Windows, shows none. The worker
 logs which encoder each stream got ("encoding the stream", `engine` and
 `codec`), and for each codec none opened for, why each GPU encoder failed
 ("no GPU encoder opened"). The call's Stream tab shows the encoder and the
@@ -486,20 +573,30 @@ quality preset and VA-API for compression level 1, and opens the usual preset
 where that fails. NVENC's slowest preset looked no better than p4; p5 hasn't
 been compared.
 
-Where the GPU's encoder encodes AV1 or H265, the stream offers them too,
-first, AV1 before H265, as Discord's client orders them: each looks better
-than the one after it at the same bitrate. When the stream starts, the
-worker opens each to see that it opens, and keeps the first: an encoder
-FFmpeg has isn't enough, the GPU and its driver must encode the codec. There
-is no AV1 encoder on the processor, so with "Encode streams with the GPU"
-off, the stream offers H264 alone. Discord picks the codec Yapfast offers
+On Linux and Windows, the stream offers hardware AV1 before hardware H265
+when available. The worker probes the advanced codecs in the platform's
+order, closes each encoder before probing the next, and opens the first
+working codec again. One GPU encoder is open at a time, here and when the
+codec or the size changes, where the running one closes before the next
+opens: NVIDIA's driver (595.104) keeps a thread that reads the process's
+first encoding session every ten seconds, and goes on reading it once it's
+closed while a later one is open, which ended the worker with a
+segmentation fault some seconds after a switch. With "Encode streams with
+the GPU" off, the stream offers H264 alone. Discord picks the codec Yapfast offers
 first that every viewer's client decodes (op 4's `video_codec`), and when
 someone who can't decode it starts watching, switches the stream with op
 14; Yapfast then opens the other encoder and starts it with a keyframe,
 dropping frames still in the old codec. When AV1 or H265 fails mid-stream,
 or doesn't open again for a new size or after a switch, Yapfast withdraws
-it with its own op 14 `codecs`, marking it not to encode, and goes on in the
-next codec offered, H264 last. Another Yapfast watching keeps the stream in
+it with its own op 14 `codecs`, marking it not to encode. The update can go
+out even while no video frames are being produced. Yapfast keeps the initial
+offer for the handshake, so an encoder failure during setup can be handled
+with the same update. After H265 fails, H264 is the only remaining offer.
+If Discord hasn't selected an available codec after five seconds, Yapfast
+ends the share with an error instead of leaving the video frozen. Encoder
+failures log the operation and the FFmpeg error.
+When Discord selects H264, Yapfast tries the GPU's H264 encoder before
+falling back to x264. Another Yapfast watching keeps the stream in
 AV1 or H265. Which of Discord's own clients decode H265 and AV1 isn't
 checked yet.
 

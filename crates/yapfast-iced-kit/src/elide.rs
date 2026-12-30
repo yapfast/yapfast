@@ -195,11 +195,17 @@ fn one_line(content: Cow<'_, str>) -> Cow<'_, str> {
 
 /// Where to cut `content`, shaped in `whole`, so that it and an ellipsis
 /// `tail` wide fit in `room`: the end of the last glyph that does.
-fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
+pub(crate) fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
     let mut end = 0;
     for run in whole.buffer().layout_runs() {
         for glyph in run.glyphs {
-            if glyph.x + glyph.w > room - tail {
+            // A right-to-left line advances from the right edge.
+            let used = if run.rtl {
+                run.line_w - glyph.x
+            } else {
+                glyph.x + glyph.w
+            };
+            if used > room - tail {
                 return end;
             }
             end = end.max(glyph.end);
@@ -418,12 +424,27 @@ impl<M> Widget<M, Theme, Renderer> for Elide<'_> {
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_ref::<State>();
+        let bounds = layout.bounds();
+        // Where its glyphs lie, for streamer mode's cover, before its words.
+        let x = if self.centred {
+            bounds.x + (bounds.width - state.width).max(0.0) / 2.0
+        } else {
+            bounds.x
+        };
+        let mut found = Vec::new();
+        crate::widgets::cover::runs(
+            &state.shown,
+            iced::Point::new(x, bounds.y),
+            Some(bounds),
+            &mut found,
+        );
+        operation.custom(None, bounds, &mut crate::widgets::cover::Probe(found));
         let shown = if self.hover_effect.is_some() {
             &self.content
         } else {
             state.cut.as_deref().unwrap_or(&self.content)
         };
-        operation.text(None, layout.bounds(), shown);
+        operation.text(None, bounds, shown);
     }
 }
 

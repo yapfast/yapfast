@@ -340,7 +340,10 @@ fn someones_menu_blocks_and_unblocks_them_but_never_this_account() {
     app.apply(discord_event(snapshot(false)));
     // Away from any conversation, as a mutual friend's or a linked profile
     // opens: a friend, a stranger, and this account, which can't block itself.
-    assert_eq!(app.state.person_choices("2"), [Message, Block, CopyId]);
+    assert_eq!(
+        app.state.person_choices("2"),
+        [Profile, Message, Block, CopyId]
+    );
     assert_eq!(app.state.person_choices("5"), [AddFriend, Block, CopyId]);
     assert_eq!(app.state.person_choices("1"), [CopyId]);
     app.apply(discord_event(snapshot(true)));
@@ -525,7 +528,16 @@ fn a_discord_dms_menu_manages_its_person_and_notifications() {
     // A group has no one person to manage.
     assert_eq!(
         app.state.menu_choices("discord:@me:31"),
-        [Pin, AddFavorite, Call, Mute, LeaveGroup, CopyLink, CopyId]
+        [
+            Pin,
+            AddFavorite,
+            Call,
+            EditGroup,
+            Mute,
+            LeaveGroup,
+            CopyLink,
+            CopyId
+        ]
     );
     app.apply(discord_event(snapshot(false, true, true, true)));
     assert_eq!(

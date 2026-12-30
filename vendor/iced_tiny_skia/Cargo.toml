@@ -50,9 +50,16 @@ wayland = [
     "softbuffer/wayland-dlopen",
 ]
 x11 = [
+    "dep:raw-window-handle",
+    "dep:x11rb",
     "softbuffer/x11",
     "softbuffer/x11-dlopen",
 ]
+
+# Yapfast port (patch 47): watch X11 Expose events on the CPU surface.
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = { version = "0.6.2", optional = true }
+x11rb = { version = "0.13.2", default-features = false, optional = true }
 
 [lib]
 name = "iced_tiny_skia"
@@ -72,13 +79,13 @@ version = "0.14.0"
 version = "0.14.0"
 
 [dependencies.kurbo]
-version = "0.10"
+version = "0.13"
 
 [dependencies.log]
 version = "0.4"
 
 [dependencies.resvg]
-version = "0.45"
+version = "0.49"
 optional = true
 
 [dependencies.rustc-hash]
@@ -89,7 +96,7 @@ version = "0.4"
 default-features = false
 
 [dependencies.tiny-skia]
-version = "0.11"
+version = "0.12"
 features = [
     "std",
     "simd",

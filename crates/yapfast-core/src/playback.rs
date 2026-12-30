@@ -110,7 +110,7 @@ impl Playback {
                 .run(fetch, needed)
                 .await
                 .inspect_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not download a video");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(error), "could not download a Discord video");
                 })
                 .ok();
             let _ = download.tell.send(Control::Downloaded { size: downloaded });
@@ -178,7 +178,10 @@ impl Playback {
             }
             Wake::Report(Some(
                 Report::AudioError(_)
+                | Report::GpuEncodingFallback { .. }
                 | Report::Sharing { .. }
+                | Report::SourceSize { .. }
+                | Report::SourceTitle(_)
                 | Report::Sending(_)
                 | Report::Receiving(_)
                 | Report::Streaming

@@ -4,55 +4,60 @@
 use iced::Element;
 
 use super::{Pref, pref};
-use crate::settings::Page;
-use crate::{
-    app::Message,
-    form::{self, switch},
-};
+use crate::settings::{Card, Key, Page};
+use crate::{app::Message, form};
+use yapfast_core::i18n::{self, tr};
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn notifications_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
         let prefs = &self.cx.layout.prefs;
         let on = prefs.notifications.unwrap_or(true);
         let rules = if cfg!(feature = "matrix") && self.linked() {
-            "Each Discord server's notification settings and your Matrix notification rules decide"
+            tr(
+                "Each Discord server's notification settings and your Matrix notification rules decide",
+            )
         } else if cfg!(feature = "matrix") {
-            "Your Matrix notification rules decide"
+            tr("Your Matrix notification rules decide")
         } else {
-            "Each Discord server's notification settings decide"
+            tr("Each Discord server's notification settings decide")
         };
         let words = prefs.notification_text.unwrap_or(true);
-        let mut parts = vec![
-            form::title(theme, "Notifications"),
-            switch(
-                "Show desktop notifications",
-                on,
-                Some(pref(Pref::Notifications(!on))),
+        let more = crate::app::settings(crate::settings::Event::More(Key::Notifications));
+        let mut card = self
+            .card(Card::Notifications)
+            .push(
+                self.row(Key::Notifications)
+                    .more(
+                        i18n::fill(
+                            tr("{} which messages notify: usually DMs and mentions."),
+                            &[&rules],
+                        ),
+                        self.s.more == Some(Key::Notifications),
+                        more,
+                    )
+                    .switch(look.theme, on, Some(pref(Pref::Notifications(!on))))
+                    .view(look),
             )
-            .description(format!(
-                "For new messages while Yapfast isn't in front. {rules} which: usually DMs and mentions. Clicking one opens the conversation."
-            ))
-            .view(self.cx.look),
-            switch(
-                "Show what messages say",
-                words,
-                on.then(|| pref(Pref::NotificationText(!words))),
-            )
-            .description("Off shows only who wrote and where, for a screen others can see.")
-            .view(self.cx.look),
-        ];
+            .push(
+                self.switch(
+                    Key::NotificationText,
+                    words,
+                    on.then(|| pref(Pref::NotificationText(!words))),
+                )
+                .off((!on).then_some(tr("Desktop notifications are off.")))
+                .view(look),
+            );
         // Only on Windows, as Discord's client offers it: on Linux an
         // attention request can bring the window forward or switch the
         // desktop to it, which a message mustn't.
         if cfg!(windows) {
-            parts.push(self.flip(
-                "Flash the taskbar",
-                "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way.",
+            card = card.push(self.flip(
+                Key::FlashTaskbar,
                 prefs.flash_taskbar.unwrap_or(true),
                 Pref::FlashTaskbar,
             ));
         }
-        form::page(parts)
+        form::sections(card.view(look))
     }
 }

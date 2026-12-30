@@ -11,12 +11,15 @@ use yapfast_core::{
     application::{AppState, Application, DmScreen, ListedCategory, MenuChoice, Navigation},
     chat::{ChatRoom, MarkKind, Permission, Presence, VoicePerson},
     discord,
+    i18n::{self, tr},
+    mention::{MentionKind, MentionKinds},
     network::Network,
 };
 
 use crate::{
     controls::count_badge,
     looks::Status,
+    mention_badge::badge_for,
     pictures::{GroupIcon, Icon, room_group_icon},
 };
 
@@ -33,14 +36,19 @@ pub struct Room {
     pub badge: String,
     /// The mentions the badge counts.
     pub mentions: u64,
+    /// The most important kind of them, which gives the badge its colour.
+    pub badge_kind: MentionKind,
     /// A forum's unread posts, as its row counts them (empty for none).
     pub posts: String,
     pub muted: bool,
+    /// The colour a plugin draws the name in (`ui.mark_row` `colour`).
+    pub name_colour: Option<u32>,
     pub locked: bool,
     pub voice: bool,
     pub voice_limit: Option<std::num::NonZeroU8>,
     /// A DM, with its picture, its person's presence and the line under it.
     pub direct: bool,
+    pub person: Option<String>,
     pub avatar: Option<String>,
     pub group_icon: Option<GroupIcon>,
     pub presence: Option<Presence>,
@@ -48,13 +56,13 @@ pub struct Room {
     /// A DM's person's looks: the decoration round the avatar, the
     /// nameplate's still and palette, the name's style, the server tag's
     /// letters and badge; Discord's own account; and a DM nobody has
-    /// written in yet, which offers to wave, by its person.
+    /// written in yet, which offers to wave.
     pub decoration: Option<Arc<str>>,
     pub nameplate: Option<(Arc<str>, Option<u32>)>,
     pub style: Option<crate::looks::NameLook>,
     pub tag: Option<(Arc<str>, Option<Arc<str>>)>,
     pub official: bool,
-    pub wave: Option<String>,
+    pub wave: bool,
     /// The server voice channel a one-to-one DM's person is in: its room
     /// id, its name and its server's.
     pub voice_spot: Option<(String, String, String)>,
@@ -99,7 +107,9 @@ pub enum SideRow {
         requests: bool,
         badge: String,
     },
-    /// "Direct Messages", with its buttons.
+    /// "Direct Messages", with its buttons; under a plugin's sections
+    /// (`ui.mark_row` `section`) when there are any, as PinDMs moves
+    /// Discord's header under its categories.
     DmHeading,
     /// Browse Channels, at the top of a Community server's list.
     Browse {
@@ -116,9 +126,31 @@ pub enum SideRow {
         collapsed: bool,
     },
     Room(Box<Room>),
+    /// The line over the voice channels a Discord server's list leaves out
+    /// with Show All Channels off, which Discord's client lists after the
+    /// categories: "ACTIVE NOW" under it while that section is folded
+    /// (`active`), or a gap when a channel comes first (`gap`).
+    VoiceStart {
+        active: bool,
+        gap: bool,
+    },
+    /// A category's name over its channels in that section, by its room id.
+    VoiceCategory {
+        name: String,
+        id: String,
+    },
+    /// The section's button: Show All while it's folded, else Hide Voice
+    /// Channels.
+    VoiceToggle {
+        open: bool,
+    },
     /// What the list says when it has no rows.
     Empty(&'static str),
 }
+
+/// What the server's set of folded categories holds while its voice
+/// section shows all its channels: Discord's client folds it by default.
+pub const VOICE_SHOWN: &str = "@voice-shown";
 
 impl SideRow {
     pub fn key(&self) -> String {
@@ -130,6 +162,9 @@ impl SideRow {
             SideRow::PinnedEnd => "pinned-end".into(),
             SideRow::Heading { fold, .. } => format!("heading:{fold}"),
             SideRow::Room(room) => room.id.clone(),
+            SideRow::VoiceStart { .. } => "voice-start".into(),
+            SideRow::VoiceCategory { id, .. } => format!("voice-category:{id}"),
+            SideRow::VoiceToggle { .. } => "voice-toggle".into(),
             SideRow::Empty(_) => "empty".into(),
         }
     }
@@ -138,7 +173,10 @@ impl SideRow {
     pub fn height(&self, theme: &crate::theme::Theme, gap: f32) -> f32 {
         // As Slint, a heading sits 2 px over its first row whatever the
         // list's gap.
-        let gap = if matches!(self, SideRow::Heading { .. }) {
+        let gap = if matches!(
+            self,
+            SideRow::Heading { .. } | SideRow::VoiceStart { .. } | SideRow::VoiceCategory { .. }
+        ) {
             GAP
         } else {
             gap
@@ -158,6 +196,16 @@ impl SideRow {
                         GAP + room.people.len() as f32 * PERSON + 4.0
                     }
             }
+            // As Discord's client: the line's 9 px, its 40 px label and
+            // 16 px gap; a category's name as tall as a heading; the
+            // button's 44 px.
+            SideRow::VoiceStart { active, gap } => {
+                9.0 + if *active { 40.0 } else { 0.0 } + if *gap { 16.0 } else { 0.0 }
+            }
+            SideRow::VoiceCategory { .. } => {
+                theme.spacing().channel_heading_height.unwrap_or(HEADING)
+            }
+            SideRow::VoiceToggle { .. } => 44.0,
             SideRow::Empty(_) => 40.0,
         }
     }
@@ -169,6 +217,7 @@ impl SideRow {
 pub struct SideHeader {
     /// The open server, by id; none on the DM home.
     pub server: Option<String>,
+    pub icon: Option<String>,
     pub name: String,
     pub community: bool,
     /// Verified or partnered: Discord's green badge before its name.
@@ -206,6 +255,7 @@ pub fn side_header(app: &Application) -> SideHeader {
             .find(|server| &server.id == id)
             .map_or_else(SideHeader::default, |server| SideHeader {
                 server: Some(server.id.clone()),
+                icon: server.icon.clone(),
                 name: server.name.clone(),
                 community: server.community,
                 verified: server.verified,
@@ -224,7 +274,7 @@ pub fn side_header(app: &Application) -> SideHeader {
             }),
         Navigation::Favorites => SideHeader {
             server: Some("@favorites".into()),
-            name: "Favorites".into(),
+            name: tr("Favorites").into(),
             ..Default::default()
         },
         Navigation::DirectMessages => SideHeader::default(),
@@ -315,17 +365,25 @@ pub fn sidebar_in(
         .rooms_in(navigation)
         .filter(|room| room.name.to_lowercase().contains(&query))
         .collect();
+    // A row a plugin keeps out of the list goes, unless it's open or the call
+    // this account is in, so the person never loses where they are.
+    #[cfg(feature = "plugins")]
+    listed.retain(|room| {
+        state.selected.as_ref() == Some(&room.id)
+            || (state.voice.active() && state.voice.room.as_ref() == Some(&room.id))
+            || !crate::plugin_slots::row_hidden(state, &room.id, None)
+    });
     // A forum's row counts its posts that are unread, and its badge the
     // mentions in them, as Discord's does. Only the row: the server's badge
     // counts each post already.
-    let mut posts: HashMap<&str, (u64, u64)> = HashMap::new();
+    let mut posts: HashMap<&str, (u64, MentionKinds)> = HashMap::new();
     for room in state.scoped_rooms() {
         if let Some(parent) = room.parent.as_deref()
             && (room.unread > 0 || room.mentions > 0)
         {
             let (unread, mentions) = posts.entry(parent).or_default();
             *unread += u64::from(room.unread > 0);
-            *mentions += room.mentions;
+            *mentions += room.mention_kinds();
         }
     }
     let mut rows = Vec::new();
@@ -337,7 +395,13 @@ pub fn sidebar_in(
                 badge: count_badge(crate::friends::waiting(state) as u64),
             });
         }
-        if !state.preview {
+        // The heading goes under a plugin's sections when there are any
+        // (pushed as the first DM outside them comes, or last).
+        #[cfg(feature = "plugins")]
+        let sectioned = crate::plugin_slots::sections_rows(state);
+        #[cfg(not(feature = "plugins"))]
+        let sectioned = false;
+        if !state.preview && !sectioned {
             rows.push(SideRow::DmHeading);
         }
         listed.retain(|room| {
@@ -351,7 +415,47 @@ pub fn sidebar_in(
                 .position(|id| *id == room.id)
                 .unwrap_or(usize::MAX)
         });
+        // Then a plugin's order (`ui.mark_row` `order`), lowest first, over
+        // Discord's pins: the DMs no plugin orders keep their place after.
+        #[cfg(feature = "plugins")]
+        crate::plugin_slots::order_dms(state, &mut listed);
+        // Then a plugin's sections (`ui.mark_row` `section`): the DMs of one
+        // section sit together under its heading, in the order they had,
+        // sections first in the order they first appear, the rest after.
+        #[cfg(feature = "plugins")]
+        if crate::plugin_slots::sections_rows(state) {
+            let mut order: Vec<String> = Vec::new();
+            let section_at = |room: &ChatRoom, order: &mut Vec<String>| {
+                crate::plugin_slots::row_section(state, &room.id).map(|section| {
+                    order
+                        .iter()
+                        .position(|known| *known == section)
+                        .unwrap_or_else(|| {
+                            order.push(section);
+                            order.len() - 1
+                        })
+                })
+            };
+            let mut keyed: Vec<(usize, &ChatRoom)> = listed
+                .iter()
+                .map(|room| (section_at(room, &mut order).unwrap_or(usize::MAX), *room))
+                .collect();
+            keyed.sort_by_key(|(at, _)| *at);
+            listed = keyed.into_iter().map(|(_, room)| room).collect();
+        }
     }
+    // The DM home's folded plugin sections.
+    #[cfg(feature = "plugins")]
+    let dm_folded = collapsed
+        .get(discord::DM_GUILD)
+        .filter(|_| query.is_empty());
+    #[cfg(feature = "plugins")]
+    let mut dm_section: Option<String> = None;
+    #[cfg(feature = "plugins")]
+    let mut dm_under_fold = false;
+    // Whether "Direct Messages" still waits to go under the sections.
+    #[cfg(feature = "plugins")]
+    let mut dm_heading_due = direct && crate::plugin_slots::sections_rows(state);
     let server = match navigation {
         Navigation::Server(id) => state.servers.iter().find(|server| &server.id == id),
         Navigation::DirectMessages | Navigation::Favorites => None,
@@ -364,6 +468,30 @@ pub fn sidebar_in(
         rows.push(SideRow::Browse {
             open: state.browse.is_some(),
         });
+    }
+    // A Discord server's voice channels this account doesn't follow list
+    // after the categories, as in Discord's client: all of them while that
+    // section is open, else only those with people in them. One it leaves
+    // out that's open or mentions this account stays in its category,
+    // where Discord's client suggests it at the top.
+    let voice_open = !query.is_empty()
+        || server.is_some_and(|server| {
+            collapsed
+                .get(&server.id)
+                .is_some_and(|shown| shown.contains(VOICE_SHOWN))
+        });
+    let unfollowed: Vec<&ChatRoom> = state
+        .unfollowed_voice(navigation)
+        .filter(|room| room.name.to_lowercase().contains(&query))
+        .collect();
+    let voice_section: Vec<&ChatRoom> = unfollowed
+        .iter()
+        .copied()
+        .filter(|room| voice_open || !room.people.is_empty())
+        .collect();
+    if !voice_section.is_empty() {
+        let moved: HashSet<&str> = voice_section.iter().map(|room| room.id.as_str()).collect();
+        listed.retain(|room| !moved.contains(room.id.as_str()));
     }
     // A Discord server's pinned channels come first, each with its
     // threads, under a heading of their own, and leave their categories.
@@ -419,10 +547,16 @@ pub fn sidebar_in(
                 })
             } else if room.voice && !listed_voice {
                 listed_voice = true;
-                Some(("VOICE CHANNELS".to_owned(), "VOICE CHANNELS".to_owned()))
+                Some((
+                    tr("VOICE CHANNELS").to_owned(),
+                    tr("VOICE CHANNELS").to_owned(),
+                ))
             } else if !room.voice && !listed_text {
                 listed_text = true;
-                Some(("TEXT CHANNELS".to_owned(), "TEXT CHANNELS".to_owned()))
+                Some((
+                    tr("TEXT CHANNELS").to_owned(),
+                    tr("TEXT CHANNELS").to_owned(),
+                ))
             } else {
                 None
             };
@@ -441,6 +575,9 @@ pub fn sidebar_in(
                     next_category += at + 1;
                 }
                 under_fold = is_folded(&by);
+                // A plugin's name for the category (`ui.mark_row` `name`).
+                #[cfg(feature = "plugins")]
+                let name = crate::plugin_slots::row_name(state, &by).unwrap_or(name);
                 rows.push(SideRow::Heading {
                     name,
                     fold: by,
@@ -450,6 +587,35 @@ pub fn sidebar_in(
         }
         let selected = state.selected.as_ref() == Some(&room.id);
         let unread = room.unread > 0;
+        // A plugin's section heading over the DMs it groups (`ui.mark_row`
+        // `section`), folding as a category does; under a folded one only
+        // the open DM and unread ones stay.
+        #[cfg(feature = "plugins")]
+        if direct {
+            let section = crate::plugin_slots::row_section(state, &room.id);
+            if section != dm_section {
+                dm_under_fold = false;
+                // The first DM outside the sections: Discord's own heading
+                // over it, spaced as any heading, as PinDMs has it.
+                if section.is_none() && dm_heading_due {
+                    rows.push(SideRow::DmHeading);
+                    dm_heading_due = false;
+                }
+                if let Some(name) = &section {
+                    let fold = format!("plugin:{name}");
+                    dm_under_fold = dm_folded.is_some_and(|folded| folded.contains(&fold));
+                    rows.push(SideRow::Heading {
+                        name: name.clone(),
+                        fold,
+                        collapsed: dm_under_fold,
+                    });
+                }
+                dm_section = section;
+            }
+            if dm_under_fold && !(selected || unread) {
+                continue;
+            }
+        }
         // Under a folded category only the open channel, unread ones and
         // voice channels with people in them stay, as in Discord.
         if !direct
@@ -474,6 +640,11 @@ pub fn sidebar_in(
             state, room, dark, &posts, &spots,
         ))));
     }
+    // Every DM is in a section: Discord's heading closes the list.
+    #[cfg(feature = "plugins")]
+    if dm_heading_due {
+        rows.push(SideRow::DmHeading);
+    }
     if !direct && query.is_empty() {
         rows.extend(
             categories[next_category.min(categories.len())..]
@@ -482,16 +653,53 @@ pub fn sidebar_in(
                 .map(empty_heading),
         );
     }
-    if !rows
-        .iter()
-        .any(|row| matches!(row, SideRow::Room(_) | SideRow::Heading { .. }))
-    {
+    if !unfollowed.is_empty() {
+        // Open, each channel under its category's name; folded, "ACTIVE
+        // NOW" over the busy ones alone.
+        fn heading(room: &ChatRoom, open: bool) -> Option<&str> {
+            room.category_id
+                .as_deref()
+                .filter(|_| open && !room.category.is_empty())
+        }
+        if let Some(first) = voice_section.first() {
+            rows.push(SideRow::VoiceStart {
+                active: !voice_open,
+                gap: voice_open && heading(first, voice_open).is_none(),
+            });
+        }
+        let mut under = None;
+        for room in voice_section {
+            let this = heading(room, voice_open);
+            if let Some(id) = this
+                && this != under
+            {
+                rows.push(SideRow::VoiceCategory {
+                    name: room.category.clone(),
+                    id: id.to_owned(),
+                });
+            }
+            under = this;
+            rows.push(SideRow::Room(Box::new(room_row(
+                state, room, dark, &posts, &spots,
+            ))));
+        }
+        // A search shows them all, with no button to fold them.
+        if query.is_empty() {
+            rows.push(SideRow::VoiceToggle { open: voice_open });
+        }
+    }
+    if !rows.iter().any(|row| {
+        matches!(
+            row,
+            SideRow::Room(_) | SideRow::Heading { .. } | SideRow::VoiceToggle { .. }
+        )
+    }) {
         let empty = if state.rooms_in(navigation).next().is_some() {
-            "No matching conversations."
+            tr("No matching conversations.")
         } else if direct {
-            "No direct messages yet. Existing DMs appear here after syncing."
+            tr("No direct messages yet. Existing DMs appear here after syncing.")
         } else {
-            "No channels in this server that you can see."
+            tr("No channels in this server that you can see.")
         };
         rows.push(SideRow::Empty(empty));
     }
@@ -502,39 +710,60 @@ fn room_row(
     state: &AppState,
     room: &ChatRoom,
     dark: bool,
-    posts: &HashMap<&str, (u64, u64)>,
+    posts: &HashMap<&str, (u64, MentionKinds)>,
     spots: &HashMap<&str, (&str, &str, &str)>,
 ) -> Room {
     let cosmetics = state.cosmetics;
     let selected = state.selected.as_ref() == Some(&room.id);
     let unread = room.unread > 0;
-    let mentions = room.mentions
-        + posts
-            .get(room.id.as_str())
-            .filter(|_| room.forum)
-            .map_or(0, |&(_, mentions)| mentions);
+    let mut mentions = room.mention_kinds();
+    if let Some(&(_, posted)) = posts.get(room.id.as_str()).filter(|_| room.forum) {
+        mentions += posted;
+    }
+    let (badge, badge_kind) = badge_for(mentions);
     let status = if room.direct && room.network == Network::Discord {
         if room.person.is_none() {
-            Status::words(format!("{} members", room.members))
+            Status::words(i18n::fill(tr("{} members"), &[&room.members]))
         } else {
             Status::activity(&room.activities, room.activity.as_deref())
         }
     } else {
         Status::default()
     };
+    // A plugin's name for the row, and its words under a DM's name
+    // (`ui.mark_row` `name`, `line`).
+    #[cfg(feature = "plugins")]
+    let status = match crate::plugin_slots::row_line(state, &room.id) {
+        Some(line) if room.direct => Status::words(line),
+        _ => status,
+    };
+    #[cfg(feature = "plugins")]
+    let name = crate::plugin_slots::row_name(state, &room.id).unwrap_or_else(|| room.name.clone());
+    #[cfg(not(feature = "plugins"))]
+    let name = room.name.clone();
+    #[cfg(feature = "plugins")]
+    let (name_colour, plugin_muted) = (
+        crate::plugin_slots::row_colour(state, &room.id),
+        crate::plugin_slots::row_muted(state, &room.id),
+    );
+    #[cfg(not(feature = "plugins"))]
+    let (name_colour, plugin_muted) = (None, false);
     Room {
         id: room.id.clone(),
-        name: room.name.clone(),
+        person: room.person.clone(),
+        name,
+        name_colour,
         icon: room_icon(room),
         selected,
         unread,
-        badge: count_badge(mentions),
-        mentions,
+        badge,
+        mentions: mentions.total(),
+        badge_kind,
         posts: posts
             .get(room.id.as_str())
             .filter(|_| room.forum)
             .map_or_else(String::new, |&(unread, _)| count_badge(unread)),
-        muted: room.muted && !room.voice,
+        muted: (room.muted && !room.voice) || plugin_muted,
         locked: room.locked || room.join_locked,
         voice: room.voice,
         // As Discord's client: not on the open channel, nor where this
@@ -579,9 +808,7 @@ fn room_row(
             .tag(room.tag.as_ref())
             .map(|tag| (tag.text.clone(), tag.badge.clone())),
         official: room.official,
-        wave: (room.direct && room.empty && !room.request)
-            .then(|| room.person.clone())
-            .flatten(),
+        wave: room.direct && room.empty && !room.request,
         voice_spot: room
             .person
             .as_deref()
@@ -637,7 +864,7 @@ fn room_row(
         chat: !room.direct && room.voice_chat(),
         close: (room.direct && room.network == Network::Discord).then_some(
             if room.person.is_some() {
-                "Close DM"
+                tr("Close DM")
             } else {
                 "Leave Group"
             },
@@ -669,9 +896,11 @@ fn favorite_rows(
             && discord::parse_room(parent).is_some_and(|(_, id)| references.contains(id))
             && (room.unread > 0 || room.mentions > 0)
         {
-            let counts = posts.entry(parent).or_insert((0_u64, 0_u64));
+            let counts = posts
+                .entry(parent)
+                .or_insert((0_u64, MentionKinds::default()));
             counts.0 += u64::from(room.unread > 0);
-            counts.1 += room.mentions;
+            counts.1 += room.mention_kinds();
         }
     }
     let spots = crate::people::voice_spots(state);
@@ -756,9 +985,9 @@ fn favorite_rows(
         }
     }
     if rows.is_empty() {
-        rows.push(SideRow::Empty(
+        rows.push(SideRow::Empty(tr(
             "No Favorites yet. Right-click a Discord channel or DM to add one.",
-        ));
+        )));
     }
     rows
 }

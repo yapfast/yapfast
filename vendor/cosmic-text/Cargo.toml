@@ -44,6 +44,7 @@ monospace_fallback = []
 no_std = [
     "hashbrown",
     "dep:libm",
+    "harfrust/libm",
     "skrifa/libm",
     "core_maths",
 ]
@@ -87,7 +88,7 @@ version = "0.23"
 default-features = false
 
 [dependencies.harfrust]
-version = "0.3.1"
+version = "0.12"
 default-features = false
 
 [dependencies.hashbrown]
@@ -121,7 +122,7 @@ default-features = false
 version = "1.0.1"
 
 [dependencies.skrifa]
-version = "0.37.0"
+version = "0.44"
 default-features = false
 
 [dependencies.smol_str]

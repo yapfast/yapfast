@@ -1,7 +1,8 @@
 //! Keybinds, as Discord's: keys held together that do something in any app,
 //! such as push to talk or toggling mute. One [`Watcher`] watches them all:
 //! through the GlobalShortcuts portal on Wayland, XInput 2's raw key events on
-//! X11, and low-level keyboard and mouse hooks on Windows. Where none of these
+//! X11, low-level keyboard and mouse hooks on Windows, and a Core Graphics
+//! event tap on macOS. Where none of these
 //! works, they work while Yapfast's window has the focus, and settings say so.
 //!
 //! Holding keybinds (push to talk, push to mute) set
@@ -276,6 +277,10 @@ impl Matcher {
 
 type Report = Arc<dyn Fn(Status) + Send + Sync>;
 
+#[cfg(target_os = "macos")]
+#[path = "keybinds/macos.rs"]
+mod macos;
+
 /// Keybinds from the window's own key events, while nothing else hears
 /// them. The window hands its keys on from the thread its event filter
 /// runs on, so it isn't the window's.
@@ -319,6 +324,8 @@ pub struct Watcher {
     global: Option<linux::Global>,
     #[cfg(windows)]
     global: Option<windows::Hook>,
+    #[cfg(target_os = "macos")]
+    global: Option<macos::Tap>,
 }
 
 impl Watcher {
@@ -354,16 +361,23 @@ impl Watcher {
             let _ = runtime;
             windows::Hook::start(Matcher::new(&watched), sink, report)
         };
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
+        let global = {
+            let _ = runtime;
+            macos::Tap::start(&watched, sink, &report)
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             let _ = (runtime, sink);
             report(Status {
-                reach: Reach::Focused("Yapfast can't watch keys in other apps on this system yet"),
-                given: HashMap::new(),
+                reach: Reach::Focused(yapfast_core::i18n::tr(
+                    "Yapfast can't watch keys in other apps on this system yet",
+                )),
+                given: Default::default(),
             });
         }
         Self {
-            #[cfg(any(target_os = "linux", windows))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             global,
         }
     }
@@ -372,7 +386,7 @@ impl Watcher {
 impl Drop for Watcher {
     fn drop(&mut self) {
         // What hears keys stops first, so nothing holds a key after this.
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         drop(self.global.take());
         FOCUSED_ON.store(false, Ordering::Relaxed);
         let taken = focused().take();
@@ -405,7 +419,10 @@ mod linux {
         },
         rust_connection::RustConnection,
     };
-    use yapfast_core::runtime::{BackgroundRuntime, BackgroundTask};
+    use yapfast_core::{
+        i18n::tr,
+        runtime::{BackgroundRuntime, BackgroundTask},
+    };
     use zbus::{
         Connection, MessageStream,
         zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
@@ -460,9 +477,9 @@ mod linux {
                                 "no global keybinds through the portal"
                             );
                             report(Status {
-                                reach: Reach::Focused(
+                                reach: Reach::Focused(tr(
                                     "Your desktop doesn't offer Yapfast global shortcuts",
-                                ),
+                                )),
                                 given: HashMap::new(),
                             });
                         }
@@ -480,7 +497,7 @@ mod linux {
                 Err(error) => {
                     tracing::info!(error = format!("{error:#}"), "no global keybinds on X11");
                     report(Status {
-                        reach: Reach::Focused("Yapfast couldn't watch keys in other apps"),
+                        reach: Reach::Focused(tr("Yapfast couldn't watch keys in other apps")),
                         given: HashMap::new(),
                     });
                     None
@@ -724,7 +741,7 @@ mod linux {
                             Err(error) => {
                                 tracing::warn!(%error, "lost the X server's keys");
                                 report(Status {
-                                    reach: Reach::Focused("Yapfast lost the X server's keys"),
+                                    reach: Reach::Focused(tr("Yapfast lost the X server's keys")),
                                     given: HashMap::new(),
                                 });
                                 break;
@@ -1065,7 +1082,7 @@ mod windows {
                 GetRegisteredRawInputDevices,
                 KeyboardAndMouse::{
                     GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX,
-                    MapVirtualKeyExW, MapVirtualKeyW, VK_XBUTTON1, VK_XBUTTON2,
+                    MapVirtualKeyExW, MapVirtualKeyW, VK_RSHIFT, VK_XBUTTON1, VK_XBUTTON2,
                 },
                 RAWINPUTDEVICE, RIDEV_REMOVE, RegisterRawInputDevices,
             },
@@ -1081,6 +1098,7 @@ mod windows {
     };
     // The window's own winit, the same version.
     use winit::{keyboard::PhysicalKey, platform::scancode::PhysicalKeyExtScancode};
+    use yapfast_core::i18n::tr;
 
     use super::{MOUSE_4, MOUSE_5, Matcher, Reach, Report, Sink, Status};
 
@@ -1223,9 +1241,9 @@ mod windows {
                 None => {
                     tracing::warn!("Windows didn't install the keybind hooks");
                     report(Status {
-                        reach: Reach::Focused(
+                        reach: Reach::Focused(tr(
                             "Windows didn't let Yapfast watch keys in other apps",
-                        ),
+                        )),
                         given: HashMap::new(),
                     });
                     None
@@ -1386,6 +1404,12 @@ mod windows {
         } else {
             key.scanCode
         };
+        // Some input sources mark Right Shift as extended. The window
+        // records it as 0x36 either way, unlike Right Ctrl and Right Alt.
+        let scancode = match scancode {
+            0xE036 => 0x36,
+            other => other,
+        };
         (scancode != 0).then(|| {
             PhysicalKey::from_scancode(scancode)
                 .to_scancode()
@@ -1397,6 +1421,8 @@ mod windows {
     /// down with; true for a key that never did, which can't be told.
     fn key_down(seen: &[(u32, u32)], code: u32) -> bool {
         let virtual_key = match code {
+            // Poll the same physical side even if a hook event used VK_SHIFT.
+            0x36 => u32::from(VK_RSHIFT),
             MOUSE_4 => u32::from(VK_XBUTTON1),
             MOUSE_5 => u32::from(VK_XBUTTON2),
             _ => match seen.iter().find(|&&(seen, _)| seen == code) {
@@ -1720,6 +1746,21 @@ mod windows {
             );
             key(WM_KEYDOWN, 0x21D, 0xA2, 0);
             assert!(!yapfast_core::push_to_talk::held());
+            HOOKED.take();
+        }
+
+        #[test]
+        fn right_shift_matches_the_recorded_key_with_or_without_the_extended_flag() {
+            let (sink, toggles) = sink();
+            hooked_here(Matcher::new(&[watched(Action::ToggleMute, &[0x36])]), sink);
+            key(WM_KEYDOWN, 0x2A, 0xA0, 0); // Left Shift
+            key(WM_KEYUP, 0x2A, 0xA0, 0);
+            assert!(toggles.lock().unwrap().is_empty());
+            for flags in [0, LLKHF_EXTENDED] {
+                key(WM_KEYDOWN, 0x36, u32::from(VK_RSHIFT), flags);
+                key(WM_KEYUP, 0x36, u32::from(VK_RSHIFT), flags);
+            }
+            assert_eq!(*toggles.lock().unwrap(), [Action::ToggleMute; 2]);
             HOOKED.take();
         }
 

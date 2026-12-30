@@ -50,7 +50,8 @@ incoming friend request (spam excluded), a message request, or both.
 Message requests come from people outside the account's DMs. The screen
 lists each person once, under "Requests": their friend request, with Accept
 and Ignore, and under it the latest message of their message request, which
-opens the conversation; an unread one is marked New. Discord's own client
+opens the conversation; an unread one is marked New. Clicking a person's
+avatar or name opens their full profile. Discord's own client
 keeps the two apart, friend requests under Friends and message requests on a
 screen of their own; Yapfast puts them together, as one person's asking.
 Friend requests this account sent follow under "Sent". Those Discord marks
@@ -79,19 +80,22 @@ starts one. Yapfast opens it once its CHANNEL_CREATE lists it.
 
 "Friends", at the top of the DM list, opens the friends list in place of the
 conversation. It lists the account's friends from READY's relationships by
-name, each with their status dot and custom status or activity, under two tabs
-in the header: Online, for those online, idle or on do not disturb, and All. A
-search field filters it by name, and "Add Friend" in the header selects a tab
-of that name, a pill tinted with the accent, and shows the add-friend page in
-place of the list: a title, and the username with "Send Friend Request" at the
-right in one 58px box. A Pending tab goes to the requests screen. The other
-tabs close the page, as does going to a conversation, a server or the requests
-screen (the core drops `add_friend` when the screen changes); where the
-friends list isn't showing, Add Friend opens the dialog. A button at the
-header's end starts a new group DM, as the pen does. Under it a note, "Looking
-for accounts you've blocked or ignored?", links to the settings and can be
-closed. Each row has a message button and, beside it, a kebab that opens the
-friend's menu. Discord sends presence for friends in READY_SUPPLEMENTAL's
+name, each with their status dot and custom status or activity, under Online
+(for those online, idle or on do not disturb), All, Pending (which goes to the
+requests screen) and Blocked, which lists blocked accounts with Unblock and
+whose search also matches usernames. Discord's current client has no Blocked
+tab and lists them only in Settings; Yapfast keeps both on purpose. A search
+field filters the list by name, and "Add Friend" in the
+header selects a tab of that name, a pill tinted with the accent, and shows
+the add-friend page in place of the list: a title, and the username with "Send
+Friend Request" at the right in one 58px box. The other tabs close the page,
+as does going to a conversation, a server or the requests screen (the core
+drops `add_friend` when the screen changes); where the friends list isn't
+showing, Add Friend opens the dialog. A button at the header's end starts a
+new group DM, as the pen does. Under it a note, "Looking for accounts you've
+blocked or ignored?", opens the Discord settings page and can be closed. Each
+row has a message button and, beside it, a kebab that opens the friend's menu.
+Discord sends presence for friends in READY_SUPPLEMENTAL's
 `merged_presences` and in PRESENCE_UPDATE, so the list keeps up with them.
 Clicking a friend, or the message button on their row, opens the DM with them,
 or starts one as the pen does and opens it once Discord lists it. A friend in a
@@ -156,12 +160,15 @@ doesn't let a client send many requests quickly, and Yapfast only sends one when
 the person clicks. Requests Discord took for spam are listed too, marked
 "Maybe spam".
 
-Those this account blocked are listed at the end of Settings, Discord, as
-Discord's client lists them under Ignore & Block: "Blocked accounts" with
-the count, then each by avatar, name and, under a display name, username,
-five at first and five more with each "See N more". It comes from READY's
-relationships of type 2, kept current as above, and shows only while
-someone is blocked. Unblock on a row is the menu's `DELETE`.
+Those this account blocked or ignored are listed at the end of Settings,
+Discord, as Discord's client lists them under Ignore & Block: "Blocked
+accounts" and "Ignored accounts", each with the count, then each person by
+avatar, name and, under a display name, username, five at first and five more
+with each "See N more", N being how many the click adds. Blocked accounts come
+from READY's relationships of type 2 and ignored accounts from relationships
+with `user_ignored`, kept current as above; each section shows only while it
+isn't empty. Unblock and Unignore on a row send the same `DELETE` requests as
+the context menu.
 
 ## A DM's menu
 
@@ -225,10 +232,12 @@ A DM or group DM's header has, as Discord's does, its call, its pinned
 messages, adding friends, the profile or member list, and a search. Its call
 is two buttons, Start Voice Call and Start Video Call, which joins and turns
 the camera on once the call connects. Once someone is in the call, the first
-reads Join Voice Call and the second goes, and in the call both go; Discord's
-keeps a Join Video Call for a call already on video, which Yapfast doesn't
-offer. A server's text channel has, after its icon and name,
-its topic, then on the right Discord's buttons in Discord's order: the bell
+reads Join Voice Call. If anyone has their camera on or shares their screen
+(`self_video` or `self_stream` in their voice state), the second reads Join
+Video Call and joins with the camera on. Otherwise only the phone shows.
+In the call both go. A server's text
+channel has, after its icon and name, its topic, then on the right
+Discord's buttons in Discord's order: the bell
 of its [notification settings](messages.md#notification-settings), its pinned
 messages, the member list's toggle, bright while the list shows, and the
 search. The Threads button comes before the bell; see [a channel's list of
@@ -246,14 +255,28 @@ threads](servers.md#a-channels-list-of-threads).
 
 - Pinned messages open under the pin, the latest pinned first, from `GET
   /channels/{id}/messages/pins`, whose `items` carry each `message`. Yapfast asks
-  each time they open, and for the first 50.
+  each time they open, and for the first 50. Each shows as a found card, with
+  its embeds' compact text cards.
 - Notices, such as that someone pinned a message, joined, started a thread
-  or a call, or that a poll closed, show as Discord's client shows them: a
-  row of their own with an icon in place of the avatar, the author's name
-  in bold in their role colour, which opens their card, what happened, and
-  when. A pin's says "pinned **a message** to this channel. See all
+  or a call, changed a group DM's name or icon, added or removed someone from
+  a group DM or thread, or that a poll closed, show as Discord's client shows
+  them: a row of their own with an icon in place of the avatar, the author's
+  name in bold in their role colour, which opens their card, what happened,
+  and when. A pin's says "pinned **a message** to this channel. See all
   **pinned messages**.", linking to the message its `message_reference`
-  names and to the pinned messages.
+  names and to the pinned messages. Group DM name and icon change notices link
+  "Edit Group" to the group editor, and member-added or removed notices link
+  the affected member's name to their profile card.
+- Editing a group DM: Edit group in the group's menu (between Start call
+  and Mute, as Discord's group menu has it), its icon and name in the
+  header, or "Edit Group" on a group name or icon notice opens Discord's
+  Edit Group dialog, to rename the group (up to 100 characters, or empty to
+  clear its own name) and change or remove its icon, with `PATCH
+  /channels/{id}` carrying only the `name` or `icon` that changed, as
+  Discord's client sends it. The field starts empty for a group without a
+  name of its own, its members' names suggested, as Discord's does. Group
+  icons are cropped to a square (at most 512×512) off the UI thread before
+  encoding.
 - Search, as in Discord, looks through the DM in a DM, with `GET
   /channels/{id}/messages/search`, and through the whole server in a server
   channel, with `GET /guilds/{id}/messages/search`; the box says "Search"
@@ -406,12 +429,14 @@ and the servers and friends the account shares with them. It also carries the
 accounts they linked (`connected_accounts`), which the full profile lists under
 Connections. The small card leaves them to the full profile, unless Settings ›
 Appearance's "Show connections on profile cards" is on (off by default): then
-it lists them too, from the same answer, asking for nothing more. The full
-profile,
-the DM's panel and the profile editor's preview show the dates under "Member
-Since" in one row, as the client does: the Discord logo and the account's
-date, then a bullet, the server's icon (its initial without one) and the date
-of joining it; a profile not asked for a server has only the first. A
+it lists them too, from the same answer, asking for nothing more. Each
+connection shows its service mark, or a chain link when there is no icon for
+the service. The main profile editor's preview lists the accounts above
+"Add Connection". The full profile, the DM's panel and the profile editor's
+preview show the dates under "Member Since" in one row, as the client does:
+the Discord logo and the account's date, then a bullet, the server's icon
+(its initial without one) and the date of joining it; a profile not asked
+for a server has only the first. A
 friend's full profile, not the DM's panel, also shows "Friends Since", from
 `since` on their relationship in READY, RELATIONSHIP_ADD and
 RELATIONSHIP_UPDATE, kept for friends alone. These dates read as
@@ -511,12 +536,15 @@ name goes when it only names one of these. The activities come with the
 presence, from READY_SUPPLEMENTAL's `merged_presences`, PRESENCE_UPDATE and the
 member list, and the DM panel follows them live. Their pictures resolve as
 Discord's client does: an application's asset from `/app-assets/`, `mp:` keys
-through the media proxy, and `spotify:`, `youtube:` and `twitch:` keys from
+through the media proxy, a GIF there as an animated WebP
+(`format=webp&animated=true`) and a WebP with `animated=true`, and `spotify:`, `youtube:` and `twitch:` keys from
 those services' image hosts, which downloads allow for this alone; keys with
 anything but plain characters show no picture. A game Discord detected has no
 pictures, so its card shows the game's icon, which Yapfast asks for once per
 game with `GET /applications/public?application_ids={id}` and downloads from
-`/app-icons/`. Application pictures stay in the picture cache. The timers tick
+`/app-icons/`. Application pictures stay in the picture cache. The large
+and small pictures in a profile's activity card play when animated,
+following Appearance's animation settings. The timers tick
 once a second, and only while a profile with one shows; the same clock ticks
 every 15 seconds for
 [busy voice channels' times](voice.md#how-long-a-channels-call-has-gone-on)
@@ -571,7 +599,8 @@ The card shows the person's badges, as Discord's does, in pills of pictures
 under the name and handle, twelve to a row, more going on to the next row:
 HypeSquad, Active Developer, a Nitro subscriber's and the like, in the order
 the profile lists them. The account's own card in the account menu and the
-profile editor's preview set them the same way. Discord's six and a "+n"
+profile editor's preview set them the same way, the account's card following
+the levels `Event::BadgeLevels` brings it. Discord's six and a "+n"
 count belongs to its badge-management experiment, which is off by default. They come from the
 `badges` of `GET /users/{id}/profile`: each has an `id`, a `description`, an
 `icon` hash that Yapfast fetches from `/badge-icons/{icon}.png`, and
@@ -652,8 +681,9 @@ client, as docs.discord.food doesn't cover this endpoint.
 
 ## The full profile's tabs
 
-The full profile has tabs beside the card, in the client's order and by its
-rules:
+The full profile opens a centered dialog with the profile card on the left
+and its tabs on the right. The banner and avatar stay in place while the
+details below them scroll. The tabs follow the client's order and rules:
 
 | Tab | Shows when |
 | --- | --- |
@@ -721,15 +751,18 @@ type left out. Their headings are the client's:
 | `personal` | Personal | The same line |
 | `clips_gallery` | Clips Gallery | The same line |
 
-A game's `tags`, how they play it (`intermediate`, `looking_for_tips`), show
-under it as small pills in sentence case, which is how the client's labels
-read.
+The widgets lay out their games as the client's do. Favorite Game and Games
+in Rotation show each game's cover with its name, what was said about it and
+its tags beside it; Games in Rotation starts with its first two. Want to Play
+and Games I Like are a grid of covers named on hover, starting with the first
+eight. Each widget has its own "Show more" and "Show less" when it holds more
+than that. Tags use sentence case, as the client's labels do.
 
 Games are named by `GET /games?game_ids=...`, at most 20 at once as the
 client asks, when the tab first opens, and only if it has any. A game's
-picture is `media.icon`, else `media.cover`, each `{type: "hash" | "url",
+picture is `media.cover`, else `media.icon`, each `{type: "hash" | "url",
 value}`, where a hash is at `/app-icons/{game}/{hash}.png`. One Discord
-doesn't know is an "Unknown game", as in the client. Tags aren't shown.
+doesn't know is an "Unknown game", as in the client.
 
 The Wishlist is `GET /wishlists/{id}?source=user_profile`, which the client
 uses for its own account's and for anyone's, the first id in the profile's
@@ -847,7 +880,10 @@ the focus. Yapfast shows the still picture, and plays the layers only while
 the pointer is on the card, starting them over each time, as a card's
 decoration does: playing costs a fifth of a core on the software renderer. An
 effect with no layer that loops stops at the end of its last layer and shows
-the still picture again.
+the still picture again. The account's own card in the bottom-left account
+popover wears the account's effect the same way: its still at rest and its
+layers while the pointer is on the popover, hidden where a theme hides profile
+effects and under the same Appearance switch as any card's.
 
 The layers are APNGs on the CDN, 450 by 880 pixels, scaled to the card; each
 picture decodes at no more than `EFFECT_SIZE`, and a layer's is asked for when
@@ -883,21 +919,39 @@ the card. The DM's panel and the editor's preview show none, and the panel
 asks for none. Each layer decodes at up to 460 by 1600 (`FRAME_SIZE`), as wide
 as a card draws it.
 
+The account's own card in the bottom-left account popover wears the account's
+frame like a small card, 12 px past its sides; the popover's card sits 12 px
+from the window's left edge so the frame shows whole. As the popover opens,
+its profile is asked for with the effect, frame and badge levels that
+Appearance's switches allow (`DiscordCommand::Profile`'s `effect`, `frame`
+and `badges`). `Event::ProfileFrame` and `Event::BadgeLevels` update
+`account_profile` as they arrive, as do the cards on screen, and its effect,
+named by the main profile's SKU, shows once `Event::ProfileEffect` brings it.
+The account's effect and frame pictures are kept while the popover is open,
+its badge pictures are asked for while it is too, and its effect and frame
+pictures are let go as it closes (`Action::CloseOwnProfile`); `account_profile`
+stays for the next opening.
+
 A banner whose hash starts with `a_` moves: the card shows its still PNG and
 plays the GIF at the same address once it has come, while animations play
 (`pictures::plays`), as a moving decoration does. With animations off in
-Settings the GIF isn't asked for. A frame's layers and a moving banner go
-when their card closes, as an effect's pictures do, rather than with the
-next trim.
+Settings the GIF isn't asked for. Closing a card releases its frame, effects
+and both still and moving banner pictures. A banner shared with the DM panel,
+the account or the profile editor stays while that view needs it.
 
 ## Animated avatars
 
 A Nitro avatar, a person's own or one they set for a server, has a hash
 that starts with `a_`, and Discord serves it as a GIF beside the PNG at the
 same address (`looks::moving_avatar`). The GIF plays where Discord's client
-plays it, while the pointer is on it: a message's avatar while any message
+plays it: while the pointer is on it (a message's avatar while any message
 of its group is pointed at, a member list's row, a DM's row, and the
-profile card, the DM's panel and the full profile as their decoration does.
+profile card, the DM's panel and the full profile as their decoration does)
+and while someone is speaking in a call, on their tile (the stage's and
+popped-out ones) and in the call dock's list, while that shows. Discord's
+client does so for its call tiles and its row of faces in a call, while the
+window has the focus; the people under a voice channel (`VoiceUser`) and the
+account panel stay still there, ringed, and so they do here.
 Discord's client (module `45837` in build 676376) plays one while the
 window has the focus and the pointer is on the avatar, or on its row or
 group while `gifAutoPlay` is on and motion isn't reduced; its profile cards play it whenever they're open, its
@@ -907,12 +961,14 @@ says (`pictures::plays`), and Never holds them still; a card plays its
 avatar only while pointed at, and a selected row's holds still, as
 decorations do.
 
-The GIF is asked for only while it's to play (`pictures_shown`), at 128
-pixels as other avatars, and decodes the frame showing; its player, which
-keeps the frames it made within the shared 32 MiB
-(`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
-it, so the pointer leaving lets the frames go. The GIF's file and first
-frame then go with the next trim, as an avatar off screen does.
+The GIF is asked for only while it's to play (`pictures_shown`), or in a call
+once its owner first speaks, at 128 pixels as other avatars, and decodes the
+frame showing; its player, which keeps the frames it made within the shared
+32 MiB (`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
+it (for pointer-hovered avatars) or when leaving the call (for call avatars,
+which pause on their still with no redraws while silent so resuming speech
+doesn't re-decode from disk). The GIF's file and first frame then go with the
+next trim, as an avatar off screen does.
 
 ## Display name styles
 
@@ -980,7 +1036,7 @@ window draws carry no address for it, so the window asks for nothing either.
 | Show name styles (`name_styles`) | Names in the UI's typeface and the theme's colour | On |
 | Draw role colour gradients (`name_colours`) | One span a name in the role's first colour, instead of a span a letter redrawn with the name | On |
 | Show server tags (`server_tags`) | No tag chip, and no badge picture | On |
-| Show badges (`badges`) | No badge picture on a profile card, and no levels request for one | On |
+| Show badges (`badges`) | No badge picture on a profile card or the account's card, and no levels request for one | On |
 | Show profile frames (`profile_frames`) | No `/collectibles-products/` request for a profile's frame (`DiscordCommand::Profile`'s `frame`), and none of its layers | On |
 | Show profile backgrounds (`profile_backgrounds`) | No banner picture asked for, shown or kept going, and the top in the card's own colour rather than the accent or the avatar's | On |
 
@@ -1024,21 +1080,24 @@ and anyone may choose the server tag to wear.
 The main profile's editor is laid out as Discord's: a column of what the
 profile wears on the left, the profile as it will show in the middle, and
 its Board, Activity and Wishlist tabs on the right, where the window is 880
-wide or more. Its avatar is 120 across and its banner 193 tall; a server
+wide or more. Its avatar is 120 across and its banner 152 tall. Both stay
+in place while the details scroll beneath them. The details show a scrollbar
+when they exceed the available height. A server
 profile's banner stays 210. The column lists, in Discord's order, the
 nameplate, the avatar and its decoration, the display name style, the theme
 and banner, and the profile effect, each showing what's set: the decoration
 and effect say they're on even when the [profile
 switches](#profile-switches) keep their pictures from showing. Yapfast has no
 windows to choose those collectibles, so their tiles open Discord's shop.
-Hide Styles folds the column away, sliding, and the Show Styles tab on the
-card's edge brings it back.
+Hide Styles slides the column away. The Show Styles tab outside the card's
+left edge slides it back. Reduced Motion switches the column instantly.
 
 The name, the pronouns, the bio and the note are outlined while pointed at,
 the name with a pencil at its end, and clicking one turns it into a field in
 place; Enter, Escape or a click elsewhere on the card ends it. The note
 opens the note's dialog, as on anyone's profile. Hovering the avatar or banner
-darkens it under a pencil, and clicking it opens the file chooser, or a menu
+darkens it under a pencil at the center of the avatar or the upper-right
+corner of the banner. Clicking it opens the file chooser, or a menu
 of Change and Remove when there's one to remove; without Nitro the banner
 opens the colour under it. The status bubble beside the avatar opens the
 custom status. Once something changed, Discord's bar shows at the card's
@@ -1109,17 +1168,40 @@ is left for later.
 Board and Wishlist show what the account has on Discord, read only, as on
 [the full profile](#the-full-profiles-tabs), the board's games named when
 the editor reads the profile and the wishlist asked for when its tab first
-opens, and again if that failed. Where Discord has its Add buttons, a line
+opens, and again if that failed. The Board lays out its widgets as the full
+profile does, and a cover without a picture shows the game's name. Under a
+widget's title with games, the client's line says how many it holds:
+"Choose 1 game" for Favorite Game, "Add up to 5 games" for Games in
+Rotation and "Add up to 20 games" for the others (`u` in the client's
+widget limits). Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.
+
+## Changing one's username
+
+Settings → My account shows the account's username with Edit, which opens
+Discord's "Change your username" dialog: the new username, filled in with
+the current one, and the current password, then Done. Before asking, the
+username is checked as Discord's client checks it, in its order and words:
+only letters, numbers, underscores and periods, no two periods together,
+2 to 32 characters. Done sends both with `PATCH /users/@me`, as Discord's
+client does, behind two-factor authentication when Discord asks for it;
+what Discord refuses, a wrong password or a taken name, shows in the
+dialog in Discord's words. The dialog closes once Discord takes the name,
+and its `USER_UPDATE` renames the account everywhere, the switcher's row
+too. When Discord's answer carries a new login token, it replaces the old
+one as READY's does. Discord's live check of whether a name is free
+(`POST /users/@me/pomelo-attempt`) and its rule that the account needs a
+verified email or a phone number first are left for later; Discord
+refuses such a change itself.
 
 ## Editing one's server profile
 
 Edit server profile, in a server's menu, its header's dropdown and one's
-own entry in its member list, opens Yapfast's version of Discord's "Per-server
-Profiles" settings page (`application/profile_editor.rs`, the same card
-as the [main profile's](#editing-ones-main-profile)). Discord's client
-offers it to everyone; it reads the profile with `GET
+own entry in its member list, opens Settings on Profiles, its Per-server
+Profiles tab, with that server chosen (`application/profile_editor.rs`, the
+same editor as the [main profile's](#editing-ones-main-profile)). Discord's
+client offers it to everyone; it reads the profile with `GET
 /users/@me/profile?guild_id=...` and edits:
 
 - Server Nickname, up to 32 characters, with no pencil without Change
@@ -1129,11 +1211,31 @@ offers it to everyone; it reads the profile with `GET
 - Profile Banner, with Change Banner and Reset Banner.
 - Bio, Markdown up to 190 characters, with what's left counted under it.
 
-The card shows the profile as the server will, the main profile's name,
+Settings' Profiles is Discord's own page: a Main Profile tab and a
+Per-server Profiles tab, whose dropdown lists the servers this account is
+in, each field under its heading (Display Name or Server Nickname, Pronouns,
+Avatar, Banner, Profile Theme on the main profile, About Me), and the card
+beside it as a preview, under it where the window is narrow. The bar that asks to save
+sits over the page's foot once something changed; leaving the page by its
+tabs, the server list, another section, Close or Escape while it shows
+shakes it instead, as Discord's does, until Save Changes or Reset. What
+Nitro takes shows locked, and its button opens Discord's offer. The main
+profile's tab leaves the name style, server tag, profile effect and avatar
+decoration to the card's Edit Profile.
+
+The card's Edit Profile has a dropdown in place of its Main Profile
+heading, as Discord's card editor does: Main Profile and each Discord
+server, with its icon, switch the card between the main profile and that
+server's. With unsaved changes, choosing another profile shakes the bar
+instead, until Save Changes or Reset.
+
+The preview shows the profile as the server will, the main profile's name,
 pronouns, bio, avatar and banner standing in for each field left empty,
 as Discord merges them: an empty text and a missing picture both go by
 the main profile. Reset shows in a picture's menu only when the server
-has a picture of its own, as it stands or newly chosen.
+has a picture of its own, as it stands or newly chosen. On the page, Change
+Avatar and Change Banner are buttons, and Reset Avatar and Reset Banner sit
+beside them in the same way.
 
 The nickname and pronouns are free. The avatar, banner and bio take
 Discord's full Nitro: the client checks `canUsePremiumProfileCustomization`,
@@ -1191,12 +1293,11 @@ as its file chooser would.
 
 ## Rich Presence
 
-Games and tools on Linux and Windows tell Discord what they're doing through
+Games and tools on Linux, Windows and macOS tell Discord what they're doing through
 its local RPC socket or named pipe, which the discord-rpc library and
 Discord's game SDK use. While the account shares its game
 ([game detection](#game-detection)), Yapfast
-serves that IPC endpoint itself, so no bridge such as arRPC needs to run. The
-macOS socket isn't served yet.
+serves that IPC endpoint itself, so no bridge such as arRPC needs to run.
 
 On Windows, Yapfast serves the first free `\\.\pipe\discord-ipc-0` to
 `\\.\pipe\discord-ipc-9` in byte mode and rejects remote clients. It reserves
@@ -1204,25 +1305,37 @@ the pipe name before accepting clients, so it never adds an instance to
 another program's pipe. Each connection has its own instance, and Windows
 releases the pipe when its last handle closes. Music players such as Liner
 can publish their current track as a Listening activity through this pipe.
+Apps such as DAWPresence that parse one response per pipe read receive the
+frame header and JSON payload together in a single write.
 
-On Linux, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
+On Linux and macOS, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
 `XDG_RUNTIME_DIR`, or else in `TMPDIR`, `TMP`, `TEMP` or `/tmp`. A socket
 another program serves, such as Discord's own app, stays that program's, and
 a game that only tries `discord-ipc-0` talks to it instead. A socket left by
 an ended program of the same user is taken over. The socket has mode `0600`
 and takes only that user's programs. `YAPFAST_DISCORD_RPC=0` turns RPC off
-on both platforms. On Linux, `YAPFAST_DISCORD_RPC_DIR` puts it in another
+on every supported platform. `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 
-Yapfast answers the handshake with READY, PING with PONG, and CLOSE and
+In the [logs](../building.md#logs), `Discord RPC listening` gives the exact
+socket or pipe Yapfast claimed. If it cannot bind, `Discord RPC could not bind`
+gives the directory and the reason, including why each attempted slot was
+skipped when none could be claimed. If Yapfast is listening on a numbered slot
+other than zero, apps that only try slot zero may be talking to another client.
+
+Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
+Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
 SET_ACTIVITY, where `activity: null` clears the activity; other commands get
 an error. As Discord's desktop client does when a game connects, it asks
 `GET /oauth2/applications/{id}/rpc` for the application's name, and the
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
 `POST /applications/{id}/external-assets` and show through the media proxy
-as `mp:` assets; each client's cache holds up to 32 addresses. When it fills,
+as `mp:` assets; each client's cache holds up to 32 addresses. As in Discord's
+client, an unknown image key or failed image lookup omits that image but keeps
+its hover text. The activity still publishes with its details, timestamps and any resolved image.
+When the cache fills,
 older images are dropped while keeping both pictures the current activity
 uses. Timestamps in
 seconds become the gateway's milliseconds, and buttons become labels with
@@ -1239,18 +1352,56 @@ detection found. The activity lasts through reconnecting to the gateway and
 is never saved. Presence updates keep to Discord's limit, as every other
 presence change does.
 
-Disconnects and CLOSE are read while an image lookup is in flight, so closing
-an application restores the previous RPC activity without waiting for HTTP
-or the game detector's next scan. Completed clients are removed before queued
+Yapfast publishes validated activity with any cached images and replies to the
+app immediately. It adds newly resolved images to the current activity without
+changing which app has priority. A newer valid update, a clear, or a disconnect
+cancels the older lookup. Closing an application restores the previous RPC
+activity without waiting for HTTP or the game detector's next scan.
+Completed clients are removed before queued
 updates are applied. If no RPC activity remains, the process detector verifies
 its fallback immediately, and what shows stays until that scan replaces
 it. A closed application needs no second periodic scan before another running
 application takes its place. The local Playing label is reserved for
 activities of type Playing. Local cards follow these changes with the snapshot publisher's
 100 ms batching. Sending the update to other users still
-obeys the Gateway limit of five presence updates per 20 seconds. At most four
-commands and 64 KiB of payload wait behind an in-flight lookup per client;
-exceeding that bound closes the connection.
+obeys the Gateway limit of five presence updates per 20 seconds.
+
+## Connected Apps
+
+Settings → Connected Apps lists what Discord's own settings list there, under
+Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
+/oauth2/tokens` together (`Discord::connected_apps`,
+`connected_apps.rs`), and again whenever USER_CONNECTIONS_UPDATE says the
+links changed while it's open (the snapshot's `connections_changed`).
+
+**Connections.** "Add a new connection" shows the services Discord's client
+offers, in its order with those already linked last. Each tile shows the
+service's icon on its brand colour and names it under the pointer. Like the
+client, it leaves out Battle.net, Riot Games and League of Legends, which
+now link through their apps, and Domain, which the client links in a dialog
+of its own. A click asks `GET /connections/{type}/authorize`
+and opens the sign-in page it answers in the browser, where Discord's site
+finishes the link; the page says so until the account shows up. Linking
+needs the browser signed in to Discord. Each linked account, contact sync
+left out, is a card with its name, a check if verified, and its service
+with the same icon. Services without an icon show their initials.
+"Display on profile" sets `visibility`, and "Display {service} as your
+status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
+`show_activity`, each with
+`PATCH /users/@me/connections/{type}/{id}`. The switch moves as it's
+clicked, and if Discord refuses, the list loads again to show what it has.
+`visibility` goes as a boolean, as the client sends it. The ×
+asks "Unlink {service}" first, as the client does, then unlinks with
+`DELETE` on the same path. A link Discord no longer
+trusts (`revoked`) says to link it again.
+
+**Authorized Apps.** Each app, the latest authorized first, shows its icon,
+name and the day it was authorized, which Discord's client reads from the
+authorization's id. A search keeps those whose names hold it. The ⋯ opens
+it: its description, its terms and privacy links, and what it may do, in the
+words of Discord's authorization page (`oauth::scope_wants`), then
+Deauthorize, which asks to be sure as the client does, then sends
+`DELETE /oauth2/tokens/{id}`.
 
 ## Listening to Spotify
 
@@ -1307,6 +1458,25 @@ given as `context_uri`, since telling a public one from a private one takes a
 request for each.
 
 ## Game detection
+
+Settings → Game Activity → Save activity to Discord is a separate choice
+for each account on this device. It defaults to off. With it on, only
+activities shared unchanged after the presence plugins run can go to
+Discord's Recent Activity history. An invisible account sends nothing.
+Turning history or live sharing off cancels pending reports without sending
+a final update. This does not erase existing history on Discord.
+
+- A game with a Discord application ID reports its ID and elapsed seconds
+  to `POST /activities` at launch, every 30 minutes (at most 1800 seconds
+  per update) and when the game ends or another replaces it. The response
+  token links the updates. No executable path, voice channel or gateway
+  session ID is included.
+- The Spotify link shown in the live status reports a non-local track or
+  episode after three seconds of playback to
+  `POST /content-inventory/users/@me/spotify`. Discord receives the
+  connection ID and the track's ID, type, title, duration, album or show,
+  cover and artists from that activity. A pause, skip, private session
+  or change to the account's connections cancels a pending report.
 
 Settings → Game activity → Share the game you play is the account's own
 `show_current_game` setting, which Discord's apps change too. Yapfast reads
@@ -1375,7 +1545,8 @@ later with the ETag, so an unchanged list costs a 304; a failed download keeps
 the old list and tries again an hour later. Memory holds only a hash of each
 executable's file name. A process whose name has one has the file read again
 for that name's rules, once per scan for all such processes, and the rules are
-kept for the next scans.
+kept for the next scans. On Windows, lookups use a temporary disk copy so the
+shared cache can be replaced while game detection is running.
 
 Discord's list names many games only by their Windows executable. Steam's
 `libraryfolders.vdf` and `appmanifest_*.acf` fill in: a process under a

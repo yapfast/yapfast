@@ -44,8 +44,8 @@ fn an_unread_dm_shows_on_the_rail_above_the_servers_and_opens() {
     let servers = app.client.state().servers.len();
     assert_eq!(
         app.rail.items.len(),
-        servers + 2,
-        "the line, the servers and the tile that adds one"
+        servers + 3,
+        "the line, the servers, the add tile and the discover tile"
     );
     assert_eq!(
         app.rail.items[0].kind,
@@ -140,6 +140,20 @@ fn a_voice_channels_chat_marks_its_server_only_by_mentions() {
 }
 
 #[test]
+fn home_on_the_rail_leaves_server_discovery() {
+    use crate::rail::Event;
+    use yapfast_core::application::DmScreen;
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(Event::Discover));
+    assert_eq!(app.client.state().dm_screen, Some(DmScreen::Discover));
+    assert!(!crate::rail::home(app.client.state()).selected);
+    let _ = app.update(Message::Rail(Event::Home));
+    assert_eq!(app.client.state().navigation, Navigation::DirectMessages);
+    assert_eq!(app.client.state().dm_screen, Some(DmScreen::Friends));
+    assert!(crate::rail::home(app.client.state()).selected);
+}
+
+#[test]
 fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
     use crate::rail::{Event, Kind};
     let (mut app, folder) = preview();
@@ -161,7 +175,11 @@ fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
             .collect()
     };
     let closed = kinds(&app);
-    assert_eq!(closed.len(), 3, "the line, the folder and the add tile");
+    assert_eq!(
+        closed.len(),
+        4,
+        "the line, the folder, the add tile and the discover tile"
+    );
     assert_eq!(
         app.rail.items[1].name, "Friends, Co-op crew",
         "named by its servers"
@@ -179,13 +197,14 @@ fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
             ("friends".into(), true),
             ("coop".into(), true),
             ("+".into(), false),
+            ("discover".into(), false),
         ]
     );
     // Opened, it stays open the next time.
     let again = start(&folder, true);
     assert!(again.layout.open_folders.contains("discord-folder:7"));
     let _ = app.update(Message::Rail(Event::Folder("discord-folder:7".into())));
-    assert_eq!(kinds(&app).len(), 3);
+    assert_eq!(kinds(&app).len(), 4);
 }
 
 #[test]
@@ -233,6 +252,107 @@ fn clicking_a_category_folds_it_and_it_stays_folded() {
         ui.click("TEXT CHANNELS").expect("the heading");
     });
     assert!(shows(&app, "weekend plans"));
+}
+
+#[test]
+fn unfollowed_voice_channels_list_after_the_categories_folded_to_the_busy_ones() {
+    use crate::sidebar::{SideRow, VOICE_SHOWN};
+    let (mut app, folder) = preview();
+    // The rows from the voice section's on.
+    let section = |app: &App| -> Vec<String> {
+        let rows = &app.sidebar.rows;
+        let from = rows
+            .iter()
+            .position(|row| {
+                matches!(
+                    row,
+                    SideRow::VoiceStart { .. } | SideRow::VoiceToggle { .. }
+                )
+            })
+            .unwrap_or(rows.len());
+        rows[from..]
+            .iter()
+            .map(|row| match row {
+                SideRow::VoiceStart { active, gap } => format!("line active={active} gap={gap}"),
+                SideRow::VoiceCategory { name, .. } => format!("category {name}"),
+                SideRow::Room(room) => room.name.clone(),
+                SideRow::VoiceToggle { open } => format!("button open={open}"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    let in_list = |app: &App| {
+        app.sidebar.rows.iter().any(|row| {
+            matches!(row, SideRow::Room(room) if room.id == "lounge" && !room.people.is_empty())
+        })
+    };
+    assert!(section(&app).is_empty());
+    // Lounge left off the list, in a category.
+    let lounge = |app: &mut App, people: usize| {
+        change(app, |state| {
+            for room in &mut state.rooms {
+                if room.id == "lounge" {
+                    let room = Arc::make_mut(room);
+                    room.unlisted = true;
+                    room.category = "Hangout".into();
+                    room.category_id = Some("hangout".into());
+                    room.people = (0..people)
+                        .map(|n| yapfast_core::chat::VoicePerson {
+                            id: format!("person-{n}"),
+                            name: format!("Person {n}"),
+                            ..Default::default()
+                        })
+                        .collect();
+                }
+            }
+        });
+    };
+    lounge(&mut app, 0);
+    // Folded with nobody in it: the button alone.
+    assert_eq!(section(&app), ["button open=false"]);
+    assert!(
+        !app.sidebar
+            .rows
+            .iter()
+            .any(|row| matches!(row, SideRow::Room(room) if room.id == "lounge"))
+    );
+    assert!(shows(&app, "Show All"));
+    // Someone in it: under "ACTIVE NOW", with no category name.
+    lounge(&mut app, 1);
+    assert_eq!(
+        section(&app),
+        ["line active=true gap=false", "Lounge", "button open=false"]
+    );
+    assert!(in_list(&app));
+    assert!(shows(&app, "ACTIVE NOW"));
+    // Show All lists them all under their category's name, and stays.
+    lounge(&mut app, 0);
+    interact(&mut app, |ui| {
+        ui.click("Show All").expect("the button");
+    });
+    assert_eq!(
+        section(&app),
+        [
+            "line active=false gap=false",
+            "category Hangout",
+            "Lounge",
+            "button open=true"
+        ]
+    );
+    assert!(start(&folder, true).layout.collapsed["friends"].contains(VOICE_SHOWN));
+    // They don't move by dragging.
+    let lounge_row = app
+        .sidebar
+        .rows
+        .iter()
+        .position(|row| matches!(row, SideRow::Room(room) if room.id == "lounge"))
+        .unwrap();
+    let places = crate::arrange::places(&app.sidebar.rows, true, false);
+    assert_eq!(places.of_row[lounge_row], None);
+    interact(&mut app, |ui| {
+        ui.click("Hide Voice Channels").expect("the button");
+    });
+    assert_eq!(section(&app), ["button open=false"]);
 }
 
 #[test]
@@ -336,10 +456,91 @@ fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
 }
 
 #[test]
+fn server_channels_and_dms_restore_their_own_scroll_positions() {
+    let (app, _folder) = preview();
+    check_sidebar_scroll(app);
+}
+
+/// Exercise both the docked sidebar and a plugin's panel over the chat.
+pub(super) fn check_sidebar_scroll(mut app: App) {
+    use super::scroll_runaway::Runtime;
+    use crate::{rail, sidebar};
+
+    change(&mut app, |state| {
+        let channel = state
+            .rooms
+            .iter()
+            .find(|room| room.id == "general")
+            .unwrap()
+            .clone();
+        let dm = state
+            .rooms
+            .iter()
+            .find(|room| room.id == "sam")
+            .unwrap()
+            .clone();
+        let server = Arc::make_mut(&mut state.servers[0]);
+        for index in 0..40 {
+            let id = format!("channel-{index}");
+            server.channels.push(id.clone());
+            state.rooms.push(Arc::new(yapfast_core::chat::ChatRoom {
+                name: id.clone(),
+                id,
+                ..(*channel).clone()
+            }));
+            let id = format!("dm-{index}");
+            state.rooms.push(Arc::new(yapfast_core::chat::ChatRoom {
+                name: id.clone(),
+                id,
+                ..(*dm).clone()
+            }));
+        }
+    });
+
+    // Keep iced's scrollable alive across navigation. At the bottom the
+    // panel can scroll farther than its sliver, which has no account card.
+    let mut rt = Runtime::new(app);
+    rt.pointer = iced::Point::new(160.0, 220.0);
+    rt.frame(vec![]);
+    let [bottom, _] = crate::widgets::swipe(-10_000.0);
+    rt.frame(vec![bottom]);
+    let server_offset = rt.app.sidebar.scroll.offset;
+    assert!(server_offset > 0.0);
+
+    // A final scroll report from the server reaches the app after Home.
+    let [up, _] = crate::widgets::swipe(40.0);
+    let (_, messages) = rt.redraw(vec![up]);
+    let late = messages
+        .into_iter()
+        .find(|message| matches!(message, Message::Side(sidebar::Event::Scrolled(..))))
+        .expect("the server reported its last scroll");
+    rt.apply(Message::Rail(rail::Event::Home));
+    rt.apply(late);
+    assert_eq!(rt.app.sidebar.scroll.offset, 0.0);
+    rt.frame(vec![]);
+    let [down, _] = crate::widgets::swipe(-80.0);
+    rt.frame(vec![down]);
+    let dm_offset = rt.app.sidebar.scroll.offset;
+    assert!(
+        dm_offset > 0.0 && dm_offset < server_offset,
+        "DM offset {dm_offset}, server offset {server_offset}"
+    );
+
+    for (event, offset) in [
+        (rail::Event::Server("coop".into()), 0.0),
+        (rail::Event::Server("friends".into()), server_offset),
+        (rail::Event::Home, dm_offset),
+    ] {
+        rt.apply(Message::Rail(event));
+        rt.frame(vec![]);
+        assert_eq!(rt.app.sidebar.scroll.offset, offset);
+    }
+}
+
+#[test]
 fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     let (mut app, _folder) = preview();
-    // The sidebar can carry the scroll report from a long server list
-    // into the first frame of a shorter DM list.
+    // A long server list's position must stay with that server.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
     assert!(
@@ -634,6 +835,60 @@ fn the_account_cards_avatar_rings_while_its_microphone_carries_voice() {
 }
 
 #[test]
+fn the_account_card_labels_the_selected_presence_while_connected() {
+    use yapfast_core::chat::{AccountPresence, CustomStatus};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.online = true;
+        state.discord_online = true;
+        state.account_status = Some("Online".into());
+    });
+    for (presence, label) in [
+        (AccountPresence::Idle, "Idle"),
+        (AccountPresence::DoNotDisturb, "Do Not Disturb"),
+        (AccountPresence::Invisible, "Invisible"),
+        (AccountPresence::Online, "Online"),
+    ] {
+        change(&mut app, |state| state.discord_presence = Some(presence));
+        assert_eq!(app.ctx().account.status.words, label);
+    }
+    change(&mut app, |state| {
+        state.discord_presence = Some(AccountPresence::Idle);
+        state.custom_status = Some(CustomStatus {
+            text: "At lunch".into(),
+            ..Default::default()
+        });
+    });
+    assert_eq!(app.ctx().account.status.words, "At lunch");
+    change(&mut app, |state| {
+        state.online = false;
+        state.discord_online = false;
+        state.account_status = Some("Connecting to Discord...".into());
+    });
+    assert_eq!(app.ctx().account.status.words, "Connecting to Discord...");
+}
+
+#[test]
+fn the_account_card_translates_the_selected_presence() {
+    use yapfast_core::{
+        application::AppState,
+        chat::AccountPresence,
+        i18n::{Language, pin_language},
+    };
+
+    let mut state = AppState::default();
+    state.online = true;
+    state.discord_online = true;
+    state.discord_presence = Some(AccountPresence::DoNotDisturb);
+    pin_language(Some(Language::from_code("de").expect("German locale")));
+    let account = crate::account::account(&state);
+    pin_language(None);
+    assert_eq!(account.status.words, "Bitte nicht stören");
+}
+
+#[test]
 fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     use yapfast_core::voice::{Participant, Phase};
     let (mut app, _folder) = preview();
@@ -641,7 +896,7 @@ fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     change(&mut app, |state| {
         state.preview = false;
         state.discord_online = true;
-        state.discord_presence = Some("dnd".into());
+        state.discord_presence = Some(yapfast_core::chat::AccountPresence::DoNotDisturb);
         state.voice.participants = vec![Participant {
             id: "me".into(),
             user: "me".into(),
@@ -1527,6 +1782,50 @@ fn a_servers_tooltip_says_its_invites_are_paused_to_one_who_may_manage_it() {
 }
 
 #[test]
+fn plain_folder_icons_hide_previews_until_the_sidebar_settings_are_reset() {
+    use crate::app::settings;
+    use crate::rail::{Event as RailEvent, Kind};
+    use crate::settings::{Card, Event, Pref, Section};
+
+    let (mut app, data) = preview();
+    change(&mut app, |state| {
+        for server in &mut state.servers {
+            Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                id: "discord-folder:7".into(),
+                name: None,
+                color: Some(0xff0000),
+            });
+        }
+    });
+    let folder = |app: &App| {
+        let Kind::Folder {
+            open,
+            tint,
+            preview,
+        } = &app.rail.items[1].kind
+        else {
+            panic!("expected a folder");
+        };
+        assert_eq!(*tint, 0xff0000);
+        (*open, preview.len())
+    };
+    assert_eq!(folder(&app), (false, 2));
+    let _ = app.update(settings(Event::Open(Section::Appearance)));
+    let _ = app.update(settings(Event::Pref(Pref::PlainFolderIcons(true))));
+    assert_eq!(folder(&app), (false, 0));
+    assert!(start(&data, true).layout.prefs.plain_folder_icons);
+
+    let toggle = || Message::Rail(RailEvent::Folder("discord-folder:7".into()));
+    let _ = app.update(toggle());
+    assert_eq!(folder(&app), (true, 0));
+    assert!(matches!(app.rail.items[2].kind, Kind::Nested { .. }));
+    let _ = app.update(toggle());
+    assert_eq!(folder(&app), (false, 0));
+    let _ = app.update(settings(Event::Reset(Card::Sidebar)));
+    assert_eq!(folder(&app), (false, 2));
+}
+
+#[test]
 fn a_closed_folder_shows_up_to_four_server_icons_in_a_two_by_two_grid() {
     use iced_test::{Simulator, selector::Candidate};
     use yapfast_core::chat::{ChatServer, Picture, Pixels, ServerFolder};
@@ -1801,7 +2100,7 @@ fn favorites_keep_saved_category_order_and_open_real_conversations() {
     // The tile counts the mentions of what's saved and its threads, as
     // Discord's does, and is unread unless Favorites are muted.
     let tile = |app: &App| {
-        crate::rail::rail(app.client.state(), &Default::default())
+        crate::rail::rail(app, &Default::default())
             .into_iter()
             .find(|item| item.id == "@favorites")
             .unwrap()
@@ -1837,4 +2136,113 @@ fn favorites_keep_saved_category_order_and_open_real_conversations() {
             ..
         }
     )));
+}
+
+fn rail_theme(side: &str, resize: &str) -> (App, tempfile::TempDir) {
+    super::themed_with_options(
+        serde_json::json!({
+            "layout": { "rail": side },
+            "chrome": { "rail": { "mode": "text", "resize": resize } },
+        }),
+        serde_json::json!([
+            { "id": "width", "label": "Rail width", "kind": "slider",
+              "min": 160, "max": 320, "step": 10, "default": 220,
+              "paths": ["chrome.rail.width"] },
+            { "id": "nick", "label": "Nick width", "kind": "slider",
+              "min": 120, "max": 220, "step": 10, "default": 140,
+              "paths": ["layout.irc.nick_width"] },
+            { "id": "custom", "label": "Custom", "kind": "toggle",
+              "default": false, "on": { "chrome.rail.mode": "text" } },
+            { "id": "hidden", "label": "Hidden width", "kind": "slider",
+              "when": { "custom": true }, "min": 160, "max": 320,
+              "paths": ["chrome.rail.width"] },
+        ]),
+        &[],
+    )
+}
+
+#[test]
+fn a_text_rails_edge_drags_the_themes_own_width_slider() {
+    let (mut app, folder) = rail_theme("left", "width");
+    let rail = |app: &mut App, event| {
+        let _ = app.update(Message::Rail(event));
+    };
+    let width = |app: &App| {
+        crate::rail::resolved_width(
+            app.themes.package_layout(&app.theme.id),
+            app.themes.chrome(&app.theme.id),
+        )
+    };
+    assert_eq!(app.themes.rail_resize(&app.theme.id), Some("width"));
+    assert_eq!(width(&app), 220.0);
+    // Each move says how far the pointer is from where it pressed; the
+    // theme's slider keeps its own steps and ends.
+    rail(&mut app, crate::rail::Event::Resize(20.0));
+    rail(&mut app, crate::rail::Event::Resize(43.0));
+    assert_eq!(width(&app), 260.0);
+    rail(&mut app, crate::rail::Event::Resize(1000.0));
+    assert_eq!(width(&app), 320.0);
+    rail(&mut app, crate::rail::Event::Resize(-1000.0));
+    assert_eq!(width(&app), 160.0);
+    rail(&mut app, crate::rail::Event::Resize(-30.0));
+    assert!(!app.layout.theme_options.contains_key(&app.theme.id));
+    rail(&mut app, crate::rail::Event::Resized);
+    assert_eq!(width(&app), 190.0);
+    // The next start has it, as the theme's option.
+    crate::layout::flush(folder.path());
+    let mut next = super::start(&folder, true);
+    let _ = next.sync();
+    assert_eq!(width(&next), 190.0);
+    // A double click gives the slider its default back.
+    rail(&mut next, crate::rail::Event::ResetWidth);
+    assert_eq!(width(&next), 220.0);
+    assert!(!next.layout.theme_options.contains_key(&next.theme.id));
+}
+
+#[test]
+fn a_right_hand_rail_grows_to_the_left() {
+    let (mut app, _folder) = rail_theme("right", "width");
+    let _ = app.update(Message::Rail(crate::rail::Event::Resize(-30.0)));
+    let _ = app.update(Message::Rail(crate::rail::Event::Resized));
+    assert_eq!(
+        app.layout.theme_options[&app.theme.id]["width"].as_f64(),
+        Some(250.0)
+    );
+}
+
+#[test]
+fn a_rail_without_a_named_slider_has_no_edge_to_drag() {
+    let (app, _folder) = preview();
+    assert_eq!(app.themes.rail_resize(&app.theme.id), None);
+    for id in ["nick", "custom", "hidden", "unknown"] {
+        let (app, _folder) = rail_theme("left", id);
+        assert_eq!(app.themes.rail_resize(&app.theme.id), None, "{id}");
+    }
+}
+
+#[test]
+fn navigation_edges_align_in_every_builtin_theme() {
+    let (mut app, _folder) = preview();
+    for preset in yapfast_core::theme::BUILT_IN {
+        app.theme = crate::themes::theme(preset.id, &preset.theme);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let (width, height, rgba) = super::drawn(&mut ui);
+        let top = crate::window_bar::bar_height(&app) as usize;
+        // The simulator draws at twice the logical size.
+        let pixel = |x: usize, y: usize| {
+            let at = (y * width as usize + x) * 8;
+            &rgba[at..at + 4]
+        };
+        for x in [100, 600] {
+            assert_ne!(pixel(x, top), pixel(x, top + 1), "{}", preset.id);
+            assert_eq!(pixel(x, top), pixel(x, top + 49), "{}", preset.id);
+        }
+        assert_ne!(pixel(36, top + 48), pixel(36, top + 49), "{}", preset.id);
+        assert_ne!(pixel(36, top + 49), pixel(36, top + 50), "{}", preset.id);
+        let bottom = height as usize / 2;
+        let card = pixel(36, bottom - 64);
+        assert_eq!(card, pixel(36, bottom - 63), "{}", preset.id);
+        assert_ne!(card, pixel(36, bottom - 65), "{}", preset.id);
+    }
 }

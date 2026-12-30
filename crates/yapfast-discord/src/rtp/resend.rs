@@ -3,9 +3,9 @@
 use super::*;
 
 /// How long a kept packet is worth sending again. A viewer holds a gap for
-/// 300 ms and asks for the packet again every 80 ms in that time, so anything
-/// older than this is one it has given up on and gone for a whole frame
-/// instead. Kept generous, since a resend nobody uses costs one packet while
+/// [`GIVE_UP`] (1.1 s) and asks for the packet again every 100 ms in that
+/// time, so anything older than this is one it has given up on and gone for a
+/// whole frame instead. Kept generous, since a resend nobody uses costs one packet while
 /// the keyframe that replaces it costs a frame.
 pub(crate) const RESEND_WINDOW: Duration = Duration::from_secs(2);
 
@@ -127,7 +127,7 @@ impl Resends {
     /// Queues `sequence`, asked for at `now`, and answers whether it's worth
     /// sending: it is while nothing waiting or lately sent names it, and
     /// `in_flight` is the time a copy put on the wire is still assumed to be on
-    /// its way. A viewer asks again every 80 ms while it holds a gap, so a
+    /// its way. A viewer asks again every 100 ms while it holds a gap, so a
     /// request repeated inside that time is the same lost packet twice.
     pub fn ask(&mut self, sequence: u16, now: Instant, in_flight: Option<Duration>) -> bool {
         self.forget(now, in_flight);
@@ -143,7 +143,7 @@ impl Resends {
         true
     }
 
-    /// Drops what no longer answers for anything: a repeat comes at most 80 ms
+    /// Drops what no longer answers for anything: a repeat comes at most 100 ms
     /// after the request before it, and `in_flight` is how long it waits.
     fn forget(&mut self, now: Instant, in_flight: Option<Duration>) {
         let Some(window) = in_flight else {
@@ -180,6 +180,18 @@ impl Resends {
     /// it is paid for over the time from here.
     pub fn wrote(&mut self, now: Instant) {
         self.pace.wrote(now);
+    }
+
+    /// Takes back the packet [`Self::next`] gave last, which didn't go out
+    /// after all: a repeat of its request is a request to answer.
+    pub fn unsent(&mut self, sequence: u16) {
+        if self
+            .lately
+            .back()
+            .is_some_and(|&(last, _)| last == sequence)
+        {
+            self.lately.pop_back();
+        }
     }
 
     /// The next packet to send, longest waiting first, noting that it went out

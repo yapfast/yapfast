@@ -49,11 +49,15 @@ pub async fn provision() -> Result<PathBuf> {
         session.synchronize().await?;
         accounts.push(session);
     }
+    let bob = accounts[1]
+        .client
+        .user_id()
+        .context("the voice demo's guest session has no Matrix user ID")?;
     let mut channels = Vec::new();
     for (name, voice) in [("general", false), ("Lounge", true)] {
         let mut request = create_room::v3::Request::new();
         request.name = Some(name.into());
-        request.invite = vec![accounts[1].client.user_id().unwrap().to_owned()];
+        request.invite = vec![bob.to_owned()];
         request.initial_state = vec![Raw::from_json_string(json!({"type":"m.room.encryption", "state_key":"", "content":{"algorithm":"m.megolm.v1.aes-sha2"}}).to_string())?];
         if voice {
             request.creation_content = Some(Raw::from_json_string(
@@ -82,7 +86,7 @@ pub async fn provision() -> Result<PathBuf> {
     request.creation_content = Some(Raw::from_json_string(
         json!({"type":"m.space"}).to_string(),
     )?);
-    request.invite = vec![accounts[1].client.user_id().unwrap().to_owned()];
+    request.invite = vec![bob.to_owned()];
     request.initial_state = channels
         .iter()
         .map(|id| {

@@ -1,7 +1,7 @@
 # Yapfast patches
 
 This is webrtc-sys 0.3.35 from crates.io under its original Apache-2.0 license.
-Five changes differ from it.
+Six changes differ from it.
 
 ## Windows link fix
 
@@ -49,5 +49,22 @@ capturer for frames without the pointer and wraps it in libwebrtc's
 `DesktopAndCursorComposer`, which draws the pointer once, where Windows says
 it is. Window captures are as upstream.
 
-Otherwise the Rust API, media code, dependency versions and libwebrtc archive
-stay pinned.
+## Displays on macOS without the system picker
+
+On macOS, libwebrtc captures a screen through the system's picker unless the
+application turns it off: the picker asks before each capture, and the
+capturer lists one source under a new id every time, which another process
+can't find again. With the picker off, libwebrtc lists no screen and takes a
+display's id in `SelectSource`. There, `get_source_list` in
+src/desktop_capturer.cpp lists the active displays by their
+`CGDirectDisplayID`, which Yapfast shows and shares without the system asking.
+
+## Windows monitor enumeration
+
+When the preferred screen capturer lists fewer monitors than Windows reports
+as active, src/desktop_capturer.cpp falls back to GDI for both listing and
+capturing screens. This covers hybrid GPU configurations where DXGI only sees
+a subset of the connected monitors. The cursor composer still applies.
+
+`Cargo.toml` drops `log`, which nothing used. Otherwise the Rust API, media
+code, dependency versions and libwebrtc archive stay pinned.

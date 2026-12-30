@@ -90,33 +90,32 @@ copying them.
 
 ## Someone's menu in a voice channel
 
-Right-clicking someone in a server's call, or under a voice channel in the
-channel list, opens their volumes above their menu as a member
-of the server, with what Discord's client adds there, in its order:
+Right-clicking someone in a server's call or under a voice channel opens
+a compact menu with Profile, Message and the controls for that call.
+The [stream menu](../client/calls.md) puts playback controls first.
+The full member menu is available in chat.
 
-- After Add note: Mute, a box that mutes them for this account alone and
-  keeps their volume for when it's unticked, and Mute Soundboard, a box
-  that silences the soundboard sounds they play, for this account alone;
-  Yapfast remembers both, as Discord's client keeps them locally. One's own
-  entry, in the call Yapfast is in there, has Mute and Deafen boxes for this
-  account's own instead, and no volume.
-- After Roles: Move to, a submenu of the server's other voice channels.
-  Someone else's lists those this account may move them to: it needs Move
-  Members in their channel and in the other, which it or they may join. Its
-  own lists those it may join, and choosing one joins it there, as Discord's
-  client does. Choosing one for someone else is `PATCH
+- Mute sits below User volume and silences their voice locally.
+  Mute Soundboard silences their soundboard. Yapfast remembers both
+  choices and keeps the volume for when you unmute. Your own entry in
+  the current call has Mute and Deafen and no volume slider.
+- Move to lists the server's other voice channels. Moving someone else
+  requires Move Members in both channels and a destination that either
+  of you can join. Your own menu lists the channels you can join.
+  Choosing a channel for someone else sends `PATCH
   /guilds/{id}/members/{user}` with `{"channel_id": ...}`.
-- In red, before Time out: Server mute and Server deafen, boxes ticked from
-  their voice state's `mute` and `deaf`, which need Mute Members and Deafen
-  Members, and send `{"mute": ...}` or `{"deaf": ...}`; then Disconnect,
-  which needs Move Members and sends `{"channel_id": null}`, without asking,
-  as Discord's doesn't. Neither needs outranking them, as on Discord.
+- Moderation actions appear in red directly in the menu. Server mute
+  and Server deafen reflect the voice state's `mute` and `deaf`. They
+  require Mute Members and Deafen Members respectively and send
+  `{"mute": ...}` or `{"deaf": ...}`. Disconnect requires Move Members
+  and sends `{"channel_id": null}` immediately. None requires outranking
+  the other member.
 
 The tracker keeps a voice state's own `self_mute` and `self_deaf` apart from
 the server's `mute` and `deaf`, so the channel list and the call show a
 server mute or deafen in red, as Discord's client does. Discord's Disable
-Video and Apps aren't offered yet. In a DM's call or a
-Matrix room's, the right click still sets only the volume.
+Video and Apps aren't offered yet. In a DM or Matrix call, right-click
+another participant for volume and local mute.
 
 Discord answers each change with GUILD_MEMBER_UPDATE, or for a kick with
 GUILD_MEMBER_REMOVE, and for a ban with GUILD_BAN_ADD as well, and sends the
@@ -175,18 +174,26 @@ Someone's menu has an Invite to server submenu, as Discord's has, in a
 server member's menu after Change nickname, and in a DM's, a group DM
 member's and a friend's before friendship, Ignore and Block. It lists, in
 the rail's order, the Discord servers where this account may create invites
-(`CREATE_INSTANT_INVITE` on the server) and has a channel to invite to,
-leaving out only the server they're shown as a member of. Discord's client
-lists the rest whether they're in them or not, as it doesn't ask which
-servers it shares with them, and Yapfast does the same. Nobody is offered it
-for themselves, a bot, or someone blocked or ignored. Yapfast knows bots from
-the `bot` field of user objects, kept with the service's names. The list is
-built when the menu opens, from the servers the snapshot shares.
+(`CREATE_INSTANT_INVITE` on the server) or which have a vanity URL. It skips
+the server they're shown as a member of. Yapfast also skips servers with no
+channel to invite to, where Discord's client would do nothing on selection.
+Discord's client lists the rest whether
+they're in them or not, as it doesn't ask which servers it shares with
+them, and Yapfast does the same. Nobody is offered it for themselves, a
+bot, or someone blocked or ignored. Yapfast knows bots from the `bot` field
+of user objects, kept with the service's names. The list is built when the
+menu opens, from the servers the snapshot shares.
 
-Choosing a server picks its channel as Discord's client does: of the text
-and announcement channels this account may see and invite to, the first by
-`position`, not the channel list's order, which goes by category first;
-failing those, such a voice channel. Then three requests:
+Discord's client picks the first text or announcement channel by `position`
+that this account may see and invite to, falling back to a voice channel.
+Yapfast checks for that channel even for a vanity link. If the account
+lacks the server-wide invite permission, it sends
+`https://discord.gg/{vanity_url_code}` in the DM. READY and GUILD_CREATE
+provide `vanity_url_code` and GUILD_UPDATE keeps it current, clearing it
+to null when the server removes it.
+
+With server-wide permission, even on a server with a vanity URL, it makes
+a single-use invite in three requests:
 
 - `POST /channels/{id}/invites` with `{"max_uses": 1, "unique": true}`, so
   it works once and lasts Discord's default day, and an
@@ -195,16 +202,17 @@ failing those, such a voice channel. Then three requests:
 - `POST /channels/{dm}/messages` with the link, `https://discord.gg/{code}`,
   as its content, and a location of "context_menu".
 
-Discord's client shows nothing more: the DM's CHANNEL_CREATE and the
-message's MESSAGE_CREATE list the DM and show the link in it. Where
-Discord's says nothing on a failure, Yapfast says why in a notice. Discord's
-client also offers a server without the permission when it has a vanity
-URL, and sends that instead; Yapfast doesn't keep servers' vanity codes, so it
-leaves those out.
+A vanity invite sends its link the same way, without
+`POST /channels/{id}/invites`. Discord's client shows nothing more: the
+DM's CHANNEL_CREATE and the message's MESSAGE_CREATE list the DM and show
+the link in it. Where Discord's says nothing on a failure, Yapfast says why
+in a notice, whether making the invite, opening the DM or sending the
+message failed.
 
-## Joining by invite
+## Joining by invite and creating a server
 
-The "+" at the foot of the server rail opens Join a Server, which takes an
+The "+" at the foot of the server rail opens Join a Server (with a **Create a
+Server** button to switch to server creation), which takes an
 invite link or a bare code, a server's vanity code too, as Discord's dialog
 does: `discord.gg/{code}`, or `/invite/{code}` on discord.com, discordapp.com,
 canary and ptb, with any query left off; otherwise the last part after a `/`
@@ -222,6 +230,12 @@ new invite.
   as Discord's client resolves an invite, with `&inputValue=` and what was
   typed into the dialog when it was. An invite that isn't to a server's
   channel, such as a friend invite, is refused.
+- **Create a Server** lets the user enter a server name (2–100 characters) and
+  optionally upload an icon (cropped to a 512×512 square off the UI thread with
+  live preview), then sends `POST /guilds` with Discord's default template
+  (`2TffvPucqHkN`), as Discord's "Create My Own" does. The name starts as
+  "{name}'s server" after the Discord account's name, as Discord's client
+  suggests, and the new server opens once its `GUILD_CREATE` lists it.
 
 An invite to a server the account is in opens the server instead of
 joining, at once for a link; the dialog says so and its button opens it.
@@ -445,18 +459,25 @@ isn't a Community server (`COMMUNITY` among its `features`) has neither the
 choice nor the filter, as in Discord's client.
 
 With Show All Channels off, the server's own `flags` in the user guild
-settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and the list shows a text
-channel only if its override, or its category's, holds `OPT_IN_ENABLED`,
-`1 << 12`; its threads go with it. One left out still shows while it, or a
-thread of it, is open or mentions the account, and a pinned channel shows
-in the pinned section all the same. A channel left out marks the server on
-the rail only with its mentions, not its unread messages. Voice channels
-all show. Discord's
-client differs in where it puts some of these: a channel left out that's
-open or mentions the account shows in a "Suggested" section at the top,
-which also suggests new channels, and the voice channels not followed show
-in a section of their own after the categories. Yapfast keeps each in its
-category.
+settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and a text or voice channel
+shows in its category only if its override, or its category's, holds
+`OPT_IN_ENABLED`, `1 << 12`; its threads go with it. One left out still
+shows while it, or a thread of it, is open or mentions the account, and a
+pinned channel shows in the pinned section all the same. A channel left
+out marks the server on the rail only with its mentions, not its unread
+messages. A category whose channels are all left out loses its heading.
+
+The voice channels left out list after the categories instead, as in
+Discord's client (the voice section of its guild channels store, folded
+by `ChannelListVoiceCategoryStore`): every one the account may see, under
+its category's name, then a Hide Voice Channels button. The section starts
+folded, showing under "Active Now" only the channels with people in them,
+and its button says Show All. Discord's client keeps the fold per server
+on the device; Yapfast keeps it with the folded categories. Discord's
+client puts a channel left out that's open or mentions the account in a
+"Suggested" section at the top, which also suggests new channels; Yapfast
+keeps it in its category, a voice channel only while the voice section is
+folded and nobody is in it.
 
 A channel's menu then offers Remove from channel list or Add to channel
 list, after pinning, by its own flag, or Unfollow channel category when its
@@ -476,7 +497,8 @@ onboarding's default channels, which Yapfast doesn't fetch.
 `ChatRoom::unlisted` marks a channel left out, and each thread of it, worked
 out with the pinned channels when the server's snapshot changes, rather than a
 list of their ids on the server. The channel list drops them as it drops muted
-channels in a server that hides them (`AppState::scoped_rooms`).
+channels in a server that hides them (`AppState::scoped_rooms`), and lists the
+voice ones `AppState::unfollowed_voice` gives in the voice section.
 
 ### Browse Channels
 
@@ -496,7 +518,8 @@ Ticking or clearing writes what a channel's menu writes, but it also
 turns Show All Channels off, as Discord's client does, in one `PATCH
 /users/@me/guilds/{guild}/settings` with the server's `flags` and the
 channel's. With Show All Channels on and nothing followed every box shows
-ticked, and clearing one follows every other channel the account sees.
+ticked. Clearing a channel follows every other channel the account sees.
+Clearing a category follows the visible channels outside that category.
 Discord's client lets a page of changes wait and sends them when it
 closes; Yapfast sends each at once and ticks the box when Discord confirms
 it. Its "Channels & Roles" tab of onboarding questions, the Create button
@@ -508,6 +531,18 @@ list.
 it shows, and works them out again from each snapshot.
 
 ## Threads
+
+Title edits, forum tag edits and closing or reopening a thread use
+`PATCH /channels/{id}` with `name`, `applied_tags` or `archived`,
+respectively. The menu checks the thread's ownership, membership, archived
+and locked state and the parent channel's permissions. Closed threads
+cannot be joined or left. Reopening an unlocked thread requires both send
+permissions, even without membership. Only users with Manage Threads can
+reopen a locked thread. Discord confirms
+the change with `THREAD_UPDATE`. Users with Manage Threads can also
+delete the thread from its menu. A member changes mute or notification level
+with `PATCH /channels/{id}/thread-members/@me/settings`. The gateway syncs
+these settings with `THREAD_MEMBER_UPDATE`.
 
 A text channel's threads (types 10, 11 and 12) are channels of their own,
 with a `parent_id` and `thread_metadata`. A user account's READY and
@@ -690,12 +725,21 @@ channel) and the forum's tags, with Clear while any is picked. Sort & View
 switches between "Recently Active" and "Date Posted", and in a forum between
 "List View" and "Gallery View"; they start as the forum's defaults say and
 are forgotten as the forum is left. Picking tags keeps the posts with some
-of them, or with all of them when the forum's tag setting says
-`match_all`, as Discord's client filters its posts, and asks for the older
-posts, and the search that shows, again with them. Changing the sort asks
-for nothing: Discord's client asks for older posts by their latest message
-either way and sorts those it has. Discord's menu also lets a member switch
-the tag setting and reset all three; Yapfast doesn't yet.
+of them, or with all of them when the tag setting says `match_all`, as
+Discord's client filters its posts, and asks for the older posts, and the
+search that shows, again with them. Changing the sort asks for nothing:
+Discord's client asks for older posts by their latest message either way and
+sorts those it has. When the forum has tags, "Tag Matching" switches
+between "Match Some" and "Match All" (`match_some` and `match_all`). It
+starts with the forum's `default_tag_setting` and stays local to the open
+forum. When tags are picked, changing the setting asks for older posts and
+any open search again. Without tags, pending pages and search results
+still apply.
+
+"Reset to default" restores the forum's default sort, layout and tag
+matching. As in Discord's client, it keeps the selected tags. Clear drops
+them. A media channel stays in gallery layout and offers the same tag
+matching and reset options under Sort.
 
 The forum shows its active posts, the pinned one first, then by latest
 message, or by when they were made when sorted so, then
@@ -781,3 +825,21 @@ updates only those lists while preserving every other field in `privacy`, and
 writes field 8 back whole with `PATCH /users/@me/settings-proto/1`, as
 Discord's client sends a settings group whole; Discord broadcasts
 `USER_SETTINGS_PROTO_UPDATE` back.
+
+## Server Discovery
+
+The Discover tile at the foot of the server rail opens Discord's public server
+directory (`DmScreen::Discover`, `application/join.rs`, `discover.rs`). It
+fetches discoverable communities from `GET /discoverable-guilds` and searches
+with `GET /discoverable-guilds/search`, paging through results with `offset`
+and `limit`. As Discord's client does, the directory takes the category as
+`categories` and answers with `total`; search takes it as `category_id` and
+answers with `total_count`. Load more and the category buttons keep to the
+query last searched, not what the field holds since. Clicking a card either opens
+the server if the account is already a member or opens its public invite/server
+page in the system browser. Discover builds cards and loads their images
+only near the viewport, including after a resize changes the number of
+columns or makes the whole list fit. It releases images that scroll away
+or when leaving the screen, unless another visible view uses them. Search and
+category controls stay above the scrolling list. Hovering a description
+shows its full text. State is dropped on sign-out.

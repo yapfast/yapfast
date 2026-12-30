@@ -38,7 +38,7 @@ pub(super) fn command(
             .await
             .map_err(|error| {
                 tracing::warn!(
-                    error = format!("{error:#}"),
+                    failure = ?yapfast_discord::api::request_failure(&error),
                     "could not fetch apps' commands"
                 );
                 format!("Couldn't load apps' commands: {error}")

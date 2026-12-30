@@ -17,7 +17,9 @@ the commit that brought it in has the numbers. Changes, marked `Yapfast:` in
 the source where they aren't plain renames:
 
 - `Cargo.toml`: tract 0.23, ndarray 0.17 (tract's), no `readme`, which
-  pointed outside the crate.
+  pointed outside the crate; no `rustfft`, which only `realfft` uses, and
+  `rust-ini` under its library's name, `ini`, as cargo-machete reads it.
+- `src/lib.rs`: no `apply_window`, which nothing called.
 - `src/tract.rs`: tract 0.23's names for the same calls (`to_plain_array_view`,
   `into_plain_array`, `symbols`, a borrowed plan for `SimpleState::new`, a
   scalar read through `try_as_plain_ram`); `with_output_names` put back over

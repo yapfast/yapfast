@@ -108,7 +108,7 @@ fn with_margin(png: &[u8]) -> Vec<u8> {
         encoder.set_palette(
             colours
                 .iter()
-                .flat_map(|colour| colour[..3].to_vec())
+                .flat_map(|&[r, g, b, _]| [r, g, b])
                 .collect::<Vec<u8>>(),
         );
         encoder.set_trns(colours.iter().map(|colour| colour[3]).collect::<Vec<u8>>());

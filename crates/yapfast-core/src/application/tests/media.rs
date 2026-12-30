@@ -13,6 +13,7 @@ fn videos_play_in_the_open_room_until_it_closes() {
         preview: None,
         preview_failed: false,
         placement: chat::Placement::Message,
+        from_embed: false,
         gif: None,
         spoiler: false,
         video,
@@ -216,6 +217,7 @@ fn the_viewer_steps_through_a_messages_images() {
         preview: None,
         preview_failed: false,
         placement: chat::Placement::Message,
+        from_embed: false,
         gif: None,
         spoiler: false,
         video: false,
@@ -300,6 +302,7 @@ fn a_picture_with_an_address_is_copied_to_the_clipboard() {
         preview: None,
         preview_failed: false,
         placement: chat::Placement::Message,
+        from_embed: false,
         gif: None,
         spoiler: false,
         video: false,
@@ -407,6 +410,10 @@ fn asks_once_for_the_pictures_on_screen() {
         asked(app.apply(discord_event(snapshot("bob")))),
         ["bob.png"]
     );
+    assert_eq!(
+        asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))),
+        ["icon.png"]
+    );
     app.apply(Event::Picture {
         url: "icon.png".into(),
         picture: Arc::new(Picture {
@@ -417,10 +424,6 @@ fn asks_once_for_the_pictures_on_screen() {
         }),
     });
     assert!(app.state.pictures.contains_key("icon.png"));
-    assert_eq!(
-        asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))),
-        ["icon.png"]
-    );
     assert!(asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))).is_empty());
 }
 

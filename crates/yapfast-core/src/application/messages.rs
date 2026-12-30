@@ -156,14 +156,26 @@ impl Application {
                 .unwrap_or(((order >> 22).saturating_sub(1)) << 22);
             let dm =
                 discord::parse_room(&room).is_some_and(|(guild, _)| guild == discord::DM_GUILD);
-            let mentions = messages
-                .iter()
-                .filter(|message| {
-                    discord::item_order(&message.item).is_some_and(|later| later > last)
-                        && !message.own
-                        && (dm || message.mentions_me)
-                })
-                .count() as u64;
+            let mut mentions = crate::mention::MentionKinds::default();
+            for message in messages.iter().filter(|message| {
+                discord::item_order(&message.item).is_some_and(|later| later > last)
+                    && !message.own
+                    && (dm || message.mentions_me)
+            }) {
+                mentions.add(if dm {
+                    crate::mention::MentionKind::Direct
+                } else {
+                    message
+                        .mention_kind
+                        .unwrap_or(crate::mention::MentionKind::Direct)
+                });
+            }
+            #[cfg(feature = "discord")]
+            if (mentions.role > 0 || mentions.everyone > 0) && self.group_pings_muted(&room) {
+                mentions.low += mentions.role + mentions.everyone;
+                mentions.role = 0;
+                mentions.everyone = 0;
+            }
             (last, mentions)
         };
         self.held_unread = Some(room.clone());
@@ -179,6 +191,28 @@ impl Application {
                 sync: self.state.sync_discord_reads,
             },
         ))]
+    }
+
+    /// Mark Unread checks mutes once for the whole range. For a thread,
+    /// its parent channel's marks include any mute on the category.
+    #[cfg(feature = "discord")]
+    fn group_pings_muted(&self, room: &str) -> bool {
+        let Some((server, Some(channel), _)) = self.discord_place(room) else {
+            return false;
+        };
+        if server.marks.muted {
+            return true;
+        }
+        let Some(here) = server.channel(channel) else {
+            return false;
+        };
+        here.marks.muted
+            || (here.thread.is_some()
+                && here
+                    .parent
+                    .as_deref()
+                    .and_then(|id| server.channel(id))
+                    .is_some_and(|parent| parent.marks.muted))
     }
 
     pub(super) fn pin_message(&mut self, item: String) -> Vec<Effect> {
@@ -198,6 +232,33 @@ impl Application {
             vec![]
         } else {
             vec![Effect::Backend(Command::Pin { room, item, pinned })]
+        }
+    }
+
+    pub(super) fn suppress_embeds(&mut self, item: String) -> Vec<Effect> {
+        let Some(room) = self.state.room_of(&item).cloned() else {
+            return vec![];
+        };
+        let allowed = self
+            .state
+            .message(&item)
+            .is_some_and(|message| message.can_suppress_embeds);
+        if !allowed {
+            return vec![];
+        }
+        if self.state.preview {
+            self.update_sample(&room, &item, |message| {
+                message.flags |= 1 << 2;
+                message.embeds.clear();
+                message.cards.retain(|card| !card.from_embed);
+                message
+                    .attachments
+                    .retain(|attachment| !attachment.from_embed);
+                message.can_suppress_embeds = false;
+            });
+            vec![]
+        } else {
+            vec![Effect::Backend(Command::SuppressEmbeds { room, item })]
         }
     }
 
@@ -351,8 +412,15 @@ impl Application {
         })]
     }
 
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(
+            clippy::needless_pass_by_ref_mut,
+            reason = "a plugin is told the video started"
+        )
+    )]
     pub(super) fn play_video(
-        &self,
+        &mut self,
         item: String,
         index: usize,
         (width, height): (u32, u32),
@@ -365,6 +433,15 @@ impl Application {
         let Some(room) = self.state.room_of(&item).cloned().filter(|_| video) else {
             return vec![];
         };
+        #[cfg(feature = "plugins")]
+        {
+            let audio = self
+                .state
+                .message(&item)
+                .and_then(|message| message.attachments.get(index))
+                .is_some_and(|attachment| attachment.audio && !attachment.video);
+            self.plugins_media_open(if audio { "audio" } else { "video" }, &item, index);
+        }
         vec![Effect::Backend(Command::PlayVideo {
             room,
             item,
@@ -407,11 +484,26 @@ impl Application {
             position_ms: paused.unwrap_or(0),
             error: None,
         });
+        #[cfg_attr(
+            not(feature = "plugins"),
+            allow(unused_mut, reason = "only a plugin sets the speed")
+        )]
+        let mut tuning = self.state.voice_tuning;
+        // A plugin may play voice messages at a speed of its own.
+        #[cfg(feature = "plugins")]
+        {
+            if paused.is_none() {
+                self.plugins_media_open("voice", &item, 0);
+            }
+            if let Some(speed) = self.plugin_media().voice_speed {
+                tuning.speed = speed;
+            }
+        }
         vec![Effect::Backend(Command::PlayVoiceMessage {
             room,
             item,
             speakers: self.state.voice.speaker.clone(),
-            tuning: self.state.voice_tuning,
+            tuning,
         })]
     }
 
@@ -492,6 +584,8 @@ impl Application {
             })
             .collect();
         self.viewer_request = self.viewer_request.wrapping_add(1);
+        #[cfg(feature = "plugins")]
+        self.plugins_media_open("image", &item, index);
         self.state.viewer = Some(Viewer {
             item,
             request: self.viewer_request,

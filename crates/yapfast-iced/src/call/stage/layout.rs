@@ -2,7 +2,10 @@
 //! in what order, where each goes at a size, which the corner shows, the
 //! pixels a tile's frames are made at, and the words under a tile.
 
+use std::collections::BTreeSet;
+
 use iced::{Point, Rectangle, Size};
+use yapfast_core::i18n::tr;
 use yapfast_core::voice::{self, Participant, SharePhase};
 
 /// Between tiles, and round the stage's edge; none full screen.
@@ -52,9 +55,19 @@ pub enum Slot {
 pub struct Stage<'a> {
     pub participants: &'a [Participant],
     pub sharing: bool,
+    pub hide_own_camera: bool,
+    pub hide_non_video: bool,
+    /// Whose camera this account has disabled, by user id across devices.
+    pub disabled: Option<&'a BTreeSet<String>>,
     /// The tiles popped out into windows of their own, which the stage
     /// and the corner leave out, as Discord's client does.
     pub out: &'a [Focus],
+}
+
+/// A camera disabled here shows the participant's picture instead.
+pub(super) fn camera_shown(person: &Participant, disabled: Option<&BTreeSet<String>>) -> bool {
+    person.video.is_some()
+        && (person.local || disabled.is_none_or(|ids| !ids.contains(&person.person)))
 }
 
 impl<'a> Stage<'a> {
@@ -66,6 +79,9 @@ impl<'a> Stage<'a> {
                 &[]
             },
             sharing: voice.sharing.is_some(),
+            hide_own_camera: false,
+            hide_non_video: false,
+            disabled: None,
             out: &[],
         }
     }
@@ -76,7 +92,8 @@ impl<'a> Stage<'a> {
     }
 
     /// Those whose streams take tiles of their own: others who share and
-    /// film, as their camera takes their own tile.
+    /// film. Disabling a camera leaves the stream in its own tile, even
+    /// when the participant's tile is popped out.
     pub fn streams(&self) -> impl Iterator<Item = usize> + '_ {
         self.participants
             .iter()
@@ -91,7 +108,10 @@ impl<'a> Stage<'a> {
         person.streaming
             && !person.local
             && person.video.is_none()
-            && !self.out.contains(&Focus::Stream(person.id.clone()))
+            && !self
+                .out
+                .iter()
+                .any(|tile| matches!(tile, Focus::Stream(id) if id == &person.id))
     }
 
     fn index(&self, id: &str) -> Option<usize> {
@@ -104,7 +124,21 @@ impl<'a> Stage<'a> {
             .then_some(Slot::OwnScreen)
             .into_iter()
             .chain(self.streams().map(Slot::Stream))
-            .chain((0..self.participants.len()).map(Slot::Person))
+            .chain(
+                self.participants
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, person)| {
+                        self.person_visible(person).then_some(Slot::Person(index))
+                    }),
+            )
+    }
+
+    fn person_visible(&self, person: &Participant) -> bool {
+        if camera_shown(person, self.disabled) {
+            return !(person.local && self.hide_own_camera);
+        }
+        !self.hide_non_video || self.stream_in_tile(person)
     }
 
     /// What pops out of the tile `slot`, its menu's Pop Out: the screen
@@ -128,7 +162,7 @@ impl<'a> Stage<'a> {
     /// The tiles the stage shows, the popped out ones left out.
     pub fn slots(&self) -> Vec<Slot> {
         self.every()
-            .filter(|&slot| !self.out.contains(&self.popped_as(slot)))
+            .filter(|&slot| self.out.is_empty() || !self.out.contains(&self.popped_as(slot)))
             .collect()
     }
 
@@ -196,7 +230,9 @@ impl<'a> Stage<'a> {
         let shared = self.sharing && !self.out.contains(&Focus::OwnScreen);
         let camera = |person: usize| {
             let person = &self.participants[person];
-            person.video.is_some() && !self.out.contains(&Focus::Person(person.id.clone()))
+            camera_shown(person, self.disabled)
+                && !(person.local && self.hide_own_camera)
+                && !self.out.contains(&Focus::Person(person.id.clone()))
         };
         match focus {
             Some(Focus::OwnScreen) if shared => return Pip::Shared,
@@ -391,6 +427,49 @@ pub fn tiles(
     (rects, content)
 }
 
+/// A local camera whose tile is hidden can sit over the focused tile.
+pub(super) fn self_preview(focused: Rectangle, local: Rectangle) -> Option<Rectangle> {
+    if local.width > 0.0 {
+        return None;
+    }
+    let margin = GAP;
+    // Keep the focused tile's full-screen button below the preview.
+    let bottom = margin + 40.0;
+    // Discord's client starts its camera preview 160 wide.
+    let width = (focused.width / 4.0)
+        .min(160.0)
+        .min((focused.height - margin - bottom) / ASPECT)
+        .round();
+    if width < 64.0 {
+        return None;
+    }
+    let height = (width * ASPECT).round();
+    Some(Rectangle::new(
+        Point::new(
+            focused.x + focused.width - width - margin,
+            focused.y + focused.height - height - bottom,
+        ),
+        Size::new(width, height),
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn hidden_local_camera_fits_inside_the_focused_tile() {
+    let stage = Size::new(1000.0, 600.0);
+    let (hidden, _) = tiles(2, Some(1), stage, false, true);
+    let preview = self_preview(hidden[1], hidden[0]).unwrap();
+    assert!(preview.x > hidden[1].x);
+    assert!(preview.x + preview.width < hidden[1].x + hidden[1].width);
+    assert!(preview.y + preview.height < hidden[1].y + hidden[1].height);
+    assert!(shown_at(preview, 0.0, stage.height, 1.0).is_some());
+    let (visible, _) = tiles(2, Some(1), stage, false, false);
+    assert!(self_preview(visible[1], visible[0]).is_none());
+    let (full, _) = tiles(2, Some(1), stage, true, false);
+    assert!(self_preview(full[1], full[0]).is_some());
+    assert!(self_preview(full[1], full[1]).is_none());
+}
+
 /// The pixels a tile of `bounds` shows at in a window of `scale` pixels
 /// to the unit, while any of it is in the stage's `height` scrolled
 /// `scrolled` down.
@@ -406,17 +485,17 @@ pub fn status(person: &Participant) -> &str {
     if let Some(problem) = &person.problem {
         problem
     } else if !person.connected {
-        "Connection lost"
+        tr("Connection lost")
     } else if person.deafened {
-        "Deafened"
+        tr("Deafened")
     } else if person.speaking_blocked {
-        "Speaking restricted"
+        tr("Speaking restricted")
     } else if person.muted {
-        "Muted"
+        tr("Muted")
     } else if person.speaking {
-        "Speaking"
+        tr("Speaking")
     } else {
-        "Listening"
+        tr("Listening")
     }
 }
 
@@ -428,9 +507,9 @@ pub fn speaking(person: &Participant) -> bool {
 /// What this account's sharing is doing, in words.
 pub fn share_status(voice: &voice::State) -> &'static str {
     match voice.sharing.as_ref().map(|sharing| sharing.phase) {
-        Some(SharePhase::Choosing) => "Choose what to share",
-        Some(SharePhase::Starting) => "Starting your stream...",
-        Some(SharePhase::Live) => "Live",
+        Some(SharePhase::Choosing) => tr("Choose what to share"),
+        Some(SharePhase::Starting) => tr("Starting your stream..."),
+        Some(SharePhase::Live) => tr("Live"),
         None => "",
     }
 }
@@ -554,6 +633,9 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: true,
+            hide_own_camera: false,
+            hide_non_video: false,
+            disabled: None,
             out: &[],
         };
         assert_eq!(stage.streams().collect::<Vec<_>>(), [2]);
@@ -585,6 +667,33 @@ mod tests {
     }
 
     #[test]
+    fn hiding_cameras_and_avatars_keeps_stream_slots_and_focus_aligned() {
+        let people = [
+            person("me", true, false, true),
+            person("ana", false, true, false),
+            person("bo", false, false, false),
+            person("cy", false, false, true),
+        ];
+        let stage = Stage {
+            participants: &people,
+            sharing: true,
+            hide_own_camera: true,
+            hide_non_video: true,
+            disabled: None,
+            out: &[],
+        };
+
+        assert_eq!(
+            stage.slots(),
+            [Slot::OwnScreen, Slot::Person(1), Slot::Person(3)]
+        );
+        assert_eq!(stage.slot(&Focus::Person("me".into())), None);
+        assert_eq!(stage.slot(&Focus::Stream("ana".into())), Some(1));
+        assert_eq!(stage.focus_at(1), Some(Focus::Stream("ana".into())));
+        assert_eq!(stage.focus_at(2), Some(Focus::Person("cy".into())));
+    }
+
+    #[test]
     fn the_corner_shows_what_is_large_or_else_a_stream_or_a_camera() {
         let people = [
             person("me", true, false, true),
@@ -594,6 +703,9 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: false,
+            hide_own_camera: false,
+            hide_non_video: false,
+            disabled: None,
             out: &[],
         };
         let cy = Focus::Person("cy".into());
@@ -609,6 +721,21 @@ mod tests {
             stage.pip(None, &[]),
             Pip::Camera(2),
             "not this account's own"
+        );
+        let disabled = BTreeSet::from(["cy".to_owned()]);
+        let hidden = Stage {
+            disabled: Some(&disabled),
+            ..stage
+        };
+        assert_eq!(hidden.pip(Some(&cy), &[]), Pip::None);
+        assert!(hidden.slot(&cy).is_some(), "the avatar stays");
+        assert_eq!(
+            Stage {
+                hide_non_video: true,
+                ..hidden
+            }
+            .slot(&cy),
+            None
         );
         let sharing = Stage {
             sharing: true,
@@ -629,6 +756,9 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: true,
+            hide_own_camera: false,
+            hide_non_video: false,
+            disabled: None,
             out: &[],
         };
         // Bo's stream, Cy's camera and the screen shared, each popped out.

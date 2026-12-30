@@ -18,6 +18,7 @@ use crate::{
 };
 
 use super::{BOOST_PINK, Event, Sidebar};
+use yapfast_core::i18n::{self, later, tr};
 
 /// The dialog's width.
 const WIDTH: f32 = 480.0;
@@ -43,40 +44,40 @@ struct Level {
 
 const LEVELS: [Level; 3] = [
     Level {
-        name: "Level 1",
+        name: later("Level 1"),
         needs: 2,
         perks: &[
-            "+50 emoji slots (100 total)",
-            "+10 sticker slots (15 total)",
-            "128 Kbps audio quality",
-            "Animated server icon",
-            "Custom server invite background",
-            "720p 60 fps streams",
+            later("+50 emoji slots (100 total)"),
+            later("+10 sticker slots (15 total)"),
+            later("128 Kbps audio quality"),
+            later("Animated server icon"),
+            later("Custom server invite background"),
+            later("720p 60 fps streams"),
         ],
     },
     Level {
-        name: "Level 2",
+        name: later("Level 2"),
         needs: 7,
         perks: &[
-            "+50 emoji slots (150 total)",
-            "+15 sticker slots (30 total)",
-            "256 Kbps audio quality",
-            "Server banner",
-            "50 MB upload limit for all members",
-            "1080p 60 fps streams",
-            "Custom role icons",
+            later("+50 emoji slots (150 total)"),
+            later("+15 sticker slots (30 total)"),
+            later("256 Kbps audio quality"),
+            later("Server banner"),
+            later("50 MB upload limit for all members"),
+            later("1080p 60 fps streams"),
+            later("Custom role icons"),
         ],
     },
     Level {
-        name: "Level 3",
+        name: later("Level 3"),
         needs: 14,
         perks: &[
-            "+100 emoji slots (250 total)",
-            "+30 sticker slots (60 total)",
-            "384 Kbps audio quality",
-            "Animated server banner",
-            "100 MB upload limit for all members",
-            "Custom invite link",
+            later("+100 emoji slots (250 total)"),
+            later("+30 sticker slots (60 total)"),
+            later("384 Kbps audio quality"),
+            later("Animated server banner"),
+            later("100 MB upload limit for all members"),
+            later("Custom invite link"),
         ],
     },
 ];
@@ -93,12 +94,14 @@ fn reached(boosts: u32) -> u8 {
 /// Level 3.
 fn still_needed(boosts: u32) -> String {
     let Some(next) = LEVELS.iter().find(|level| level.needs > boosts) else {
-        return "This server has every boost perk.".to_owned();
+        return tr("This server has every boost perk.").to_owned();
     };
-    match next.needs - boosts {
-        1 => format!("1 more Boost to reach {}.", next.name),
-        more => format!("{more} more Boosts to reach {}.", next.name),
-    }
+    let more = i18n::trn(
+        "{n} more Boost to reach {0}.",
+        "{n} more Boosts to reach {0}.",
+        (next.needs - boosts) as usize,
+    );
+    i18n::fill(&more, &[&tr(next.name)])
 }
 
 /// The header's server's boosts dialog, while it's open.
@@ -116,34 +119,32 @@ pub fn view<'a>(sidebar: &'a Sidebar, cx: crate::ctx::Ctx<'a>) -> Option<Element
     let close = Message::Side(Event::Boosts(false));
     let title = row![
         cx.look.glyph(Icon::Gem, 22, BOOST_PINK),
-        text("Server Boost")
+        text(tr("Server Boost"))
             .size(theme.title_size(18.0))
             .font(theme.font("headings", BOLD))
             .color(theme.text)
             .wrapping(text::Wrapping::None)
             .width(Length::Fill),
-        cx.look.icon_button(Icon::X, "Close", close.clone()).below(),
+        cx.look
+            .icon_button(Icon::X, tr("Close"), close.clone())
+            .below(),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
     let standing = row![
         text(if level == 0 {
-            "No Level".to_owned()
+            tr("No Level").to_owned()
         } else {
-            format!("Level {level}")
+            i18n::fill(tr("Level {}"), &[&level])
         })
         .size(16)
         .font(BOLD)
         .color(theme.text)
         .width(Length::Fill),
-        text(if boosts == 1 {
-            "1 Boost".to_owned()
-        } else {
-            format!("{boosts} Boosts")
-        })
-        .size(14)
-        .font(SEMIBOLD)
-        .color(theme.secondary),
+        text(i18n::trn("{n} Boost", "{n} Boosts", boosts as usize))
+            .size(14)
+            .font(SEMIBOLD)
+            .color(theme.secondary),
     ]
     .align_y(Alignment::Center);
     let mut body: Vec<Element<'a, Message>> = vec![
@@ -240,15 +241,15 @@ fn level_card<'a>(
     let theme = cx.look.theme;
     let mut lines = column![
         row![
-            text(level.name)
+            text(tr(level.name))
                 .size(15)
                 .font(BOLD)
                 .color(theme.text)
                 .width(Length::Fill),
             text(if unlocked {
-                "Unlocked".to_owned()
+                tr("Unlocked").to_owned()
             } else {
-                format!("{} Boosts", level.needs)
+                i18n::trn("{n} Boost", "{n} Boosts", level.needs as usize)
             })
             .size(13)
             .font(SEMIBOLD)
@@ -266,7 +267,7 @@ fn level_card<'a>(
                     14,
                     if unlocked { BOOST_PINK } else { theme.faint }
                 ),
-                text(*perk)
+                text(tr(perk))
                     .size(14)
                     .color(if unlocked {
                         theme.text

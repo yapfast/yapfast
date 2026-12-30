@@ -8,9 +8,11 @@ with "@ On" or "@ Off" (whether the reply mentions its author) and its
 cancel; in a channel this account may not write in, Discord's one bar
 saying so; on the strip over it, why it can't send (timed out until a
 time in the clock Settings chose, Discord disconnected) when it can't,
-and in a build with Matrix whether the room is end-to-end encrypted (with
-a lock if it is; an unencrypted Matrix room is read only), which someone
-typing takes the place of. The field writes the core's
+and in a build with Matrix why a Matrix room can't be written in (this
+device not verified, or the room unencrypted and so read only). When
+Discord stops reconnecting, a banner over the conversation or Friends
+explains why. It offers "Link again" if Discord rejected the login.
+The field writes the core's
 draft for the open room, which
 also tells the room this account is typing; its outline lightens while
 it has the keys. Enter sends, Shift+Enter breaks the line, Up in an
@@ -21,6 +23,23 @@ Shift held extends the selection, text selected with the pointer becomes
 the desktop's primary selection, and a middle click pastes it at the
 pointer, taking no autoscroll; the field that took the keys last, by any
 button, holds them alone.
+
+When replying to a message with an attached image, the reply bar shows
+an image icon in place of the reply arrow and keeps any caption.
+
+The eye button (Preview formatting) by a composer shows its draft above
+it, laid out as the timeline will show the message, by Discord's rules
+(`composer::draft_preview`); it follows the typing and closes when the
+draft empties. Enter sends the text as typed.
+
+By default, a draft over Discord's limit stays in the composer with an
+error. Turn on **Settings → Messages → Sending → Split long Discord messages**
+to send it as consecutive messages in channels, threads and DMs, up to
+2,000 characters per part or 4,000 with full Nitro. Yapfast prefers
+paragraph, line and word boundaries and closes and
+reopens fenced code blocks when a cut falls inside one. Replies and files go
+with the first part. If a part fails, retry it to continue sending or discard
+it to drop the remaining parts. The composer’s 16 KB limit still applies.
 
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.
@@ -37,8 +56,8 @@ folder removed as Yapfast closes; text otherwise; files are looked for
 even with ten waiting, so the core says why they can't go, and not where
 files never go, the preview or a channel not to write in, which take the
 text), or dropped on the
-window (winit's drops on X11 and Windows, the root crate's `drop.rs` on
-Wayland, whose data device winit doesn't take). Files over the thread
+window (winit's drops on X11 and Windows, Iced's clipboard device on
+Wayland, where winit takes none). Files over the thread
 beside below its head go to the thread instead, and over the New Thread
 form to its first message (`uploads.rs`'s `over_aside` and
 `drop_place`): on Wayland the desktop says where the drag is; on X11 and
@@ -66,9 +85,12 @@ field keeps vertical wheel input at its ends. Dragging a selection past the top 
 scrolls faster the farther the pointer moves, while extending the selection.
 Enter saves (the core asks whether to delete a message emptied), and Escape cancels.
 
-Over the field typed in last (`suggest.rs`), an `@` or `#` word suggests
-the people, roles and channels the core finds, and a `:name` word of two
-letters or more the emoji whose names hold it, a server's own first
+Over the field typed in last (`suggest.rs`), `@` suggests people and roles
+and `#` suggests channels. Typing any part of a name or username works,
+regardless of case. Within each group, matches at the start of a name,
+username or later word come first. For example, `@bo` finds Bob and
+Status Bot before Rainbow. A `:name` word of two letters or more suggests
+the emoji whose names hold it, a server's own first
 (`yapfast_core::emoji`). Up and Down
 light one, Tab, Enter or a click takes it, Escape closes them until the
 word is left.
@@ -126,9 +148,13 @@ with its search (a press nothing in it takes comes to the frame as
 `picker::kit`; each holds
 its layout while it shows and lets go of it, and of the pictures it made,
 when another shows or the picker closes, and the GIFs' and stickers'
-pictures are asked of the core only for the tiles in sight. The custom
-emoji's pictures are the core's: as the emoji grid scrolls into other
-rows (`emoji_reach`), those within three screens are asked for with
+pictures are asked of the core only for the tiles in sight. Their preview
+loads run four at a time, shared by both tabs. Scrolling past a tile or closing the picker cancels
+its waiting work, including a favourite waiting for a thumbnail encoder.
+Downloads already started may finish, and obsolete results are discarded.
+The core keeps the custom emoji pictures. As the grid scrolls into other
+rows (`emoji_reach`), those within three screens ahead of the scroll and
+one behind it are asked for with
 `Action::LoadPicturesFirst`, those in sight first, and the rest let go of
 with `Action::KeepEmojiPictures`, which the root sends with every
 picture the rest of the window shows (`Request::KeepEmoji`,
@@ -142,15 +168,18 @@ the tab lets go of them all the same way (the window going, with
 `Action::UnloadEmojiPictures`, as no settle follows), and opening it starts
 `Action::CacheEmojiPictures`.
 
-Over the composer is a 24 px strip of the chat's own ground (`typing.rs`),
-laid out as Discord's in a text channel: the list ends above it, so
+Over the composer is a 16 px strip of the chat's own ground (`typing.rs`),
+laid out as Discord's in a text channel, whose 24 px strip fills the 24 px
+between the last message and the box; here the list's 8 px tail is part
+of those 24 px. The list ends above the strip, so
 nothing in it ever lies over a message, and it is there whether anyone
 types or not, so nothing moves as its line comes and goes. On its left is
 who else is typing, or why this account can't send when it can't. The
 typing line has three dots under the avatars, 24 px from the chat's edge,
 that pulse in turn as Discord's do (each from 80% and a third of the text
 colour to full and back in the first half of its 1.2 s), drawn in their
-own widget at twenty frames a second while they show; then, where the
+own widget at twenty frames a second while they show, and still with
+Reduce Motion; then, where the
 messages' text starts, the core's `typing_line` in 12 px, the names
 semibold in the text colour and the rest medium in the secondary one:
 "**Sam** is typing...", "**Sam** and **Riley** are typing...", "**A**,
@@ -174,9 +203,10 @@ sent: the draft stays, and the note turns red for a second
 (`AppState::slowmode_held`). While the wait counts down the window ticks
 each second.
 
-Under a message of one's own that didn't go:
-"Sending..." with Cancel while its files upload, "Not sent yet" while
-the connection is down, "Not sent" with Retry; under an answer only this
+Under a message of one's own that didn't go: "Uploading... N%" with a
+bar while its files upload to Discord and "Processing..." once they are
+up ("Sending..." with Cancel on Matrix), "Not sent yet" while the
+connection is down, "Not sent" with Retry; under an answer only this
 account sees, "Only you can see this · Dismiss message".
 
 Rows are built only near the view at heights worked out ahead; once built,

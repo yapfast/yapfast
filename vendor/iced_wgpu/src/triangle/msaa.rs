@@ -301,7 +301,7 @@ impl State {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         pipeline: &Pipeline,
         region_size: Size<u32>,
     ) -> Transformation {

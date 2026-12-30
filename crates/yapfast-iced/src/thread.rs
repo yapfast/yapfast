@@ -36,6 +36,7 @@ use crate::{
     timeline::{ASIDE, Edge, Marks, RowLook},
     widgets::{Found, Rows, Watch},
 };
+use yapfast_core::i18n::{self, tr};
 
 /// The panel's header, its least and most width, and the width it opens at.
 pub const HEAD: f32 = 48.0;
@@ -308,20 +309,39 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::Jump(item));
             app.sync()
         }
+        // A room in split view keeps a width of its own, apart from the
+        // thread's.
         Event::Resize(by) => {
             let from = *app.aside_drag.get_or_insert(aside_width(app));
-            app.layout.aside_width = Some(aside_room(app, from - by));
+            let width = Some(aside_room(app, from - by));
+            if splits(app) {
+                app.layout.split_width = width;
+            } else {
+                app.layout.aside_width = width;
+            }
             Task::none()
         }
         Event::Resized => {
             app.aside_drag = None;
-            crate::layout::store(app.client.root(), "aside_width", aside_width(app));
+            let key = if splits(app) {
+                "split_width"
+            } else {
+                "aside_width"
+            };
+            crate::layout::store(app.client.root(), key, aside_width(app));
             Task::none()
         }
+        // Split view goes back to half the room beside the sidebar, the
+        // thread to its own width.
         Event::ResetWidth => {
             app.aside_drag = None;
-            app.layout.aside_width = Some(WIDTH);
-            crate::layout::store(app.client.root(), "aside_width", WIDTH);
+            if splits(app) {
+                app.layout.split_width = None;
+                crate::layout::store(app.client.root(), "split_width", None::<f32>);
+            } else {
+                app.layout.aside_width = Some(WIDTH);
+                crate::layout::store(app.client.root(), "aside_width", WIDTH);
+            }
             Task::none()
         }
     }
@@ -350,6 +370,7 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
             app.drafts.aside.reset("");
         }
         app.drafts.aside_known.clear();
+        crate::composer::close_preview(&mut app.composer, Writing::Aside);
         return new_thread_sync(app);
     };
     let width = aside_width(app);
@@ -364,6 +385,7 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
         let draft = state.aside_draft().to_owned();
         app.drafts.aside.reset(&draft);
         app.drafts.aside_known = draft;
+        crate::composer::close_preview(&mut app.composer, Writing::Aside);
     }
     let name = state
         .aside_room()
@@ -383,6 +405,7 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
             app.drafts.aside.reset(&draft);
         }
         app.drafts.aside_known = draft;
+        crate::composer::update_preview(app, Writing::Aside);
     }
     let shown = aside_shown(app);
     let Some(aside) = &mut app.aside else {
@@ -440,6 +463,7 @@ fn new_thread_sync(app: &mut App) -> Task<Message> {
                 app.drafts.first.reset("");
                 app.drafts.first_known.clear();
             }
+            crate::composer::close_preview(&mut app.composer, Writing::NewThread);
             app.drafts.name.clear();
             app.drafts.starter = None;
         }
@@ -476,6 +500,7 @@ fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
         aside.heights = heights;
         aside.place_rows();
     }
+    app.resolve_invites();
 }
 
 /// A resolved theme can change the thread's fonts and geometry without
@@ -652,9 +677,24 @@ pub fn aside_shown(app: &App) -> bool {
         && !crate::search::search_shown(app)
 }
 
-/// The panel's width, as dragged and kept.
+/// The panel's width, as dragged and kept: a room in split view's apart
+/// from the thread's, at first half the room beside the sidebar.
 pub fn aside_width(app: &App) -> f32 {
+    if splits(app) {
+        let half = (app.window.width - crate::conversation::chat_left(app)) / 2.0;
+        return aside_room(app, app.layout.split_width.unwrap_or(half));
+    }
     aside_room(app, app.layout.aside_width.unwrap_or(WIDTH))
+}
+
+/// The panel shows a room in split view (`ui.open_beside`), which stays
+/// beside other rooms, the friends list and a call.
+pub fn splits(app: &App) -> bool {
+    app.client
+        .state()
+        .aside
+        .as_ref()
+        .is_some_and(|aside| aside.split)
 }
 
 /// The dim under the question before leaving.
@@ -759,13 +799,17 @@ impl<'a> SideComposer<'a> {
             line = line.push(lift(crate::composer::composer_button(
                 cx,
                 Icon::CirclePlus,
-                "Attach files",
+                tr("Attach files"),
                 22,
                 theme.secondary,
                 attach,
             )));
         }
-        line = line.push(field);
+        line = line.push(field).push(lift(crate::composer::preview_button(
+            cx,
+            self.which,
+            self.enabled,
+        )));
         if let Some((label, message, lit)) = self.send {
             let tint = if lit { theme.accent } else { theme.secondary };
             line = line.push(lift(crate::composer::composer_button(
@@ -783,7 +827,7 @@ impl<'a> SideComposer<'a> {
         } else {
             10.0.into()
         };
-        let mut inside = column![];
+        let mut inside = column![crate::composer::preview_view(cx, self.which)];
         if let Some(tray) = self.tray {
             inside = inside.push(tray);
         }
@@ -869,29 +913,70 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     }
     let aside = ctx.lanes.aside?;
     let theme = ctx.look.theme;
-    let head = row![
-        ctx.look.glyph(Icon::Thread, 18, theme.muted),
-        container(
-            elide(theme.heading(aside.name.as_str()).into_owned())
-                .size(theme.header_size(15.0))
-                .font(theme.header_font(BOLD))
-                .color(theme.text),
-        )
-        .width(Length::Fill),
+    // A channel or DM a plugin shows beside the open room has its own icon
+    // and is closed as a pane, not a thread.
+    let split = ctx.state.aside.as_ref().is_some_and(|core| core.split);
+    let icon = match ctx.state.aside_room() {
+        Some(room) if split => crate::sidebar::room_icon(room),
+        _ => Icon::Thread,
+    };
+    let close = if split {
+        tr("Close")
+    } else {
+        tr("Close thread")
+    };
+    let name = container(
+        elide(theme.heading(aside.name.as_str()).into_owned())
+            .size(theme.header_size(15.0))
+            .font(theme.header_font(BOLD))
+            .color(theme.text),
+    );
+    // A plugin's dot by the name of the room in split view (`ui.mark_beside`),
+    // as the owner's split view marks a message there while typing is on the
+    // other side.
+    let name: Element<'a, Message> = if split && beside_dot(ctx) {
+        let ink = theme.text;
+        let side = DOT;
+        row![
+            name,
+            container(Space::new())
+                .width(side)
+                .height(side)
+                .style(move |_| crate::style::rounded(ink, side / 2.0)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        name.into()
+    };
+    let mut head = row![
+        ctx.look.glyph(icon, 18, theme.muted),
+        container(name).width(Length::Fill),
+    ];
+    // A plugin's buttons for the room in split view (`aside.header`), before
+    // the pane's own, as the owner's split view has Swap sides there.
+    if split && let Some(buttons) = header_buttons(ctx, &aside.room) {
+        head = head.push(buttons);
+    }
+    let head = head.extend([
         ctx.look
-            .icon_button(Icon::Ellipsis, "More", Message::Thread(Event::More))
-            .below(),
+            .icon_button(Icon::Ellipsis, tr("More"), Message::Thread(Event::More))
+            .below()
+            .into(),
         ctx.look
             .icon_button(
                 Icon::Maximize,
-                "Open in full view",
-                Message::Thread(Event::Expand)
+                tr("Open in full view"),
+                Message::Thread(Event::Expand),
             )
-            .below(),
+            .below()
+            .into(),
         ctx.look
-            .icon_button(Icon::X, "Close thread", Message::Thread(Event::Close))
-            .below(),
-    ];
+            .icon_button(Icon::X, close, Message::Thread(Event::Close))
+            .below()
+            .into(),
+    ]);
     let body = column![
         panel_head(ctx, head),
         crate::timeline::view::reveal_messages(
@@ -903,6 +988,81 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
         aside_composer(ctx, aside),
     ];
     Some(panel(ctx, body.into()))
+}
+
+/// The unread dot by a split's name.
+const DOT: f32 = 8.0;
+
+/// Whether a plugin puts a dot by the name of the room in split view
+/// (`ui.mark_beside`).
+#[cfg(feature = "plugins")]
+fn beside_dot(ctx: crate::ctx::Ctx<'_>) -> bool {
+    ctx.state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(yapfast_core::plugins::slots::Slots::beside_dot)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn beside_dot(_: crate::ctx::Ctx<'_>) -> bool {
+    false
+}
+
+/// Tells the core where typing is: in the composer of the room in split
+/// view, or out of it, once a change, so plugins hear `beside_focus`.
+pub fn tell_beside_focus(app: &mut App) {
+    let beside = splits(app) && crate::composer::writing_aside(app);
+    if app.client.state().beside_focus != beside {
+        app.client.dispatch(Action::BesideFocus(beside));
+    }
+}
+
+/// Moves typing where plugins asked (`ui.focus_beside`): into the composer
+/// of the room in split view (`beside`), the conversation's (`main`), or the
+/// other one (`other`); the last ask wins, and nothing moves while no split
+/// shows.
+#[cfg(feature = "plugins")]
+pub fn plugin_focus(app: &mut App) -> Task<Message> {
+    let acts = app
+        .client
+        .app
+        .state
+        .plugin_slots
+        .as_deref_mut()
+        .map(yapfast_core::plugins::slots::Slots::take_focus_acts)
+        .unwrap_or_default();
+    let Some(to) = acts.last() else {
+        return Task::none();
+    };
+    if !splits(app) || app.aside.is_none() {
+        return Task::none();
+    }
+    let beside = match to.as_str() {
+        "beside" => true,
+        "main" => false,
+        _ => !crate::composer::writing_aside(app),
+    };
+    let task = if beside {
+        app.composer.writing_last = Writing::Aside;
+        operation::focus(COMPOSER)
+    } else {
+        app.composer.writing_last = Writing::Draft;
+        operation::focus(crate::composer::COMPOSER)
+    };
+    tell_beside_focus(app);
+    task
+}
+
+/// The buttons plugins put in the head of a room in split view
+/// (`aside.header`), about that room.
+#[cfg(feature = "plugins")]
+fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>, room: &'a str) -> Option<Element<'a, Message>> {
+    crate::plugin_slots::buttons(ctx, yapfast_core::plugins::slots::Slot::AsideHeader, room)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn header_buttons<'a>(_: crate::ctx::Ctx<'a>, _: &'a str) -> Option<Element<'a, Message>> {
+    None
 }
 
 /// The panel's frame: the edge on its left, its ground.
@@ -952,10 +1112,13 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
         if !aside.ready {
             return crate::timeline::view::messages_skeleton(ctx);
         }
-        let words = text(format!("This is the start of the {} thread.", aside.name))
-            .size(14)
-            .color(theme.muted)
-            .center();
+        let split = ctx.state.aside.as_ref().is_some_and(|core| core.split);
+        let words = if split {
+            i18n::fill(tr("This is the start of {}."), &[&aside.name])
+        } else {
+            i18n::fill(tr("This is the start of the {} thread."), &[&aside.name])
+        };
+        let words = text(words).size(14).color(theme.muted).center();
         return container(words)
             .padding([0, 16])
             .center(Length::Fill)
@@ -1004,16 +1167,20 @@ fn aside_composer<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a,
     let writes = state.can_write_in(&aside.room);
     let reply = crate::composer::reply_bar_info(state.aside_compose());
     let placeholder = if reply.is_some() {
-        "Write a reply".to_owned()
+        tr("Write a reply").to_owned()
     } else {
-        format!("Message {}", aside.name)
+        i18n::fill(tr("Message {}"), &[&aside.name])
     };
     let can_send = state.can_send_in(&aside.room);
     let sending = state.sending.is_some();
     let mut composer = SideComposer::new(Writing::Aside, placeholder)
         .enabled(writes)
         .send(
-            if sending { "Sending..." } else { "Send" },
+            if sending {
+                tr("Sending...")
+            } else {
+                tr("Send")
+            },
             can_send.then_some(Message::Thread(Event::Send)),
             can_send,
         );
@@ -1028,7 +1195,15 @@ fn aside_composer<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a,
             .aside_can_attach()
             .then_some(Message::Thread(Event::Attach)),
     );
-    composer.view(ctx)
+    let composer = composer.view(ctx);
+    if ctx.app.is_forum_post(&aside.room) {
+        // Match the room the typing strip leaves above the full-view composer.
+        container(composer)
+            .padding(Padding::ZERO.top(crate::typing::STRIP))
+            .into()
+    } else {
+        composer
+    }
 }
 
 /// Discord's New Thread form, beside the channel.
@@ -1037,9 +1212,15 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
     let theme = ctx.look.theme;
     let head = row![
         ctx.look.glyph(Icon::Thread, 18, theme.muted),
-        container(elide("New Thread").size(15).font(BOLD).color(theme.text)).width(Length::Fill),
+        container(
+            elide(tr("New Thread"))
+                .size(15)
+                .font(BOLD)
+                .color(theme.text)
+        )
+        .width(Length::Fill),
         ctx.look
-            .icon_button(Icon::X, "Close", Message::Thread(Event::CloseForm))
+            .icon_button(Icon::X, tr("Close"), Message::Thread(Event::CloseForm))
             .below(),
     ];
     let mut fields = column![].spacing(16).padding(16).width(Length::Fill);
@@ -1050,8 +1231,12 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
             Message::Thread(Event::Jump(starter.message.item.clone())),
         ));
     }
-    let placeholder = if form.default_name.is_empty() {
-        "New Thread"
+    let placeholder = if form.default_name.is_empty()
+        || ctx.privacy.covers(crate::privacy::Detail::Messages)
+        || (ctx.privacy.covers(crate::privacy::Detail::Invites)
+            && crate::privacy::contains_invite(&form.default_name))
+    {
+        tr("New Thread")
     } else {
         form.default_name.as_str()
     };
@@ -1066,9 +1251,9 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
             form::heading(
                 theme,
                 if form.message.is_some() {
-                    "THREAD NAME (OPTIONAL)"
+                    tr("THREAD NAME (OPTIONAL)")
                 } else {
-                    "THREAD NAME"
+                    tr("THREAD NAME")
                 }
             ),
             name,
@@ -1077,13 +1262,15 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
     );
     if form.can_private {
         let words = if form.private {
-            "Only people you invite and moderators can see. You can invite new people by @mentioning them."
+            tr(
+                "Only people you invite and moderators can see. You can invite new people by @mentioning them.",
+            )
         } else {
-            "Only people you invite and moderators can see"
+            tr("Only people you invite and moderators can see")
         };
         fields = fields.push(
             form::switch(
-                "Private Thread",
+                tr("Private Thread"),
                 form.private,
                 (!form.only_private && !form.starting)
                     .then_some(Message::Thread(Event::Private(!form.private))),
@@ -1100,14 +1287,14 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
     let written = !ctx.drafts.first.is_empty() || !form.files.is_empty();
     let mut composer = SideComposer::new(
         Writing::NewThread,
-        "Enter a message to start the conversation!".to_owned(),
+        tr("Enter a message to start the conversation!").to_owned(),
     )
     .enabled(!form.starting)
     .send(
         if form.starting {
-            "Creating..."
+            tr("Creating...")
         } else {
-            "Create Thread"
+            tr("Create Thread")
         },
         (!form.starting).then_some(Message::Thread(Event::Create)),
         !form.starting && written,
@@ -1156,17 +1343,17 @@ pub fn leave_question<'a>(
     let (ground, edge) = (theme.sidebar, theme.edge);
     let card = container(
         column![
-            text("Are you sure you want to go?")
+            text(tr("Are you sure you want to go?"))
                 .size(17)
                 .font(BOLD)
                 .color(theme.text),
-            text("Any changes you made will be lost if you exit now.")
+            text(tr("Any changes you made will be lost if you exit now."))
                 .size(14)
                 .color(theme.secondary),
             container(
                 row![
-                    controls::action(theme, "Back to editing", Kind::Ghost, Some(stay)),
-                    controls::action(theme, "Exit", Kind::Danger, Some(leave)),
+                    controls::action(theme, tr("Back to editing"), Kind::Ghost, Some(stay)),
+                    controls::action(theme, tr("Exit"), Kind::Danger, Some(leave)),
                 ]
                 .spacing(8)
             )

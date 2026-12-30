@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::{CHAT_BUTTON, Event, ROW_RADIUS, Room};
+use yapfast_core::i18n::tr;
 
 impl<'a> super::View<'a> {
     /// A DM's row: the person's face with its decoration and presence, the
@@ -54,10 +55,13 @@ impl<'a> super::View<'a> {
                 room.typing
                     .then(|| (crate::theme::rgb(row_ground), Point::new(20.0, 20.0))),
             );
+        let display_name = room.person.as_deref().map_or(room.name.as_str(), |user| {
+            self.cx.layout.display_name(self.cx.state, user, &room.name)
+        });
         let marked = self.cx.themes.marked(
             &theme.id,
             yapfast_core::themes::chrome::Place::Channel,
-            &room.name,
+            display_name,
         );
         let mut name = row![
             self.cx.person_name(
@@ -96,6 +100,15 @@ impl<'a> super::View<'a> {
         if room.official {
             name = name.push(self.official_tag());
         }
+        // What plugins mark the row with (`ui.mark_row`): badges after the
+        // name, as on a channel's row, then their buttons under the pointer
+        // and the tooltip.
+        #[cfg(feature = "plugins")]
+        let marks = crate::plugin_slots::row_marks(self.cx, &room.id, None);
+        #[cfg(feature = "plugins")]
+        for badge in marks.badges {
+            name = name.push(badge);
+        }
         let mut person = Person::new(face, name);
         // Their voice channel in full when nothing else is said, else a
         // speaker before what is, as the friends list has it.
@@ -114,7 +127,7 @@ impl<'a> super::View<'a> {
             ));
         } else if room.official && spot.is_none() {
             line = line.push(
-                text("Official Discord Message")
+                text(tr("Official Discord Message"))
                     .size(theme.type_size("small", 12.0))
                     .font(theme.font("small", crate::fonts::REGULAR))
                     .color(theme.muted)
@@ -122,10 +135,28 @@ impl<'a> super::View<'a> {
             );
         }
         if spot.is_some() || !room.status.is_empty() || room.official {
-            person = person.sub(line);
+            // What the row says under the name is a preview of the DM, or
+            // the person's status: either switch covers it.
+            person = person.sub(self.cx.cover_any(
+                &[
+                    crate::privacy::Detail::DmPreviews,
+                    crate::privacy::Detail::Statuses,
+                ],
+                line,
+            ));
         }
         let mut face = self.cx.person(person);
-        if let Some(user) = room.wave.as_ref().filter(|_| pointed || room.selected) {
+        #[cfg(feature = "plugins")]
+        if pointed || room.selected {
+            for button in marks.buttons {
+                face = face.push(button);
+            }
+        }
+        if let Some(user) = room
+            .person
+            .as_ref()
+            .filter(|_| room.wave && (pointed || room.selected))
+        {
             face = face.push(self.wave_button(user));
         }
         if let Some(label) = room.close.filter(|_| pointed || room.selected) {
@@ -155,9 +186,16 @@ impl<'a> super::View<'a> {
         }
         let select = Some(Message::Side(Event::Select(room.id.clone())));
         let height = room.row_height(theme);
-        let Some((url, palette)) = room.nameplate.as_ref().filter(|_| pointed || room.selected)
-        else {
-            return self.row_face_listed(
+        // Streamer mode covers the row's face, name and line; its ground
+        // stays, and the nameplate behind (whose art may say who) goes.
+        let covered = self.cx.privacy.covers(crate::privacy::Detail::Avatars)
+            || self.cx.privacy.covers(crate::privacy::Detail::DisplayNames);
+        let plate = room
+            .nameplate
+            .as_ref()
+            .filter(|_| (pointed || room.selected) && !covered);
+        let Some((url, palette)) = plate else {
+            let row = self.row_face_listed(
                 room.id.clone(),
                 face.into(),
                 height,
@@ -166,6 +204,10 @@ impl<'a> super::View<'a> {
                 Some(room.id.clone()),
                 false,
             );
+            #[cfg(feature = "plugins")]
+            return self.marked_tip(row, marks.tip);
+            #[cfg(not(feature = "plugins"))]
+            return row;
         };
         // The plate fills the row to its edges and corners, so the row's
         // inset is its face's own, and the plate lies behind all of it.
@@ -191,7 +233,28 @@ impl<'a> super::View<'a> {
             .height(height)
             .clip(true)
             .style(move |_| rounded(row_ground, ROW_RADIUS));
-        self.row_presses(room.id.clone(), body.into(), select, Some(room.id.clone()))
+        let row = self.row_presses(room.id.clone(), body.into(), select, Some(room.id.clone()));
+        #[cfg(feature = "plugins")]
+        return self.marked_tip(row, marks.tip);
+        #[cfg(not(feature = "plugins"))]
+        row
+    }
+
+    /// A row with the tooltip plugins marked it with, on the right as a
+    /// channel row's is.
+    #[cfg(feature = "plugins")]
+    fn marked_tip(self, row: Element<'a, Message>, tip: Option<String>) -> Element<'a, Message> {
+        let Some(tip) = tip else {
+            return row;
+        };
+        iced::widget::tooltip(
+            row,
+            crate::controls::tip(self.cx.look.theme, tip),
+            iced::widget::tooltip::Position::Right,
+        )
+        .gap(super::VOICE_CARD_GAP)
+        .snap_within_viewport(true)
+        .into()
     }
 
     /// Discord's OFFICIAL badge by its own account's name: blurple, a
@@ -202,7 +265,7 @@ impl<'a> super::View<'a> {
         container(
             row![
                 self.cx.look.glyph(Icon::Check, 12, theme.on_accent),
-                text("OFFICIAL")
+                text(tr("OFFICIAL"))
                     .size(10.0)
                     .font(BOLD)
                     .color(theme.on_accent),
@@ -226,7 +289,7 @@ impl<'a> super::View<'a> {
             container(
                 row![
                     self.cx.look.glyph(Icon::Hand, 14, on),
-                    text("Wave")
+                    text(tr("Wave"))
                         .size(theme.type_size("body", 12.0))
                         .font(theme.font("body", MEDIUM))
                         .color(on),

@@ -10,6 +10,7 @@ use iced::{
 use yapfast_core::{
     application::{BIO_LIMIT, NAME_LIMIT, PRONOUNS_LIMIT, ProfileEditor, ProfileText},
     chat::{self, ProfilePicture},
+    i18n::{self, tr},
 };
 
 use crate::profile::Mode;
@@ -41,12 +42,12 @@ pub(super) fn editor_middle<'a>(
     let theme = ctx.look.theme;
     let main = core.main();
     let ready = !core.loading() && !core.saving;
-    let pad = if main { 32.0 } else { 24.0 };
+    let pad = 24.0;
     let mut body = column![]
         .spacing(if main { 28 } else { 16 })
         .padding(Padding {
             left: pad,
-            right: if main { 8.0 } else { pad },
+            right: pad,
             bottom: pad,
             top: 0.0,
         });
@@ -65,29 +66,31 @@ pub(super) fn editor_middle<'a>(
     if profile.created.is_some() || profile.joined.is_some() {
         body = body.push(
             column![
-                heading(main, "Member Since", inks),
+                heading(main, tr("Member Since"), inks),
                 crate::profile::body::member_since(ctx, &editor.shown, inks, false)
             ]
             .spacing(6),
         );
     }
     if main {
+        let mut connections = column![heading(main, tr("Connections"), inks)].spacing(6);
+        if !profile.connections.is_empty() {
+            connections = connections.push(crate::profile::body::connection_rows(
+                ctx,
+                &profile.connections,
+                inks,
+            ));
+        }
+        body = body.push(connections.push(link_text(
+            tr("+  Add Connection"),
+            inks.ink2,
+            Message::Link(CONNECTIONS.into(), Point::ORIGIN),
+        )));
         body = body.push(
             column![
-                heading(main, "Connections", inks),
-                link_text(
-                    "+  Add Connection",
-                    inks.ink2,
-                    Message::Link(CONNECTIONS.into(), Point::ORIGIN)
-                ),
-            ]
-            .spacing(6),
-        );
-        body = body.push(
-            column![
-                heading(main, "Note (only visible to you)", inks),
+                heading(main, tr("Note (only visible to you)"), inks),
                 hover_edit(
-                    text("Click to add a note")
+                    text(tr("Click to add a note"))
                         .size(15)
                         .color(inks.ink3)
                         .font(iced::Font {
@@ -104,19 +107,30 @@ pub(super) fn editor_middle<'a>(
     if let Some(error) = &core.error {
         body = body.push(form::error(theme, error.as_str()));
     }
-    let scroll = scroll_view(column![editor_top(ctx, editor, core, inks, pad), body])
+    let top = editor_top(ctx, editor, core, inks, pad);
+    let (header, content) = if main {
+        (Some(top), body)
+    } else {
+        (None, column![top, body])
+    };
+    let scroll = scroll_view(content.width(Length::Fill))
         .height(Length::Fill)
         .style(scrollbar(theme));
+    let mut content = column![];
+    if let Some(header) = header {
+        content = content.push(header);
+    }
+    let content = content.push(scroll);
     // A click on the card that nothing on it takes ends the editing and
     // closes the banner colour's box.
-    let scroll: Element<'a, Message> = if editor.editing.is_some() || editor.colour_open {
-        iced::widget::mouse_area(scroll)
+    let content: Element<'a, Message> = if editor.editing.is_some() || editor.colour_open {
+        iced::widget::mouse_area(content)
             .on_press(message(Event::Edit(None)))
             .into()
     } else {
-        scroll.into()
+        content.into()
     };
-    let mut middle = column![scroll];
+    let mut middle = column![content];
     if core.change().is_some() || core.saving {
         let may_save =
             ready && core.reading.is_none() && core.too_long().is_none() && core.accent().is_ok();
@@ -127,7 +141,7 @@ pub(super) fn editor_middle<'a>(
                 saving: core.saving,
                 may_reset: ready,
                 may_save,
-                shake: form::Shake::default(),
+                shake: editor.shake,
                 undo: message(Event::Undo),
                 save: message(Event::Save),
             }
@@ -150,7 +164,7 @@ pub(super) fn editor_top<'a>(
     let ready = !core.loading() && !core.saving;
     let shown = &editor.shown;
     let profile = shown.look.profile();
-    let banner_height = if main { 193.0 } else { 210.0 };
+    let banner_height = if main { 152.0 } else { 210.0 };
     let reading = core.reading.as_ref().map(|(kind, _)| *kind);
     let banner_editable = ready
         && (core.may_picture(ProfilePicture::Banner) || core.may_write(ProfileText::Colour))
@@ -173,10 +187,12 @@ pub(super) fn editor_top<'a>(
         container(Space::new())
             .width(Length::Fill)
             .height(banner_height)
-            .style(move |_| rounded(ground, corners(if main { [0.0; 4] } else { top_corners })))
+            .style(move |_| rounded(ground, corners(top_corners)))
     ];
     // As wide as the middle, cover-fitted.
-    let width = crate::profile::editor::editor_middle_width(ctx, editor, main).round();
+    let reveal = editor.styles_reveal(ctx.layout.reduced_motion());
+    let width = super::editor_middle_width(ctx, reveal, main).round();
+    let still_width = super::editor_middle_width(ctx, editor.side_target(), main).round();
     let banner_size = Size::new(width, banner_height);
     let still = profile
         .banner
@@ -187,7 +203,7 @@ pub(super) fn editor_top<'a>(
                 ctx,
                 shown,
                 url,
-                width as u32,
+                still_width as u32,
                 banner_height as u32,
                 true,
             )
@@ -195,7 +211,7 @@ pub(super) fn editor_top<'a>(
     let moving = profile
         .banner
         .as_deref()
-        .filter(|_| background)
+        .filter(|_| background && width == still_width)
         .and_then(chat::moving_banner)
         .and_then(|url| ctx.moving(&url, banner_size, Rectangle::with_size(banner_size), true));
     if let Some(moving) = moving {
@@ -205,9 +221,14 @@ pub(super) fn editor_top<'a>(
     }
     if reading == Some(ProfilePicture::Banner) {
         banner = banner.push(
-            container(text("Reading...").size(14).font(BOLD).color(Color::WHITE))
-                .center(Length::Fill)
-                .height(banner_height),
+            container(
+                text(tr("Reading..."))
+                    .size(14)
+                    .font(BOLD)
+                    .color(Color::WHITE),
+            )
+            .center(Length::Fill)
+            .height(banner_height),
         );
     }
     let banner: Element<'a, Message> = if banner_editable || banner_locked {
@@ -215,12 +236,12 @@ pub(super) fn editor_top<'a>(
             container(Space::new())
                 .width(Length::Fill)
                 .height(banner_height)
-                .style(|_| rounded(
+                .style(move |_| rounded(
                     Color {
                         a: 0.35,
                         ..Color::BLACK
                     },
-                    0
+                    corners(top_corners)
                 )),
             container(crate::profile::editor::menus::edit_badge(
                 ctx,
@@ -229,8 +250,8 @@ pub(super) fn editor_top<'a>(
             .width(Length::Fill)
             .align_x(Alignment::End)
             .padding(Padding {
-                top: 18.0,
-                right: 60.0,
+                top: 12.0,
+                right: if main { 12.0 } else { 60.0 },
                 ..Padding::ZERO
             }),
         ];
@@ -266,7 +287,7 @@ pub(super) fn editor_top<'a>(
             banner_height - AVATAR / 2.0 - 6.0,
         ));
     } else {
-        let detail = format!("Your profile in {}", core.server_name);
+        let detail = i18n::fill(tr("Your profile in {}"), &[&core.server_name]);
         top = top.push(placed(
             container(text(detail).size(13).font(SEMIBOLD).color(Color::WHITE))
                 .padding([0, 10])
@@ -350,8 +371,13 @@ pub(super) fn editor_avatar<'a>(
             face,
             container(stack![
                 disc(0.6),
-                container(text("Reading...").size(13).font(BOLD).color(Color::WHITE))
-                    .center(AVATAR)
+                container(
+                    text(tr("Reading..."))
+                        .size(13)
+                        .font(BOLD)
+                        .color(Color::WHITE)
+                )
+                .center(AVATAR)
             ])
             .padding(6)
         ]
@@ -396,17 +422,11 @@ pub(super) fn status_thought<'a>(
         .get()
         .map(|editor| &editor.shown.look.thought);
     let set = thought.is_some_and(|thought| !thought.is_empty());
-    let mut words = row![].spacing(4).align_y(Alignment::Center);
-    if let Some(thought) = thought.filter(|_| set) {
-        if let Some(emoji) = &thought.emoji
-            && let Some(picture) = ctx.picture(emoji, 17, 17, false)
-        {
-            words = words.push(Pic::square(picture, 17.0));
-        }
-        words = words.push(text(thought.words.as_str()).size(14).color(inks.ink));
+    let words = if let Some(thought) = thought.filter(|_| set) {
+        crate::profile::body::thought_words(ctx, thought, 14.0, inks.ink)
     } else {
-        words = words.push(text("Set a custom status").size(14).color(inks.ink2));
-    }
+        row![text(tr("Set a custom status")).size(14).color(inks.ink2)]
+    };
     let face = button(words)
         .padding([9, 13])
         .on_press(message(Event::Status))
@@ -448,13 +468,13 @@ pub(super) fn editor_names<'a>(
         );
     } else {
         let name: Element<'a, Message> = if core.loading() {
-            text("Loading...")
-                .size(if main { 24 } else { 26 })
+            text(tr("Loading..."))
+                .size(if main { 22 } else { 26 })
                 .font(BOLD)
                 .color(inks.ink)
                 .into()
         } else {
-            crate::profile::body::profile_name(ctx, shown, if main { 24.0 } else { 26.0 }, inks.ink)
+            crate::profile::body::profile_name(ctx, shown, if main { 22.0 } else { 26.0 }, inks.ink)
         };
         let pencil = ctx.look.glyph(Icon::Pen, 15, inks.ink3);
         let enabled = ready && core.may_write(ProfileText::Name);
@@ -468,9 +488,9 @@ pub(super) fn editor_names<'a>(
     }
     let mut line = row![
         text(format!("{} \u{b7}", profile.handle))
-            .size(14)
+            .size(if main { 13 } else { 14 })
             .font(MEDIUM)
-            .color(inks.ink2)
+            .color(inks.ink)
     ]
     .spacing(6)
     .align_y(Alignment::Center);
@@ -480,7 +500,7 @@ pub(super) fn editor_names<'a>(
         .map_or("", |profile| profile.fallback.pronouns.as_str());
     if editor.editing == Some(Text::Pronouns) {
         let placeholder = if fallback.is_empty() {
-            "Add your pronouns"
+            tr("Add your pronouns")
         } else {
             fallback
         };
@@ -498,10 +518,13 @@ pub(super) fn editor_names<'a>(
         } else if !fallback.is_empty() {
             (fallback, inks.ink2)
         } else {
-            ("Add pronouns", inks.ink3)
+            (tr("Add pronouns"), inks.ink3)
         };
         line = line.push(hover_edit(
-            text(words).size(14).font(MEDIUM).color(ink),
+            text(words)
+                .size(if main { 13 } else { 14 })
+                .font(MEDIUM)
+                .color(ink),
             ready,
             message(Event::Edit(Some(Text::Pronouns))),
         ));
@@ -524,14 +547,17 @@ pub(super) fn editor_names<'a>(
     }
     // The core counts the limits; the bio's says so under the bio.
     let too_long = match core.too_long() {
-        Some(ProfileText::Name) if main => Some(format!(
-            "A display name can be up to {NAME_LIMIT} characters."
+        Some(ProfileText::Name) if main => Some(i18n::fill(
+            tr("A display name can be up to {} characters."),
+            &[&NAME_LIMIT],
         )),
-        Some(ProfileText::Name) => {
-            Some(format!("A nickname can be up to {NAME_LIMIT} characters."))
-        }
-        Some(ProfileText::Pronouns) => Some(format!(
-            "Pronouns can be up to {PRONOUNS_LIMIT} characters."
+        Some(ProfileText::Name) => Some(i18n::fill(
+            tr("A nickname can be up to {} characters."),
+            &[&NAME_LIMIT],
+        )),
+        Some(ProfileText::Pronouns) => Some(i18n::fill(
+            tr("Pronouns can be up to {} characters."),
+            &[&PRONOUNS_LIMIT],
         )),
         _ => None,
     };
@@ -561,7 +587,7 @@ pub(super) fn own_actions<'a>(
         crate::profile::editor::menus::menu_list(
             ctx,
             vec![(
-                item("Copy User ID".into(), Some(Icon::Copy), false),
+                item(tr("Copy User ID").into(), Some(Icon::Copy), false),
                 message(Event::CopyId),
             )],
         )
@@ -575,7 +601,7 @@ pub(super) fn own_actions<'a>(
     .gap(4.0)
     .outside(message(Event::Pop(None)));
     row![
-        action(theme, "Message", Kind::Plain, None),
+        action(theme, tr("Message"), Kind::Plain, None),
         square(Icon::Shop, Message::Link(SHOP.into(), Point::ORIGIN)),
         more,
     ]
@@ -594,13 +620,13 @@ pub(super) fn nitro_offer<'a>(
         row![
             ctx.look.glyph(Icon::Lock, 20, theme.accent),
             column![
-                text("Make unique profiles for each server")
+                text(tr("Make unique profiles for each server"))
                     .size(14)
                     .font(BOLD)
                     .color(theme.text),
                 form::note(
                     theme,
-                    "Customize your profile for every server, from avatar decorations to bios. Only with Nitro."
+                    tr("Customize your profile for every server, from avatar decorations to bios. Only with Nitro.")
                 ),
             ]
             .spacing(2)
@@ -608,9 +634,9 @@ pub(super) fn nitro_offer<'a>(
             action(
                 theme,
                 if core.upgrade() {
-                    "Upgrade Nitro"
+                    tr("Upgrade Nitro")
                 } else {
-                    "Unlock with Nitro"
+                    tr("Unlock with Nitro")
                 },
                 Kind::Primary,
                 Some(message(Event::Nitro)),
@@ -638,23 +664,29 @@ pub(super) fn editor_bio<'a>(
     let main = core.main();
     let enabled = core.may_write(ProfileText::Bio);
     let placeholder = if main {
-        "Tell everyone a bit about yourself"
+        tr("Tell everyone a bit about yourself")
     } else {
-        "Tell this server a bit about yourself"
+        tr("Tell this server a bit about yourself")
     };
-    let mut head = row![heading(main, if main { "Bio" } else { "ABOUT ME" }, inks)]
-        .spacing(6)
-        .align_y(Alignment::Center);
+    let mut head = row![heading(
+        main,
+        if main { tr("Bio") } else { tr("ABOUT ME") },
+        inks
+    )]
+    .spacing(6)
+    .align_y(Alignment::Center);
     if !enabled && !core.loading() {
         head = head.push(ctx.look.glyph(Icon::Lock, 13, inks.ink3));
     }
     let left = BIO_LIMIT as i64 - core.bio.chars().count() as i64;
     let count = if left < 0 {
-        text(format!("Too long by {}", -left))
+        text(i18n::fill(tr("Too long by {}"), &[&(-left)]))
             .size(12)
             .color(theme.danger)
     } else {
-        text(format!("{left} left")).size(12).color(inks.ink3)
+        text(i18n::fill(tr("{} left"), &[&left]))
+            .size(12)
+            .color(inks.ink3)
     };
     let mut bio = column![head].spacing(6);
     if editor.editing == Some(Text::Bio) {
@@ -686,7 +718,7 @@ pub(super) fn editor_bio<'a>(
         );
         bio = bio.push(
             row![
-                text("You can use markdown and links if you'd like.")
+                text(tr("You can use markdown and links if you'd like."))
                     .size(12)
                     .color(inks.ink3)
                     .width(Length::Fill),
@@ -697,14 +729,10 @@ pub(super) fn editor_bio<'a>(
     } else {
         let shown: Element<'a, Message> = match &editor.shown.look.bio {
             Some(body) => crate::profile::body::bio_view(ctx, body, inks, Mode::Side),
-            None => text(placeholder).size(14).color(inks.ink3).into(),
+            None => text(placeholder).size(13).color(inks.ink2).into(),
         };
         bio = bio.push(hover_edit(
-            container(shown).width(if main {
-                Length::Fixed(281.0)
-            } else {
-                Length::Fill
-            }),
+            container(shown).width(Length::Fill),
             ready && enabled,
             message(Event::Edit(Some(Text::Bio))),
         ));

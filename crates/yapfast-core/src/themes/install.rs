@@ -16,7 +16,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::check::{self, Files, Report, Strictness};
-use super::{MANIFEST, Package};
+use super::{MANIFEST, Package, theme_path};
 
 const LOCK: &str = "lock.json";
 const STORE: &str = "store";
@@ -452,19 +452,11 @@ pub fn digest(files: &Files) -> String {
     digest.update(hex(&Sha256::digest(files.manifest.as_bytes())).as_bytes());
     for (path, bytes) in &files.files {
         digest.update(b"\n");
-        digest.update(portable(path).as_bytes());
+        digest.update(theme_path(path).as_bytes());
         digest.update(b":");
         digest.update(hex(&Sha256::digest(bytes)).as_bytes());
     }
     hex(&digest.finalize())
-}
-
-/// A path inside a theme as `/`-separated text, the same on every system.
-fn portable(path: &Path) -> String {
-    path.components()
-        .map(|part| part.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 /// A store directory's name: 64 lowercase hex digits, so a lock file can't

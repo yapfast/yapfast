@@ -57,9 +57,12 @@ it plays it as it's sent, in stereo for a stereo microphone.
 Tests open no device.
 
 As in Discord's client, a meter of notches lights to the microphone's
-level while it plays, under "Playing back your beautiful voice"; after two
+level, over "Playing back your beautiful voice" while it plays; after two
 seconds with nothing at all from the device it says it isn't detecting
-any input from your mic. Before it starts in a connected call, a note
+any input from your mic. Unlike Discord's, the notches light before the
+test too: the meter runs without playback for as long as Voice & video
+shows, in push to talk and without a linked account as well, so the
+microphone is open while that page is. Before it starts in a connected call, a note
 says the call will be muted and deafened. Started in a connected call
 that isn't deafened, it deafens it (and so mutes it), and as it ends it
 undeafens it and puts its mute back as it was. A call still joining is
@@ -185,19 +188,30 @@ v4l2 /dev/videoN` works as one.
 
 ## Sounds
 
-Yapfast plays its own short sounds when this account joins or leaves a call, and
-when others connect or go while it's there. It also plays them on mute, unmute,
-deafen and undeafen, and for messages that notify, with a brighter one for
-mentions. People arriving together make one sound. Reconnecting makes none, and
+Yapfast plays its own short sounds when this account joins or leaves a call or is
+moved to another, and when others connect or go while it's there. It also plays
+them on mute, unmute, deafen and undeafen, as this account's camera comes on or
+goes off, and for messages that notify, with a brighter one for mentions. People arriving together make one sound. Reconnecting makes none, and
 someone a DM call is ringing makes one only once they answer. Muting sounds as
 it's asked for, rather than once the call confirms it. Turning the microphone
 on as a call connects, for the unmute-on-join preference, makes no sound, since
-joining already did. While deafened, only deafening's own sounds play. A message
-in the conversation in front of you makes no sound, and nor does any on Do Not
-Disturb. Someone else starting or stopping watching this account's stream, or
+joining already did. While deafened, only deafening's own sounds and leaving
+play. A message in the conversation in front of you makes no sound unless
+Settings › Sounds asks for one, which is a quiet sound of its own for messages
+and mentions alike, as in Discord's client. None sounds on Do Not Disturb.
+A stream starting or stopping sounds, this account's own included, once others
+can watch it, and so does someone starting a Discord Activity in the call.
+Someone else starting or stopping watching this account's stream, or
 the one it watches, plays the call's join or leave an octave higher, quicker
 and quieter, as Discord's client sounds a stream's viewers; a call sound at the
 same moment wins, and a stream starting or ending makes no viewer sound.
+
+Discord's client is where most of these come from, and Yapfast sounds when it
+does. Its Invited to Speak and Activity sounds for those in an Activity have no
+place here, as Yapfast has neither. Some events had no sound of their own at
+first: leaving a call, being moved, and a message in the conversation in front.
+A theme, a plugin, a file or a volume set for the sound that played for them
+before (`Sound::follows`) still does until they're given their own.
 
 `sounds.rs` makes each sound as it plays. The six sets are New Kalimba, the
 default, Felt piano, Soft marimba, Mellow Rhodes, Glow and Flute, all in F
@@ -205,7 +219,9 @@ major pentatonic so any two sound well together. Felt piano, Soft marimba,
 Mellow Rhodes and Glow are synthesized; New Kalimba and Flute play the same
 notes on one recorded note each, made with ElevenLabs' sound generator and kept
 as 24 kHz samples in `assets/sounds/instruments/`, played faster or slower for
-each note. They play on the call's speakers through `audio_io.rs`, on Linux and
+each note. A sound is a few notes in `score`, so a new one costs no space and
+every set has it. The incoming call's ring and the ringback play in the set too
+(`render_ring`). They play on the call's speakers through `audio_io.rs`, on Linux and
 Windows, like ringing. Settings › Sounds chooses the set and the volume, from
 0% to 200%. A slider's percentage becomes a gain by its square, which spreads
 the quiet settings along more of it. At 100%, the default, the loudest sounds
@@ -215,10 +231,30 @@ them. Desktop notifications ask the desktop to stay quiet, since Yapfast sounds
 itself; someone who had turned the desktop's sound off starts with messages and
 mentions at 0%.
 
+Discord's sounds can be the set too. Yapfast ships none of them. Download, under
+Discord's sounds in the same place, fetches its web client's files from
+`discord.com/assets` to this device, without the account's login, and chooses
+them as the set; Remove takes them away, and the instrument chosen before is
+back. As the set they come before a theme's sounds, which an instrument
+doesn't. `client_sounds.rs` lists the file for each sound, named by a hash of
+its contents, so a sound Discord changes needs its new name there (the web
+bundle has it by the sound's name). They're kept as loud as Discord's client
+plays them: 40% of the file for events, lowered where one would peak over
+Yapfast's own, and all of it for ringing, which repeats without a gap.
+
+Custom sound set, in the same place, plays the person's own files over any
+set's sounds. They and Discord's are kept decoded under `custom-sounds/` and
+read as they play, so none is held in memory between plays.
+
 WebRTC's PulseAudio devices report no GUID, and LiveKit selects devices only by
 GUID, which would always choose the first device. Yapfast names such devices
 `name:` and their reported name, and selects them by their current index
 instead.
+
+On macOS, LiveKit names a device `default` or CoreAudio's device number, which
+CoreAudio may give a device anew after a reboot or reconnect. Yapfast lists and
+saves each device by its UID instead, which survives replugs and reboots, and
+points an audio queue at that UID.
 
 A call's own speakers and microphone, and a watched stream's sound, outlast
 their device (`audio_io::LastingOutput` and `LastingInput`). Bluetooth
@@ -241,8 +277,9 @@ own audio goes through WebRTC's device module, which these don't cover.
 
 Right-clicking someone in a call, in the sidebar or on their tile, sets how
 loud they sound from 0% to 400%, and their stream's sound too while they're
-live. A drag snaps to 100% near it. The sliders follow Discord's, read from its
-web client: below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
+live. The left half of the track covers 0–100% and the right half covers
+100–400%. A drag snaps to 100% at the center. The gain follows Discord's
+web client. Below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
 and 40% a gain of 0.077; above it each 100% adds 6 dB (`volume::from_slider`).
 A linear slider had a music bot at 4% to sound as Discord's 40% did. A
 stream's sound plays at Discord's default gain of 0.18, about 54% on the
@@ -256,7 +293,7 @@ track's volume through WebRTC's `SetVolume` by track id.
 Settings › Voice & video has a volume under each device, as Discord's
 does: "Microphone volume" sets how loud every call sends you, and "Speaker
 volume" how loud every call plays, both from 0% to 400% on the same curve
-as a person's volume, with 100% marked. Dragging plays each step at once,
+as a person's volume, with 100% at the center. Dragging plays each step at once,
 and letting go saves the value in `layout.json` (`microphone_volume`,
 `speaker_volume`). Everyone in a call, and their stream's sound, plays at
 their own volume times the speakers' (`volume::heard`), so Yapfast calls

@@ -6,6 +6,12 @@
 use super::*;
 use crate::chat::{ChannelKind, ChannelSettings, Permission, ServerNotifications};
 
+#[cfg(feature = "discord")]
+enum PersonInvite<'a> {
+    Channel { guild: &'a str, channel: &'a str },
+    Vanity(&'a str),
+}
+
 /// A Discord category as the channel list heads its channels with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListedCategory {
@@ -95,6 +101,12 @@ pub enum ChannelAsk {
     },
     /// Make a copy of this channel.
     Duplicate(String),
+    EditThread(String),
+    EditThreadTags(String),
+    ArchiveThread {
+        room: String,
+        archived: bool,
+    },
     Delete(String),
 }
 
@@ -141,6 +153,9 @@ impl Application {
         }
         if self.state.is_folder(id) {
             return self.folder_choices(id, listed);
+        }
+        if self.is_thread(id) {
+            return self.discord_channel_choices(id, &listed);
         }
         if self.state.is_category(id) {
             return self.category_choices(id, &listed);
@@ -242,7 +257,8 @@ impl Application {
 
     /// A rail folder's menu: marking it read, as Discord's does, then the
     /// notifications of all its servers at once, while Discord is connected
-    /// and knows each one's. Unmute shows once every one of them is muted.
+    /// and knows each one's, and Folder Settings. Unmute shows once every one
+    /// of them is muted.
     fn folder_choices(&self, id: &str, mut listed: Vec<MenuChoice>) -> Vec<MenuChoice> {
         let notifications: Option<Vec<_>> = self
             .folder_notifications(id)
@@ -257,6 +273,9 @@ impl Application {
                 MenuChoice::MuteFolder
             });
             listed.push(MenuChoice::FolderNotifications);
+        }
+        if self.state.discord_online {
+            listed.push(MenuChoice::FolderSettings);
         }
         listed
     }
@@ -461,15 +480,22 @@ impl Application {
     /// Discord's menu.
     fn discord_channel_choices(&self, id: &str, listed: &[MenuChoice]) -> Vec<MenuChoice> {
         let mut choices = listed.to_vec();
-        // A thread is neither invited to nor managed as a channel is. Its
-        // menu joins or leaves it, after marking it read, as Discord's does.
-        if self
-            .state
-            .rooms
-            .iter()
-            .any(|room| room.id == id && room.parent.is_some())
-        {
-            if let Some(joined) = self.thread_followed(id) {
+        if let Some((joined, archived)) = self.thread_state(id) {
+            if !choices.contains(&MenuChoice::CopyLink) {
+                choices = vec![MenuChoice::CopyLink, MenuChoice::CopyId];
+            }
+            let at = choices
+                .iter()
+                .position(|choice| *choice == MenuChoice::CopyLink)
+                .unwrap_or(choices.len());
+            choices.splice(at..at, self.thread_edit_choices(id));
+            if self.state.discord_online && joined {
+                choices.splice(
+                    at..at,
+                    [MenuChoice::ChannelMute, MenuChoice::ChannelNotifications],
+                );
+            }
+            if self.state.discord_online && !archived {
                 let at = usize::from(choices.first() == Some(&MenuChoice::MarkRead));
                 choices.insert(
                     at,
@@ -556,8 +582,93 @@ impl Application {
         choices
     }
 
-    /// Whether this account is in a Discord thread, by its room id; none for
-    /// a room that isn't a thread Yapfast knows.
+    /// Whether Discord knows this room as a thread.
+    pub fn is_thread(&self, room: &str) -> bool {
+        self.thread_state(room).is_some()
+    }
+
+    fn thread_edit_choices(&self, room: &str) -> Vec<MenuChoice> {
+        #[cfg(feature = "discord")]
+        if self.state.discord_online
+            && let Some((server, Some(id), me)) = self.discord_place(room)
+            && let Some(channel) = server.server.channel(id)
+            && let Some(thread) = channel.thread.as_ref()
+        {
+            use yapfast_discord::ready::permission::{
+                MANAGE_THREADS, SEND_MESSAGES, SEND_MESSAGES_IN_THREADS,
+            };
+            let held = server.channel_permissions(channel, me, &server.marks.roles);
+            let manages = held & MANAGE_THREADS != 0;
+            let owns = thread.owner.as_deref() == Some(me);
+            let mut choices = vec![];
+            if !thread.archived && (manages || owns && !thread.locked) {
+                choices.push(MenuChoice::EditThread);
+                if channel
+                    .parent
+                    .as_deref()
+                    .and_then(|parent| server.server.channel(parent))
+                    .and_then(|parent| parent.forum.as_deref())
+                    .is_some_and(|forum| forum.tags.iter().any(|tag| manages || !tag.moderated))
+                {
+                    choices.push(MenuChoice::EditThreadTags);
+                }
+                choices.push(MenuChoice::CloseThread);
+            }
+            // Discord checks both send permissions for an unlocked thread,
+            // even for someone who hasn't joined it.
+            let send = SEND_MESSAGES | SEND_MESSAGES_IN_THREADS;
+            let reopens = if thread.locked {
+                manages
+            } else {
+                held & send == send
+            };
+            if thread.archived && reopens {
+                choices.push(MenuChoice::ReopenThread);
+            }
+            if manages {
+                choices.push(MenuChoice::DeleteChannel);
+            }
+            return choices;
+        }
+        let _ = room;
+        vec![]
+    }
+
+    /// Whether this thread belongs to a forum or media channel.
+    pub fn is_forum_post(&self, room: &str) -> bool {
+        #[cfg(feature = "discord")]
+        if let Some((server, Some(id), _)) = self.discord_place(room)
+            && let Some(thread) = server
+                .server
+                .channel(id)
+                .filter(|channel| channel.thread.is_some())
+        {
+            return server
+                .parent(thread)
+                .is_some_and(|parent| parent.forum.is_some());
+        }
+        let _ = room;
+        false
+    }
+
+    /// The forum's available tags and the post's current selection.
+    pub fn thread_tags(&self, room: &str) -> Option<(ForumInfo, Vec<String>)> {
+        #[cfg(feature = "discord")]
+        {
+            let (server, Some(id), _) = self.discord_place(room)? else {
+                return None;
+            };
+            let channel = server.server.channel(id)?;
+            let forum =
+                self.forum_info(&discord::room_id(&server.id, channel.parent.as_deref()?))?;
+            Some((forum, channel.thread.as_ref()?.tags.clone()))
+        }
+        #[cfg(not(feature = "discord"))]
+        {
+            let _ = room;
+            None
+        }
+    }
     /// Whether this account is in a Discord thread, and whether it's
     /// archived; none for a room that isn't a thread.
     pub(super) fn thread_state(&self, room: &str) -> Option<(bool, bool)> {
@@ -580,11 +691,10 @@ impl Application {
     }
 
     /// Whether this account follows a Discord thread, by its room id, where
-    /// it may join or leave it now: nothing while Discord is away.
+    /// it may join or leave it now: nothing while archived or offline.
     pub fn thread_followed(&self, room: &str) -> Option<bool> {
-        self.thread_state(room)
-            .map(|(joined, _)| joined)
-            .filter(|_| self.state.discord_online)
+        let (joined, archived) = self.thread_state(room)?;
+        (self.state.discord_online && !archived).then_some(joined)
     }
 
     /// What a Discord thread header's More menu offers, by its room id, as
@@ -850,11 +960,10 @@ impl Application {
     }
 
     /// The Discord servers someone's Invite to server submenu lists, in the
-    /// rail's order, as Discord's client lists them: those where this
-    /// account may create invites, and has a channel to invite to, but not
-    /// the server whose member they're shown as. Discord doesn't leave out
-    /// other servers they're in. None for oneself, a bot, or someone
-    /// blocked or ignored. Built when their menu opens.
+    /// rail's order. Only list servers where the action can send an invite.
+    /// Skip the server they're shown in. Discord doesn't leave out other
+    /// servers they're in. None for oneself, a bot, or someone blocked or
+    /// ignored. Built when their menu opens.
     pub fn invite_servers(&self, user: &str) -> Vec<&ChatServer> {
         #[cfg(feature = "discord")]
         {
@@ -884,8 +993,7 @@ impl Application {
                 .map(Arc::as_ref)
                 .filter(|server| server.discord && !server.unavailable)
                 .filter(|server| discord::parse_server(&server.id) != shown_in)
-                .filter(|server| self.may(&server.id, chat::Permission::CreateInvite))
-                .filter(|server| self.person_invite_channel(&server.id).is_some())
+                .filter(|server| self.person_invite(&server.id).is_some())
                 .collect()
         }
         #[cfg(not(feature = "discord"))]
@@ -921,20 +1029,20 @@ impl Application {
         choices.insert(at, MenuChoice::InviteToServer);
     }
 
-    /// The channel an invite from someone's menu lands them in, as Discord's
-    /// client picks it: of the text and announcement channels this account
-    /// may see and invite to, the first by position, else such a voice
-    /// channel. Not the server's order in the channel list, which goes by
-    /// category first.
+    /// Discord checks for an eligible channel even for a vanity link.
+    /// It uses that link only when the server permission is missing.
     #[cfg(feature = "discord")]
-    fn person_invite_channel<'a>(
-        &'a self,
-        server: &'a str,
-    ) -> Option<&'a yapfast_discord::ready::Channel> {
+    fn person_invite<'a>(&'a self, server: &'a str) -> Option<PersonInvite<'a>> {
         use yapfast_discord::ready::permission::{CREATE_INSTANT_INVITE, VIEW_CHANNEL};
         let (server, None, me) = self.discord_place(server)? else {
             return None;
         };
+        let can_create =
+            server.server_permissions(me, &server.marks.roles) & CREATE_INSTANT_INVITE != 0;
+        if !can_create && server.vanity_url.is_none() {
+            return None;
+        }
+        // First by position, regardless of category. Fall back to voice.
         let wanted = VIEW_CHANNEL | CREATE_INSTANT_INVITE;
         let first = |channels: &'a [yapfast_discord::ready::Channel]| {
             channels
@@ -944,7 +1052,15 @@ impl Application {
                 })
                 .min_by_key(|channel| (channel.position, &channel.id))
         };
-        first(&server.text_channels).or_else(|| first(&server.voice_channels))
+        let channel = first(&server.text_channels).or_else(|| first(&server.voice_channels))?;
+        if can_create {
+            Some(PersonInvite::Channel {
+                guild: &server.id,
+                channel: &channel.id,
+            })
+        } else {
+            server.vanity_url.as_deref().map(PersonInvite::Vanity)
+        }
     }
 
     /// Sends someone an invite to a server their menu's submenu lists.
@@ -954,13 +1070,20 @@ impl Application {
             .invite_servers(&user)
             .iter()
             .any(|listed| listed.id == server)
-            && let Some(channel) = self.person_invite_channel(&server)
-            && let Some(guild) = discord::parse_server(&server)
+            && let Some(invite) = self.person_invite(&server)
         {
-            let room = discord::room_id(guild, &channel.id);
-            return vec![Effect::Backend(Command::Discord(
-                DiscordCommand::SendInvite { user, room },
-            ))];
+            let command = match invite {
+                PersonInvite::Channel { guild, channel } => DiscordCommand::SendInvite {
+                    user,
+                    room: discord::room_id(guild, channel),
+                },
+                PersonInvite::Vanity(code) => DiscordCommand::SendInviteLink {
+                    user,
+                    code: code.to_owned(),
+                    server,
+                },
+            };
+            return vec![Effect::Backend(Command::Discord(command))];
         }
         let _ = (user, server);
         vec![]
@@ -1104,6 +1227,16 @@ impl Application {
     pub(super) fn ask_channel(&mut self, ask: ChannelAsk) -> Vec<Effect> {
         let (room, choice) = match &ask {
             ChannelAsk::Duplicate(room) => (room.clone(), MenuChoice::DuplicateChannel),
+            ChannelAsk::EditThread(room) => (room.clone(), MenuChoice::EditThread),
+            ChannelAsk::EditThreadTags(room) => (room.clone(), MenuChoice::EditThreadTags),
+            ChannelAsk::ArchiveThread { room, archived } => (
+                room.clone(),
+                if *archived {
+                    MenuChoice::CloseThread
+                } else {
+                    MenuChoice::ReopenThread
+                },
+            ),
             ChannelAsk::Delete(room) => (room.clone(), MenuChoice::DeleteChannel),
             ChannelAsk::Create { .. } => return vec![],
         };
@@ -1112,6 +1245,14 @@ impl Application {
         }
         let kind = self.channel_kind(&room);
         let name = self.channel_title(&room);
+        #[cfg(feature = "discord")]
+        let name = if self.is_thread(&room) {
+            self.discord_place(&room)
+                .and_then(|(server, id, _)| server.server.channel(id?))
+                .map_or(name, |channel| channel.name.clone())
+        } else {
+            name
+        };
         let settings = ChannelSettings {
             name: if matches!(ask, ChannelAsk::Delete(_)) {
                 String::new()
@@ -1164,6 +1305,27 @@ impl Application {
         kind: ChannelKind,
         settings: ChannelSettings,
     ) -> Vec<Effect> {
+        let Some(dialog) = self
+            .state
+            .channel_dialog
+            .as_ref()
+            .filter(|dialog| !dialog.saving)
+        else {
+            return vec![];
+        };
+        match &dialog.ask {
+            ChannelAsk::EditThread(_) | ChannelAsk::ArchiveThread { .. } => {
+                return self.save_thread_edit(settings.name, vec![]);
+            }
+            ChannelAsk::Delete(room)
+                if self.is_thread(room)
+                    && !self.menu_choices(room).contains(&MenuChoice::DeleteChannel) =>
+            {
+                return self.thread_edit_error("You can no longer delete this thread.");
+            }
+            ChannelAsk::EditThreadTags(_) => return vec![],
+            _ => {}
+        }
         let Some(dialog) = self
             .state
             .channel_dialog
@@ -1237,32 +1399,121 @@ impl Application {
                 settings: Box::new(settings),
             },
             ChannelAsk::Delete(room) => DiscordCommand::DeleteChannel { room },
+            ChannelAsk::EditThread(_)
+            | ChannelAsk::EditThreadTags(_)
+            | ChannelAsk::ArchiveThread { .. } => return vec![],
         };
         dialog.kind = kind;
         vec![Effect::Backend(Command::Discord(command))]
     }
 
+    fn thread_edit_error(&mut self, error: &str) -> Vec<Effect> {
+        if let Some(dialog) = self.state.channel_dialog.as_mut() {
+            dialog.error = Some(error.to_owned());
+        }
+        vec![]
+    }
+
+    pub(super) fn save_thread_edit(&mut self, name: String, picked: Vec<String>) -> Vec<Effect> {
+        let Some(dialog) = self
+            .state
+            .channel_dialog
+            .as_ref()
+            .filter(|dialog| !dialog.saving)
+        else {
+            return vec![];
+        };
+        let (room, choice, edit) = match &dialog.ask {
+            ChannelAsk::EditThread(room) => {
+                let name = name.trim();
+                if name.is_empty() || name.chars().count() > CHANNEL_NAME_LIMIT {
+                    return self.thread_edit_error("Enter a title between 1 and 100 characters.");
+                }
+                (
+                    room,
+                    MenuChoice::EditThread,
+                    chat::ThreadEdit::Name(name.to_owned()),
+                )
+            }
+            ChannelAsk::EditThreadTags(room) => {
+                let Some((forum, current)) = self.thread_tags(room) else {
+                    return self.thread_edit_error("The forum's tags are no longer available.");
+                };
+                let manages = self.may(room, Permission::ManageThreads);
+                let tags: Vec<_> = forum
+                    .tags
+                    .into_iter()
+                    .filter_map(|tag| {
+                        let selected = if tag.moderated && !manages {
+                            current.contains(&tag.id)
+                        } else {
+                            picked.contains(&tag.id)
+                        };
+                        selected.then_some(tag.id)
+                    })
+                    .collect();
+                if tags.len() > POST_TAGS || forum.require_tag && tags.is_empty() {
+                    return self.thread_edit_error(
+                        "Choose up to five tags and keep at least one if the forum requires it.",
+                    );
+                }
+                (
+                    room,
+                    MenuChoice::EditThreadTags,
+                    chat::ThreadEdit::Tags(tags),
+                )
+            }
+            ChannelAsk::ArchiveThread { room, archived } => (
+                room,
+                if *archived {
+                    MenuChoice::CloseThread
+                } else {
+                    MenuChoice::ReopenThread
+                },
+                chat::ThreadEdit::Archived(*archived),
+            ),
+            _ => return vec![],
+        };
+        if !self.menu_choices(room).contains(&choice) {
+            return self.thread_edit_error("You can no longer make this change to the thread.");
+        }
+        let room = room.clone();
+        if let Some(dialog) = self.state.channel_dialog.as_mut() {
+            dialog.saving = true;
+            dialog.error = None;
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::EditThread { room, edit },
+        ))]
+    }
+
     /// Closes the channel dialog once Discord did what it asked, opening a
     /// text channel it made, as Discord's client does; or says why not.
-    pub(super) fn channel_saved(&mut self, result: Result<Option<String>, String>) {
+    pub(super) fn channel_saved(&mut self, result: Result<Option<String>, String>) -> Vec<Effect> {
         let Some(dialog) = self
             .state
             .channel_dialog
             .as_mut()
             .filter(|dialog| dialog.saving)
         else {
-            return;
+            return vec![];
         };
         match result {
             Ok(made) => {
                 if dialog.kind == ChannelKind::Text {
                     self.pending_open = made;
                 }
+                let effects = match self.state.forum.as_mut() {
+                    Some(forum) => forum.post_saved(&dialog.ask),
+                    None => vec![],
+                };
                 self.state.channel_dialog = None;
+                effects
             }
             Err(error) => {
                 dialog.saving = false;
                 dialog.error = Some(error);
+                vec![]
             }
         }
     }

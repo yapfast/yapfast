@@ -11,6 +11,8 @@ use std::{
     },
 };
 
+pub mod smooth;
+
 /// A picture's planes as native code lays them out; see `native/picture.c`.
 #[repr(C)]
 pub(crate) struct RawPicture {
@@ -25,6 +27,8 @@ pub(crate) struct RawPicture {
 }
 
 unsafe extern "C" {
+    #[cfg(feature = "discord")]
+    fn yapfast_pack_yuv(picture: *const RawPicture, out: *mut u8, width: c_int, height: c_int);
     fn yapfast_i420_to_rgba(
         picture: *const RawPicture,
         scratch: *mut c_uchar,
@@ -56,12 +60,50 @@ pub struct I420<'a> {
 }
 
 impl<'a> I420<'a> {
+    fn check_planes(&self) {
+        // libyuv reads each plane at its stride, trusting it to be there.
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (half_w, half_h) = (w.div_ceil(2), h.div_ceil(2));
+        let rows = [h, half_h, half_h];
+        // NV12's one chroma plane holds both, U and V by turns.
+        let (widths, planes) = if self.is_nv12() {
+            ([w, half_w * 2, 0], 2)
+        } else {
+            ([w, half_w, half_w], 3)
+        };
+        for (index, plane) in [self.y, self.u, self.v]
+            .into_iter()
+            .enumerate()
+            .take(planes)
+        {
+            let stride = self.strides[index] as usize;
+            assert!(stride >= widths[index] && plane.len() >= stride * rows[index]);
+        }
+    }
+
+    #[cfg(feature = "discord")]
+    pub(crate) fn pack_yuv(&self, out: &mut [u8], width: u32, height: u32) {
+        self.check_planes();
+        assert!(width.is_multiple_of(2) && height.is_multiple_of(2));
+        assert_eq!(out.len(), width as usize * height as usize * 3 / 2);
+        // SAFETY: each source plane covers its stride and the packed
+        // destination has one full and two quarter planes.
+        unsafe {
+            yapfast_pack_yuv(
+                &self.raw(),
+                out.as_mut_ptr(),
+                width as c_int,
+                height as c_int,
+            );
+        }
+    }
+
     /// The planes `raw` points at, or none for an empty picture.
     ///
     /// # Safety
     /// `raw`'s planes must hold its height in rows of luma and half as many
     /// of each chroma plane, at its strides, for `'a`.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) unsafe fn from_raw(raw: &RawPicture) -> Option<Self> {
         if raw.width <= 0
             || raw.height <= 0
@@ -118,25 +160,17 @@ impl<'a> I420<'a> {
     /// once and keeps for the next picture.
     pub fn to_rgba(&self, scratch: &mut Vec<u8>, rgba: &mut [u8], width: u32, height: u32) {
         assert!(rgba.len() >= width as usize * height as usize * 4);
-        // libyuv reads each plane at its stride, trusting it to be there.
-        let (w, h) = (self.width as usize, self.height as usize);
+        self.check_planes();
         if self.is_nv12() {
-            let y_stride = self.strides[0] as usize;
-            let uv_stride = self.strides[1] as usize;
-            let uv_rows = h.div_ceil(2);
-            let uv_min = w.div_ceil(2) * 2;
-            assert!(y_stride >= w && self.y.len() >= y_stride * h);
-            assert!(uv_stride >= uv_min && self.u.len() >= uv_stride * uv_rows);
             if (width, height) != (self.width, self.height) {
-                let uv_out = width.div_ceil(2) as usize * 2 * height.div_ceil(2) as usize;
-                scratch.resize(width as usize * height as usize + uv_out, 0);
+                let uv = width.div_ceil(2) as usize * 2 * height.div_ceil(2) as usize;
+                scratch.resize(width as usize * height as usize + uv, 0);
             }
-            let raw = self.raw();
             // SAFETY: the planes outlive the call, `scratch` holds an NV12
             // picture of the target size when it's needed, and `rgba` its RGBA.
             unsafe {
                 yapfast_nv12_to_rgba(
-                    &raw,
+                    &self.raw(),
                     scratch.as_mut_ptr(),
                     rgba.as_mut_ptr(),
                     (width * 4) as c_int,
@@ -145,12 +179,6 @@ impl<'a> I420<'a> {
                 );
             }
             return;
-        }
-        let rows = [h, h.div_ceil(2), h.div_ceil(2)];
-        let widths = [w, w.div_ceil(2), w.div_ceil(2)];
-        for (index, plane) in [self.y, self.u, self.v].into_iter().enumerate() {
-            let stride = self.strides[index] as usize;
-            assert!(stride >= widths[index] && plane.len() >= stride * rows[index]);
         }
         if (width, height) != (self.width, self.height) {
             let chroma = width.div_ceil(2) as usize * height.div_ceil(2) as usize;

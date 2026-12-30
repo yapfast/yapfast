@@ -38,6 +38,15 @@ pub struct Ctx<'a> {
     pub account: &'a Account,
     /// Which build this is.
     pub build: &'a Build,
+    /// The changes plugins make to the window, while any does.
+    #[cfg(feature = "plugins")]
+    pub plugins_ui: Option<&'a yapfast_core::plugins::ui::UiOverrides>,
+    /// What the window keeps of what plugins draw (`plugin_slots::Kept`).
+    #[cfg(feature = "plugins")]
+    pub plugin_kept: &'a crate::plugin_slots::Kept,
+    /// When the site question first showed, for its countdown.
+    #[cfg(feature = "plugins")]
+    pub consent_since: Option<std::time::Instant>,
     /// The window's video sources, and its pixels to the display's.
     pub video: &'a Arc<video::Shared>,
     pub scale: f32,
@@ -80,6 +89,7 @@ pub struct Ctx<'a> {
     pub playback: &'a crate::playback::Playback,
     /// The keys held, which a message's hover bar swaps its actions by.
     pub modifiers: iced::keyboard::Modifiers,
+    pub delete_held: bool,
     /// The open room is in a server, and what the conversation's header
     /// shows of it.
     pub in_server: bool,
@@ -105,6 +115,10 @@ pub struct Ctx<'a> {
     pub aside_width: f32,
     /// What shows beside and over the conversation, as the root decides.
     pub open: Open,
+    /// Streamer mode: whether it's on and how it covers each surface.
+    pub privacy: crate::privacy::Shown,
+    /// The card saying it came on by itself, while it shows.
+    pub toast: Option<&'a crate::privacy_notice::Toast>,
 }
 
 /// What shows beside and over the conversation, which the root works out
@@ -127,9 +141,12 @@ pub struct Open {
 pub enum Request {
     /// A screen the window opened closes, its own close run.
     Close(Screen),
+    /// Settings open on a section, as a profile's editor in them asks.
+    OpenSettings(crate::settings::Section),
     /// The menu open, if any, closes.
     CloseMenus,
-    /// The call's popups close, and the signal's pointer is let go.
+    /// The call's popups and the volume sliders opened by hover close, and
+    /// the signal's pointer is let go.
     ClosePopups,
     /// Where the keys go next; the last asked wins.
     Focus(Focus),
@@ -171,6 +188,10 @@ pub enum Request {
         user: String,
         location: &'static str,
     },
+    /// What the enabled plugins change in the window is built again: one's
+    /// changes were turned on or off.
+    #[cfg(feature = "plugins")]
+    RefreshPlugins,
     /// The menu of the games detection has found, where the pointer was
     /// pressed, to choose one never to show.
     DetectedGamesMenu,
@@ -203,11 +224,15 @@ pub enum Screen {
 pub enum Pref {
     /// Message times read on another clock.
     Clock,
+    /// Another language: every text is drawn again.
+    Language,
     /// The timeline's rows look otherwise: text size, link previews,
     /// collapsing long messages.
     Rows,
     /// The member list's rows look otherwise: boost gems.
     Roster,
+    /// The sidebar's top looks otherwise: the boost goal.
+    Sidebar,
     /// Push to talk's key, the input mode or the Keybinds page's: the
     /// keybinds are watched again.
     Keybinds,
@@ -250,6 +275,14 @@ impl Cx<'_> {
     /// Hands `action` to the core; the window syncs after the update.
     pub fn dispatch(&mut self, action: Action) {
         self.client.dispatch(action);
+        *self.dirty = true;
+    }
+
+    /// Hands Settings → Plugins' request to the core, which answers it and
+    /// whose effects the window runs; the page draws what came of it.
+    #[cfg(feature = "plugins")]
+    pub fn plugin_request(&mut self, request: yapfast_core::plugins::page::Request) {
+        self.client.plugin_request(request);
         *self.dirty = true;
     }
 

@@ -49,6 +49,33 @@ type Drain = unsafe extern "C" fn(*mut Raw, *mut c_uchar, usize) -> c_long;
 type SetBitrate = unsafe extern "C" fn(*mut Raw, c_uint) -> c_int;
 type Free = unsafe extern "C" fn(*mut Raw);
 
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_aom_new(
+        width: c_uint,
+        height: c_uint,
+        fps: c_uint,
+        kbps: c_uint,
+        threads: c_uint,
+    ) -> *mut Raw;
+    fn yapfast_aom_encode(
+        encoder: *mut Raw,
+        y: *const c_uchar,
+        ys: c_int,
+        u: *const c_uchar,
+        us: c_int,
+        v: *const c_uchar,
+        vs: c_int,
+        pts: c_longlong,
+        duration: c_ulong,
+        key: c_int,
+        is_key: *mut c_int,
+    ) -> c_long;
+    fn yapfast_aom_drain(encoder: *mut Raw, out: *mut c_uchar, capacity: usize) -> c_long;
+    fn yapfast_aom_set_bitrate(encoder: *mut Raw, kbps: c_uint) -> c_int;
+    fn yapfast_aom_free(encoder: *mut Raw);
+}
+
 unsafe extern "C" {
     fn yapfast_vp8_new(
         width: c_uint,
@@ -127,6 +154,7 @@ unsafe extern "C" {
         keyframe: c_int,
         is_key: *mut c_int,
     ) -> c_long;
+    fn yapfast_hwenc_error(code: c_int, report: *mut std::ffi::c_char, size: usize);
     fn yapfast_hwenc_drain(encoder: *mut Raw, out: *mut c_uchar, capacity: usize) -> c_long;
     fn yapfast_hwenc_set_bitrate(encoder: *mut Raw, kbps: c_uint) -> c_int;
     fn yapfast_hwenc_free(encoder: *mut Raw);
@@ -186,7 +214,13 @@ type Opened = (*mut Raw, Encode, Drain, SetBitrate, Free, String);
 impl Encoder {
     /// An encoder for `width` by `height` frames, which must be even. With
     /// a hardware preset, H264 goes to the GPU's encoder where there is one, and to
-    /// x264 otherwise. H265 and AV1 have only the GPU's.
+    /// x264 otherwise. H265 needs a hardware encoder. AV1 can also use
+    /// libaom on macOS.
+    ///
+    /// A GPU encoder is closed before the next opens. NVIDIA's driver, 595.104
+    /// at least, keeps a thread that reads the process's first encoder every
+    /// ten seconds, and goes on reading it once it's closed while a later one
+    /// is open: the process then dies of a segmentation fault.
     pub fn new(
         codec: Codec,
         width: u32,
@@ -231,8 +265,9 @@ impl Encoder {
         &self.engine
     }
 
-    fn hardware(&self) -> bool {
-        !matches!(self.engine.as_str(), "libvpx" | "x264")
+    /// Whether the GPU encodes.
+    pub(crate) fn hardware(&self) -> bool {
+        !matches!(self.engine.as_str(), "libvpx" | "x264" | "libaom")
     }
 
     /// Puts `opened` in place of the encoder running now.
@@ -395,6 +430,16 @@ impl Encoder {
             )
         };
         match written {
+            #[cfg(hwenc)]
+            ..0 if self.hardware() => {
+                let mut report = [0; 256];
+                // SAFETY: the buffer is writable, and the native encoder's
+                // error belongs to the encode call above on this thread.
+                unsafe { yapfast_hwenc_error(written as c_int, report.as_mut_ptr(), report.len()) };
+                // SAFETY: the native formatter always NUL-terminates this buffer.
+                let detail = unsafe { std::ffi::CStr::from_ptr(report.as_ptr()) }.to_string_lossy();
+                bail!("{:?} encoding failed ({written}): {detail}", self.codec);
+            }
             ..0 => bail!("{:?} encoding failed ({written})", self.codec),
             0 => Ok(None),
             _ => Ok(Some((written as usize, is_key != 0))),
@@ -474,7 +519,17 @@ fn open_software(
             yapfast_h264_free,
             "x264".into(),
         ),
-        Codec::H265 | Codec::Av1 => bail!(
+        #[cfg(target_os = "macos")]
+        Codec::Av1 => (
+            // SAFETY: plain values.
+            unsafe { yapfast_aom_new(width, height, fps, kbps, threads) },
+            yapfast_aom_encode,
+            yapfast_aom_drain,
+            yapfast_aom_set_bitrate,
+            yapfast_aom_free,
+            "libaom".into(),
+        ),
+        _ => bail!(
             "{} encodes only on a GPU, and this one has no encoder for it",
             codec.name()
         ),
@@ -680,12 +735,17 @@ mod tests {
         assert_eq!(keys[..3], [true, false, true]);
     }
 
-    /// AV1 on the GPU, where it has an encoder for it: a sequence header
+    /// AV1 with libaom on macOS or a hardware encoder where one opens: a sequence header
     /// before the first frame and the forced keyframe, not the delta, and
     /// OBUs that packetize whole.
     #[test]
-    fn encodes_av1_on_the_gpu() {
+    fn encodes_av1_when_available() {
+        #[cfg(not(target_os = "macos"))]
         assert!(Encoder::new(Codec::Av1, 320, 180, 30, 500, Effort::Light, None).is_err());
+        #[cfg(target_os = "macos")]
+        let encoder = test_encoder(Codec::Av1, Effort::Light, (320, 180), None)
+            .expect("macOS software AV1 encoder");
+        #[cfg(not(target_os = "macos"))]
         let Ok(encoder) = test_encoder(Codec::Av1, Effort::Light, (320, 180), Some(Effort::High))
         else {
             eprintln!("no GPU encoder for AV1 here");
@@ -696,8 +756,8 @@ mod tests {
         let sequence = |data| {
             yapfast_discord::rtp::obu_elements(data)
                 .expect("OBUs within the frame")
-                .first()
-                .is_some_and(|element| (element[0] >> 3) & 0x0f == 1)
+                .iter()
+                .any(|element| (element[0] >> 3) & 0x0f == 1)
         };
         let keys: Vec<bool> = frames.iter().map(|(key, _)| *key).collect();
         assert_eq!(keys[..3], [true, false, true]);

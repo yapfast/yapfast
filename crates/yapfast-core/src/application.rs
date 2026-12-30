@@ -1,15 +1,15 @@
 //! Shared client behavior. UI adapters dispatch actions and render the resulting state.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
 };
 
 use crate::{
     chat::{
-        self, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact, DiscordCommand,
-        Event, ForwardFailure, MentionGroup, Picture, Profile, ProfileRole, Reaction, Reacts,
-        Reply, Role,
+        self, AccountPresence, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact,
+        DiscordCommand, Event, ForwardFailure, MemberRows, MentionGroup, Picture, Profile,
+        ProfileRole, Reaction, Reacts, Reply, Role,
     },
     discord,
     mention::{self, Candidate, Target},
@@ -27,6 +27,7 @@ mod calls;
 mod channel_settings;
 mod commands;
 mod compose;
+mod connected_apps;
 mod cosmetics;
 mod discord_account;
 mod ephemeral;
@@ -46,10 +47,13 @@ mod onboarding;
 mod peek;
 mod place_search;
 mod places;
+#[cfg(feature = "plugins")]
+pub mod plugins;
 mod polls;
 mod preview;
 mod profile_editor;
 mod profiles;
+mod rail_folders;
 mod reactions;
 mod rooms;
 mod scheduled_event;
@@ -68,16 +72,17 @@ pub use channel_settings::{
     OverwriteState, Overwrites, channel_groups, channel_permission,
 };
 pub use commands::{AppCommands, CommandTarget, SlashCommand};
+pub use connected_apps::{ConnectedAppsPage, account_key};
 pub use cosmetics::Cosmetics;
 pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
 pub use interactions::{InteractionModal, Interactions, ModalField, SelectChoice, SelectMenu};
-pub use join::JoinDialog;
+pub use join::{CreateServerDialog, InlineInvite, JoinDialog, SERVER_NAME_LIMIT};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
-pub use members::{member_server, with_clubs};
+pub use members::{member_server, with_clubs, with_vanity};
 pub use mfa::MfaPrompt;
 pub use new_post::{NewPost, POST_TAGS, POST_TITLE_LIMIT};
 pub use oauth::OAuthDialog;
@@ -94,6 +99,7 @@ pub use profile_editor::{
     BIO_LIMIT, NAME_LIMIT, NotAColour, PRONOUNS_LIMIT, PictureEdit, ProfileEditor, ProfileText,
     parse_colour,
 };
+pub use rail_folders::{FOLDER_COLORS, FOLDER_NAME_LIMIT, FolderSettings};
 pub use reactions::{ReactionTip, ReactionsWindow, TIP_PEOPLE};
 pub use rooms::{MUTE_TIMES, MenuChoice, network_id, network_link};
 pub use scheduled_event::EventDialog;
@@ -198,7 +204,7 @@ pub struct NewDm {
 pub enum DiscordLink {
     /// Yapfast is asking Discord for a code.
     Starting,
-    /// Discord is checking a pasted token.
+    /// Waiting for Discord to confirm the login, including the first Gateway READY.
     Checking,
     /// The code to scan, as the address it carries.
     Code(String),
@@ -207,7 +213,25 @@ pub enum DiscordLink {
     /// They confirmed, and Discord wants a captcha solved first, on the page
     /// at this address, open in the browser.
     Captcha(String),
+    /// No keyring is running on this Linux desktop to keep the login in:
+    /// keeping it in a file is offered ([`Action::KeepDiscordLoginInFile`]),
+    /// and [`KEYRING_GUIDE`] beside it.
+    NoKeyring,
     Failed(String),
+}
+
+/// Where setting up a keyring on Linux is explained, for
+/// [`Action::OpenKeyringGuide`].
+pub const KEYRING_GUIDE: &str = "https://yapfast.com/docs/keyring/";
+
+/// Why Yapfast stopped reconnecting to Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscordStopped {
+    /// What happened and what to do, in words for the person.
+    pub reason: String,
+    /// Discord refused the saved login: linking the account again is the
+    /// way back.
+    pub relink: bool,
 }
 
 /// Manage Accounts, the dialog that lists the Discord accounts linked on
@@ -259,6 +283,8 @@ pub enum PersonAsk {
     Note,
     /// The nickname this account gives a friend.
     Nickname,
+    /// A private nickname kept by the client.
+    LocalNickname,
     Unfriend,
     Block,
     /// Make another member of the open Discord group DM its owner.
@@ -394,6 +420,39 @@ pub struct AddPeople {
     pub adding: bool,
     pub error: Option<String>,
 }
+
+/// Discord's Edit Group dialog for a group DM's name and icon.
+#[derive(Clone, Debug, Default)]
+pub struct GroupEdit {
+    pub room: String,
+    /// The name field: the group's own name to start with, or empty for a
+    /// group without one.
+    pub name: String,
+    pub initial_name: String,
+    /// What the empty field suggests: the members' names such a group goes
+    /// by.
+    pub placeholder: String,
+    /// Pending icon change: `None` keeps current, `Some(None)` removes it,
+    /// `Some(Some(picture))` previews and uploads the chosen image.
+    pub icon: Option<Option<chat::PickedPicture>>,
+    pub reading_icon: bool,
+    pub has_icon: bool,
+    pub saving: bool,
+    pub error: Option<String>,
+    /// Closing with changes unsaved asks first, as Discord's "Discard
+    /// unsaved changes?" does.
+    pub discarding: bool,
+}
+
+impl GroupEdit {
+    /// Whether Save would change anything: the name, trimmed, or the icon.
+    pub fn changed(&self) -> bool {
+        self.name.trim() != self.initial_name.trim() || self.icon.is_some()
+    }
+}
+
+/// Maximum length of a Discord group DM name, in characters.
+pub const GROUP_NAME_LIMIT: usize = 100;
 
 /// The most people in a Discord group DM, this account included.
 pub const GROUP_LIMIT: usize = 10;
@@ -541,6 +600,25 @@ pub enum DmScreen {
     Friends,
     /// Friend requests, message requests and spam.
     Requests,
+    /// Discord Server Discovery.
+    Discover,
+}
+
+/// State of the Server Discovery screen while it is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoverState {
+    /// 0 = All, 1 = Gaming, 2 = Music, 3 = Entertainment, 5 = Science & Tech, 6 = Education.
+    pub category: u32,
+    /// What the search field holds, as typed.
+    pub query: String,
+    /// The query the results are for, set when a search is submitted;
+    /// categories and Load more keep to it, as Discord's client keeps to
+    /// its fetched query.
+    pub searched: String,
+    pub loading: bool,
+    pub guilds: Vec<chat::DiscoverableServer>,
+    pub total: u64,
+    pub error: Option<String>,
 }
 
 /// Somewhere the main area shows, which the title bar's back and forward
@@ -573,6 +651,7 @@ pub enum Compose {
         item: String,
         author: String,
         body: String,
+        has_image: bool,
         emoji: Vec<chat::CustomEmoji>,
         /// Whether the reply notifies the person it replies to.
         ping: bool,
@@ -610,17 +689,21 @@ pub struct AppState {
     pub voice: voice::State,
     /// Discord is linked on this device and connected.
     pub discord_online: bool,
+    /// Discord's connection ended and Yapfast stopped reconnecting, while
+    /// it stays so.
+    pub discord_stopped: Option<DiscordStopped>,
     pub call_regions: Option<Result<Vec<chat::VoiceRegion>, String>>,
     /// The linked Discord account's user id.
     pub discord_user: Option<String>,
     /// Its status as its settings keep it: `online`, `idle`, `dnd` or
     /// `invisible`.
-    pub discord_presence: Option<String>,
+    pub discord_presence: Option<AccountPresence>,
     /// Its friends, by user id, and friend requests waiting for an answer.
     pub discord_friends: Arc<[String]>,
-    /// Those it blocked, by name, and those it ignores, by user id.
+    /// Those it blocked, by name, and those it ignores, by user id and by name.
     pub discord_blocked: Vec<chat::Blocked>,
     pub discord_ignored: Arc<[String]>,
+    pub discord_ignored_list: Vec<chat::Blocked>,
     /// Who is who, as the Discord service knows them.
     #[cfg(feature = "discord")]
     pub discord_names: Option<yapfast_discord::service::SharedNames>,
@@ -632,6 +715,7 @@ pub struct AppState {
     pub invite: Option<InviteDialog>,
     /// Join a Server, while it's open.
     pub join: Option<JoinDialog>,
+    pub create_server: Option<CreateServerDialog>,
     /// The application a clicked authorization link opened, while its
     /// dialog is open.
     pub oauth: Option<OAuthDialog>,
@@ -646,6 +730,8 @@ pub struct AppState {
     /// The dialog that makes, changes or deletes a Discord channel or
     /// category, while it's open.
     pub channel_dialog: Option<ChannelDialog>,
+    /// Folder Settings for a Discord rail folder, while it's open.
+    pub folder_settings: Option<FolderSettings>,
     /// Asks before leaving a Discord server or group DM, while it's open.
     pub leave: Option<LeaveDialog>,
     /// A Discord server's privacy settings dialog, while it's open.
@@ -697,18 +783,22 @@ pub struct AppState {
     pub discord_accounts: Vec<chat::DiscordAccount>,
     pub discord_active: String,
     pub manage_accounts: Option<ManageAccounts>,
-    /// The account last unlinked was linked with a pasted token, whose
-    /// session in the app or browser it came from stays signed in, as the
-    /// sign-in screen says until linking starts again.
+    /// Yapfast skipped remote logout for the last account unlinked. The
+    /// sign-in screen explains why until linking starts again.
     pub discord_session_kept: bool,
     pub add_friend: Option<AddFriend>,
     /// A screen of the DM list open in place of a conversation.
     pub dm_screen: Option<DmScreen>,
+    /// Loaded servers for Discord Server Discovery while open.
+    pub discover: Option<DiscoverState>,
     /// Browse Channels, open in place of a server's conversation.
     pub browse: Option<BrowseChannels>,
     /// Server onboarding / membership verification flow, open in place of a
     /// server's conversation.
     pub onboarding: Option<OnboardingScreen>,
+    /// Settings' Connected Apps: the accounts linked to the Discord account
+    /// and the apps it authorized.
+    pub connected_apps: ConnectedAppsPage,
     /// Whether a one-to-one DM shows its other person's profile beside it.
     pub profile_panel: bool,
     /// That profile, for the open DM. Shared, so a client can tell a
@@ -724,6 +814,8 @@ pub struct AppState {
     pub reply_ping: bool,
     /// Tracking parameters come out of the links in sent messages.
     pub strip_tracking: bool,
+    /// Send Discord drafts over the account's limit in separate messages.
+    pub split_long_messages: bool,
     /// Nameplates aren't fetched or shown, in member lists or on the
     /// account's card.
     pub hide_nameplates: bool,
@@ -741,6 +833,80 @@ pub struct AppState {
     pub activity_cards_hidden: bool,
     /// Which of the cosmetics people wear show, and are fetched.
     pub cosmetics: Cosmetics,
+    /// The plugin system, while it is on: `None` in a build without the
+    /// feature, in a run started with `--no-plugins`, and until startup has
+    /// read the store. Every tap in the send path, the event path and the
+    /// menus checks it before it looks at anything else.
+    #[cfg(feature = "plugins")]
+    pub plugins: Option<Box<crate::plugins::PluginState>>,
+    /// A plugin waiting on whether it may reach a site, while the dialog that
+    /// asks is up. It lives here and not in the page, so the question outlives
+    /// Settings and is asked wherever the person is looking.
+    #[cfg(feature = "plugins")]
+    pub plugin_consent: Option<crate::application::plugins::ConsentAsk>,
+    /// A powerful capability's first-use question, while its red dialog is up.
+    #[cfg(feature = "plugins")]
+    pub plugin_powerful: Option<crate::application::plugins::PowerfulAsk>,
+    /// A plugin's sign-in through a service's own server, while its dialog
+    /// waits for the token to be pasted or to come back by a link.
+    #[cfg(feature = "plugins")]
+    pub plugin_sign_in: Option<crate::application::plugins::SignInAsk>,
+    /// The plugin that last sent as an agent, without a keystroke, and when:
+    /// the window shows that it is doing so while it is recent.
+    #[cfg(feature = "plugins")]
+    pub plugin_agent: Option<crate::application::plugins::AgentShown>,
+    /// The activity a plugin shows on the account, and which plugin.
+    #[cfg(feature = "plugins")]
+    pub plugin_activity: Option<crate::application::plugins::ActivityShown>,
+    /// The last warning that a plugin came close to Discord's rate limits,
+    /// reached them or went over, until the person closes it.
+    #[cfg(feature = "plugins")]
+    pub plugin_rate_warning: Option<crate::application::plugins::RateShown>,
+    /// The last run didn't close properly while plugins were on: what the
+    /// window asks about it, until the person answers.
+    #[cfg(feature = "plugins")]
+    pub plugin_crash: Option<crate::plugins::safe_mode::Crash>,
+    /// How kept deleted rows are drawn, as the retaining plugin chose.
+    #[cfg(feature = "plugins")]
+    pub retained_look: crate::plugins::retention::Look,
+    /// When each kept deleted row was seen to go, in Unix milliseconds.
+    #[cfg(feature = "plugins")]
+    pub retained_at: std::collections::HashMap<String, u64>,
+    /// What each plugin's overlay shows over the window, by plugin id, and
+    /// whose name it is. Nothing while no plugin draws one.
+    #[cfg(feature = "plugins")]
+    pub plugin_overlays:
+        std::collections::BTreeMap<String, Arc<yapfast_plugin_api::call::OverlaySet>>,
+    /// What paces the overlays: the window hands it a frame for each plugin
+    /// that asked for them.
+    #[cfg(feature = "plugins")]
+    pub plugin_overlay_ticker: Option<crate::plugins::bridge::OverlayTicker>,
+    /// The plugin recording the microphone, which a red bar the plugin can't
+    /// hide names for as long as it does, with Stop.
+    #[cfg(feature = "plugins")]
+    pub plugin_recording: Option<crate::application::plugins::RecordingShown>,
+    /// The link the leaving dialog is about while plugins are asked, and what
+    /// they offered to open it in.
+    #[cfg(feature = "plugins")]
+    pub plugin_link: Option<crate::application::plugins::LinkAsk>,
+    /// The quick switcher's places in a plugin's order, for the search it was
+    /// asked about.
+    #[cfg(feature = "plugins")]
+    pub plugin_switcher: Option<crate::application::plugins::SwitcherRanking>,
+    /// The words a plugin adds after the window's title.
+    #[cfg(feature = "plugins")]
+    pub plugin_title: Option<crate::application::plugins::TitleShown>,
+    /// The plugin whose sound is playing, for the line that says so.
+    #[cfg(feature = "plugins")]
+    pub plugin_playing: Option<crate::application::plugins::PlayingShown>,
+    /// The messages a plugin sent, by item, with the plugin's name: each says
+    /// so under it.
+    #[cfg(feature = "plugins")]
+    pub plugin_sent_by: HashMap<String, String>,
+    /// The rooms whose calls plugins keep quiet on this device
+    /// (`voice.ignore_call`): no ring, no notification, the call still shown.
+    #[cfg(feature = "plugins")]
+    pub plugin_quiet_calls: std::collections::BTreeSet<String>,
     pub switch_voice: Option<String>,
     /// A stream to watch once its call connects and they show sharing in
     /// it, as clicking them in the channel list asks: the voice channel and
@@ -761,6 +927,10 @@ pub struct AppState {
     /// The account's Discord username, shown in place of its status while
     /// the pointer is on the account card.
     pub account_username: Option<String>,
+    /// Whether a Discord username change request is in flight.
+    pub username_saving: bool,
+    /// Error from the last Discord username change attempt, if any.
+    pub username_error: Option<String>,
     pub account_avatar: Option<String>,
     /// The decoration around the account's avatar and its nameplate, which
     /// the account card at the bottom of the sidebar shows; Discord's.
@@ -772,6 +942,10 @@ pub struct AppState {
     /// The account's own Discord profile, for its card's banner, theme, name
     /// and badges, once its card asked for it.
     pub account_profile: Option<Arc<Profile>>,
+    /// Whether the account's own card is open in the account menu: its
+    /// effect, frame and badge pictures are asked for while it is, and its
+    /// large effect and frame pictures are let go as it closes.
+    pub account_card_open: bool,
     pub account_status: Option<String>,
     pub preview: bool,
     pub busy: bool,
@@ -828,6 +1002,32 @@ pub struct AppState {
     /// can tell when its own copies of them are out of date. Whatever
     /// changes either counts it.
     pub list_changes: u64,
+    /// The channel categories folded shut in the window's channel list, by
+    /// room id, as the window reports them ([`Action::FoldedCategories`]):
+    /// what plugins read as a room's `collapsed`.
+    pub folded_categories: std::collections::BTreeSet<String>,
+    /// The rail's folders open in the window, by folder id, as the window
+    /// reports them ([`Action::OpenFolders`]): what plugins read as a
+    /// folder's `open` and hear as `folder_toggle`.
+    pub open_folders: std::collections::BTreeSet<String>,
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// reports them ([`Action::ThemeColours`]) without any plugin's over
+    /// them: what `ui.colors` answers.
+    pub theme_colours: Vec<(String, u32)>,
+    /// Typing is in the composer of the room in split view, as the window
+    /// reports it ([`Action::BesideFocus`]): what `beside_focus` tells.
+    pub beside_focus: bool,
+    /// The panes the theme keeps from folding, each with why, as the window
+    /// reports them ([`Action::FixedPanes`]): what `ui.fold_panes` refuses.
+    pub fixed_panes: Vec<(String, String)>,
+    /// What the window last said of the person's absence
+    /// ([`Action::Inactive`]): since when nobody has used Yapfast, or `None`
+    /// for someone using it, and whether idle may show.
+    pub away_told: Option<(Option<u64>, bool)>,
+    /// Since when Discord was told nobody is using Yapfast, as the plugins'
+    /// `presence.idle_options` left it: `stay` keeps it past the window's
+    /// return until `presence.wake`.
+    pub away_since: Option<u64>,
     /// Counts changes to the people lists: [`Self::friends`],
     /// [`Self::friend_requests`], [`Self::discord_friends`],
     /// [`Self::discord_blocked`] and [`Self::pinned`], so a client can
@@ -850,6 +1050,10 @@ pub struct AppState {
     /// Shared, so a channel's kept view holds the same list, and a list that
     /// came anew is one the UI can tell from the one it showed.
     pub members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
+    /// Where `members` fall in a Discord server channel's list, sized to
+    /// its full count, as Discord's client shows it; `None` for a list
+    /// shown as it is.
+    pub member_rows: Option<Arc<MemberRows>>,
     /// A page of earlier history is on its way.
     pub loading_history: bool,
     /// The selected room's first message is loaded, so there's no earlier
@@ -944,6 +1148,9 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    pub group_edit: Option<GroupEdit>,
+    /// Resolved inline invite cards for invite links seen in messages (bounded).
+    pub inline_invites: HashMap<String, InlineInvite>,
     /// The selected Discord channel's topic, once the backend has said it.
     pub topic: Option<Arc<chat::Topic>>,
     /// The image viewer, open over the selected room.
@@ -968,6 +1175,10 @@ pub struct AppState {
     edit: Option<Editing>,
     /// Files waiting in each room's composer for the next message.
     staged: HashMap<String, Vec<chat::Staged>>,
+    /// What plugins draw in the interface's slots; `None` with no plugin
+    /// enabled.
+    #[cfg(feature = "plugins")]
+    pub plugin_slots: Option<Box<crate::plugins::slots::Slots>>,
 }
 
 impl AppState {
@@ -991,7 +1202,7 @@ impl AppState {
     /// The Discord account's status is Do Not Disturb, `dnd`, which silences
     /// its notifications and ringing.
     pub fn do_not_disturb(&self) -> bool {
-        self.discord_presence.as_deref() == Some("dnd")
+        self.discord_presence == Some(AccountPresence::DoNotDisturb)
     }
 
     pub fn selected_room(&self) -> Option<&ChatRoom> {
@@ -1019,6 +1230,11 @@ impl AppState {
                 (self.discord_online || self.preview) && server(guild)
             }
             DiscordRoute::Gift { .. } => self.discord_online || self.preview,
+            // A plugin's sign-in coming back, whatever is open.
+            #[cfg(feature = "plugins")]
+            DiscordRoute::PluginSignIn { .. } => self.plugins.is_some(),
+            #[cfg(not(feature = "plugins"))]
+            DiscordRoute::PluginSignIn { .. } => false,
             DiscordRoute::DirectMessages => self.discord_linked,
             DiscordRoute::Server { guild } => server(guild),
             DiscordRoute::Channel { guild, channel }
@@ -1166,10 +1382,12 @@ impl AppState {
             || self.person_dialog.is_some()
             || self.invite.is_some()
             || self.join.is_some()
+            || self.create_server.is_some()
             || self.oauth.is_some()
             || self.scheduled_event.is_some()
             || self.gift.is_some()
             || self.channel_dialog.is_some()
+            || self.folder_settings.is_some()
             || self.leave.is_some()
             || self.move_sync.is_some()
             || self.profile_editor.is_some()
@@ -1180,6 +1398,7 @@ impl AppState {
             || self.confirm_end_poll.is_some()
             || self.reactions.is_some()
             || self.add_people.is_some()
+            || self.group_edit.is_some()
             || self.switch_voice.is_some()
             || self.viewer.is_some()
     }
@@ -1334,6 +1553,32 @@ impl AppState {
                     }
                 }
             }
+        })
+    }
+
+    /// The voice channels of the server `navigation` opens that its list
+    /// leaves out, with Show All Channels off, for this account doesn't
+    /// follow them, in the list's order: Discord's client lists those it
+    /// may see in a section of their own after the categories.
+    pub fn unfollowed_voice<'a>(
+        &'a self,
+        navigation: &Navigation,
+    ) -> impl Iterator<Item = &'a ChatRoom> + use<'a> {
+        let channels: HashSet<&str> = match navigation {
+            Navigation::Server(id) => self
+                .servers
+                .iter()
+                .find(|server| &server.id == id)
+                .map(|server| server.channels.iter().map(String::as_str).collect())
+                .unwrap_or_default(),
+            Navigation::DirectMessages | Navigation::Favorites => HashSet::new(),
+        };
+        self.rooms.iter().map(Arc::as_ref).filter(move |room| {
+            room.voice
+                && room.unlisted
+                && !room.locked
+                && room.parent.is_none()
+                && channels.contains(room.id.as_str())
         })
     }
 
@@ -1515,8 +1760,22 @@ impl AppState {
         let Some(room) = self.selected.as_deref() else {
             return vec![];
         };
+        self.mention_candidates_in(room)
+    }
+
+    /// The split pane has its own authors. The main pane's member list,
+    /// search results and roles may belong to a different server.
+    fn mention_candidates_in(&self, room: &str) -> Vec<Candidate> {
+        let selected = self.selected.as_deref() == Some(room);
+        let messages = if selected {
+            &self.messages
+        } else if let Some(aside) = self.aside.as_ref().filter(|aside| aside.room == room) {
+            &aside.messages
+        } else {
+            return Vec::new();
+        };
         let on_discord = Network::of(room) == Network::Discord;
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen = HashSet::new();
         let mut candidates = Vec::new();
         let listed = self
             .members
@@ -1532,7 +1791,8 @@ impl AppState {
                 member.color,
             )
         });
-        let authors = self.messages.iter().map(|message| {
+        let people = selected.then_some(people).into_iter().flatten();
+        let authors = messages.iter().map(|message| {
             (
                 message.sender.as_str(),
                 &message.author,
@@ -1543,7 +1803,7 @@ impl AppState {
         });
         for (id, name, username, avatar, color) in people.chain(authors) {
             let id = discord::sender_user(id).unwrap_or(id);
-            if id.is_empty() || name.is_empty() || !seen.insert(id.to_owned()) {
+            if id.is_empty() || name.is_empty() || !seen.insert(id) {
                 continue;
             }
             candidates.push(Candidate {
@@ -1566,6 +1826,9 @@ impl AppState {
                 channel: false,
                 voice: false,
             });
+        }
+        if !selected {
+            return candidates;
         }
         candidates.extend(self.mention_groups.iter().map(|group| Candidate {
             name: group.name.clone(),
@@ -1662,6 +1925,17 @@ impl AppState {
             && room.capabilities.forward
             && !room.forum
             && self.writable(room)
+    }
+
+    /// The account that can name this person locally. A linked Discord
+    /// account and a Matrix account can be active at the same time.
+    pub fn nickname_owner(&self, user: &str) -> Option<&str> {
+        let owner = if user.starts_with('@') {
+            self.account.as_deref()
+        } else {
+            self.discord_user.as_deref()
+        }?;
+        (user != owner).then_some(owner)
     }
 
     /// How this Discord account stands with a Discord user.
@@ -1833,6 +2107,12 @@ pub enum Relation {
 }
 
 pub enum Action {
+    /// The rows of a Discord server channel's member list in view, `first`
+    /// to `last` of [`AppState::member_rows`], which Discord sends.
+    MemberRowsInView {
+        first: usize,
+        last: usize,
+    },
     UseButton {
         item: String,
         custom_id: String,
@@ -1991,6 +2271,8 @@ pub enum Action {
     /// Pin a message of the selected room to its pinned messages, or
     /// unpin it if it's there.
     PinMessage(String),
+    /// Suppress all embeds on a Discord message for everyone in its channel.
+    SuppressEmbeds(String),
     /// Mark a Discord message's channel unread from that message on, as
     /// Mark Unread in its menu, or Alt+Enter on it, does.
     MarkUnread(String),
@@ -2076,6 +2358,13 @@ pub enum Action {
         items: Vec<String>,
         at_end: bool,
     },
+    /// People in or near the open room's member list viewport, in the list's
+    /// order: what a plugin that badges people is asked about, so a large
+    /// server costs what its list shows.
+    VisibleMembers {
+        room: String,
+        ids: Vec<String>,
+    },
     /// Show the selected room's message with this item; see
     /// [`AppState::jump`]. When the timeline doesn't have it, the messages
     /// around it load in its place; see [`AppState::detached`].
@@ -2102,6 +2391,10 @@ pub enum Action {
     /// Download pictures that show outside the state, such as the emoji
     /// picker's; see [`DiscordCommand::Pictures`].
     LoadPictures(Vec<String>),
+    /// Images requested by Discovery that no visible view needs anymore.
+    ReleasePictures(Vec<String>),
+    /// The window is away. Offscreen previews may be decoded again.
+    ReleasePreviews,
     /// Download pictures the emoji picker shows or is about to, nearest
     /// first, ahead of those it asked for before: one already on its way moves
     /// up rather than going twice. Nothing on screen changes until they come.
@@ -2150,6 +2443,14 @@ pub enum Action {
     Befriend(String),
     /// Show a screen of the DM list in place of the conversation.
     OpenDmScreen(DmScreen),
+    /// Open Discord Server Discovery, filter by category or search query, load
+    /// more results, or open/join a discovered server.
+    OpenDiscover,
+    DiscoverCategory(u32),
+    DiscoverQuery(String),
+    DiscoverSearch,
+    DiscoverMore,
+    OpenDiscoveredServer(String),
     /// Show Browse Channels for the Discord server navigated to in place
     /// of its conversation.
     BrowseChannels,
@@ -2159,6 +2460,27 @@ pub enum Action {
         room: String,
         follow: bool,
     },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized, as Settings' Connected Apps opens.
+    LoadConnectedApps,
+    /// Show a linked account on the profile, or what it does as the status,
+    /// or not.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Link an account of the service `kind`, signing in to it in the
+    /// browser.
+    LinkAccount(String),
+    /// Take back an app's authorization, by its id.
+    Deauthorize(String),
     /// Open a server's onboarding prompts and/or membership verification form.
     OpenOnboarding {
         server: String,
@@ -2230,7 +2552,7 @@ pub enum Action {
     UndoMarkRead {
         room: String,
         last_read: String,
-        mentions: u64,
+        mentions: crate::mention::MentionKinds,
     },
     /// Asks for this account's recent Discord mentions, as its Mentions
     /// inbox lists them under its filter.
@@ -2317,6 +2639,12 @@ pub enum Action {
     SetForumSort(bool),
     /// Switch the forum on screen between gallery grid (`true`) and list (`false`).
     SetForumGallery(bool),
+    /// Keep the forum's posts with all of the picked tags (`true`) or some
+    /// (`false`), as its Sort & View menu does.
+    SetForumMatchAll(bool),
+    /// Restore the forum's default sort, layout and tag matching. The
+    /// selected tags stay in place until the member clears them.
+    ResetForumView,
     /// The forum's list of posts scrolled near its end: load more of them.
     MorePosts,
     /// Open the form for a post in the forum on screen.
@@ -2376,6 +2704,16 @@ pub enum Action {
     ChoosePerson(String),
     AddPeople,
     CloseAddPeople,
+    /// Open Edit Group for a Discord group DM, by room id, change its
+    /// fields, or save. Closing it with changes unsaved asks first, then
+    /// discards them or goes back to editing.
+    OpenGroupEdit(String),
+    GroupEditName(String),
+    GroupEditIcon(Option<std::path::PathBuf>),
+    SaveGroupEdit,
+    CloseGroupEdit,
+    DiscardGroupEdit,
+    KeepEditingGroup,
     /// Mute a Discord DM, or unmute it.
     MuteDm {
         room: String,
@@ -2444,9 +2782,19 @@ pub enum Action {
     /// the invite it shows, or open the server for a member; open the
     /// captcha Discord asked for again; or close it.
     OpenJoinServer,
+    /// Open Create a Server, edit its name/icon, create it, or close it.
+    OpenCreateServer,
+    CreateServerName(String),
+    CreateServerIcon(Option<PathBuf>),
+    CreateServer,
+    CloseCreateServer,
     FindInvite(String),
     EditInvite(String),
     OpenInviteLink(String),
+    /// Resolve a Discord invite code seen in a message for its inline card.
+    ResolveInlineInvite(String),
+    /// Click Join / Joined on an inline invite card in a message.
+    AcceptInlineInvite(String),
     JoinServer,
     OpenJoinCaptcha,
     CloseJoin,
@@ -2492,7 +2840,17 @@ pub enum Action {
         kind: chat::ChannelKind,
         settings: chat::ChannelSettings,
     },
+    SaveThreadTags(Vec<String>),
     CloseChannelDialog,
+    /// Open Folder Settings for a Discord rail folder, by its rail id; type
+    /// its name; pick its colour, none for Discord's default; save it, or
+    /// take the folder apart with Delete folder; or close it.
+    OpenFolderSettings(String),
+    FolderSettingsName(String),
+    FolderSettingsColor(Option<u32>),
+    SaveFolderSettings,
+    DeleteFolder,
+    CloseFolderSettings,
     /// Ask before leaving a Discord server, by its server id, or a group
     /// DM, by its room id; tick or untick leaving the group without telling
     /// its other members; leave the one asked about; or stay.
@@ -2512,7 +2870,11 @@ pub enum Action {
     /// its avatar or banner; go back to the fallback's; save what changed;
     /// open Discord's Nitro page, which some fields take; or close it.
     EditProfile,
+    /// The same in Settings' Profiles, on its Main Profile tab: the page
+    /// keeps what's written when a save has nothing to save.
+    EditProfileInSettings,
     EditServerProfile(String),
+    SwitchProfile(Option<String>),
     WriteProfile {
         field: ProfileText,
         text: String,
@@ -2525,6 +2887,13 @@ pub enum Action {
     /// Undo every change in the profile editor, as its bar's Reset does.
     UndoProfileEdits,
     SaveProfile,
+    /// Change this account's Discord username, confirmed with its current password.
+    ChangeUsername {
+        username: String,
+        password: String,
+    },
+    /// Clear any error shown from a previous username change attempt.
+    ClearUsernameError,
     UnlockNitro,
     CloseProfileEditor,
     /// Open a Discord server's settings, by its server id or one of its
@@ -2592,6 +2961,11 @@ pub enum Action {
         ask: PersonAsk,
         location: &'static str,
     },
+    AskLocalNickname {
+        user: String,
+        name: String,
+        nickname: String,
+    },
     AnswerPerson(String),
     /// Take someone out of the open Discord group DM this account owns, at
     /// once, as Discord's Remove From Group does.
@@ -2636,10 +3010,15 @@ pub enum Action {
     CloseAddFriend,
     /// Link a Discord account by QR code, or start again with a new code;
     /// link one with a pasted token; open the captcha Discord asked for
-    /// again; stop linking; or forget the linked account on this device.
+    /// again; with no keyring running on Linux, keep the logins in a file
+    /// from now on and link again (with the token, if one was pasted), or
+    /// open the guide to setting a keyring up; stop linking; or forget the
+    /// linked account on this device.
     LinkDiscord,
     LinkDiscordToken(String),
     OpenDiscordCaptcha,
+    KeepDiscordLoginInFile(Option<String>),
+    OpenKeyringGuide,
     CancelDiscordLink,
     UnlinkDiscord,
     /// Open Manage Accounts, or close it. Closing it stops linking too.
@@ -2663,7 +3042,7 @@ pub enum Action {
     ClearCustomStatus,
     CloseStatusEditor,
     /// Set the Discord status: `online`, `idle`, `dnd` or `invisible`.
-    SetStatus(String),
+    SetStatus(AccountPresence),
     /// Drops a Discord server or folder in the rail.
     FileServer {
         server: String,
@@ -2672,6 +3051,8 @@ pub enum Action {
     },
     /// Share the game the Discord account plays, or stop.
     ShowGame(bool),
+    /// The accounts that opted in to Discord history on this device.
+    ActivityHistory(Arc<BTreeSet<String>>),
     /// Set how loud the Discord account's soundboard plays, on its slider
     /// from 0 to 100.
     SoundboardVolume(f32),
@@ -2683,6 +3064,31 @@ pub enum Action {
         server: Option<String>,
         sound: Option<String>,
     },
+    /// The channel categories the window's list has folded shut, by room id,
+    /// every one of them: told at start and whenever one is toggled, so
+    /// plugins read the folds as a room's `collapsed`.
+    FoldedCategories(Vec<String>),
+    /// The rail's folders the window has open, by folder id, every one of
+    /// them: told at start and whenever one is toggled, so plugins read a
+    /// folder's `open` and hear `folder_toggle`.
+    OpenFolders(Vec<String>),
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// shows them before any plugin's: told whenever the theme changes, so
+    /// `ui.colors` answers from them.
+    ThemeColours(Vec<(String, u32)>),
+    /// Typing moved into the composer of the room in split view (`true`)
+    /// or out of it, as the window saw it: plugins hear `beside_focus`.
+    BesideFocus(bool),
+    /// A pane a plugin folds unrolled, folded, was pinned or unpinned in
+    /// the window: plugins hear `pane_fold`.
+    PaneFolded {
+        pane: String,
+        open: bool,
+        pinned: bool,
+    },
+    /// The panes the theme keeps from folding (`sidebar`, `members`), each
+    /// with why, as the window reads its layout.
+    FixedPanes(Vec<(String, String)>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; and whether that may show Discord idle.
     Inactive {
@@ -2725,6 +3131,8 @@ pub enum Action {
     },
     /// Take tracking parameters out of links in sent messages.
     StripTracking(bool),
+    /// Allow a single Discord draft to send multiple messages.
+    SplitLongMessages(bool),
     /// Turns nameplates off, or on again.
     HideNameplates(bool),
     /// Leave out messages from people this account blocked, rather than
@@ -2745,6 +3153,9 @@ pub enum Action {
     OpenActivityButton(ActivityButtonPress),
     /// The account's card opened: ask for its own profile, which it draws from.
     LoadOwnProfile,
+    /// The account's card closed: its profile stays for the next opening, but
+    /// its effect and frame pictures are let go.
+    CloseOwnProfile,
     /// Pick the server whose tag to wear in the profile editor; empty for none.
     ChooseServerTag(String),
     /// Set the name style from its window; colours are hex, joined by commas.
@@ -2792,6 +3203,15 @@ pub enum Action {
     /// Show the members of a role mentioned in a message, or stop.
     ShowRole(String),
     CloseRole,
+    /// The person used a plugin's menu row or widget.
+    #[cfg(feature = "plugins")]
+    PluginInput(crate::plugins::Input),
+    /// Something asked of the plugin system; see [`plugins::Action`].
+    #[cfg(feature = "plugins")]
+    Plugin(plugins::Action),
+    /// Something asked of Settings → Plugins; see [`plugins::page::Request`].
+    #[cfg(feature = "plugins")]
+    PluginsPage(crate::plugins::page::Request),
 }
 
 /// A Rich Presence button clicked on someone's activity card: whose it is,
@@ -2817,6 +3237,9 @@ pub enum Effect {
     Notify(chat::Alert),
     /// Play one of Yapfast's sounds, as the person set them.
     Sound(crate::sounds::Sound),
+    /// [`Effect::Sound`] at a share of its loudness, from 0 to 1: a plugin's
+    /// `audio.play_builtin` at its volume.
+    SoundAt(crate::sounds::Sound, f32),
     /// List the system's audio devices for the preview, then report them
     /// through [`Application::preview_devices`].
     ListDevices,
@@ -2826,6 +3249,10 @@ pub enum Effect {
     LinkDiscord,
     LinkDiscordToken(String),
     StopDiscordLink,
+    /// Keep the Discord logins in a file only the person's user reads from
+    /// now on, with `crate::discord_link::keep_login_in_file`, before the
+    /// link that follows.
+    KeepDiscordLoginInFile,
     /// Open this web page in the browser.
     OpenPage(String),
     /// Ask before opening this address outside Yapfast, as a masked link
@@ -2834,9 +3261,25 @@ pub enum Effect {
     AskToOpen(String),
     /// Put this picture, a file as it was downloaded, on the clipboard.
     CopyPicture(Vec<u8>),
+    /// Put this text on the clipboard, for a plugin that asked with
+    /// `clipboard.write`.
+    #[cfg(feature = "plugins")]
+    CopyText(String),
+    /// Ask the person before opening this link for a plugin: `open.url`,
+    /// whose every link is confirmed (PLAN.md 9.1, `open.app`). `plugin` is
+    /// the name the question shows, with the plugin's id beside it.
+    #[cfg(feature = "plugins")]
+    ConfirmOpen {
+        url: String,
+        plugin: String,
+    },
     /// Film for a preview call with the camera with this id, or the first,
     /// into this feed; or stop filming.
     PreviewCamera(Option<(Option<String>, crate::picture::Feed)>),
+    /// Something the plugin system did, for the interface to show; see
+    /// [`plugins::Effect`].
+    #[cfg(feature = "plugins")]
+    Plugin(plugins::Effect),
 }
 
 /// A timeline as the app state holds it, sharing its messages.
@@ -2865,7 +3308,58 @@ struct DiscordComposers {
 pub struct Application {
     /// Drafts and attachments of Discord accounts other than the active one.
     discord_composers: HashMap<String, DiscordComposers>,
+    activity_history: Arc<BTreeSet<String>>,
     pub state: AppState,
+    /// Settings → Plugins' own state: the fetch, its review, and what a review
+    /// would install, none of which the runtime's view holds.
+    #[cfg(feature = "plugins")]
+    pub plugin_page: plugins::page::PageState,
+    #[cfg(feature = "plugins")]
+    pending_activity: Option<plugins::PendingActivity>,
+    /// The plugins whose save dialog is open: one each at a time, so a plugin
+    /// can't stack dialogs in front of a person.
+    #[cfg(feature = "plugins")]
+    plugin_saves: std::collections::BTreeSet<yapfast_plugin_api::PluginId>,
+    /// Messages plugins sent that the timeline hasn't shown yet: the room,
+    /// the text, the plugin's name and when, matched to the account's own
+    /// message when it arrives.
+    #[cfg(feature = "plugins")]
+    plugin_sent_pending: Vec<(String, String, String, u64)>,
+    /// Whether `startup_timing` went to the plugins this session.
+    #[cfg(feature = "plugins")]
+    plugin_timing_sent: bool,
+    /// The friends and requests the plugins were last told of, so a change in
+    /// the lists is told as who was added and who went.
+    #[cfg(feature = "plugins")]
+    plugin_relationships: Option<crate::plugins::presence::Relationships>,
+    /// The servers and group DMs the plugins were last told of, so a change
+    /// in the lists is told as what was joined and what went.
+    #[cfg(feature = "plugins")]
+    plugin_places: Option<crate::plugins::presence::Places>,
+    /// The game the plugins were last told of: `None` until the first sync
+    /// after one listens, which says nothing.
+    #[cfg(feature = "plugins")]
+    plugin_game: Option<Option<String>>,
+    /// The friends' presences the plugins were last told of, at the
+    /// `people_changes` they were read at.
+    /// The recording under way, which its plugin or the person stops.
+    #[cfg(feature = "plugins")]
+    plugin_recorder: Option<crate::plugins::recorder::Recording>,
+    /// What the timeline and the member list were before plugins dressed the
+    /// people in them, and what they were dressed as: see
+    /// [`crate::plugins::dress`].
+    #[cfg(feature = "plugins")]
+    plugin_dress: Option<crate::application::plugins::Dressed>,
+    /// A plugin asked for its names and pictures to be asked for again
+    /// (`identity.refresh`): the people on screen are, at the next dressing.
+    #[cfg(feature = "plugins")]
+    plugin_identity_reask: bool,
+    /// The open conversation's composer caret and selection, as the window
+    /// last said them.
+    #[cfg(feature = "plugins")]
+    plugin_caret: Option<crate::application::plugins::Caret>,
+    #[cfg(feature = "plugins")]
+    plugin_friend_presences: Option<(u64, std::collections::BTreeMap<String, &'static str>)>,
     feed_asks: activity_panel::FeedAsks,
     /// The lists from Matrix; `state` shows them with Discord's.
     matrix_rooms: Vec<Arc<ChatRoom>>,
@@ -2879,14 +3373,10 @@ pub struct Application {
     samples: HashMap<String, Vec<Arc<ChatMessage>>>,
     /// How often this device added each reaction.
     reaction_uses: HashMap<String, u32>,
-    /// Pictures asked for once; they aren't asked for again.
+    /// Pictures still wanted, including downloads in flight. A late result
+    /// for a released URL can be discarded without remembering cancellations.
     requested_pictures: HashSet<String>,
-    /// Custom emoji pictures the picker asked for and let go of before they
-    /// came: their downloads were called off, and one that comes all the same
-    /// isn't kept.
-    let_go_emoji: HashSet<String>,
-    /// The profile cards' own large pictures in `AppState::pictures`: their
-    /// effects', frames' and moving banners'.
+    /// Large pictures requested for profile cards: effects, frames and banners.
     effect_pictures: Vec<String>,
     viewer_request: u64,
     /// Forwards sent, until each conversation they went to answers.
@@ -2901,6 +3391,88 @@ pub struct Application {
     /// gone through again.
     pictured_timeline: Arc<Vec<Arc<ChatMessage>>>,
     visible_messages: Vec<String>,
+    /// The people the member list last reported in view, so a report that says
+    /// the same asks nobody and a new one asks only what changed.
+    visible_members: Vec<String>,
+    /// The room the member badges in `state.plugin_slots` were answered for.
+    /// `None` forgets them and asks again for everything in sight, which
+    /// another room's list does.
+    #[cfg(feature = "plugins")]
+    badges_rooms: Option<String>,
+    /// A new snapshot of the same room's member list came: the badges are
+    /// asked again for the rows in sight and stay drawn until each answer
+    /// replaces them.
+    #[cfg(feature = "plugins")]
+    badges_again: bool,
+    /// The people whose open profiles (the card or full one, and the one
+    /// beside a DM) plugins were last told of with `profile_open`.
+    #[cfg(feature = "plugins")]
+    plugin_profiles_told: Vec<String>,
+    /// The room beside the conversation, and whether it's in split view,
+    /// when plugins were last told of it with `beside_change`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_told: Option<(String, bool)>,
+    /// Whether typing was in the beside composer when plugins were last told
+    /// of it with `beside_focus`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_focus_told: bool,
+    /// Who was in each voice channel and DM call the sidebar lists when
+    /// plugins were last told of `voice_join` and `voice_leave`, and the
+    /// lists' count of changes then; `None` until a plugin wants them.
+    #[cfg(feature = "plugins")]
+    plugin_voice_told: std::collections::HashMap<String, Vec<(String, String)>>,
+    #[cfg(feature = "plugins")]
+    plugin_voice_seen: Option<u64>,
+    /// `account_ready` held until the Discord account's own id is known, as
+    /// whether the device is trusted: a plugin is told the id it compares
+    /// people with, never the word the sign-in gave first.
+    #[cfg(feature = "plugins")]
+    plugin_account_waiting: Option<bool>,
+    /// The rail's server list when plugins were last told of it with
+    /// `folders_change`, and the lists' count of changes then.
+    #[cfg(feature = "plugins")]
+    plugin_folders_told: Option<Vec<yapfast_plugin_api::call::RailEntry>>,
+    #[cfg(feature = "plugins")]
+    plugin_folders_seen: Option<u64>,
+    /// The open room and the scopes' count of changes when what shows of the
+    /// plugins there was last worked out (`plugins_place_moved`).
+    #[cfg(feature = "plugins")]
+    plugin_place_seen: Option<(Option<String>, u64)>,
+    /// Whose cameras plugins keep from showing (`voice.hide_video`) as last
+    /// applied to the call, and the feeds taken out of it for that, by the
+    /// participant's id, to put back when a plugin shows them again.
+    #[cfg(feature = "plugins")]
+    plugin_hidden_video: crate::plugins::prefs::HiddenVideo,
+    #[cfg(feature = "plugins")]
+    plugin_hidden_feeds: Vec<(String, crate::picture::Feed)>,
+    /// Streamer mode as the window last told it (`privacy.state`'s answer
+    /// and `privacy_change`'s payload); none until it has.
+    #[cfg(feature = "plugins")]
+    plugin_privacy: Option<serde_json::Value>,
+    /// The enabled plugins' [`crate::plugins::PluginState::interface_key`]
+    /// when the interface last built their changes, so a status that changes
+    /// nothing it draws rebuilds nothing.
+    #[cfg(feature = "plugins")]
+    plugin_interface: u64,
+    /// Safe mode's part of the run: the question about the last one, and
+    /// what "Turn all plugins off" remembers.
+    #[cfg(feature = "plugins")]
+    plugin_safe: plugins::SafeState,
+    /// The room the `typing.pre_send` chain was last asked about, and when, so
+    /// a run of keystrokes asks once per indicator rather than once per key.
+    #[cfg(feature = "plugins")]
+    plugin_typing: Option<(String, std::time::Instant)>,
+    #[cfg(feature = "plugins")]
+    pending_send: Option<Box<plugins::PendingSend>>,
+    /// Files the `attachment.pre_upload` chain is holding, by the id it
+    /// answered under, each with the room it was going to.
+    #[cfg(feature = "plugins")]
+    pending_uploads: std::collections::BTreeMap<u64, (String, crate::chat::Staged)>,
+    /// Set while a plugin's own `messages.send` is going out, so the
+    /// interception chain doesn't see it: that chain is for what the person
+    /// wrote, and a plugin that both intercepts and sends would meet itself.
+    #[cfg(feature = "plugins")]
+    plugin_sending: bool,
     /// How many pictures other than custom emoji were kept the last time
     /// those off screen went.
     pictures_kept: usize,
@@ -2925,6 +3497,8 @@ pub struct Application {
     /// A server just joined whose onboarding/verification form should open
     /// once Discord lists it.
     pending_onboarding: Option<String>,
+    /// A server just created, to open once Discord lists it.
+    pending_server: Option<String>,
     /// Servers whose onboarding screen the user dismissed this session so it
     /// does not re-open automatically on every click (the banner stays).
     dismissed_onboarding: HashSet<String>,
@@ -2939,8 +3513,8 @@ pub struct Application {
     aside_visible: Vec<String>,
     /// The newest side-thread message confirmed visible by the viewport.
     aside_latest_visible: Option<String>,
-    /// The thread beside's timeline as its pictures were last asked for.
-    pictured_aside: Arc<Vec<Arc<ChatMessage>>>,
+    /// Compare timeline identities without keeping a closed thread's previews alive.
+    pictured_aside: std::sync::Weak<Vec<Arc<ChatMessage>>>,
     /// [`AppState::list_changes`], the navigation and the selected room
     /// when the pictures of the rooms in scope were last asked for: those
     /// rooms are the same until one of them changes.
@@ -2953,7 +3527,8 @@ pub struct Application {
     pending_message: Option<PendingMessage>,
     /// The composer text of the message being sent, which `Event::SendResult` clears
     /// once sent; the backend has it with its mentions in the network's form.
-    sent_draft: Option<String>,
+    sent_draft: Option<SentDraft>,
+    sent_reply: Option<String>,
     /// The files sent with it, which leave the composer once sent.
     sent_files: Vec<PathBuf>,
     /// The message [`Action::Jump`] or [`Action::JumpToUnread`] brings into
@@ -2984,6 +3559,17 @@ pub struct Application {
     activity_links: profiles::ActivityLinks,
 }
 
+enum SentDraft {
+    /// Clear the composer on acknowledgement only if it still has this text.
+    Visible(String),
+    /// A sticker's replacement text was never in the composer.
+    #[cfg(feature = "plugins")]
+    Separate,
+    /// A hold already emptied the composer. Recover the original on failure.
+    #[cfg(feature = "plugins")]
+    Cleared(String),
+}
+
 /// A message to someone, held until their DM is open and ready to send.
 struct PendingMessage {
     user: String,
@@ -3003,6 +3589,7 @@ struct Shown {
     room: String,
     messages: Arc<Vec<Arc<ChatMessage>>>,
     members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
+    member_rows: Option<Arc<MemberRows>>,
 }
 
 /// Discord channels whose last view is kept, as many as the Discord side
@@ -3065,6 +3652,37 @@ fn pictures_on_screen<'a>(
                 .iter()
                 .filter_map(move |profile| cosmetics.background(profile.banner.as_deref())),
         )
+        .chain(state.account_profile.iter().flat_map(move |profile| {
+            let open = state.account_card_open;
+            let effect = cosmetics
+                .effect(profile.effect.as_deref().filter(|_| open))
+                .and_then(|sku| {
+                    state
+                        .profile_effects
+                        .iter()
+                        .find(|effect| effect.sku == sku)
+                });
+            let frame = cosmetics.frame(Some(&profile.frame)).filter(|_| open);
+            let badges = cosmetics.badges(&profile.badges).filter(|_| open);
+            let tag = tag_badge(cosmetics, &profile.tag).filter(|_| open);
+            frame
+                .into_iter()
+                .flat_map(|frame| frame.iter().map(|layer| layer.src.as_str()))
+                .chain(effect.into_iter().flat_map(move |effect| {
+                    effect.still.as_deref().into_iter().chain(
+                        effect
+                            .layers
+                            .iter()
+                            .filter(move |_| list_avatars)
+                            .map(|layer| layer.src.as_str()),
+                    )
+                }))
+                .chain(badges.into_iter().flatten().flat_map(|badge| {
+                    std::iter::once(badge.icon.as_str())
+                        .chain(badge.level.iter().map(|level| level.picture.as_str()))
+                }))
+                .chain(tag)
+        }))
         .chain(
             state
                 .account_nameplate
@@ -3424,13 +4042,135 @@ impl Application {
         self.requested_pictures.contains(url)
     }
 
+    /// Keeps track of what these plugins draw, by their ids and names; none
+    /// drops it all.
+    #[cfg(feature = "plugins")]
+    pub fn enable_plugins(&mut self, names: Vec<crate::plugins::ui::PluginName>) {
+        self.state.plugin_slots =
+            (!names.is_empty()).then(|| Box::new(crate::plugins::slots::Slots::new(names)));
+        self.plugin_place_seen = None;
+    }
+
+    /// Adds these plugins to the ones whose drawings are kept, leaving what the
+    /// others drew where it is: what turning a plugin on, or installing one,
+    /// does while the window is open.
+    #[cfg(feature = "plugins")]
+    pub fn add_plugin_names(&mut self, names: Vec<crate::plugins::ui::PluginName>) {
+        // A plugin named now may be one off where the person is.
+        self.plugin_place_seen = None;
+        match &mut self.state.plugin_slots {
+            Some(slots) => {
+                slots.add_names(names);
+            }
+            None if !names.is_empty() => {
+                self.state.plugin_slots = Some(Box::new(crate::plugins::slots::Slots::new(names)));
+            }
+            None => {}
+        }
+        // The rows on screen may have been reported before there were slots to
+        // draw in, which asks nothing; a report of the same rows asks nothing
+        // either, so they are asked about now.
+        if let Some(room) = self.state.selected.clone()
+            && !self.visible_messages.is_empty()
+        {
+            let items = self.visible_messages.clone();
+            self.plugins_decorate_visible(&room, &items);
+            self.plugins_colour_code_visible(&room, &items);
+        }
+    }
+
+    /// The enabled plugins' manifests from the store, as the interface reads
+    /// them: what a plugin installed from Settings changes in the window.
+    #[cfg(feature = "plugins")]
+    pub fn plugin_interfaces(&self) -> Vec<crate::plugins::Manifest> {
+        self.state
+            .plugins
+            .as_ref()
+            .map_or_else(Vec::new, |plugins| plugins.interfaces())
+    }
+
+    /// What the person did with a plugin's row or widget goes to its
+    /// runtime; a closed notice or toast goes from the interface at once.
+    #[cfg(feature = "plugins")]
+    fn plugin_input(&mut self, input: crate::plugins::Input) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        // The interface changed when the person clicked, so this is delivered
+        // here rather than handed back to the interface to deliver: the runtime
+        // that would take it is the one this application owns.
+        // A click on the plugin's own toast or notification opens the room it
+        // named (at its message, when it named one), as a click in the
+        // sidebar would, while that room is still one this account sees; the
+        // toast leaves the screen as a notification does.
+        if let crate::plugins::Input::Clicked {
+            plugin,
+            notification,
+            room,
+            message,
+            toast,
+            ..
+        } = &input
+        {
+            if let Some(room) = room
+                && self.listed_place(room)
+            {
+                effects.extend(match message {
+                    Some(message) => self.dispatch(Action::JumpInRoom {
+                        room: room.clone(),
+                        item: message.clone(),
+                    }),
+                    None => self.dispatch(Action::Open(room.clone())),
+                });
+            }
+            if !notification
+                && let Some(slots) = &mut self.state.plugin_slots
+                && slots.clear_for(plugin, crate::plugins::slots::Slot::Toast, toast.as_deref())
+            {
+                effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
+            }
+        }
+        // A closed toast of several leaves the screen at once; the plugin
+        // hears `dismissed` once the last of its toasts has gone, which is
+        // what its slot being empty always told it.
+        if let crate::plugins::Input::Dismissed {
+            plugin,
+            slot,
+            toast,
+        } = &input
+            && let Some(slots) = &mut self.state.plugin_slots
+        {
+            if slots.clear_for(plugin, *slot, toast.as_deref()) {
+                // It leaves the screen now rather than when the plugin next
+                // draws: the person closed it, and the plugin hears about it
+                // afterwards.
+                effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
+            }
+            if toast.is_some() && slots.drawn_by(plugin, *slot).is_some() {
+                return effects;
+            }
+        }
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.deliver(&input);
+        }
+        effects
+    }
+
     pub fn dispatch(&mut self, action: Action) -> Vec<Effect> {
+        // Scrolling the member list shows nothing new by itself.
+        if matches!(action, Action::MemberRowsInView { .. }) {
+            return self.dispatch_action(action);
+        }
         // A keystroke in the composer shows no picture that wasn't on screen.
         let composing = matches!(
             action,
             Action::SetDraft(_) | Action::SetEditText(_) | Action::MentionQuery(_)
         );
         let mut effects = self.dispatch_action(action);
+        #[cfg(feature = "plugins")]
+        self.plugins_sync_world();
+        #[cfg(feature = "plugins")]
+        effects.extend(self.plugins_place_moved());
+        #[cfg(feature = "plugins")]
+        self.plugins_hide_video(false);
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         if !composing {
@@ -3441,6 +4181,14 @@ impl Application {
 
     pub fn apply(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = self.apply_event(event);
+        // What a plugin's reads answer from follows the application's own
+        // state, whether or not anything subscribed to an event.
+        #[cfg(feature = "plugins")]
+        self.plugins_sync_world();
+        #[cfg(feature = "plugins")]
+        effects.extend(self.plugins_place_moved());
+        #[cfg(feature = "plugins")]
+        self.plugins_hide_video(false);
         // A DM just started, or a thread asked for, opens once the lists
         // have it.
         if let Some(room) = self
@@ -3470,47 +4218,104 @@ impl Application {
         } else if let Navigation::Server(server) = self.state.navigation.clone() {
             effects.extend(self.maybe_open_onboarding(&server));
         }
+        if let Some(server) = self
+            .pending_server
+            .take_if(|server| self.state.servers.iter().any(|listed| &listed.id == server))
+        {
+            effects.extend(self.navigate(Navigation::Server(server)));
+        }
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         effects.extend(self.request_pictures());
         effects
     }
 
-    /// Lets a profile effect's, frame's or moving banner's pictures go with
-    /// its card, rather than with the next trim: each is about the size of
-    /// the card, as much as a few hundred avatars.
+    /// Track the card's still banner from the request onwards, so a late
+    /// download can't put it back after the card closes. Server banners use
+    /// the same CDN path, but have their own lifetime.
     fn let_go_of_effect_pictures(&mut self) {
+        let state = &mut self.state;
+        let views = || state.profile.iter().chain(&state.panel_profile);
+        let banners = || {
+            views().filter_map(|view| state.cosmetics.background(view.profile.banner.as_deref()))
+        };
+        for banner in banners() {
+            if !self.effect_pictures.iter().any(|url| url == banner) {
+                self.effect_pictures.push(banner.to_owned());
+            }
+        }
         if self.effect_pictures.is_empty() {
             return;
         }
-        let state = &self.state;
-        let views = || state.profile.iter().chain(&state.panel_profile);
-        let mut shown: Vec<&str> = views()
-            .filter_map(|view| view.profile.effect.as_deref())
-            .filter_map(|sku| {
-                state
-                    .profile_effects
-                    .iter()
-                    .find(|effect| effect.sku == sku)
-            })
-            .flat_map(|effect| effect.pictures())
-            .collect();
-        shown.extend(
-            views().flat_map(|view| view.profile.frame.iter().map(|layer| layer.src.as_str())),
-        );
-        let banners: Vec<String> = views()
-            .filter_map(|view| view.profile.banner.as_deref())
-            .filter_map(chat::moving_banner)
-            .collect();
-        let (kept, gone): (Vec<String>, Vec<String>) = std::mem::take(&mut self.effect_pictures)
-            .into_iter()
-            .partition(|url| shown.contains(&url.as_str()) || banners.contains(url));
-        self.effect_pictures = kept;
-        for url in &gone {
-            self.state.pictures.remove(url);
-            self.requested_pictures.remove(url);
-        }
-        if !gone.is_empty() {
+        let before = state.pictures.len();
+        self.effect_pictures.retain(|url| {
+            let shown = views().any(|view| {
+                let profile = &view.profile;
+                let banner = state.cosmetics.background(profile.banner.as_deref());
+                banner == Some(url.as_str())
+                    || (url.contains(".gif?")
+                        && banner.and_then(chat::moving_banner).as_ref() == Some(url))
+                    || profile.frame.iter().any(|layer| layer.src == *url)
+                    || profile
+                        .effect
+                        .as_deref()
+                        .and_then(|sku| {
+                            state
+                                .profile_effects
+                                .iter()
+                                .find(|effect| effect.sku == sku)
+                        })
+                        .is_some_and(|effect| effect.pictures().any(|src| src == url))
+            });
+            if shown {
+                return true;
+            }
+            // While the account's own card is open, it shows its large frame
+            // and effect pictures too.
+            let account_shown = state.account_card_open
+                && state.account_profile.as_ref().is_some_and(|profile| {
+                    let banner = state.cosmetics.background(profile.banner.as_deref());
+                    let effect =
+                        state
+                            .cosmetics
+                            .effect(profile.effect.as_deref())
+                            .and_then(|sku| {
+                                state
+                                    .profile_effects
+                                    .iter()
+                                    .find(|effect| effect.sku == sku)
+                            });
+                    banner == Some(url.as_str())
+                        || state
+                            .cosmetics
+                            .frame(Some(&profile.frame))
+                            .is_some_and(|frame| frame.iter().any(|layer| layer.src == *url))
+                        || effect.is_some_and(|effect| effect.pictures().any(|src| src == url))
+                });
+            if account_shown {
+                return true;
+            }
+            // The account and its editor may still show the same banner.
+            let shared = state
+                .account_profile
+                .as_ref()
+                .and_then(|profile| profile.banner.as_ref())
+                == Some(url)
+                || state
+                    .profile_editor
+                    .as_ref()
+                    .and_then(|editor| editor.profile.as_ref())
+                    .is_some_and(|profile| {
+                        profile.banner.as_ref() == Some(url)
+                            || profile.fallback.banner.as_ref() == Some(url)
+                    });
+            if !shared {
+                state.pictures.remove(url);
+                self.requested_pictures.remove(url);
+            }
+            false
+        });
+        if self.state.pictures.len() != before {
             self.state.picture_changes += 1;
         }
     }
@@ -3544,7 +4349,6 @@ impl Application {
         for url in pictures_on_screen(state, timeline, false, rooms_changed) {
             if !self.requested_pictures.contains(url) {
                 self.requested_pictures.insert(url.to_owned());
-                self.let_go_emoji.remove(url);
                 wanted.push(url.to_owned());
             }
         }
@@ -3558,16 +4362,15 @@ impl Application {
         }
         // The thread beside is short, and shows its custom emoji whole.
         if let Some(aside) = &self.state.aside
-            && !Arc::ptr_eq(&self.pictured_aside, &aside.messages)
+            && self.pictured_aside.as_ptr() != Arc::as_ptr(&aside.messages)
         {
             for url in pictures_on_screen(state, &aside.messages, false, false) {
                 if !self.requested_pictures.contains(url) {
                     self.requested_pictures.insert(url.to_owned());
-                    self.let_go_emoji.remove(url);
                     wanted.push(url.to_owned());
                 }
             }
-            self.pictured_aside = aside.messages.clone();
+            self.pictured_aside = Arc::downgrade(&aside.messages);
         }
         (!wanted.is_empty()).then_some(Effect::Backend(Command::Discord(DiscordCommand::Pictures(
             wanted,
@@ -3686,7 +4489,6 @@ impl Application {
             .cloned()
             .collect();
         self.requested_pictures.retain(|url| kept(url));
-        self.let_go_emoji.extend(called_off.iter().cloned());
         self.emoji_pictures = self
             .state
             .pictures
@@ -3706,6 +4508,16 @@ impl Application {
         ))]
     }
 
+    fn release_pictures(&mut self, mut urls: Vec<String>) -> Vec<Effect> {
+        let before = self.state.pictures.len();
+        urls.retain(|url| {
+            let requested = self.requested_pictures.remove(url);
+            self.state.pictures.remove(url).is_none() && requested
+        });
+        self.state.picture_changes += u64::from(self.state.pictures.len() != before);
+        Self::call_off_pictures(urls)
+    }
+
     /// Keeps a picture that arrived, and once more than [`KEPT_PICTURES`]
     /// have, forgets those off screen, which are asked for again when they
     /// show. So that pictures on screen don't make it go through them each
@@ -3714,12 +4526,6 @@ impl Application {
     /// small. They don't count towards when the others go, or the emoji of a
     /// few servers would let thousands of avatars pile up.
     fn keep_picture(&mut self, url: String, picture: Arc<Picture>) {
-        // A late result for a closed picker or avatar viewer shows nowhere.
-        if self.let_go_emoji.remove(&url)
-            || (url.ends_with(chat::VIEW_AVATAR) && !self.requested_pictures.contains(&url))
-        {
-            return;
-        }
         let emoji = is_custom_emoji(&url);
         // A card's own large pictures go with it.
         if url.ends_with(chat::EFFECT_PICTURE)
@@ -3758,6 +4564,17 @@ impl Application {
             )
             .map(str::to_owned)
             .collect();
+        // What plugins draw (an avatar in a row over the account, an icon on a
+        // chip) is on screen too: let go, its picture went back to its letter
+        // until something else made the window ask again.
+        #[cfg(feature = "plugins")]
+        let shown = {
+            let mut shown = shown;
+            if let Some(slots) = self.state.plugin_slots.as_deref() {
+                shown.extend(slots.discord_pictures());
+            }
+            shown
+        };
         // The viewer releases its enlarged avatar as soon as it closes.
         let kept = |url: &String| {
             shown.contains(url) || is_custom_emoji(url) || url.ends_with(chat::VIEW_AVATAR)
@@ -3771,6 +4588,26 @@ impl Application {
 
     fn dispatch_action(&mut self, action: Action) -> Vec<Effect> {
         match action {
+            Action::AskLocalNickname {
+                user,
+                name,
+                nickname,
+            } => {
+                if self.state.nickname_owner(&user).is_some() {
+                    self.state.person_dialog = Some(PersonDialog {
+                        user,
+                        name,
+                        ask: PersonAsk::LocalNickname,
+                        location: "",
+                        text: Some(nickname),
+                        saving: false,
+                        error: None,
+                        server: None,
+                        choice: 0,
+                    });
+                }
+                vec![]
+            }
             Action::UseButton { item, custom_id } => self.use_button(item, custom_id),
             Action::OpenSelect { item, custom_id } => self.open_select(item, custom_id),
             Action::OpenModalSelect(index) => self.open_modal_select(index),
@@ -3804,7 +4641,20 @@ impl Application {
             }
             // The preview has no backend to tell, and its messages are all
             // there.
-            Action::VisibleMessages { .. } if self.state.preview => vec![],
+            // The preview has no backend to tell what is on screen, and its
+            // plugins still draw over the sample conversation: a decoration and
+            // a code block's colours are asked for the rows in view there too.
+            Action::VisibleMessages { room, items, .. } if self.state.preview => {
+                #[cfg(feature = "plugins")]
+                if self.state.selected.as_ref() == Some(&room) && self.visible_messages != items {
+                    self.visible_messages.clone_from(&items);
+                    self.plugins_decorate_visible(&room, &items);
+                    self.plugins_colour_code_visible(&room, &items);
+                }
+                #[cfg(not(feature = "plugins"))]
+                let _ = (room, items);
+                vec![]
+            }
             Action::VisibleMessages {
                 room,
                 items,
@@ -3837,16 +4687,66 @@ impl Application {
                 }
                 self.visible_messages.clone_from(&items);
                 self.pictured_timeline = Arc::new(Vec::new());
+                // A plugin that draws under messages is asked about the rows on
+                // screen and no others, so a long channel costs what a screen
+                // costs. The same pass asks a plugin that colours code blocks
+                // about the fences in those rows.
+                #[cfg(feature = "plugins")]
+                self.plugins_decorate_visible(&room, &items);
+                #[cfg(feature = "plugins")]
+                self.plugins_colour_code_visible(&room, &items);
                 vec![Effect::Backend(Command::VisibleMessages {
                     room,
                     items,
                     at_end,
                 })]
             }
+            Action::VisibleMembers { room, ids } => {
+                if self.state.selected.as_ref() != Some(&room) {
+                    return vec![];
+                }
+                // Only a list that changed asks anyone: scrolling a list that
+                // nobody badges costs one compare.
+                if self.visible_members == ids {
+                    return vec![];
+                }
+                self.visible_members.clone_from(&ids);
+                #[cfg(feature = "plugins")]
+                self.plugins_decorate_members(&room, &ids);
+                vec![]
+            }
             Action::Navigate(navigation) => self.navigate(navigation),
+            #[cfg(feature = "plugins")]
+            Action::PluginInput(input) => self.plugin_input(input),
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
+            Action::OpenDiscover => self.open_discover(),
+            Action::DiscoverCategory(category) => self.discover_category(category),
+            Action::DiscoverQuery(query) => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.query = query;
+                }
+                vec![]
+            }
+            Action::DiscoverSearch => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.searched = discover.query.trim().to_owned();
+                }
+                self.discover_search(false)
+            }
+            Action::DiscoverMore => self.discover_search(true),
+            Action::OpenDiscoveredServer(guild_id) => self.open_discovered_server(guild_id),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
+            Action::LoadConnectedApps => self.load_connected_apps(),
+            Action::SetLinkedAccount {
+                kind,
+                id,
+                on_profile,
+                show_activity,
+            } => self.set_linked_account(kind, id, on_profile, show_activity),
+            Action::RemoveLinkedAccount { kind, id } => self.remove_linked_account(kind, id),
+            Action::LinkAccount(kind) => self.link_account(kind),
+            Action::Deauthorize(id) => self.deauthorize(id),
             Action::OpenOnboarding {
                 server,
                 edit_prompts,
@@ -3914,7 +4814,13 @@ impl Application {
                 Some(aside) => self.toggle_spoiler_in(aside.room.clone(), index),
                 None => vec![],
             },
-            Action::SelectRoom(id) => self.select_room(id),
+            Action::SelectRoom(id) => {
+                // Before it changes, so a plugin hears the conversation that
+                // opened rather than every room drawn again.
+                #[cfg(feature = "plugins")]
+                self.plugins_room_selected(&id);
+                self.select_room(id)
+            }
             Action::MarkRead(id) => self.mark_read(id),
             Action::EditLast => self.edit_last(),
             Action::OpenNewDm => self.open_new_dm(),
@@ -3964,6 +4870,7 @@ impl Application {
             Action::EndPoll => self.end_poll(),
             Action::ShowVoters { item, answer } => self.show_voters(item, answer),
             Action::PinMessage(item) => self.pin_message(item),
+            Action::SuppressEmbeds(item) => self.suppress_embeds(item),
             Action::MarkUnread(item) => self.mark_unread(item),
             Action::StartForward(item) => self.start_forward(item),
             Action::ChooseForward(target) => self.choose_forward(target),
@@ -3978,11 +4885,17 @@ impl Application {
                 if let Some(switcher) = &mut self.state.switcher {
                     *switcher = query;
                 }
+                #[cfg(feature = "plugins")]
+                self.plugins_rank_switcher();
                 vec![]
             }
             Action::SwitchTo(id) => self.switch_to(id),
             Action::CloseSwitcher => {
                 self.state.switcher = None;
+                #[cfg(feature = "plugins")]
+                {
+                    self.state.plugin_switcher = None;
+                }
                 vec![]
             }
             Action::CancelDelete => {
@@ -4073,17 +4986,21 @@ impl Application {
             Action::Later => self.later(),
             Action::JumpToPresent => self.jump_to_present(),
             Action::LoadPictures(urls) => self.load_pictures(urls),
-            Action::LoadPicturesFirst(urls) => self.load_pictures_first(urls),
-            Action::ReleaseAvatarPicture(url) if url.ends_with(chat::VIEW_AVATAR) => {
-                let requested = self.requested_pictures.remove(&url);
-                if self.state.pictures.remove(&url).is_some() {
-                    self.state.picture_changes += 1;
-                    vec![]
-                } else if requested {
-                    Self::call_off_pictures(vec![url])
+            Action::ReleasePictures(urls) => self.release_pictures(urls),
+            Action::ReleasePreviews => {
+                if self.state.discord_linked {
+                    vec![Effect::Backend(Command::Discord(
+                        DiscordCommand::ReleasePreviews,
+                    ))]
                 } else {
                     vec![]
                 }
+            }
+            Action::LoadPicturesFirst(urls) | Action::WantedPictures(urls) => {
+                self.load_pictures_first(urls)
+            }
+            Action::ReleaseAvatarPicture(url) if url.ends_with(chat::VIEW_AVATAR) => {
+                self.release_pictures(vec![url])
             }
             Action::ReleaseAvatarPicture(_) => vec![],
             Action::UnloadEmojiPictures => self.unload_emoji_pictures(),
@@ -4215,7 +5132,6 @@ impl Application {
             Action::PickSticker(id) => self.pick_sticker(id),
             Action::FavoriteSticker(id) => self.favorite_sticker(id),
             Action::FavoriteEmoji(key) => self.favorite_emoji(key),
-            Action::WantedPictures(urls) => self.wanted_pictures(urls),
             Action::CloseGifs => self.close_gifs(),
             Action::SearchGifs(query) => self.search_gifs(query),
             Action::ShowGifs(view) => self.show_gifs(view),
@@ -4241,6 +5157,8 @@ impl Application {
                 self.set_forum_gallery(gallery);
                 vec![]
             }
+            Action::SetForumMatchAll(match_all) => self.set_forum_match_all(match_all),
+            Action::ResetForumView => self.reset_forum_view(),
             Action::MorePosts => self.more_posts(),
             Action::NewPost => {
                 self.open_new_post();
@@ -4327,6 +5245,37 @@ impl Application {
                 self.state.add_people = None;
                 vec![]
             }
+            Action::OpenGroupEdit(room) => self.open_group_edit(room),
+            Action::GroupEditName(name) => {
+                if let Some(edit) = &mut self.state.group_edit
+                    && !edit.saving
+                {
+                    edit.name = name.chars().take(GROUP_NAME_LIMIT).collect();
+                    edit.error = None;
+                }
+                vec![]
+            }
+            Action::GroupEditIcon(icon) => self.group_edit_icon(icon),
+            Action::SaveGroupEdit => self.save_group_edit(),
+            Action::CloseGroupEdit => {
+                // A save under way isn't lost, so it closes; changes not
+                // saved ask first.
+                match &mut self.state.group_edit {
+                    Some(edit) if !edit.saving && edit.changed() => edit.discarding = true,
+                    _ => self.state.group_edit = None,
+                }
+                vec![]
+            }
+            Action::DiscardGroupEdit => {
+                self.state.group_edit = None;
+                vec![]
+            }
+            Action::KeepEditingGroup => {
+                if let Some(edit) = &mut self.state.group_edit {
+                    edit.discarding = false;
+                }
+                vec![]
+            }
             Action::MuteDm { room, muting } => self.mute_dm(room, muting),
             Action::ChangeNotifications { place, change } => {
                 self.change_notifications(place, change)
@@ -4350,9 +5299,19 @@ impl Application {
             }
             Action::InviteToServer { user, server } => self.invite_to_server(user, server),
             Action::OpenJoinServer => self.open_join(),
+            Action::OpenCreateServer => self.open_create_server(),
+            Action::CreateServerName(name) => self.create_server_name(name),
+            Action::CreateServerIcon(path) => self.create_server_icon(path),
+            Action::CreateServer => self.create_server(),
+            Action::CloseCreateServer => {
+                self.state.create_server = None;
+                vec![]
+            }
             Action::FindInvite(typed) => self.find_invite(typed),
             Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
+            Action::ResolveInlineInvite(code) => self.resolve_inline_invite(code),
+            Action::AcceptInlineInvite(code) => self.accept_inline_invite(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
             Action::CloseJoin => {
@@ -4384,8 +5343,35 @@ impl Application {
             Action::OpenChannelSettings(room) => self.open_channel_settings(room),
             Action::ChannelSettings(input) => self.channel_input(input),
             Action::SaveChannel { kind, settings } => self.save_channel(kind, settings),
+            Action::SaveThreadTags(tags) => self.save_thread_edit(String::new(), tags),
             Action::CloseChannelDialog => {
-                self.state.channel_dialog = None;
+                if self.state.channel_dialog.as_ref().is_none_or(|dialog| {
+                    !dialog.saving
+                        || !matches!(
+                            dialog.ask,
+                            ChannelAsk::EditThread(_)
+                                | ChannelAsk::EditThreadTags(_)
+                                | ChannelAsk::ArchiveThread { .. }
+                        )
+                }) {
+                    self.state.channel_dialog = None;
+                }
+                vec![]
+            }
+            Action::OpenFolderSettings(folder) => self.open_folder_settings(folder),
+            Action::FolderSettingsName(name) => self.folder_settings_name(name),
+            Action::FolderSettingsColor(color) => self.folder_settings_color(color),
+            Action::SaveFolderSettings => self.save_folder_settings(),
+            Action::DeleteFolder => self.delete_folder(),
+            Action::CloseFolderSettings => {
+                if self
+                    .state
+                    .folder_settings
+                    .as_ref()
+                    .is_some_and(|dialog| !dialog.saving)
+                {
+                    self.state.folder_settings = None;
+                }
                 vec![]
             }
             Action::AskLeaveServer(server) => self.ask_leave(server),
@@ -4412,8 +5398,10 @@ impl Application {
                 self.state.server_privacy = None;
                 vec![]
             }
-            Action::EditProfile => self.edit_profile(),
-            Action::EditServerProfile(place) => self.edit_server_profile(place),
+            Action::EditProfile => self.edit_profile(false),
+            Action::EditProfileInSettings => self.edit_profile(true),
+            Action::EditServerProfile(place) => self.edit_server_profile(place, true),
+            Action::SwitchProfile(server) => self.switch_profile(server),
             Action::WriteProfile { field, text } => {
                 self.write_profile(field, text);
                 vec![]
@@ -4428,6 +5416,13 @@ impl Application {
                 vec![]
             }
             Action::SaveProfile => self.save_profile(),
+            Action::ChangeUsername { username, password } => {
+                self.change_username(username, password)
+            }
+            Action::ClearUsernameError => {
+                self.state.username_error = None;
+                vec![]
+            }
             Action::UnlockNitro => self.unlock_nitro(),
             Action::CloseProfileEditor => {
                 self.state.profile_editor_changed();
@@ -4531,6 +5526,25 @@ impl Application {
                 Some(DiscordLink::Captcha(page)) => vec![Effect::OpenPage(page.clone())],
                 _ => vec![],
             },
+            Action::KeepDiscordLoginInFile(token) => {
+                if self.state.discord_link != Some(DiscordLink::NoKeyring) {
+                    return vec![];
+                }
+                let link = match token.filter(|token| !token.trim().is_empty()) {
+                    Some(token) => {
+                        self.state.discord_link = Some(DiscordLink::Checking);
+                        Effect::LinkDiscordToken(token)
+                    }
+                    None => {
+                        self.state.discord_link = Some(DiscordLink::Starting);
+                        Effect::LinkDiscord
+                    }
+                };
+                vec![Effect::KeepDiscordLoginInFile, link]
+            }
+            Action::OpenKeyringGuide => {
+                vec![Effect::OpenPage(KEYRING_GUIDE.into())]
+            }
             Action::CancelDiscordLink => match self.state.discord_link.take() {
                 Some(_) => vec![Effect::StopDiscordLink],
                 None => vec![],
@@ -4648,12 +5662,28 @@ impl Application {
             Action::SetStatus(status) => {
                 if self.state.preview
                     || self.state.discord_user.is_none()
-                    || self.state.discord_presence.as_ref() == Some(&status)
+                    || self.state.discord_presence == Some(status)
                 {
                     return vec![];
                 }
                 vec![Effect::Backend(Command::Discord(
                     DiscordCommand::SetStatus(status),
+                ))]
+            }
+            Action::ActivityHistory(accounts) => {
+                self.activity_history = accounts;
+                if self.state.preview {
+                    return Vec::new();
+                }
+                let Some(user) = &self.state.discord_user else {
+                    return Vec::new();
+                };
+                let consent = self.activity_history.contains(user).then(|| user.clone());
+                if consent.is_some() && !self.state.discord_online {
+                    return Vec::new();
+                }
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ActivityHistory(consent),
                 ))]
             }
             Action::ShowGame(shown) => {
@@ -4723,6 +5753,48 @@ impl Application {
                     DiscordCommand::SetJoinSound { server, sound },
                 ))]
             }
+            Action::FoldedCategories(folded) => {
+                let folded: std::collections::BTreeSet<String> = folded.into_iter().collect();
+                if folded != self.state.folded_categories {
+                    self.state.folded_categories = folded;
+                    // Plugins read the folds with the rooms, so the rooms
+                    // are published again.
+                    self.state.list_changes += 1;
+                }
+                vec![]
+            }
+            Action::OpenFolders(open) => {
+                let open: std::collections::BTreeSet<String> = open.into_iter().collect();
+                if open == self.state.open_folders {
+                    return vec![];
+                }
+                let before = std::mem::replace(&mut self.state.open_folders, open);
+                self.state.list_changes += 1;
+                #[cfg(feature = "plugins")]
+                self.plugins_folders_toggled(&before);
+                #[cfg(not(feature = "plugins"))]
+                let _ = before;
+                vec![]
+            }
+            Action::ThemeColours(colours) => {
+                self.state.theme_colours = colours;
+                vec![]
+            }
+            Action::BesideFocus(beside) => {
+                self.state.beside_focus = beside;
+                vec![]
+            }
+            Action::PaneFolded { pane, open, pinned } => {
+                #[cfg(feature = "plugins")]
+                self.plugins_pane_fold(&pane, open, pinned);
+                #[cfg(not(feature = "plugins"))]
+                let _ = (pane, open, pinned);
+                vec![]
+            }
+            Action::FixedPanes(panes) => {
+                self.state.fixed_panes = panes;
+                vec![]
+            }
             Action::Inactive { since, show_idle } => {
                 // Discord keeps it through reconnecting, so it goes even
                 // before Discord connects. On the sign-in screen nothing
@@ -4731,11 +5803,8 @@ impl Application {
                 if self.state.preview || signed_out {
                     return vec![];
                 }
-                let mut effects = self.feed_quiet_since(since);
-                effects.push(Effect::Backend(Command::Discord(
-                    DiscordCommand::Inactive { since, show_idle },
-                )));
-                effects
+                self.state.away_told = Some((since, show_idle));
+                self.tell_discord_away(since, show_idle)
             }
             Action::ConfirmVoiceSwitch => self.confirm_voice_switch(),
             Action::CancelVoiceSwitch => {
@@ -4770,13 +5839,24 @@ impl Application {
                 self.state.strip_tracking = strip;
                 vec![]
             }
+            Action::SplitLongMessages(on) => {
+                self.state.split_long_messages = on;
+                vec![]
+            }
             Action::HideNameplates(hide) => {
                 self.state.hide_nameplates = hide;
                 vec![]
             }
             Action::OpenProfileTab(tab) => self.open_profile_tab(tab),
             Action::OpenActivityButton(press) => self.open_activity_button(press),
-            Action::LoadOwnProfile => self.load_own_profile(),
+            Action::LoadOwnProfile => {
+                self.state.account_card_open = true;
+                self.load_own_profile()
+            }
+            Action::CloseOwnProfile => {
+                self.state.account_card_open = false;
+                vec![]
+            }
             Action::OpenWishlist => self.open_wishlist(),
             Action::ChooseServerTag(server) => {
                 self.choose_server_tag(server);
@@ -4794,7 +5874,35 @@ impl Application {
                 self.state.cosmetics = cosmetics;
                 vec![]
             }
-            Action::WindowFocused(focused) => self.window_focused(focused),
+            Action::WindowFocused(focused) => {
+                #[cfg(feature = "plugins")]
+                self.plugins_focus(focused);
+                #[cfg(feature = "plugins")]
+                let revisited = if focused {
+                    self.plugins_catalog_revisit()
+                } else {
+                    Vec::new()
+                };
+                #[cfg(not(feature = "plugins"))]
+                let revisited = Vec::new();
+                let mut effects = self.window_focused(focused);
+                effects.extend(revisited);
+                effects
+            }
+            Action::MemberRowsInView { first, last } => self
+                .state
+                .selected
+                .clone()
+                .filter(|_| self.state.member_rows.is_some())
+                .map(|room| {
+                    Effect::Backend(Command::Discord(DiscordCommand::MemberRows {
+                        room,
+                        first,
+                        last,
+                    }))
+                })
+                .into_iter()
+                .collect(),
             Action::ActivityCardsHidden(hidden) => self.set_activity_cards_hidden(hidden),
             Action::SkipCallPrompt(skip) => {
                 self.state.skip_call_prompt = skip;
@@ -4846,6 +5954,7 @@ impl Application {
             Action::AnswerRequest(accept) => self.answer_request(accept),
             Action::Voice(voice::Command::Join(id)) => self.dispatch(Action::RequestJoinVoice(id)),
             Action::Voice(voice::Command::Watch(user)) => self.watch(user, false),
+            Action::Voice(voice::Command::Leave) => self.leave_voice(),
             Action::Voice(command) => self.voice_command(command),
             Action::WatchAlongside(user) => self.watch(user, true),
             Action::UnmuteOnJoin => self.voice_command_quietly(voice::Command::Mute(false)),
@@ -4854,6 +5963,10 @@ impl Application {
             } else {
                 voice::Command::Deafen(true)
             }),
+            #[cfg(feature = "plugins")]
+            Action::Plugin(action) => self.plugins_action(action),
+            #[cfg(feature = "plugins")]
+            Action::PluginsPage(request) => self.plugins_page_request(request),
         }
     }
 
@@ -4885,6 +5998,7 @@ impl Application {
             body,
             avatar,
             mention,
+            ..
         } = notification;
         let place = self.state.rooms.iter().find(|known| known.id == room);
         let server = self
@@ -4908,6 +6022,9 @@ impl Application {
             picture,
             call: false,
             mention,
+            quiet: false,
+            volume: None,
+            plugin: None,
         }
     }
 
@@ -4917,6 +6034,12 @@ impl Application {
             Event::InteractionFailed { nonce, reason } => {
                 self.interaction_answered(&nonce, Some(reason), false);
             }
+            #[cfg(feature = "plugins")]
+            Event::PluginSlot(output) => {
+                if let Some(slots) = &mut self.state.plugin_slots {
+                    slots.apply(output);
+                }
+            }
             Event::InteractionSucceeded(nonce) => self.interaction_answered(&nonce, None, false),
             Event::InteractionSettled(nonce) => self.interaction_answered(&nonce, None, true),
             // Phase 1 of the bot commands: application/commands.rs.
@@ -4924,6 +6047,18 @@ impl Application {
             | Event::CommandIndex { .. }
             | Event::CommandIndexChanged { .. }
             | Event::AutocompleteChoices { .. } => return self.command_event(event),
+            Event::DiscordActivityStarted(channel) => {
+                let voice = &self.state.voice;
+                let here = voice.phase == Phase::Connected
+                    && voice
+                        .room
+                        .as_deref()
+                        .and_then(crate::discord::parse_room)
+                        .is_some_and(|(_, room)| room == channel);
+                if here {
+                    return vec![Effect::Sound(crate::sounds::Sound::ActivityStart)];
+                }
+            }
             Event::Voice(state) => {
                 let sounds = call_sounds(&self.state.voice, &state);
                 // Someone moved the call to another channel, as a bot does
@@ -4949,7 +6084,16 @@ impl Application {
                 {
                     self.state.pending_camera = None;
                 }
+                // What the call is now, before the state takes it: a plugin is
+                // told when the call, its mute or its people change.
+                #[cfg(feature = "plugins")]
+                let before = std::mem::take(&mut self.state.voice);
+                #[cfg(feature = "plugins")]
+                self.plugins_voice(&before, &state);
                 self.state.voice = state;
+                // The call's own cameras, then those plugins hide taken out.
+                #[cfg(feature = "plugins")]
+                self.plugins_hide_video(true);
                 let mut effects = sounds;
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
@@ -4960,7 +6104,11 @@ impl Application {
                 trusted,
                 storage,
             } => {
+                #[cfg(feature = "plugins")]
+                let told = user.clone();
                 self.state.account = Some(user);
+                #[cfg(feature = "plugins")]
+                self.plugins_account_ready(&told, trusted);
                 self.state.trusted = trusted;
                 self.state.storage = Some(storage);
                 self.state.busy = false;
@@ -4989,15 +6137,56 @@ impl Application {
                     viewer.pictures.insert(index, Some(picture));
                 }
             }
-            Event::Picture { url, picture } => self.keep_picture(url, picture),
+            Event::Picture { url, picture } => {
+                if self.requested_pictures.contains(&url) {
+                    self.keep_picture(url, picture);
+                }
+            }
             Event::Video(video) => {
                 self.state.video = video.filter(|video| self.state.shows_room(&video.room));
             }
             Event::VoiceMessage(playback) => {
+                // One that played to its end, for a plugin's loop: it was
+                // playing, and comes back stopped at its start.
+                #[cfg(feature = "plugins")]
+                let ended = match (&self.state.voice_message, &playback) {
+                    (Some(was), Some(now)) => {
+                        was.playing
+                            && was.item == now.item
+                            && !now.playing
+                            && !now.loading
+                            && now.position_ms == 0
+                            && now.error.is_none()
+                    }
+                    _ => false,
+                };
                 self.state.voice_message =
                     playback.filter(|playback| self.state.shows_room(&playback.room));
+                // A plugin's loop starts it again (`ui.media_options`
+                // `voice_loop`).
+                #[cfg(feature = "plugins")]
+                if ended
+                    && self.plugin_media().voice_loop == Some(true)
+                    && let Some(item) = self
+                        .state
+                        .voice_message
+                        .as_ref()
+                        .map(|playback| playback.item.clone())
+                {
+                    return self.toggle_voice_message(item);
+                }
             }
             // Do Not Disturb holds back message notifications, as in Discord.
+            // A plugin that gates notifications hears of it first, even in
+            // Do Not Disturb, which it may show through.
+            #[cfg(feature = "plugins")]
+            Event::PluginPresence { id, activities } => {
+                return self.plugins_activities(id, activities);
+            }
+            #[cfg(feature = "plugins")]
+            Event::Notify(notification) if self.plugins_gate_notifications() => {
+                return self.plugins_hold_alert(notification);
+            }
             Event::Notify(_) if self.state.do_not_disturb() => {}
             Event::Notify(notification) => return vec![Effect::Notify(self.alert(notification))],
             Event::Typing { room, names } => {
@@ -5049,6 +6238,38 @@ impl Application {
                         self.state.history_start = false;
                     }
                     self.state.room_ready = true;
+                    // A plugin that asked for `messages.retain` wants a row the
+                    // backend dropped kept, flagged, so the person sees what
+                    // went and can read what the plugin kept of it.
+                    //
+                    // What an earlier run kept of this conversation comes back
+                    // too, and what is newly kept is written down for the next.
+                    #[cfg(feature = "plugins")]
+                    let messages = if self
+                        .state
+                        .plugins
+                        .as_ref()
+                        .is_some_and(|plugins| plugins.retains())
+                    {
+                        let kept = crate::plugins::retention::keep(messages, self.messages_made());
+                        let mut at = std::mem::take(&mut self.state.retained_at);
+                        let kept = match self.state.plugins.as_mut() {
+                            Some(plugins) => plugins.retained.restore(&room, kept, &mut at),
+                            None => kept,
+                        };
+                        // When each newly kept row went, for its tag.
+                        let now = crate::clock::now_ms();
+                        for message in kept.iter().filter(|message| message.deleted) {
+                            at.entry(message.item.clone()).or_insert(now);
+                        }
+                        if let Some(plugins) = self.state.plugins.as_mut() {
+                            plugins.retained.remember(&room, &kept, &at);
+                        }
+                        self.state.retained_at = at;
+                        kept
+                    } else {
+                        messages
+                    };
                     self.state.messages = self.without_blocked(Arc::new(messages));
                     self.show_sent_commands();
                     let mut effects = self.place_unread();
@@ -5099,13 +6320,12 @@ impl Application {
                     profile_effects.remove(0);
                 }
             }
-            Event::Members { room, members } => {
-                // A list that came stays when a later check finds none came.
-                let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
-                if self.state.selected.as_ref() == Some(&room) && !listed {
-                    self.state.members = Some(members.map(Arc::new));
-                }
-            }
+            Event::Members { room, members } => self.show_members(&room, members, None),
+            Event::MemberRows {
+                room,
+                members,
+                rows,
+            } => self.show_members(&room, Ok(members), Some(rows)),
             Event::People {
                 query,
                 discord,
@@ -5174,10 +6394,20 @@ impl Application {
                 room,
                 query,
                 tags,
+                match_all,
                 offset,
                 result,
                 starters,
-            } => return self.threads_came(room, query, tags, offset, result, starters),
+            } => {
+                let page = threads::ThreadPage {
+                    room,
+                    query,
+                    tags,
+                    match_all,
+                    offset,
+                };
+                return self.threads_came(page, result, starters);
+            }
             Event::Posts { room, result } => return self.posts_came(room, result),
             Event::ThreadStarted { room, result } => return self.thread_started(room, result),
             Event::ForumPosted { room, result } => return self.forum_posted(room, result),
@@ -5194,6 +6424,16 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::GroupIconRead(result) => self.group_icon_read(result),
+            Event::GroupEdited(result) => self.group_edited(result),
+            Event::DiscoverLoaded {
+                category,
+                query,
+                offset,
+                result,
+            } => self.discover_loaded(category, query, offset, result),
+            Event::ServerCreateIconRead(result) => self.server_create_icon_read(result),
+            Event::ServerCreated(result) => return self.server_created(result),
             Event::VoiceRecordingProgress {
                 room,
                 duration_ms,
@@ -5234,6 +6474,12 @@ impl Application {
                 }
             }
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
+            Event::ConnectedAppsLoaded(result) => self.connected_apps_loaded(result),
+            Event::LinkedAccountChanged { kind, id, result } => {
+                return self.linked_account_changed(kind, id, result);
+            }
+            Event::LinkAccountAt { kind, result } => return self.link_account_at(kind, result),
+            Event::Deauthorized { id, result } => self.deauthorized(id, result),
             Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
             Event::OnboardingSubmitted { server, result } => {
                 self.onboarding_submitted(server, result);
@@ -5254,7 +6500,7 @@ impl Application {
             Event::ChannelLoaded { room, result } => self.channel_settings_loaded(&room, result),
             Event::ChannelSaved(result) => {
                 if !self.channel_settings_saved(&result) {
-                    self.channel_saved(result);
+                    return self.channel_saved(result);
                 }
             }
             Event::OverwritesChanged { room, result } => self.overwrites_changed(room, result),
@@ -5271,6 +6517,7 @@ impl Application {
                 self.profile_picture_read(kind, path, result);
             }
             Event::ProfileSaved { server, result } => return self.profile_saved(server, result),
+            Event::UsernameChanged(result) => self.username_changed(result),
             Event::MfaRequired { id, methods } => return self.mfa_required(id, methods),
             Event::MfaFinished { id, result } => return self.mfa_finished(id, result),
             Event::MfaTexted { id, result } => self.mfa_texted(id, result),
@@ -5469,6 +6716,18 @@ impl Application {
                     self.state.notice = Some(format!("Couldn't save your server folders: {error}"));
                 }
             }
+            Event::FolderSaved(result) => match result {
+                Ok(()) => self.state.folder_settings = None,
+                Err(error) => {
+                    if let Some(dialog) = &mut self.state.folder_settings {
+                        dialog.saving = false;
+                        dialog.error = Some(error);
+                    } else {
+                        self.state.notice =
+                            Some(format!("Couldn't save your server folders: {error}"));
+                    }
+                }
+            },
             Event::StatusSet(result) => {
                 if let Err(error) = result {
                     self.state.notice = Some(format!("Couldn't change your status: {error}"));
@@ -5580,23 +6839,34 @@ impl Application {
                 if self.state.sending.as_ref() == Some(&room) {
                     self.state.sending = None;
                 }
-                let sent = self.sent_draft.take().unwrap_or(body);
+                let sent = self.sent_draft.take().unwrap_or(SentDraft::Visible(body));
                 let files = std::mem::take(&mut self.sent_files);
+                let reply = self.sent_reply.take();
                 match result {
                     Ok(()) => {
                         self.slowmode_starts(&room);
-                        if self.state.drafts.get(&room) == Some(&sent) {
+                        if matches!(sent, SentDraft::Visible(ref text) if self.state.drafts.get(&room) == Some(text))
+                        {
                             self.state.drafts.remove(&room);
                         }
                         if let Some(staged) = self.state.staged.get_mut(&room) {
                             staged.retain(|file| !files.contains(&file.path));
                         }
-                        if matches!(self.state.compose.get(&room), Some(Compose::Reply { .. })) {
+                        if matches!(self.state.compose.get(&room), Some(Compose::Reply { item, .. }) if Some(item) == reply.as_ref())
+                        {
                             self.state.compose.remove(&room);
                         }
                         self.state.notice = None;
                     }
-                    Err(error) => self.state.notice = Some(error.into()),
+                    Err(error) => {
+                        #[cfg(feature = "plugins")]
+                        if let SentDraft::Cleared(text) = sent
+                            && self.state.drafts.get(&room).is_none_or(String::is_empty)
+                        {
+                            self.state.drafts.insert(room, text);
+                        }
+                        self.state.notice = Some(error.into());
+                    }
                 }
             }
             Event::EditResult { room, item, result } => {
@@ -5657,7 +6927,30 @@ impl Application {
                 self.state.busy = false;
                 self.state.notice = Some(error);
             }
-            Event::LoggedOut => self.reset(),
+            // The plugin system tells the application what a hook answered and
+            // what a tap saw here, on the path every other event takes.
+            #[cfg(feature = "plugins")]
+            Event::Plugin(news) => return self.plugins_news_watched(news),
+            #[cfg(feature = "plugins")]
+            Event::PluginAnswered {
+                plugin,
+                call,
+                answer,
+            } => self.plugins_answered(&plugin, call, answer),
+            #[cfg(feature = "plugins")]
+            Event::PluginRate { plugin, note } => self.plugins_rate(&plugin, &note),
+            #[cfg(feature = "plugins")]
+            Event::SpotifyShared(now) => self.plugins_spotify_shared(now),
+            Event::LoggedOut => {
+                // Signing out stops the helper too: what it was granted names
+                // the account, and the state reset takes the plugin system
+                // with it. A plugin runs again once Yapfast reopens plugins.
+                #[cfg(feature = "plugins")]
+                if let Some(mut plugins) = self.state.plugins.take() {
+                    plugins.shutdown();
+                }
+                self.reset();
+            }
         }
         vec![]
     }
@@ -5729,55 +7022,116 @@ impl Application {
     /// Each server's custom emoji, each saying whether this account may use
     /// it in `room`.
     pub fn emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
+        self.emoji_sets_as(room, false)
+    }
+
+    /// Each server's custom emoji as the message composer offers them in
+    /// `room`: as [`Self::emoji_sets_for`], and while a plugin asked for
+    /// them (`ui.picker_options` `locked_emoji`, FakeNitro's), those this
+    /// account can't use there offered as usable too, with those a server's
+    /// boosts no longer cover, as Discord's client offers them with
+    /// FakeNitro. A send then names them to the plugin
+    /// ([`Self::locked_emoji_in`]). Reactions, a status and a poll keep
+    /// [`Self::emoji_sets_for`].
+    pub fn chat_emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
+        let unlock = self.unlocks_emoji();
+        let mut sets = self.emoji_sets_as(room, unlock);
+        if unlock {
+            for emoji in sets.iter_mut().flat_map(|set| &mut set.emoji) {
+                emoji.usable = true;
+            }
+        }
+        sets
+    }
+
+    /// The custom emoji the composer offers in the selected room
+    /// ([`Self::chat_emoji_sets_for`]) that may be sent there, which the `:`
+    /// suggestions offer.
+    pub fn chat_usable_emoji(&self) -> Vec<chat::EmojiSet> {
+        Self::only_usable(self.chat_emoji_sets_for(self.state.selected.as_deref()))
+    }
+
+    /// Whether a running plugin asked for the emoji this account can't use to
+    /// be offered (`ui.picker_options` `locked_emoji`).
+    pub fn unlocks_emoji(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        return self.plugin_picker().locked_emoji == Some(true);
+        #[cfg(not(feature = "plugins"))]
+        false
+    }
+
+    /// Whether a running plugin asked for the stickers this account can't
+    /// send to be offered (`ui.picker_options` `locked_stickers`).
+    pub fn unlocks_stickers(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        return self.plugin_picker().locked_stickers == Some(true);
+        #[cfg(not(feature = "plugins"))]
+        false
+    }
+
+    /// Keep Discord's usability flags even when listing unavailable emoji.
+    /// Sending needs them to prefer usable emoji with the same name.
+    fn emoji_sets_as(&self, room: Option<&str>, unlock: bool) -> Vec<chat::EmojiSet> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
+            let usable = self.emoji_rule(room);
             let here = room.and_then(discord::parse_room).map(|(guild, _)| guild);
-            let nitro = snapshot
-                .account
-                .as_ref()
-                .is_some_and(|account| account.premium_type > 0);
-            // Another server's emoji need Nitro, and in a server's channel
-            // Use External Emojis too, as Discord's client has them.
-            let external =
-                nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
             let mut servers: Vec<_> = snapshot.servers.iter().collect();
             servers.sort_by_key(|server| Some(server.id.as_str()) != here);
             return servers
                 .into_iter()
-                .map(|server| {
-                    let ours = Some(server.id.as_str()) == here;
-                    chat::EmojiSet {
-                        id: server.id.clone(),
-                        server: server.name.clone(),
-                        icon: server.icon.clone(),
-                        emoji: server
-                            .emojis
-                            .iter()
-                            .filter(|emoji| emoji.available)
-                            .map(|emoji| chat::CustomEmoji {
-                                text: format!(":{}:", emoji.name),
-                                id: emoji.id.clone(),
-                                animated: emoji.animated,
-                                usable: if ours {
-                                    nitro || !emoji.animated
-                                } else {
-                                    external
-                                },
-                                picture: yapfast_discord::ready::custom_emoji(
-                                    &emoji.id,
-                                    emoji.animated,
-                                    chat::EMOJI_PICTURE_SIZE,
-                                ),
-                            })
-                            .collect(),
-                    }
+                .map(|server| chat::EmojiSet {
+                    id: server.id.clone(),
+                    server: server.name.clone(),
+                    icon: server.icon.clone(),
+                    emoji: server
+                        .emojis
+                        .iter()
+                        .filter(|emoji| emoji.available || unlock)
+                        .map(|emoji| chat::CustomEmoji {
+                            text: format!(":{}:", emoji.name),
+                            id: emoji.id.clone(),
+                            animated: emoji.animated,
+                            usable: usable(&server.id, emoji),
+                            picture: yapfast_discord::ready::custom_emoji(
+                                &emoji.id,
+                                emoji.animated,
+                                chat::EMOJI_PICTURE_SIZE,
+                            ),
+                        })
+                        .collect(),
                 })
                 .filter(|set| !set.emoji.is_empty())
                 .collect();
         }
         #[cfg(not(feature = "discord"))]
-        let _ = room;
+        let _ = (room, unlock);
         vec![]
+    }
+
+    /// Whether this account may use a server's custom emoji in `room`, as
+    /// Discord's client has it: one its server's boosts no longer cover
+    /// never; the room's own server's without Nitro if it is still; another
+    /// server's with Nitro, and in a server's channel Use External Emojis
+    /// too.
+    #[cfg(feature = "discord")]
+    fn emoji_rule(
+        &self,
+        room: Option<&str>,
+    ) -> impl Fn(&str, &yapfast_discord::ready::Emoji) -> bool {
+        let here = room
+            .and_then(discord::parse_room)
+            .map(|(guild, _)| guild.to_owned());
+        let nitro = self.discord_nitro();
+        let external = nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
+        move |server: &str, emoji: &yapfast_discord::ready::Emoji| {
+            emoji.available
+                && if here.as_deref() == Some(server) {
+                    nitro || !emoji.animated
+                } else {
+                    external
+                }
+        }
     }
 
     /// Emoji in the timeline and thread rows reported by the UI's viewports.
@@ -5868,8 +7222,12 @@ impl Application {
     /// room's own server first: with Nitro every server's, and without it only
     /// that server's, none animated.
     pub fn usable_emoji(&self) -> Vec<chat::EmojiSet> {
-        self.emoji_sets()
-            .into_iter()
+        Self::only_usable(self.emoji_sets())
+    }
+
+    /// `sets` with the emoji that may be used alone, and no set left empty.
+    fn only_usable(sets: Vec<chat::EmojiSet>) -> Vec<chat::EmojiSet> {
+        sets.into_iter()
             .map(|set| chat::EmojiSet {
                 emoji: set.emoji.into_iter().filter(|emoji| emoji.usable).collect(),
                 ..set
@@ -5950,23 +7308,6 @@ impl Application {
         frequent
     }
 
-    /// Asks for the pictures a picker draws that are not on screen.
-    fn wanted_pictures(&self, urls: Vec<String>) -> Vec<Effect> {
-        // What the window has needs no asking; one that failed is asked for
-        // again the next time a picker lays its rail out, rather than staying
-        // missing for the session.
-        let urls: Vec<String> = urls
-            .into_iter()
-            .filter(|url| !url.is_empty() && !self.state.pictures.contains_key(url))
-            .collect();
-        if urls.is_empty() {
-            return vec![];
-        }
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Pictures(
-            urls,
-        )))]
-    }
-
     /// An emoji's star: puts it among the Discord account's favourites, last,
     /// or takes it out, as Discord's client does, which keeps at most
     /// [`yapfast_discord::frecency::MOST_FAVORITE_EMOJIS`]; every client of the
@@ -6020,6 +7361,27 @@ impl Application {
         }
     }
 
+    /// Shows the open room's members as they came, and for a Discord
+    /// server channel, where they fall in its list.
+    fn show_members(
+        &mut self,
+        room: &str,
+        members: Result<Vec<ChatMember>, &'static str>,
+        rows: Option<MemberRows>,
+    ) {
+        // A list that came stays when a later check finds none came.
+        let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
+        if self.state.selected.as_deref() == Some(room) && !listed {
+            self.state.members = Some(members.map(Arc::new));
+            self.state.member_rows = rows.map(Arc::new);
+            #[cfg(feature = "plugins")]
+            {
+                self.badges_again = true;
+                self.visible_members.clear();
+            }
+        }
+    }
+
     /// Keeps the Discord channel on screen as it is, to show again at once.
     fn remember_view(&mut self) {
         let Some(room) = self.state.selected.clone() else {
@@ -6041,6 +7403,7 @@ impl Application {
             room,
             messages: Arc::new(shelved(&self.state.messages)),
             members: self.state.members.clone(),
+            member_rows: self.state.member_rows.clone(),
         });
         if self.shown.len() > SHOWN {
             self.shown.remove(0);

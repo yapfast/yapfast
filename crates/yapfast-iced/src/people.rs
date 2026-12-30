@@ -493,7 +493,8 @@ impl<'a> crate::ctx::Ctx<'a> {
         if let Some(effect) = effect {
             name = name.hover_effect(effect);
         }
-        name.into()
+        // A name in a list or on a card is a display name to streamer mode.
+        self.cover(crate::privacy::Detail::DisplayNames, name)
     }
 
     /// The voice channel someone is in: a speaker in the live green and the
@@ -506,7 +507,11 @@ impl<'a> crate::ctx::Ctx<'a> {
         compact: bool,
     ) -> Element<'a, Message> {
         let theme = self.look.theme;
-        let place = format!("{channel} — {server}");
+        let place = if self.privacy.covers(crate::privacy::Detail::Servers) {
+            channel.to_owned()
+        } else {
+            format!("{channel} — {server}")
+        };
         let speaker = self
             .look
             .glyph(Icon::Volume, (size + 1.0) as u32, theme.live);

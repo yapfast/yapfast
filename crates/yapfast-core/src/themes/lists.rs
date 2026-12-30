@@ -1724,7 +1724,11 @@ pub(super) fn check_with(
         ));
     }
     if layout.rail_tiles.is_some() {
-        if resolved.chrome.rail == Some(RailMode::Text) {
+        // A theme may hide its icons while keeping its tile settings.
+        if matches!(
+            resolved.chrome.rail,
+            Some(RailMode::Text | RailMode::Hybrid)
+        ) {
             return Err(Error(
                 "\"layout.rail_tiles\" and a text rail (\"chrome.rail\") both draw the rail: pick one".into(),
             ));

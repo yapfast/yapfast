@@ -1,7 +1,8 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::sync::{Arc, RwLock};
+use std::{path::Path, sync::Arc};
+use tokio::{io::AsyncReadExt as _, sync::watch};
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
@@ -14,14 +15,38 @@ use serde_json::{Value, json};
 use crate::{
     captcha::{self, Captcha},
     client,
-    limits::{self, Limits, Refusals, Stopped},
+    limits::{self, Limits, Refusals},
     mfa, scheduled_event, search,
 };
 
 const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
+/// Where the web client loads its own files from, such as its sounds.
+const WEB_ASSETS: &str = "https://discord.com/assets";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
+/// A public server returned by Discord's Server Discovery endpoints.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverableGuild {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableGuild>,
+    pub total: u64,
+}
+
 /// How a message goes, besides what it says.
 #[derive(Clone, Copy, Debug)]
 pub struct Sending<'a> {
@@ -149,6 +174,10 @@ pub struct Upload {
 }
 
 /// The most files one message can carry.
+/// A message's flag for a voice message (docs.discord.food, resources/message,
+/// Message Flags): its audio attachment is shown as one.
+pub const IS_VOICE_MESSAGE: u64 = 1 << 13;
+
 pub const MAX_FILES: usize = 10;
 
 /// The most channels one bulk read acknowledgement carries.
@@ -288,6 +317,54 @@ pub fn code(error: &anyhow::Error) -> Option<u64> {
         .map(|refusal| refusal.code)
 }
 
+/// Diagnostic fields for a failed request. Error messages can contain URLs,
+/// user input or response bodies, so only report typed classifications.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RequestFailure {
+    Discord(u64),
+    Http(u16),
+    Timeout,
+    Connect,
+    InvalidRequest,
+    InvalidResponse,
+    Transport,
+    SizeLimit,
+    Io(std::io::ErrorKind),
+    Other,
+}
+
+pub fn request_failure(error: &anyhow::Error) -> RequestFailure {
+    use RequestFailure::*;
+
+    if let Some(code) = code(error) {
+        return Discord(code);
+    }
+    if let Some(Refused(status)) = error.downcast_ref::<Refused>() {
+        return Http(status.as_u16());
+    }
+    if let Some(error) = error.downcast_ref::<reqwest::Error>() {
+        return match error.status() {
+            Some(status) => Http(status.as_u16()),
+            None if error.is_timeout() => Timeout,
+            None if error.is_connect() => Connect,
+            None if error.is_builder() => InvalidRequest,
+            None if error.is_decode() => InvalidResponse,
+            None => Transport,
+        };
+    }
+    if error.is::<Stalled>() {
+        Timeout
+    } else if error.is::<TooLarge>() {
+        SizeLimit
+    } else if error.is::<serde_json::Error>() {
+        InvalidResponse
+    } else if let Some(error) = error.downcast_ref::<std::io::Error>() {
+        Io(error.kind())
+    } else {
+        Other
+    }
+}
+
 /// Whether a failed [`Api::download`] may work if tried later: Discord was
 /// out of reach, failed or asked Yapfast to slow down, rather than refusing the
 /// file or Yapfast refusing what came.
@@ -318,17 +395,27 @@ impl Drop for ClearCaptcha<'_> {
     }
 }
 
+/// One credential shared by REST, the Gateway and plugin requests. Never logged.
+#[derive(Clone)]
+pub(crate) struct Login {
+    pub token: Arc<str>,
+    pub rejected: bool,
+}
+
 pub struct Api {
     http: Client,
-    /// Empty without a login; Discord may refresh it in READY.
-    token: RwLock<String>,
+    /// Empty without a login; Discord may refresh it in READY. Shared with the
+    /// copies made for a plugin ([`Self::asking_for`]), as the limits are.
+    login: watch::Sender<Login>,
     /// The API's base URL: Discord's, or the test server's.
     pub(crate) base: String,
-    limits: Limits,
-    refusals: Refusals,
+    limits: std::sync::Arc<Limits>,
+    refusals: std::sync::Arc<Refusals>,
     /// Downloads going at once, so opening the emoji picker or a busy channel
     /// spreads its pictures out rather than asking for hundreds together.
-    downloads: tokio::sync::Semaphore,
+    downloads: std::sync::Arc<tokio::sync::Semaphore>,
+    /// Who the requests are for, when it isn't the person.
+    asker: Option<limits::Asker>,
     /// [`STALL`], shorter in tests.
     stall: std::time::Duration,
     /// Called with `Some(url)` when Discord asks for a captcha on any request
@@ -360,11 +447,15 @@ impl Api {
         };
         Ok(Self {
             http,
-            token: RwLock::new(token),
+            login: watch::Sender::new(Login {
+                token: token.into(),
+                rejected: false,
+            }),
             base,
-            limits: Limits::default(),
-            refusals: Refusals::default(),
-            downloads: tokio::sync::Semaphore::new(DOWNLOADS),
+            limits: std::sync::Arc::default(),
+            refusals: std::sync::Arc::default(),
+            downloads: std::sync::Arc::new(tokio::sync::Semaphore::new(DOWNLOADS)),
+            asker: None,
             stall: STALL,
             on_captcha: None,
         })
@@ -379,6 +470,31 @@ impl Api {
     ) -> Self {
         self.on_captcha = Some(Arc::new(on_captcha));
         self
+    }
+
+    /// The same API, its requests made for `asker`: the login, the limits and
+    /// the downloads are the one Yapfast has, so what a plugin asks counts
+    /// against the same buckets, and each request tells the asker how it met
+    /// them.
+    pub fn asking_for(&self, asker: limits::Asker) -> Self {
+        Self {
+            http: self.http.clone(),
+            login: self.login.clone(),
+            base: self.base.clone(),
+            limits: std::sync::Arc::clone(&self.limits),
+            refusals: std::sync::Arc::clone(&self.refusals),
+            downloads: std::sync::Arc::clone(&self.downloads),
+            asker: Some(asker),
+            on_captcha: self.on_captcha.clone(),
+            stall: self.stall,
+        }
+    }
+
+    /// Tells the asker, if there is one, how a request met the limits.
+    fn tell(&self, note: impl FnOnce() -> limits::RateNote) {
+        if let Some(asker) = &self.asker {
+            (asker.tell)(note());
+        }
     }
 
     /// Without a login, for linking one.
@@ -421,7 +537,9 @@ impl Api {
                         .await;
             }
             Ok(Ok(())) => tracing::warn!("Discord's web page gave no build number"),
-            Ok(Err(error)) => tracing::warn!(%error, "could not read Discord's web page"),
+            Ok(Err(error)) => {
+                tracing::debug!(failure = ?request_failure(&error), "could not read Discord's web page");
+            }
             Err(_) => tracing::warn!("Discord's web page didn't load"),
         }
     }
@@ -446,27 +564,41 @@ impl Api {
             Some(confirmed) => request.header("X-Discord-MFA-Authorization", confirmed),
             None => request,
         };
-        let token = self.token();
-        if token.is_empty() {
+        let login = self.login.borrow();
+        if login.token.is_empty() {
             return request;
         }
-        request.header(header::AUTHORIZATION, token.as_str())
+        request.header(header::AUTHORIZATION, login.token.as_ref())
     }
 
-    fn token(&self) -> std::sync::RwLockReadGuard<'_, String> {
-        self.token
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    pub(crate) fn login(&self) -> watch::Receiver<Login> {
+        self.login.subscribe()
     }
 
-    /// Asks with `token` from now on: Discord refreshed the login to it.
-    pub fn relogin(&self, token: &str) {
-        token.clone_into(
-            &mut self
-                .token
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+    pub(crate) fn current_token(&self) -> Arc<str> {
+        self.login.borrow().token.clone()
+    }
+
+    /// A late response for an earlier credential must not change its replacement.
+    pub(crate) fn relogin(&self, earlier: &str, token: &str) -> bool {
+        self.login.send_if_modified(|login| {
+            if login.rejected || login.token.as_ref() != earlier || earlier == token {
+                return false;
+            }
+            login.token = token.into();
+            login.rejected = false;
+            true
+        })
+    }
+
+    pub(crate) fn reject(&self, token: &str) -> bool {
+        self.login.send_if_modified(|login| {
+            if login.rejected || login.token.as_ref() != token {
+                return false;
+            }
+            login.rejected = true;
+            true
+        })
     }
 
     /// Trades a remote login's ticket for the login, encrypted with the key
@@ -548,15 +680,15 @@ impl Api {
 
     /// The application a game's Rich Presence names, for its name, as the
     /// desktop client asks when a game connects.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) async fn rpc_application(&self, id: &str) -> Result<Value> {
         let path = format!("/oauth2/applications/{id}/rpc");
         self.json(self.request(Method::GET, &path)).await
     }
 
     /// Discord's media proxy's names for images a game's Rich Presence gives
-    /// by address, as the desktop client asks for them.
-    #[cfg(any(target_os = "linux", windows))]
+    /// by address, as the desktop client asks for them; a plugin's activity
+    /// names its pictures the same way.
     pub(crate) async fn rpc_external_assets(&self, id: &str, urls: &[&str]) -> Result<Value> {
         let path = format!("/applications/{id}/external-assets");
         self.json(with_json(
@@ -567,7 +699,6 @@ impl Api {
     }
 
     /// The images an application uploaded, by name, for its Rich Presence.
-    #[cfg(any(target_os = "linux", windows))]
     pub(crate) async fn rpc_assets(&self, id: &str) -> Result<Value> {
         let path = format!("/oauth2/applications/{id}/assets");
         self.json(self.request(Method::GET, &path)).await
@@ -674,7 +805,7 @@ impl Api {
         options: Sending<'_>,
     ) -> Result<Value> {
         let mut body = message_body("", options.nonce);
-        let mut flags = 1u64 << 13; // IS_VOICE_MESSAGE
+        let mut flags = IS_VOICE_MESSAGE;
         if options.silent {
             flags |= SUPPRESS_NOTIFICATIONS;
         }
@@ -820,13 +951,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body)
-            .map(Some)
-            .context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await.map(Some)
     }
 
     /// A shop product, such as the profile effect of a SKU, as the client
@@ -841,6 +966,41 @@ impl Api {
     pub async fn outbox(&self, user: &str) -> Result<Value> {
         let path = format!("/content-inventory/users/{user}/outbox");
         self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Updates a running game activity session so Discord records it in the
+    /// account's activity statistics and recent-activity outbox (`POST
+    /// /activities`). Never opens a browser captcha in the background.
+    pub(crate) async fn update_activity_session(&self, body: &Value) -> Result<Option<String>> {
+        let answer = self
+            .json_without_captcha(with_json(self.request(Method::POST, "/activities"), body))
+            .await?;
+        Ok(answer["token"].as_str().map(str::to_owned))
+    }
+
+    /// Records a Spotify track the account played for Discord's
+    /// recent-activity outbox (`POST /content-inventory/users/@me/spotify`).
+    /// Never opens a browser captcha in the background.
+    pub(crate) async fn report_spotify_activity(
+        &self,
+        connection_id: &str,
+        track: &Value,
+    ) -> Result<()> {
+        let body = json!({
+            "connection_id": connection_id,
+            "tracks": [track],
+        });
+        let _ = self
+            .send_request(
+                with_json(
+                    self.request(Method::POST, "/content-inventory/users/@me/spotify"),
+                    &body,
+                ),
+                true,
+                false,
+            )
+            .await?;
+        Ok(())
     }
 
     /// Games by their ids, at most [`crate::widgets::GAMES_AT_ONCE`], as the
@@ -880,13 +1040,7 @@ impl Api {
         if response.status() == StatusCode::ACCEPTED {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        Ok(Some(
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?,
-        ))
+        read_json(response, JSON_LIMIT).await.map(Some)
     }
 
     /// The message that each of up to 25 message requests is waiting with,
@@ -922,11 +1076,61 @@ impl Api {
     /// Uploads a file to Discord's storage, as the official client does
     /// before sending a message with it.
     pub async fn upload(&self, channel: &str, filename: &str, data: Vec<u8>) -> Result<Upload> {
+        self.upload_body(channel, filename, data.len() as u64, data.into())
+            .await
+    }
+
+    /// Streams a local file, reporting each chunk supplied to the HTTP client.
+    pub(crate) async fn upload_file(
+        &self,
+        channel: &str,
+        filename: &str,
+        path: &Path,
+        expected: Option<u64>,
+        progress: impl Fn(u64) + Send + 'static,
+    ) -> Result<Upload> {
+        let file = tokio::fs::File::open(path)
+            .await
+            .with_context(|| format!("Yapfast could not open {filename}."))?;
+        let size = file.metadata().await?.len();
+        if expected.is_some_and(|expected| size != expected) {
+            bail!("{filename} changed size. Attach it again to send it.");
+        }
+        let body = if size == 0 {
+            reqwest::Body::from(Vec::new())
+        } else {
+            reqwest::Body::wrap_stream(futures_util::stream::try_unfold(
+                (file, size, progress),
+                |(mut file, remaining, progress)| async move {
+                    if remaining == 0 {
+                        return Ok(None);
+                    }
+                    let mut chunk = vec![0; remaining.min(64 * 1024) as usize];
+                    let read = file.read(&mut chunk).await?;
+                    if read == 0 {
+                        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+                    }
+                    chunk.truncate(read);
+                    progress(read as u64);
+                    Ok(Some((chunk, (file, remaining - read as u64, progress))))
+                },
+            ))
+        };
+        self.upload_body(channel, filename, size, body).await
+    }
+
+    async fn upload_body(
+        &self,
+        channel: &str,
+        filename: &str,
+        size: u64,
+        data: reqwest::Body,
+    ) -> Result<Upload> {
         let path = format!("/channels/{channel}/attachments");
         let body = json!({"files": [{
             "id": "0",
             "filename": filename,
-            "file_size": data.len(),
+            "file_size": size,
             "is_clip": false,
         }]});
         let answer = self
@@ -943,6 +1147,7 @@ impl Api {
         let response = self
             .http
             .put(url)
+            .header(header::CONTENT_LENGTH, size)
             .body(data)
             .send()
             .await
@@ -966,6 +1171,15 @@ impl Api {
     pub async fn edit(&self, channel: &str, message: &str, content: &str) -> Result<Value> {
         let path = format!("/channels/{channel}/messages/{message}");
         let body = json!({"content": content});
+        self.json(with_json(self.request(Method::PATCH, &path), &body))
+            .await
+    }
+
+    /// Suppresses all embeds on `message` for everyone in `channel`, keeping
+    /// its existing flags (`PATCH /channels/{channel}/messages/{message}`).
+    pub async fn suppress_embeds(&self, channel: &str, message: &str, flags: u64) -> Result<Value> {
+        let path = format!("/channels/{channel}/messages/{message}");
+        let body = json!({"flags": flags | crate::message::SUPPRESS_EMBEDS});
         self.json(with_json(self.request(Method::PATCH, &path), &body))
             .await
     }
@@ -1135,6 +1349,110 @@ impl Api {
             .context("Discord didn't open the DM.")
     }
 
+    /// Fetches public discoverable servers, optionally filtered by `category`
+    /// and/or `query`.
+    pub async fn discoverable_guilds(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<DiscoveryPage> {
+        // Discord's client asks the directory for `categories` and reads
+        // `total`, and asks search for `category_id` and reads `total_count`.
+        let trimmed = query.trim();
+        let search = !trimmed.is_empty();
+        let mut path = if search {
+            format!(
+                "/discoverable-guilds/search?query={}&limit={limit}&offset={offset}",
+                encode(trimmed)
+            )
+        } else {
+            format!("/discoverable-guilds?limit={limit}&offset={offset}")
+        };
+        if let Some(cat) = category.filter(|&cat| cat > 0) {
+            use std::fmt::Write as _;
+            let key = if search { "category_id" } else { "categories" };
+            let _ = write!(path, "&{key}={cat}");
+        }
+        let body = self.json(self.request(Method::GET, &path)).await?;
+        let total = body[if search { "total_count" } else { "total" }]
+            .as_u64()
+            .unwrap_or(0);
+        let cdn = crate::ready::cdn();
+        let guilds = body["guilds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|guild| {
+                let id = guild["id"].as_str()?.to_owned();
+                let name = guild["name"].as_str()?.to_owned();
+                let description = guild["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let icon = guild["icon"]
+                    .as_str()
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| format!("{cdn}/icons/{id}/{hash}.png?size=128"));
+                let splash = guild["discovery_splash"]
+                    .as_str()
+                    .or_else(|| guild["splash"].as_str())
+                    .or_else(|| guild["banner"].as_str())
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| {
+                        let folder = if guild["discovery_splash"].as_str().is_some() {
+                            "discovery-splashes"
+                        } else if guild["splash"].as_str().is_some() {
+                            "splashes"
+                        } else {
+                            "banners"
+                        };
+                        format!("{cdn}/{folder}/{id}/{hash}.png?size=512")
+                    });
+                let features = guild["features"].as_array();
+                let has = |flag: &str| {
+                    features.is_some_and(|list| list.iter().any(|v| v.as_str() == Some(flag)))
+                };
+                Some(DiscoverableGuild {
+                    id,
+                    name,
+                    description,
+                    icon,
+                    splash,
+                    members: guild["approximate_member_count"].as_u64().unwrap_or(0),
+                    online: guild["approximate_presence_count"].as_u64().unwrap_or(0),
+                    vanity_url: guild["vanity_url_code"]
+                        .as_str()
+                        .filter(|code| !code.is_empty())
+                        .map(str::to_owned),
+                    verified: has("VERIFIED"),
+                    partnered: has("PARTNERED"),
+                })
+            })
+            .collect();
+        Ok(DiscoveryPage { guilds, total })
+    }
+
+    /// Creates a new Discord server (`POST /guilds`), returning its guild id.
+    pub async fn create_guild(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        let body = json!({
+            "name": name,
+            "icon": icon,
+            "channels": [],
+            "system_channel_id": null,
+            "guild_template_code": "2TffvPucqHkN",
+        });
+        let created = self
+            .json(with_json(self.request(Method::POST, "/guilds"), &body))
+            .await?;
+        created["id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord didn't return the new server's id.")
+    }
+
     /// Makes a group DM with `recipients`, as adding friends to a one-to-one
     /// DM does, which stays as it was; returns its channel id.
     pub async fn create_group(&self, recipients: &[String]) -> Result<String> {
@@ -1250,13 +1568,7 @@ impl Api {
                 });
             return Ok(Searched::Indexing(seconds));
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        let page =
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?;
-        Ok(Searched::Page(page))
+        read_json(response, JSON_LIMIT).await.map(Searched::Page)
     }
 
     /// Discord's answer to a search of a channel's threads, as its client's
@@ -1466,10 +1778,61 @@ impl Api {
         .map(drop)
     }
 
+    /// The devices signed in to this account (docs.discord.food,
+    /// authentication, Get Auth Sessions): up to 50, read-only.
+    pub(crate) async fn auth_sessions(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/auth/sessions")).await
+    }
+
+    /// Discord's affinity scores for this account (docs.discord.food,
+    /// resources/user, Get User Affinities, Get User Affinities v2, Get Guild
+    /// Affinities): `path` is one of the three, each a GET with no query.
+    pub(crate) async fn affinities(&self, path: &str) -> Result<Value> {
+        self.json(self.request(Method::GET, path)).await
+    }
+
     /// The services linked to this account, as READY's `connected_accounts`.
     pub(crate) async fn connections(&self) -> Result<Value> {
         self.json(self.request(Method::GET, "/users/@me/connections"))
             .await
+    }
+
+    /// Changes the linked account `id` of `kind`: `body` holds the fields
+    /// that change, such as `visibility` or `show_activity`.
+    pub async fn modify_connection(&self, kind: &str, id: &str, body: &Value) -> Result<Value> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Where to sign in to `kind` to link an account of it; Discord's site
+    /// finishes the link and tells the gateway.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        let path = format!("/connections/{}/authorize", encode(kind));
+        let answer = self.json(self.request(Method::GET, &path)).await?;
+        answer["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned)
+            .context("Discord's answer had no address to sign in at")
+    }
+
+    /// The applications this account authorized, the latest authorization
+    /// of each.
+    pub async fn oauth_tokens(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/oauth2/tokens")).await
+    }
+
+    /// Takes back the authorization `id`.
+    pub async fn revoke_oauth_token(&self, id: &str) -> Result<()> {
+        let path = format!("/oauth2/tokens/{}", encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
     }
 
     /// A token for the linked Spotify account `id`, which Discord renews.
@@ -1544,10 +1907,7 @@ impl Api {
 
     /// Closes a DM, which leaves the DM list until either side writes again.
     pub async fn close_dm(&self, channel: &str) -> Result<()> {
-        let path = format!("/channels/{channel}");
-        self.json(self.request(Method::DELETE, &path))
-            .await
-            .map(drop)
+        self.delete_channel_request(channel).await
     }
 
     /// Leaves a group DM; with `silent`, as its dialog's "Leave without
@@ -1776,12 +2136,7 @@ impl Api {
             .execute(with_json(self.request(Method::POST, &path), body))
             .await?;
         let indexing = response.status() == StatusCode::ACCEPTED;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        let body: Value =
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?;
+        let body = read_json(response, JSON_LIMIT).await?;
         Ok(if indexing {
             MembersSearch::Indexing(body["retry_after"].as_f64().unwrap_or(5.0))
         } else {
@@ -2143,13 +2498,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             bail!("This server has paused invites.");
         }
-        let invite: Value = serde_json::from_slice(
-            &response
-                .bytes()
-                .await
-                .context("could not read Discord's answer")?,
-        )
-        .context("could not understand Discord's answer")?;
+        let invite = read_json(response, JSON_LIMIT).await?;
         invite["code"]
             .as_str()
             .map(str::to_owned)
@@ -2300,6 +2649,13 @@ impl Api {
             .await
     }
 
+    /// Applies notification settings and accepts a thread member or 204.
+    pub async fn thread_settings(&self, thread: &str, body: &Value) -> Result<()> {
+        let path = format!("/channels/{thread}/thread-members/@me/settings");
+        self.empty(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
     /// Changes a channel's or category's fields that `body` names; Discord
     /// sends CHANNEL_UPDATE.
     pub async fn edit_channel(&self, channel: &str, body: &Value) -> Result<()> {
@@ -2321,6 +2677,10 @@ impl Api {
     /// Deletes a server's channel or category for good; Discord sends
     /// CHANNEL_DELETE, and moves a category's channels out of it.
     pub async fn delete_channel(&self, channel: &str) -> Result<()> {
+        self.delete_channel_request(channel).await
+    }
+
+    async fn delete_channel_request(&self, channel: &str) -> Result<()> {
         let path = format!("/channels/{channel}");
         self.json(self.request(Method::DELETE, &path))
             .await
@@ -2506,6 +2866,16 @@ impl Api {
         self.read_file(url, limit).await
     }
 
+    /// Downloads one of the web client's own files, by its name in Discord's
+    /// `/assets/`, refusing anything over `limit` bytes. It needs no login.
+    pub async fn web_asset(&self, name: &str, limit: usize) -> Result<Vec<u8>> {
+        let url = match client::test_server() {
+            Some(server) => format!("{server}/assets/{name}"),
+            None => format!("{WEB_ASSETS}/{name}"),
+        };
+        self.read_file(&url, limit).await
+    }
+
     /// Downloads a file without checking where it is from.
     async fn read_file(&self, url: &str, limit: usize) -> Result<Vec<u8>> {
         let mut response = self.get_file(url).await?;
@@ -2642,22 +3012,14 @@ impl Api {
 
     async fn json(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.execute(request).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body).context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await
     }
 
     /// Like [`Self::json`], returning [`Captcha`] to callers that drive their
     /// own captcha flow (`remote_auth_login`, `accept_invite`).
     async fn json_without_captcha(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.send_request(request, true, false).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body).context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await
     }
 
     async fn empty(&self, request: RequestBuilder) -> Result<()> {
@@ -2680,27 +3042,53 @@ impl Api {
         again: bool,
         solve_captcha: bool,
     ) -> Result<Response> {
-        let (client, request) = request.build_split();
+        let (client, request) = request
+            .timeout(std::time::Duration::from_secs(60))
+            .build_split();
         let mut request = request.context("could not build the request")?;
         let route = limits::route(request.method(), request.url().path());
         let mut retried = !again;
         let mut captcha_tries = 0usize;
         let captcha_cb = solve_captcha.then_some(self.on_captcha.as_ref()).flatten();
         loop {
-            match self.refusals.check() {
-                Ok(()) => {}
-                Err(Stopped::Unauthorized) => bail!(UNAUTHORIZED),
-                Err(Stopped::Refused(wait)) => bail!(
+            if self.login.borrow().rejected {
+                bail!(UNAUTHORIZED);
+            }
+            if let Some(wait) = self.refusals.wait() {
+                bail!(
                     "Discord refused too many of Yapfast's requests lately, so Yapfast stopped asking. Try again in {} min.",
                     wait.as_secs().div_ceil(60)
-                ),
+                );
             }
+            let held_from = std::time::Instant::now();
             if let Err(wait) = self.limits.acquire(&route).await {
+                self.tell(|| limits::RateNote {
+                    route: route.clone(),
+                    held: wait,
+                    remaining: Some(0),
+                    ..limits::RateNote::default()
+                });
                 bail!(
                     "Discord asks Yapfast to slow down. Try again in {} s.",
                     wait.as_secs()
                 );
             }
+            let held = held_from.elapsed();
+            // The credential can change while waiting for a bucket or a captcha.
+            // Only requests built with authorization may carry a login.
+            let sent = if let Some(header) = request.headers_mut().get_mut(header::AUTHORIZATION) {
+                let login = self.login.borrow();
+                if login.rejected {
+                    bail!(UNAUTHORIZED);
+                }
+                if header.as_bytes() != login.token.as_bytes() {
+                    *header = HeaderValue::from_str(&login.token)?;
+                }
+                header.set_sensitive(true);
+                Some(login.token.clone())
+            } else {
+                None
+            };
             let backup = if !retried || captcha_cb.is_some() {
                 request.try_clone()
             } else {
@@ -2711,22 +3099,28 @@ impl Api {
                 .await
                 .context("Can't reach Discord.")?;
             let status = response.status();
-            let linked = !self.token().is_empty();
-            if linked {
+            if let Some(sent) = sent {
                 self.refusals.answered(status);
-            }
-            if status == StatusCode::UNAUTHORIZED && linked {
-                let body = body(response).await;
-                // Discord's answer to a login it no longer takes, rather than
-                // to one request.
-                if body["code"] == 0 {
-                    tracing::warn!("Discord refused the login; Yapfast stops asking");
-                    self.refusals.unauthorized();
+                if status == StatusCode::UNAUTHORIZED {
+                    let body = body(response).await;
+                    // MFA and permissions can refuse one operation without invalidating the login.
+                    if body["code"] == 0 && self.reject(&sent) {
+                        tracing::warn!("Discord refused the login; Yapfast stops asking");
+                    }
+                    return Err(refusal(status, &body));
                 }
-                return Err(refusal(status, &body));
             }
             if status != StatusCode::TOO_MANY_REQUESTS {
                 self.limits.update(&route, response.headers());
+                self.tell(|| {
+                    let mut note = limits::RateNote {
+                        route: route.clone(),
+                        held,
+                        ..limits::RateNote::default()
+                    };
+                    note.bucket(response.headers());
+                    note
+                });
                 if status.is_success() {
                     return Ok(response);
                 }
@@ -2764,12 +3158,29 @@ impl Api {
             let headers = response.headers().clone();
             let body = body(response).await;
             self.limits.limited(&route, &headers, &body);
+            self.tell(|| {
+                let mut note = limits::RateNote {
+                    route: route.clone(),
+                    held,
+                    refused: Some(limits::sent_seconds(
+                        body["retry_after"].as_f64().unwrap_or(1.0),
+                        std::time::Duration::ZERO,
+                        limits::MAX_WAIT,
+                    )),
+                    global: body["global"] == true,
+                    ..limits::RateNote::default()
+                };
+                note.bucket(&headers);
+                note
+            });
             let Some(next) = backup.filter(|_| !retried) else {
                 return Err(refusal(status, &body));
             };
-            tracing::warn!(
-                route,
-                "Discord limited a request; sending it again after the wait"
+            tracing::debug!(
+                method = next.method().as_str(),
+                status = status.as_u16(),
+                global = body["global"] == true,
+                "retrying rate-limited request"
             );
             request = next;
             retried = true;
@@ -2785,12 +3196,44 @@ pub(crate) enum GameList {
     Written(Option<String>),
 }
 
+// REST only. Media downloads have their own streaming and stall limits.
+const JSON_LIMIT: usize = 16 * 1024 * 1024;
+
+async fn read_json(mut response: Response, limit: usize) -> Result<Value> {
+    let size = response.content_length().unwrap_or(0);
+    if size > limit as u64 {
+        bail!("Discord's JSON answer is too large");
+    }
+    // Parse a single chunk in place. Only assemble a buffer when a second arrives.
+    let mut first = None;
+    let mut bytes = Vec::new();
+    let mut remaining = limit;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .context("could not read Discord's answer")?
+    {
+        if chunk.len() > remaining {
+            bail!("Discord's JSON answer is too large");
+        }
+        remaining -= chunk.len();
+        if first.is_none() && bytes.is_empty() {
+            first = Some(chunk);
+            continue;
+        }
+        if let Some(head) = first.take() {
+            bytes.reserve((size.min(64 * 1024) as usize).max(head.len() + chunk.len()));
+            bytes.extend_from_slice(&head);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(first.as_deref().unwrap_or(&bytes))
+        .context("could not understand Discord's answer")
+}
+
 /// An answer's JSON body, or null.
 async fn body(response: Response) -> Value {
-    match response.bytes().await {
-        Ok(body) => serde_json::from_slice(&body).unwrap_or_default(),
-        Err(_) => Value::Null,
-    }
+    read_json(response, JSON_LIMIT).await.unwrap_or_default()
 }
 
 /// A refusal with this status and body, as an error a person can act on.
@@ -3002,8 +3445,8 @@ fn message_body(content: &str, nonce: &str) -> Value {
     })
 }
 
-/// Uploaded files as a message's `attachments` name them.
-fn attachments(uploads: &[Upload]) -> Value {
+/// Uploaded files as messages and interactions name them, indexed from zero.
+pub(crate) fn attachments(uploads: &[Upload]) -> Value {
     uploads
         .iter()
         .enumerate()
@@ -3136,6 +3579,8 @@ fn discord_file(url: &str) -> bool {
     proxy || host == "cdn.discordapp.com" || host == "media.discordapp.net"
 }
 
+mod plugin_rest;
+
 /// The query of a search of a channel's threads, in the order Discord's
 /// client puts it: the forum's tags joined by commas in one `tag`, and its
 /// tag setting always, as the client sends them. Archived ones always come
@@ -3166,6 +3611,42 @@ fn search_threads_path(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn bounds_json_with_and_without_content_length() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap();
+        for body in [
+            "Content-Length: 5\r\n\r\n12345",
+            "Transfer-Encoding: chunked\r\n\r\n2\r\n12\r\n3\r\n345\r\n0\r\n\r\n",
+        ] {
+            for limit in [4, 5] {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let server = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _ = stream.read(&mut [0; 1024]).await.unwrap();
+                    stream
+                        .write_all(format!("HTTP/1.1 200 OK\r\n{body}").as_bytes())
+                        .await
+                        .unwrap();
+                });
+                let response = client.get(format!("http://{addr}")).send().await.unwrap();
+                let result = super::read_json(response, limit).await;
+                if limit == 5 {
+                    assert_eq!(result.unwrap(), 12345);
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("too large"));
+                }
+                server.await.unwrap();
+            }
+        }
+    }
+
     #[test]
     fn a_poll_goes_as_discords_client_sends_it() {
         use super::{NewAnswer, NewPoll};
@@ -3427,6 +3908,85 @@ mod tests {
             refusal(StatusCode::UNAUTHORIZED, &login).to_string(),
             super::UNAUTHORIZED
         );
+    }
+
+    #[tokio::test]
+    async fn only_the_current_credentials_refusal_stops_requests() {
+        let api = super::Api::new("first".into()).unwrap();
+        let mut login = api.login();
+        assert!(api.relogin("first", "second"));
+        login.borrow_and_update();
+        assert!(!api.reject("first"));
+        assert!(!api.relogin("first", "late"));
+        assert!(!login.has_changed().unwrap());
+        assert!(api.reject("second"));
+        assert!(login.borrow_and_update().rejected);
+        assert!(!api.reject("second"));
+        assert!(!api.relogin("second", "late"));
+        assert!(login.borrow().rejected);
+        assert_eq!(api.current_token().as_ref(), "second");
+    }
+
+    #[tokio::test]
+    async fn a_delayed_401_and_an_mfa_challenge_leave_the_new_login_usable() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut api = super::Api::new("first".into()).unwrap();
+        api.base = format!("http://{}", listener.local_addr().unwrap());
+        for (expected, code) in [("first", 0), ("second", super::mfa::MFA_REQUIRED)] {
+            let refuse = async {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut lines = BufReader::new(&mut socket).lines();
+                let mut authorized = false;
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    if line.is_empty() {
+                        break;
+                    }
+                    authorized |= line.eq_ignore_ascii_case(&format!("authorization: {expected}"));
+                }
+                assert!(authorized);
+                if code == 0 {
+                    assert!(api.relogin("first", "second"));
+                }
+                let body = format!(r#"{{"code":{code}}}"#);
+                let response = format!(
+                    "HTTP/1.1 401 Unauthorized
+Content-Length: {}
+Connection: close
+
+{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            };
+            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(api.me(), refuse)
+            })
+            .await
+            .unwrap();
+            assert!(result.is_err());
+            assert!(!api.login.borrow().rejected);
+        }
+    }
+
+    #[test]
+    fn request_diagnostics_keep_codes_and_drop_untrusted_error_text() {
+        use super::{Refused, RequestFailure, StatusCode, refusal, request_failure};
+        use serde_json::json;
+
+        let error = refusal(
+            StatusCode::BAD_REQUEST,
+            &json!({"code": 50035, "message": "response-secret"}),
+        )
+        .context("https://example.invalid/attachment?signature=url-secret");
+        assert_eq!(request_failure(&error), RequestFailure::Discord(50035));
+        assert_eq!(format!("{:?}", request_failure(&error)), "Discord(50035)");
+
+        let error = anyhow::Error::from(Refused(StatusCode::TOO_MANY_REQUESTS));
+        assert_eq!(request_failure(&error), RequestFailure::Http(429));
+
+        let error = anyhow::anyhow!("unclassified-secret");
+        assert_eq!(format!("{:?}", request_failure(&error)), "Other");
     }
 
     #[test]

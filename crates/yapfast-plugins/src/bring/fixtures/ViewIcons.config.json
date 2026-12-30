@@ -1,0 +1,9 @@
+{
+    "settings": {
+        "format": "webp",
+        "size": 1024,
+        "colors": {
+            "ring": "rgba(88, 101, 242, 0.5)"
+        }
+    }
+}

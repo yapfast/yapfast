@@ -8,6 +8,7 @@ use iced::Task;
 
 use super::{App, Message};
 use crate::ctx::cx;
+use yapfast_core::i18n::tr;
 
 impl App {
     /// A server tag's card: a tag clicked opens its card under the press,
@@ -119,8 +120,13 @@ impl App {
         editor.escape(&mut cx)
     }
 
+    /// The card's editor is open, not Settings' Profiles', which Settings'
+    /// own keys leave.
     pub fn editor_open(&self) -> bool {
-        self.profiles.editor.is_open()
+        self.profiles
+            .editor
+            .get()
+            .is_some_and(|editor| !editor.page)
     }
 
     /// The switcher's, New message's and the poll's: Ctrl+K does nothing
@@ -198,13 +204,13 @@ impl App {
             Event::ActivityMenu(privacy) => {
                 let mut rows = vec![crate::menus::MenuRow::new(
                     crate::menus::MenuAct::AllActivity,
-                    "View All Activity",
+                    tr("View All Activity"),
                     crate::pictures::Icon::Gamepad,
                 )];
                 if privacy {
                     rows.push(crate::menus::MenuRow::new(
                         crate::menus::MenuAct::ActivityPrivacy,
-                        "Manage Privacy",
+                        tr("Manage Privacy"),
                         crate::pictures::Icon::Lock,
                     ));
                 }

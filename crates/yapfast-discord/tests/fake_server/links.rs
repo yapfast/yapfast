@@ -304,6 +304,7 @@ async fn makes_invites() {
         _fake,
         discord,
         server,
+        guild,
         general,
         ..
     } = Fixture::start("makes_invites").await;
@@ -347,6 +348,58 @@ async fn makes_invites() {
         in_dm.last().map(|message| message.content.as_str()),
         Some(format!("https://discord.gg/{}", sent["code"].as_str().unwrap()).as_str())
     );
+
+    // Sending the vanity link skips invite creation.
+    let before = invites.as_array().unwrap().len();
+    discord.send_invite_link(&carol_id, "server").await.unwrap();
+    let invites: serde_json::Value =
+        serde_json::from_str(&self::control(server, "GET", "/_control/invites", "")).unwrap();
+    assert_eq!(
+        invites.as_array().unwrap().len(),
+        before,
+        "no invite was made"
+    );
+    let in_dm = discord
+        .history(PRIVATE, &carol_dm, Span::Latest)
+        .await
+        .unwrap()
+        .messages;
+    assert_eq!(
+        in_dm.last().map(|message| message.content.as_str()),
+        Some("https://discord.gg/server")
+    );
+
+    // GUILD_UPDATE keeps the server's vanity code current, including when
+    // it's cleared to null.
+    let snapshot = snapshot_where(&discord, |snapshot| {
+        snapshot
+            .servers
+            .iter()
+            .any(|known| known.id == guild && known.vanity_url.as_deref() == Some("server"))
+    })
+    .await;
+    assert!(
+        snapshot
+            .servers
+            .iter()
+            .any(|known| known.id == guild && known.vanity_url.as_deref() == Some("server"))
+    );
+    post_control(server, "/_control/guild", r#"{"vanity_url_code": "club"}"#);
+    snapshot_where(&discord, |snapshot| {
+        snapshot
+            .servers
+            .iter()
+            .any(|known| known.id == guild && known.vanity_url.as_deref() == Some("club"))
+    })
+    .await;
+    post_control(server, "/_control/guild", r#"{"vanity_url_code": null}"#);
+    snapshot_where(&discord, |snapshot| {
+        snapshot
+            .servers
+            .iter()
+            .any(|known| known.id == guild && known.vanity_url.is_none())
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

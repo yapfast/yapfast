@@ -18,7 +18,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 
 use crate::{
     dave::{Dave, Out},
-    rtp::{Codec, Transport},
+    rtp::{Codec, Transport, TransportMode},
     voice::VOICE_PRESENCE,
     websocket,
 };
@@ -48,6 +48,63 @@ fn gateway_url(endpoint: &str) -> Result<reqwest::Url> {
     Ok(reqwest::Url::parse(&format!(
         "wss://{endpoint}/?v={VERSION}"
     ))?)
+}
+
+/// Each attempt opens a new TCP stream (or proxy tunnel). The URI host
+/// supplies SNI without the port, while the authority retains custom ports.
+async fn socket(url: &reqwest::Url) -> Result<Socket> {
+    handshake(|| async {
+        let (socket, _) = timeout(Duration::from_secs(4), websocket::connect(url.as_str()))
+            .await
+            .context("the voice server didn't answer")??;
+        Ok(socket)
+    })
+    .await
+    .context("couldn't reach the voice server")
+}
+
+async fn handshake<T, F: Future<Output = Result<T>>>(mut open: impl FnMut() -> F) -> Result<T> {
+    let mut delays = [250, 750].into_iter();
+    loop {
+        let error = match open().await {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        let cause = tls_error(&error);
+        let retry = match cause {
+            Some(rustls::Error::AlertReceived(alert)) => matches!(
+                alert,
+                rustls::AlertDescription::InternalError
+                    | rustls::AlertDescription::HandshakeFailure
+            ),
+            Some(_) => false,
+            None => crate::call_connection::retryable_open(&error),
+        };
+        let Some(delay_ms) = delays.next().filter(|_| retry) else {
+            tracing::warn!(
+                failure = websocket::failure(&error),
+                "voice WebSocket handshake failed"
+            );
+            return Err(error);
+        };
+        tracing::info!(
+            delay_ms,
+            failure = websocket::failure(&error),
+            "retrying voice WebSocket handshake"
+        );
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+    }
+}
+
+fn tls_error(error: &anyhow::Error) -> Option<&rustls::Error> {
+    use tokio_tungstenite::tungstenite::{Error, error::TlsError};
+    match crate::call_connection::websocket_error(error) {
+        Some(Error::Tls(TlsError::Rustls(tls))) => Some(tls),
+        Some(Error::Io(io)) => io
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
+        _ => None,
+    }
 }
 
 /// The heartbeat interval the voice server asks for, in milliseconds, held
@@ -106,9 +163,22 @@ impl std::fmt::Display for Closed {
 impl std::error::Error for Closed {}
 
 /// A message from the voice gateway: its op and data, or a DAVE event.
+/// Who joined (11) and left (13) is both: DAVE needs it for its group, and
+/// the call for who's in it.
 pub(crate) enum Incoming {
     Json(u64, Value),
     Dave(Event),
+    Roster(u64, Value, Event),
+}
+
+impl Incoming {
+    fn text(op: u64, data: Value) -> Self {
+        match dave_json(op, &data) {
+            Some(event) if matches!(op, 11 | 13) => Self::Roster(op, data, event),
+            Some(event) => Self::Dave(event),
+            None => Self::Json(op, data),
+        }
+    }
 }
 
 /// The next message, noting its sequence number for heartbeats to
@@ -130,10 +200,7 @@ pub(crate) async fn receive(ws: &mut Socket, seq: &mut Option<u64>) -> Result<In
                     *seq = Some(number);
                 }
                 let op = value["op"].as_u64().unwrap_or(u64::MAX);
-                if let Some(event) = dave_json(op, &value["d"]) {
-                    return Ok(Incoming::Dave(event));
-                }
-                return Ok(Incoming::Json(op, value["d"].clone()));
+                return Ok(Incoming::text(op, value["d"].clone()));
             }
             Message::Binary(bytes) => match binary(&bytes) {
                 Ok((number, event)) => {
@@ -143,8 +210,10 @@ pub(crate) async fn receive(ws: &mut Socket, seq: &mut Option<u64>) -> Result<In
                 Err(error) => tracing::debug!(%error, "unknown binary voice message"),
             },
             Message::Close(frame) => {
+                let code = frame.as_ref().map(|frame| u16::from(frame.code));
+                tracing::info!(close_code = code, "Discord closed the voice socket");
                 return Err(Closed {
-                    code: frame.as_ref().map(|frame| u16::from(frame.code)),
+                    code,
                     reason: frame
                         .map(|frame| frame.reason.to_string())
                         .unwrap_or_default(),
@@ -173,7 +242,7 @@ fn dave_json(op: u64, data: &Value) -> Option<Event> {
         _ => return None,
     };
     event
-        .inspect_err(|error| tracing::warn!(op, %error, "an unreadable voice gateway message"))
+        .inspect_err(|_| tracing::debug!(op, "voice gateway decode failed"))
         .ok()
 }
 
@@ -188,23 +257,31 @@ fn binary(bytes: &[u8]) -> Result<(u64, Event)> {
     Ok((u64::from(u16::from_be_bytes(*number)), event))
 }
 
-/// How long address discovery waits for an answer before it asks again,
-/// and how many times it asks. One lost packet, on the way there or back,
-/// no longer ends the connection; a voice server that never answers still
-/// fails after five seconds, as it did with a single ask.
-const DISCOVERY_WAIT: Duration = Duration::from_secs(1);
-const DISCOVERY_ASKS: u32 = 5;
+/// Waits after each of five discovery requests. The first retry comes sooner,
+/// with the same five-second limit for a silent server.
+const DISCOVERY_WAITS: [Duration; 5] = [
+    Duration::from_millis(250),
+    Duration::from_millis(1_000),
+    Duration::from_millis(1_250),
+    Duration::from_millis(1_250),
+    Duration::from_millis(1_250),
+];
+const DISCOVERY_ASKS: usize = DISCOVERY_WAITS.len();
 
 /// Discord's address discovery: the server tells the client its public
 /// address and port, which it then selects the protocol with.
 async fn discover(udp: &UdpSocket, ssrc: u32) -> Result<(IpAddr, u16)> {
-    discover_waiting(udp, ssrc, DISCOVERY_WAIT).await
+    discover_waiting(udp, ssrc, DISCOVERY_WAITS).await
 }
 
-/// Asks up to [`DISCOVERY_ASKS`] times, `wait` apart, and takes the first
+/// Asks up to [`DISCOVERY_ASKS`] times, with the given waits, and takes the first
 /// answer it can read. Anything else that arrives is passed over, so a
 /// stray packet can't end the connection either.
-async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<(IpAddr, u16)> {
+async fn discover_waiting(
+    udp: &UdpSocket,
+    ssrc: u32,
+    waits: [Duration; DISCOVERY_ASKS],
+) -> Result<(IpAddr, u16)> {
     let mut request = [0u8; 74];
     request[..2].copy_from_slice(&1u16.to_be_bytes());
     request[2..4].copy_from_slice(&70u16.to_be_bytes());
@@ -212,7 +289,8 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
     // Room for any datagram: Windows fails a receive that doesn't fit.
     let mut answer = [0u8; 1500];
     let mut unreadable = None;
-    for ask in 1..=DISCOVERY_ASKS {
+    for (index, wait) in waits.into_iter().enumerate() {
+        let ask = index + 1;
         udp.send(&request)
             .await
             .context("couldn't send address discovery to the voice server")?;
@@ -256,7 +334,7 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
         attempts = DISCOVERY_ASKS,
         "address discovery got no answer after {DISCOVERY_ASKS} attempts"
     );
-    let seconds = (wait * DISCOVERY_ASKS).as_secs_f32();
+    let seconds = waits.into_iter().sum::<Duration>().as_secs_f32();
     Err(match unreadable {
         Some(error) => error.context(format!(
             "the voice server's address discovery answer was malformed, after {DISCOVERY_ASKS} tries over {seconds} s"
@@ -324,9 +402,16 @@ pub(crate) struct Connection {
     pub early: Vec<(u64, Value)>,
     /// The last sequence number the server sent, for heartbeats.
     pub seq: Option<u64>,
+    /// Whether the last heartbeat is still waiting for its ACK (op 6).
+    unanswered: bool,
 }
 
 impl Connection {
+    /// Sends a packet in an established call, tolerating a full local send queue.
+    pub async fn send_call_packet(&self, packet: &[u8]) -> std::io::Result<bool> {
+        crate::net::udp_packet_sent(self.udp.send(packet).await)
+    }
+
     /// Identifies, offers `codecs`, and agrees encryption. DAVE starts
     /// knowing `known` are in the call.
     pub async fn open(
@@ -337,10 +422,7 @@ impl Connection {
     ) -> Result<Self> {
         let url = gateway_url(&identity.endpoint)?;
         tracing::debug!(host = url.host_str(), "Discord assigned a voice server");
-        let (mut ws, _) = timeout(HANDSHAKE, websocket::connect(url.as_str()))
-            .await
-            .context("the voice server didn't answer")?
-            .context("couldn't reach the voice server")?;
+        let mut ws = socket(&url).await?;
         send_json(
             &mut ws,
             0,
@@ -367,10 +449,13 @@ impl Connection {
                     Incoming::Json(2, data) => ready = Some(data),
                     Incoming::Json(op, data) => early.push((op, data)),
                     Incoming::Dave(event) => dave_early.push(event),
+                    Incoming::Roster(op, data, event) => {
+                        early.push((op, data));
+                        dave_early.push(event);
+                    }
                 }
             }
             let (interval, ready) = (interval.unwrap_or(41_250.0), ready.unwrap_or_default());
-            tracing::debug!(%ready, "the voice server is ready");
             let ssrc = ready["ssrc"]
                 .as_u64()
                 .context("the voice server sent no SSRC")? as u32;
@@ -381,15 +466,14 @@ impl Connection {
             let port = ready["port"]
                 .as_u64()
                 .context("the voice server sent no port")? as u16;
-            let modes: Vec<&str> = ready["modes"]
-                .as_array()
+            let modes = ready["modes"].as_array().into_iter().flatten();
+            let mode = TransportMode::PREFERRED
                 .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            let mode = Transport::MODES
-                .into_iter()
-                .find(|mode| modes.contains(mode))
+                .find(|mode| {
+                    modes
+                        .clone()
+                        .any(|offered| offered.as_str() == Some(mode.as_wire()))
+                })
                 .context("the voice server offers no encryption Yapfast knows")?;
             // Discord numbers the video SSRCs after the audio one.
             let stream = &ready["streams"][0];
@@ -410,7 +494,7 @@ impl Connection {
                 json!({
                     "protocol": "udp",
                     "codecs": codecs,
-                    "data": {"address": address.to_string(), "port": port, "mode": mode},
+                    "data": {"address": address.to_string(), "port": port, "mode": mode.as_wire()},
                 }),
             )
             .await?;
@@ -419,22 +503,33 @@ impl Connection {
                     Incoming::Json(4, session) => break session,
                     Incoming::Json(op, data) => early.push((op, data)),
                     Incoming::Dave(event) => dave_early.push(event),
+                    Incoming::Roster(op, data, event) => {
+                        early.push((op, data));
+                        dave_early.push(event);
+                    }
                 }
             };
-            let mut described = session.clone();
-            if let Some(fields) = described.as_object_mut() {
-                fields.remove("secret_key");
-            }
-            tracing::debug!(session = %described, "the voice server described the session");
             let key: Vec<u8> = session["secret_key"]
                 .as_array()
                 .context("the voice server sent no key")?
                 .iter()
                 .filter_map(|byte| byte.as_u64().map(|byte| byte as u8))
                 .collect();
-            let transport = Transport::new(session["mode"].as_str().unwrap_or(mode), &key)?;
+            let mode = session["mode"]
+                .as_str()
+                .map(TransportMode::from_wire)
+                .transpose()?
+                .unwrap_or(mode);
+            let transport = Transport::new(mode, &key)?;
             let version = session["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
             let codec = session["video_codec"].as_str().and_then(Codec::from_name);
+            tracing::debug!(
+                ssrc,
+                encryption = mode.as_wire(),
+                has_experiments = !ready["experiments"].is_null(),
+                has_bandwidth_experiment = !session["bandwidth_estimation_experiment"].is_null(),
+                "voice transport negotiated"
+            );
             anyhow::Ok((interval, ssrc, video, rtx, udp, transport, version, codec))
         };
         let (interval, ssrc, video, rtx, udp, transport, version, codec) =
@@ -447,15 +542,13 @@ impl Connection {
             dave.recognise(user);
         }
         for (op, data) in &early {
-            let mut text = data.to_string();
-            text.truncate(400);
-            tracing::debug!(op, data = %text, "the voice server said while connecting");
             log_video(*op, data);
             if let Some(user) = announced(*op, data) {
                 dave.recognise(user);
             }
         }
         send_out(&mut ws, dave.start(version)).await?;
+        let dave_early_count = dave_early.len();
         for event in dave_early {
             log_clients(&event);
             send_out(&mut ws, dave.handle(event)).await?;
@@ -465,6 +558,7 @@ impl Connection {
             ?codec,
             server = %identity.server_id,
             group = identity.group,
+            early_events = early.len() + dave_early_count,
             "connected to a Discord voice server"
         );
         let priority = if call_media {
@@ -485,6 +579,7 @@ impl Connection {
             codec,
             early,
             seq,
+            unanswered: false,
         })
     }
 
@@ -493,7 +588,7 @@ impl Connection {
     pub async fn resume(&mut self, identity: &Identity) -> Result<()> {
         let url = gateway_url(&identity.endpoint)?;
         let resumed = async {
-            let (mut ws, _) = websocket::connect(url.as_str()).await?;
+            let mut ws = socket(&url).await?;
             send_json(
                 &mut ws,
                 7,
@@ -520,6 +615,12 @@ impl Connection {
                         let out = self.dave.handle(event);
                         send_out(&mut ws, out).await?;
                     }
+                    Incoming::Roster(op, data, event) => {
+                        log_clients(&event);
+                        let out = self.dave.handle(event);
+                        send_out(&mut ws, out).await?;
+                        self.early.push((op, data));
+                    }
                 }
             }
             anyhow::Ok((ws, seq))
@@ -529,11 +630,23 @@ impl Connection {
             .context("the voice server took too long to resume")??;
         self.ws = ws;
         self.seq = seq;
+        self.unanswered = false;
         tracing::info!(server = %identity.server_id, "resumed the Discord voice connection");
         Ok(())
     }
 
+    /// Sends a heartbeat, or fails when the last one wasn't answered by now:
+    /// a voice server gone silent, or the path to it, as Discord's client
+    /// takes it, which resumes then.
     pub async fn heartbeat(&mut self) -> Result<()> {
+        if self.unanswered {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the voice server stopped answering heartbeats",
+            )
+            .into());
+        }
+        self.unanswered = true;
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);
@@ -566,10 +679,19 @@ impl Connection {
                 Ok(None)
             }
             Incoming::Json(op, data) => {
+                if op == 6 {
+                    self.unanswered = false;
+                }
                 log_video(op, &data);
                 if let Some(user) = announced(op, &data) {
                     self.dave.recognise(user);
                 }
+                Ok(Some((op, data)))
+            }
+            Incoming::Roster(op, data, event) => {
+                log_clients(&event);
+                let out = self.dave.handle(event);
+                send_out(&mut self.ws, out).await?;
                 Ok(Some((op, data)))
             }
         }
@@ -621,6 +743,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn voice_sni_has_no_port() -> Result<()> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        for port in [443, 8443] {
+            let url = gateway_url(&format!("rotterdam1234.discord.media:{port}"))?;
+            let request = url.as_str().into_client_request()?;
+            assert_eq!(request.uri().host(), Some("rotterdam1234.discord.media"));
+            assert_eq!(url.port_or_known_default(), Some(port));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn handshake_retries_only_transient_failures() {
+        use tokio_tungstenite::tungstenite::{Error, error::TlsError};
+        for failures in [1, 3] {
+            let mut attempts = 0;
+            let result = handshake(|| {
+                attempts += 1;
+                std::future::ready(if attempts > failures {
+                    Ok(())
+                } else if attempts == 1 {
+                    Err(Error::Tls(TlsError::Rustls(rustls::Error::AlertReceived(
+                        rustls::AlertDescription::InternalError,
+                    )))
+                    .into())
+                } else {
+                    Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into())
+                })
+            })
+            .await;
+            assert_eq!(result.is_ok(), failures == 1);
+            assert_eq!(attempts, (failures + 1).min(3));
+        }
+        let mut attempts = 0;
+        let failed = handshake::<(), _>(|| {
+            attempts += 1;
+            std::future::ready(Err(Error::Tls(TlsError::Rustls(
+                rustls::Error::InvalidCertificate(rustls::CertificateError::Expired),
+            ))
+            .into()))
+        })
+        .await;
+        assert!(failed.is_err());
+        assert_eq!(attempts, 1);
+    }
+
+    /// The network may be back a few seconds later, so a call under way
+    /// spends its own attempts too.
+    #[tokio::test]
+    async fn a_socket_that_wont_open_leaves_a_call_its_recovery() -> Result<()> {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("ws://{}", taken.local_addr()?);
+        drop(taken);
+        let error = socket(&gateway_url(&endpoint)?).await.unwrap_err();
+        assert_eq!(error.to_string(), "couldn't reach the voice server");
+        assert!(!crate::call_connection::stops_recovery(&error));
+        assert!(crate::call_connection::retryable_open(&error), "{error:#}");
+        Ok(())
+    }
+
+    #[test]
     fn plain_websockets_only_on_this_machine() {
         assert_eq!(
             gateway_url("c-ams.discord.media:443").unwrap().as_str(),
@@ -661,6 +844,30 @@ mod tests {
             Some(Event::ClientDisconnect(disconnect)) if disconnect.user_id.0 == 1
         ));
         assert!(read(r#"{"op":5,"d":{"user_id":"1","ssrc":2},"seq":3}"#).is_none());
+    }
+
+    /// Who joins and leaves reaches DAVE and the call both; the call's list
+    /// of who's there missed everyone who left while it heard only DAVE.
+    #[test]
+    fn joins_and_leaves_reach_dave_and_the_call() {
+        let joined = Incoming::text(11, json!({"user_ids": ["1", "2"]}));
+        assert!(matches!(
+            joined,
+            Incoming::Roster(11, data, Event::ClientsConnect(_)) if data["user_ids"][1] == "2"
+        ));
+        let left = Incoming::text(13, json!({"user_id": "1"}));
+        assert!(matches!(
+            left,
+            Incoming::Roster(13, data, Event::ClientDisconnect(_)) if data["user_id"] == "1"
+        ));
+        assert!(matches!(
+            Incoming::text(22, json!({"transition_id": 7})),
+            Incoming::Dave(_)
+        ));
+        assert!(matches!(
+            Incoming::text(5, json!({"user_id": "1", "ssrc": 2})),
+            Incoming::Json(5, _)
+        ));
     }
 
     #[test]
@@ -716,9 +923,9 @@ mod tests {
     #[tokio::test]
     async fn address_discovery_asks_again_until_answered() {
         let wait = Duration::from_millis(100);
-        for lost in [0, 1, DISCOVERY_ASKS as usize - 1] {
+        for lost in [0, 1, DISCOVERY_ASKS - 1] {
             let (server, asks) = voice_server(lost).await;
-            let found = discover_waiting(&client(server).await, 7, wait).await;
+            let found = discover_waiting(&client(server).await, 7, [wait; DISCOVERY_ASKS]).await;
             assert_eq!(
                 found.unwrap(),
                 ("203.0.113.5".parse().unwrap(), 50_000),
@@ -759,12 +966,21 @@ mod tests {
         crate::net::set_prime(None);
     }
 
+    #[test]
+    fn address_discovery_retries_early_with_the_same_total_budget() {
+        assert_eq!(DISCOVERY_WAITS[0], Duration::from_millis(250));
+        assert_eq!(
+            DISCOVERY_WAITS.iter().sum::<Duration>(),
+            Duration::from_secs(5)
+        );
+    }
+
     #[tokio::test]
     async fn address_discovery_gives_up_on_a_silent_server() {
         let wait = Duration::from_millis(100);
         let (server, asks) = voice_server(usize::MAX).await;
         let started = std::time::Instant::now();
-        let error = discover_waiting(&client(server).await, 7, wait)
+        let error = discover_waiting(&client(server).await, 7, [wait; DISCOVERY_ASKS])
             .await
             .unwrap_err();
         let took = started.elapsed();
@@ -773,10 +989,10 @@ mod tests {
             "the voice server didn't answer address discovery, asked 5 times over 0.5 s"
         );
         assert!(
-            took >= wait * DISCOVERY_ASKS && took < wait * (DISCOVERY_ASKS + 3),
+            took >= wait * DISCOVERY_ASKS as u32 && took < wait * (DISCOVERY_ASKS as u32 + 3),
             "{took:?}"
         );
-        assert_eq!(*lock(&asks), DISCOVERY_ASKS as usize);
+        assert_eq!(*lock(&asks), DISCOVERY_ASKS);
     }
 
     #[test]

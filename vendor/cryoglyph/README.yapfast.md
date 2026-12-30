@@ -16,3 +16,5 @@ MIT or Zlib license. The root `Cargo.toml` selects this copy through
 `vendor/iced_wgpu/src/window/compositor.rs` requests the wgpu feature
 when the selected adapter supports it, and `vendor/iced_wgpu/src/text.rs`
 uses grayscale masks when the feature is unavailable.
+
+`Cargo.toml` asks for lru 0.18 in place of 0.16.

@@ -48,11 +48,17 @@ pub(super) struct Shared {
     pub(super) show_game: watch::Sender<bool>,
     /// The song this account plays, from what follows its linked Spotify,
     /// and those links, which READY and USER_CONNECTIONS_UPDATE give.
-    pub(super) music: watch::Receiver<Option<Arc<Value>>>,
+    pub(super) music: crate::spotify::Music,
+    /// The Discord user who opted in to history on this device.
+    pub(super) history_user: Option<String>,
     pub(super) spotify: watch::Sender<crate::spotify::Accounts>,
+    /// The activity a plugin shows, as the gateway takes it.
+    pub(super) plugin_activity: Option<Arc<Value>>,
+    /// What is asked before activities are published.
+    pub(super) presence_filter: Option<crate::presence_filter::Filter>,
     /// Nobody has used Yapfast since then, in Unix milliseconds, and whether
     /// it may show idle; see [`settings::Away`].
-    pub(super) inactive: Option<(u64, bool)>,
+    pub(super) inactive: Option<(u64, bool, Option<u64>)>,
     /// The server and channel or thread on screen, and a thread beside it,
     /// kept through reconnecting.
     pub(super) viewing: Option<(String, String)>,
@@ -60,15 +66,20 @@ pub(super) struct Shared {
     /// Who the voice server says is in this account's call, which outlasts
     /// a new gateway session's voice states.
     pub(super) heard: Option<super::tracker::Heard>,
+    /// Version state from the last READY, sent in IDENTIFY's `client_state`.
+    pub(super) client_state: ready::ClientState,
+    /// Unread and notification state saved beside `client_state` for partial READY.
+    pub(super) saved_unreads: crate::unread::SavedUnreads,
 }
 
 pub(super) async fn run(
-    mut token: String,
+    mut first: Option<(Gateway, Value)>,
+    mut reconnects: Reconnects,
     mut requests: mpsc::UnboundedReceiver<Request>,
     mut shared: Shared,
 ) {
     let snapshots = shared.snapshots.clone();
-    let mut reconnects = Reconnects::default();
+    let mut login = shared.api.login();
     // With the build number kept from the last start, the web client's page
     // loads beside connecting, rather than before it.
     if let Ok(Some(kept)) = tokio::task::spawn_blocking(crate::cache::build_number).await {
@@ -78,9 +89,28 @@ pub(super) async fn run(
         let api = shared.api.clone();
         tokio::spawn(async move { api.learn_build_number().await });
     }
-    loop {
+    let (reason, relink) = loop {
+        let current = login.borrow_and_update().clone();
+        if current.rejected {
+            let removed = tokio::task::spawn_blocking(move || token::reject(&current.token)).await;
+            if !matches!(removed, Ok(Ok(()))) {
+                tracing::warn!("could not clear the rejected Discord login");
+                break (
+                    "Discord refused this login. Unlock the credential store and log out before linking again.",
+                    true,
+                );
+            }
+            break (
+                "Discord refused the saved login. Link your Discord account again.",
+                true,
+            );
+        }
+        let mut token = current.token;
         snapshots.send_modify(|snapshot| Arc::make_mut(snapshot).status = Status::Connecting);
         let connect = async {
+            if let Some(connected) = first.take() {
+                return Ok(connected);
+            }
             // Without one kept, the page goes first, so the first identify
             // says the current build.
             if !crate::client::has_build_number() {
@@ -92,54 +122,79 @@ pub(super) async fn run(
             crate::own_activity::merge(
                 &mut shared.presence,
                 shared.activity.borrow().as_deref().filter(|_| playing),
-                music.as_deref(),
+                music.as_ref().map(|song| song.activity.as_ref()),
             );
-            Gateway::connect(&token, shared.presence.clone(), &mut reconnects).await
+            let invisible = shared.presence["status"] == "invisible";
+            add_plugin_activity(
+                &mut shared.presence,
+                shared.plugin_activity.as_deref().filter(|_| !invisible),
+            );
+            crate::presence_filter::apply(shared.presence_filter.as_ref(), &mut shared.presence)
+                .await;
+            Gateway::connect(
+                &token,
+                shared.presence.clone(),
+                shared.client_state.identify_json(),
+                &mut reconnects,
+            )
+            .await
         };
         let connected = tokio::select! {
+            _ = login.changed() => continue,
             connected = connect => connected,
             () = snapshots.closed() => return,
         };
         let (error, up) = match connected {
             Ok((gateway, ready)) => {
-                if let Some(refreshed) = ready::auth_token(&ready) {
-                    let earlier = std::mem::replace(&mut token, refreshed.to_owned());
-                    relogin(&shared.api, &earlier, &token).await;
+                if let Some(refreshed) = ready::auth_token(&ready)
+                    && refreshed != token.as_ref()
+                {
+                    relogin(&shared.api, &token, refreshed).await;
+                    let current = login.borrow_and_update().clone();
+                    if current.rejected || current.token.as_ref() != refreshed {
+                        continue;
+                    }
+                    token = current.token;
                 }
                 if let Some(own) = ready::own_account(&ready) {
                     tokio::spawn(remember_account(token.clone(), own));
                 }
                 let started = tokio::time::Instant::now();
-                let ended = connected_session(gateway, ready, &mut requests, &mut shared).await;
+                let ended =
+                    connected_session(gateway, ready, &mut requests, &mut shared, &mut login).await;
                 shared.lists.disconnected();
                 match ended {
                     Ended::Dropped => return,
+                    Ended::LoginChanged => continue,
                     Ended::Failed(error) => (error, Some(started.elapsed())),
                 }
             }
             Err(error) => (error, None),
         };
-        tracing::warn!(%error, "Discord connection ended");
-        let stopped = if error.downcast_ref::<Closed>().is_some_and(Closed::is_final) {
-            Some("Discord refused the saved login. Link your Discord account again.")
-        } else if error.downcast_ref::<TooManyIdentifies>().is_some() {
-            Some(
-                "Discord keeps ending the connection, so Yapfast stopped reconnecting. Restart Yapfast to try again.",
-            )
-        } else {
-            None
-        };
-        if let Some(reason) = stopped {
-            snapshots.send_modify(|snapshot| {
-                let snapshot = Arc::make_mut(snapshot);
-                snapshot.status = Status::Offline(reason.into());
-                snapshot.voice.clear();
-            });
-            // Keep answering until Yapfast drops the handles.
-            while let Some(request) = requests.recv().await {
-                refuse(request, &mut shared);
+        tracing::warn!(
+            close_code = error.downcast_ref::<Closed>().map(|closed| closed.code),
+            failure = crate::websocket::failure(&error),
+            "Discord gateway session ended"
+        );
+        if let Some(closed) = error
+            .downcast_ref::<Closed>()
+            .filter(|closed| closed.is_final())
+        {
+            if closed.code == 4004 {
+                // A late close on a replaced login cannot revoke its successor.
+                shared.api.reject(&token);
+                continue;
             }
-            return;
+            break (
+                "Discord refused the Gateway configuration. Check for a Yapfast update.",
+                false,
+            );
+        }
+        if error.is::<TooManyIdentifies>() {
+            break (
+                "Discord keeps ending the connection, so Yapfast stopped reconnecting. Restart Yapfast to try again.",
+                false,
+            );
         }
         snapshots.send_modify(|snapshot| {
             let snapshot = Arc::make_mut(snapshot);
@@ -151,6 +206,7 @@ pub(super) async fn run(
         let earliest_retry = Instant::now() + Duration::from_secs(2);
         loop {
             tokio::select! {
+                _ = login.changed() => break,
                 () = &mut wait => break,
                 request = requests.recv() => match request {
                     Some(Request::Reconnect) if !error.is::<Invalidated>() => {
@@ -162,20 +218,38 @@ pub(super) async fn run(
                 },
             }
         }
+    };
+    snapshots.send_modify(|snapshot| {
+        let snapshot = Arc::make_mut(snapshot);
+        snapshot.status = Status::Stopped {
+            reason: reason.into(),
+            relink,
+        };
+        snapshot.voice.clear();
+    });
+    // Keep answering until Yapfast drops the handles.
+    while let Some(request) = requests.recv().await {
+        refuse(request, &mut shared);
     }
 }
 
-/// Discord refreshed the login in READY, and the one Yapfast identified with
-/// is to go: requests, identifying again, the credential store and the
-/// files kept all take the new one. The gateway takes it from READY itself.
-async fn relogin(api: &Api, earlier: &str, token: &str) {
-    tracing::info!("Discord refreshed the login");
-    api.relogin(token);
-    let (earlier, token) = (earlier.to_owned(), token.to_owned());
+/// Discord refreshed the login, in READY or in its answer to a changed
+/// username, and the one Yapfast identified with is to go: requests,
+/// identifying again, the credential store and the files kept all take the
+/// new one. The gateway takes it from READY itself.
+pub(super) async fn relogin(api: &Arc<Api>, earlier: &str, token: &str) {
+    let (api, earlier, token) = (api.clone(), earlier.to_owned(), token.to_owned());
     let stored = tokio::task::spawn_blocking(move || {
-        cache::relogin(&earlier, &token);
-        // The account this login belonged to takes it, whichever is active now.
-        token::refresh(&earlier, &token)
+        let mut changed = false;
+        let result = token::refresh_if(&earlier, &token, || {
+            changed = api.relogin(&earlier, &token);
+            changed
+        });
+        if changed {
+            tracing::info!("Discord refreshed the login");
+            cache::relogin(&earlier, &token);
+        }
+        result
     })
     .await;
     if let Ok(Err(error)) = stored {
@@ -185,7 +259,7 @@ async fn relogin(api: &Api, earlier: &str, token: &str) {
 
 /// Keeps the account's username, name and avatar with its login, for the
 /// account switcher to show before it connects.
-async fn remember_account(token: String, own: ready::OwnAccount) {
+async fn remember_account(token: Arc<str>, own: ready::OwnAccount) {
     let kept = tokio::task::spawn_blocking(move || {
         token::describe(&token, &own.username, &own.name, &own.avatar)
     })
@@ -208,13 +282,24 @@ fn refuse(request: Request, shared: &mut Shared) {
             shared.viewing = channel.clone().map(|channel| (guild.clone(), channel));
             shared.lists.view_offline(&shared.snapshots, guild, channel);
         }
+        Request::MemberRows {
+            guild,
+            channel,
+            first,
+            last,
+        } => {
+            shared.lists.wants((&guild, &channel), first, last);
+        }
         Request::Beside { guild, thread } => {
             shared.beside = thread.map(|thread| (guild, thread));
         }
         Request::Heard(heard) => shared.heard = heard,
         // The next session shows it once it connects.
-        Request::Inactive(since, show_idle) => {
-            shared.inactive = since.map(|since| (since, show_idle));
+        Request::PluginActivity(activity) => shared.plugin_activity = activity,
+        Request::PresenceFilter(filter) => shared.presence_filter = filter,
+        Request::ActivityHistory(user) => shared.history_user = user,
+        Request::Inactive(since, show_idle, idle_after_ms) => {
+            shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
         }
         // The settings changed already; what finds the game stops or
         // runs now, and the next READY says the same.
@@ -230,9 +315,17 @@ fn refuse(request: Request, shared: &mut Shared) {
     }
 }
 
+/// Puts a plugin's activity after the custom status, the game and the song.
+fn add_plugin_activity(presence: &mut Value, activity: Option<&Value>) {
+    if let (Some(activities), Some(activity)) = (presence["activities"].as_array_mut(), activity) {
+        activities.push(activity.clone());
+    }
+}
+
 enum Ended {
     /// Every handle was dropped.
     Dropped,
+    LoginChanged,
     Failed(anyhow::Error),
 }
 
@@ -241,11 +334,24 @@ async fn connected_session(
     ready: Value,
     requests: &mut mpsc::UnboundedReceiver<Request>,
     shared: &mut Shared,
+    login: &mut watch::Receiver<crate::api::Login>,
 ) -> Ended {
     let Some(me) = ready::user_id(&ready).map(str::to_owned) else {
         return Ended::Failed(anyhow!("Discord's READY had no user"));
     };
-    let mut tracker = Tracker::from_ready(me, &ready, shared.names.clone());
+    let earlier = shared.snapshots.borrow().servers.clone();
+    // The tracker's unreads take over; the saved ones come back when the
+    // session ends, rather than lasting through it beside them.
+    let saved_unreads = std::mem::take(&mut shared.saved_unreads);
+    let mut tracker = Tracker::from_ready_with_cache(
+        me,
+        &ready,
+        shared.names.clone(),
+        &earlier,
+        Some(&saved_unreads),
+    );
+    tracker.gateway_epoch = shared.snapshots.borrow().gateway_epoch.wrapping_add(1);
+    drop(saved_unreads);
     shared
         .spotify
         .send_if_modified(|accounts| accounts.keep(&tracker.me, &ready["connected_accounts"]));
@@ -254,18 +360,27 @@ async fn connected_session(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clear();
+    shared.client_state = ready::ClientState::from_ready(
+        &ready,
+        &shared.client_state,
+        tracker.unreads.highest_last_message_id(),
+        &tracker.servers,
+    );
     // READY can contain tens of megabytes of JSON. Only the parsed account
     // state is needed while connected; release the payload before waiting.
     drop(ready);
     trim_startup_heap();
-    tracker.keep_unavailable(&shared.snapshots.borrow().servers);
+    tracker.keep_unavailable(&earlier);
     // Only what's kept of the earlier servers stays: held to the end of
     // this function, they would last as long as the session.
-    let earlier = shared.snapshots.borrow().servers.clone();
     for (guild, channel) in shared.viewing.iter().chain(&shared.beside) {
         tracker.keep_thread(&earlier, guild, channel);
     }
     drop(earlier);
+    shared
+        .client_state
+        .retain_servers(&tracker.servers, tracker.unreads.highest_last_message_id());
+    cache::keep_ready_state(shared.client_state.clone(), tracker.unreads.save());
     if let Some((guild, channel)) = &shared.viewing {
         tracker.view(guild, Some(channel));
     }
@@ -280,6 +395,9 @@ async fn connected_session(
     let quiet = tracker.next_quiet(now_ms());
     let mut session = Session {
         gateway,
+        history: super::history::History::default(),
+        connections: None,
+        links_known: true,
         publisher: Publisher::new(shared.snapshots.clone()),
         acks: ReadAcks::new(shared.api.clone()),
         status_ends: Box::pin(tokio::time::sleep(status_left(&tracker))),
@@ -297,9 +415,10 @@ async fn connected_session(
         previews: mpsc::unbounded_channel(),
     };
     if let Err(error) = session.connect().await {
+        session.save_ready_state();
         return Ended::Failed(error);
     }
-    session.run(requests).await
+    session.run(requests, login).await
 }
 
 /// glibc otherwise holds freed READY allocations for the entire session.
@@ -315,9 +434,23 @@ fn trim_startup_heap() {
     }
 }
 
+/// Changes that can affect which activities may be reported.
+enum Change {
+    Login,
+    Request(Option<Request>),
+    Activity,
+    Gateway(Result<Dispatch>),
+    History(bool),
+}
+
 /// A connected session, and what it waits on.
 struct Session<'a> {
     gateway: Gateway,
+    history: super::history::History,
+    /// A connection change invalidates history permission immediately.
+    /// Only the latest refresh may restore it.
+    connections: Option<futures_util::future::BoxFuture<'static, Result<Value>>>,
+    links_known: bool,
     tracker: Tracker,
     shared: &'a mut Shared,
     publisher: Publisher,
@@ -356,28 +489,88 @@ impl Session<'_> {
             .await
     }
 
-    async fn run(mut self, requests: &mut mpsc::UnboundedReceiver<Request>) -> Ended {
+    fn save_ready_state(&mut self) {
+        self.shared.saved_unreads = self.tracker.unreads.save();
+        self.shared.client_state.retain_servers(
+            &self.tracker.servers,
+            self.tracker.unreads.highest_last_message_id(),
+        );
+        cache::keep_ready_state(
+            self.shared.client_state.clone(),
+            self.shared.saved_unreads.clone(),
+        );
+    }
+
+    async fn run(
+        mut self,
+        requests: &mut mpsc::UnboundedReceiver<Request>,
+        login: &mut watch::Receiver<crate::api::Login>,
+    ) -> Ended {
         loop {
             let done = tokio::select! {
+                // Poll privacy changes before reporting, even when both
+                // become ready between polls. The gateway and requests
+                // still take fair turns with each other and the timers.
+                change = async {
+                    tokio::select! {
+                        biased;
+                        change = async {
+                            tokio::select! {
+                                _ = login.changed() => Change::Login,
+                                request = requests.recv() => Change::Request(request),
+                                () = activity_changed(&mut self.shared.activity) => Change::Activity,
+                                () = activity_changed(&mut self.shared.music) => Change::Activity,
+                                event = self.gateway.next() => Change::Gateway(event),
+                            }
+                        } => change,
+                        refresh = self.history.next(), if self.shared.history_user.is_some() => Change::History(refresh),
+                    }
+                } => match change {
+                    Change::Login => {
+                        self.save_ready_state();
+                        return Ended::LoginChanged;
+                    }
+                    Change::Request(Some(request)) => self.request(request).await,
+                    Change::Request(None) => {
+                        self.save_ready_state();
+                        self.gateway.close().await;
+                        return Ended::Dropped;
+                    }
+                    Change::Activity | Change::History(true) => self.show_presence().await,
+                    Change::History(false) => Ok(()),
+                    Change::Gateway(Ok(event)) => self.event(event).await,
+                    Change::Gateway(Err(error)) => {
+                        self.join.gateway_lost();
+                        self.streams.fail("Discord disconnected while opening the stream.");
+                        Err(error)
+                    }
+                },
                 () = self.publisher.due(), if self.publisher.stale() => {
                     self.publisher.publish(&mut self.tracker, &self.shared.lists);
                     self.quiets_changed();
                     Ok(())
                 }
-                request = requests.recv() => match request {
-                    Some(request) => self.request(request).await,
-                    None => {
-                        self.gateway.close().await;
-                        return Ended::Dropped;
-                    }
-                },
                 () = self.status_ends.as_mut(), if self.tracker.custom_status.as_ref().is_some_and(|custom| custom.expires_at_ms.is_some()) => {
                     self.tracker.custom_status = None;
                     self.publisher.changed();
                     self.show_presence().await
                 }
-                () = activity_changed(&mut self.shared.activity) => self.show_presence().await,
-                () = activity_changed(&mut self.shared.music) => self.show_presence().await,
+                result = async {
+                    match &mut self.connections {
+                        Some(refresh) => refresh.await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    self.connections = None;
+                    if let Ok(links) = result {
+                        self.shared.spotify.send_if_modified(|accounts| accounts.keep(&self.tracker.me, &links));
+                        self.links_known = true;
+                        self.show_presence().await
+                    } else {
+                        tracing::warn!("could not refresh Discord connections");
+                        Ok(())
+                    }
+                }
                 () = self.away_changes.as_mut(), if self.away_change.is_some() => {
                     self.show_presence().await
                 }
@@ -405,16 +598,9 @@ impl Session<'_> {
                 () = self.acks.send_when_due(), if self.acks.waiting() => Ok(()),
                 () = self.streams.timed_out(), if self.streams.waiting() => Ok(()),
                 () = self.join.timed_out(), if self.join.waiting() => Ok(()),
-                event = self.gateway.next() => match event {
-                    Ok(event) => self.event(event).await,
-                    Err(error) => {
-                        self.join.fail("Discord disconnected while joining voice.");
-                        self.streams.fail("Discord disconnected while opening the stream.");
-                        Err(error)
-                    }
-                },
             };
             if let Err(error) = done {
+                self.save_ready_state();
                 return Ended::Failed(error);
             }
         }
@@ -430,6 +616,15 @@ impl Session<'_> {
                 channel,
                 reply,
             } => {
+                // Updating mute in the same channel does not request a new
+                // voice server. Release a leftover assignment of ours first.
+                if self.tracker.in_voice_here(&guild)
+                    && self.tracker.voice_channel(&guild) == Some(channel.as_str())
+                {
+                    gateway
+                        .update_voice_state(server(&guild), None, false, false, false)
+                        .await?;
+                }
                 let sent = gateway.join_voice(server(&guild), &channel).await;
                 self.join.start(guild, channel, reply);
                 sent
@@ -489,6 +684,18 @@ impl Session<'_> {
                 self.shared.beside = thread.map(|thread| (guild, thread));
                 Ok(())
             }
+            Request::MemberRows {
+                guild,
+                channel,
+                first,
+                last,
+            } => {
+                let channel = self.tracker.listed_channel(&guild, channel);
+                self.shared
+                    .lists
+                    .rows_in_view(gateway, (&guild, &channel), first, last)
+                    .await
+            }
             Request::View { guild, channel } => {
                 self.shared.viewing = channel.clone().map(|channel| (guild.clone(), channel));
                 let threads = self.tracker.view(&guild, channel.as_deref());
@@ -523,6 +730,7 @@ impl Session<'_> {
                 sync,
             } => {
                 self.tracker.unreads.mark_unread(&channel, last, mentions);
+                let mentions = mentions.total();
                 self.publisher.changed();
                 // A read on its way would read it again.
                 self.acks.forget(&channel);
@@ -531,7 +739,7 @@ impl Session<'_> {
                     tokio::spawn(async move {
                         let last = last.to_string();
                         if let Err(error) = api.ack_manual(&channel, &last, mentions).await {
-                            tracing::warn!(%error, "could not mark a Discord channel unread");
+                            tracing::debug!(failure = ?crate::api::request_failure(&error), "could not mark a Discord channel unread");
                         }
                     });
                 }
@@ -593,6 +801,23 @@ impl Session<'_> {
                 let _ = reply.send(change);
                 Ok(())
             }
+            Request::EditFolder {
+                folder,
+                name,
+                color,
+                delete,
+                reply,
+            } => {
+                let change = self
+                    .tracker
+                    .edit_folder(&folder, name.as_deref(), color, delete);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
             Request::Favorites(encoded) => {
                 self.tracker.favorite_settings(&encoded);
                 self.publisher
@@ -611,8 +836,20 @@ impl Session<'_> {
                 self.publisher.changed();
                 self.show_presence().await
             }
-            Request::Inactive(since, show_idle) => {
-                self.shared.inactive = since.map(|since| (since, show_idle));
+            Request::Inactive(since, show_idle, idle_after_ms) => {
+                self.shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
+                self.show_presence().await
+            }
+            Request::PluginActivity(activity) => {
+                self.shared.plugin_activity = activity;
+                self.show_presence().await
+            }
+            Request::PresenceFilter(filter) => {
+                self.shared.presence_filter = filter;
+                self.show_presence().await
+            }
+            Request::ActivityHistory(user) => {
+                self.shared.history_user = user;
                 self.show_presence().await
             }
             Request::ShowGame(shown) => {
@@ -714,6 +951,11 @@ impl Session<'_> {
         // Whether the tracker already took this event in, and changed.
         let mut applied = None;
         match event {
+            Event::EmbeddedActivityUpdateV2 => {
+                if let Some(channel) = self.tracker.embedded_activity(data) {
+                    let _ = self.shared.live.send(Live::ActivityStarted { channel });
+                }
+            }
             Event::UserNoteUpdate => {
                 if let Some(user) = data["id"].as_str() {
                     super::keep_note(
@@ -731,6 +973,15 @@ impl Session<'_> {
             Event::PresenceUpdate => self.shared.lists.presence(&self.tracker, data),
             Event::GuildMemberListUpdate => {
                 if self.shared.lists.update(&self.tracker, data) {
+                    self.publisher.changed();
+                }
+            }
+            Event::ThreadMemberListUpdate | Event::ThreadMembersUpdate => {
+                if self.shared.lists.thread_update(
+                    &self.tracker,
+                    data,
+                    *event == Event::ThreadMemberListUpdate,
+                ) {
                     self.publisher.changed();
                 }
             }
@@ -811,7 +1062,10 @@ impl Session<'_> {
             self.show_presence().await?;
         }
         if *event == Event::UserConnectionsUpdate {
-            self.ask_connections();
+            self.history.clear_music();
+            self.links_known = false;
+            let api = self.shared.api.clone();
+            self.connections = Some(Box::pin(async move { api.connections().await }));
         }
         self.shared.lists.group_event(&self.tracker, &dispatch);
         if self.streams.waiting() {
@@ -842,7 +1096,7 @@ impl Session<'_> {
                         let _ = found.send(answer);
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "could not load message requests' messages");
+                        tracing::debug!(failure = ?crate::api::request_failure(&error), "could not load message requests' messages");
                     }
                 }
             }
@@ -851,9 +1105,14 @@ impl Session<'_> {
 
     async fn show_presence(&mut self) -> Result<()> {
         let (away, next) = Away::after(
-            self.shared.inactive.map(|(since, _)| since),
+            self.shared.inactive.map(|(since, ..)| since),
             self.tracker.afk_timeout,
-            self.shared.inactive.is_some_and(|(_, show_idle)| show_idle),
+            self.shared
+                .inactive
+                .is_some_and(|(_, show_idle, _)| show_idle),
+            self.shared
+                .inactive
+                .and_then(|(.., idle_after_ms)| idle_after_ms),
             now_ms(),
         );
         self.away_change = next;
@@ -867,7 +1126,22 @@ impl Session<'_> {
         // An invisible account shares no music, as in Discord's client.
         let music = self.shared.music.borrow_and_update().clone();
         let music = music.filter(|_| self.tracker.status != "invisible");
-        crate::own_activity::merge(&mut presence, activity.as_deref(), music.as_deref());
+        crate::own_activity::merge(
+            &mut presence,
+            activity.as_deref(),
+            music.as_ref().map(|song| song.activity.as_ref()),
+        );
+        // A plugin's activity goes last, and not while invisible.
+        add_plugin_activity(
+            &mut presence,
+            self.shared
+                .plugin_activity
+                .as_deref()
+                .filter(|_| self.tracker.status != "invisible"),
+        );
+        let filtered =
+            crate::presence_filter::apply(self.shared.presence_filter.as_ref(), &mut presence)
+                .await;
         if self.tracker.shows_here(&presence["activities"]) {
             self.publisher.changed();
         }
@@ -877,6 +1151,31 @@ impl Session<'_> {
                 .lists
                 .own_presence(&self.tracker, Presence::parse(&presence));
             self.shared.presence = presence;
+        }
+        if super::history::allowed(
+            self.shared.history_user.as_deref(),
+            &self.tracker.me,
+            &self.tracker.status,
+            filtered,
+        ) {
+            let music = music.as_ref().filter(|song| {
+                self.links_known
+                    && self
+                        .shared
+                        .spotify
+                        .borrow()
+                        .shares(&self.tracker.me, &song.connection)
+            });
+            self.history.sync(
+                &self.shared.api,
+                &self.shared.presence,
+                self.tracker.show_game,
+                activity.as_deref(),
+                music,
+            );
+        } else {
+            // Withdrawing permission sends nothing, even a game close.
+            self.history = super::history::History::default();
         }
         Ok(())
     }
@@ -897,21 +1196,6 @@ impl Session<'_> {
         }
     }
 
-    /// Asks Discord for the account's linked services, which changed. Until
-    /// it answers, or if it can't, the links known stay.
-    fn ask_connections(&self) {
-        let (api, spotify) = (self.shared.api.clone(), self.shared.spotify.clone());
-        let me = self.tracker.me.clone();
-        tokio::spawn(async move {
-            match api.connections().await {
-                Ok(connections) => {
-                    spotify.send_if_modified(|accounts| accounts.keep(&me, &connections));
-                }
-                Err(error) => tracing::warn!(%error, "could not load the account's connections"),
-            }
-        });
-    }
-
     /// Waits for the custom status as it is now to end by itself.
     fn custom_status_changed(&mut self) {
         self.status_ends
@@ -921,7 +1205,7 @@ impl Session<'_> {
 }
 
 /// A stopped activity bridge must not spin the session loop.
-async fn activity_changed(activity: &mut watch::Receiver<Option<Arc<Value>>>) {
+async fn activity_changed<T>(activity: &mut watch::Receiver<T>) {
     if activity.changed().await.is_ok() {
         return;
     }
@@ -1057,20 +1341,29 @@ mod tests {
             activity,
             show_game,
             music: music_seen,
+            history_user: None,
             spotify,
+            plugin_activity: None,
+            presence_filter: None,
             inactive: None,
             viewing: None,
             beside: None,
             heard: None,
+            client_state: ready::ClientState::default(),
+            saved_unreads: crate::unread::SavedUnreads::default(),
         };
         let (requests, mut received) = mpsc::unbounded_channel();
         let session = tokio::spawn(async move {
-            connected_session(gateway, ready, &mut received, &mut shared).await;
+            let mut login = shared.api.login();
+            connected_session(gateway, ready, &mut received, &mut shared, &mut login).await;
         });
         timeout(WAIT, accounts.changed()).await.unwrap().unwrap();
 
         let song = json!({"type": 2, "name": "Spotify", "details": "A Song"});
-        music.send_replace(Some(Arc::new(song.clone())));
+        music.send_replace(Some(Arc::new(crate::spotify::Song {
+            activity: Arc::new(song.clone()),
+            connection: "x".into(),
+        })));
         let mut sent = sent_activities(&mut peer).await;
         while sent != json!([song]) {
             sent = sent_activities(&mut peer).await;

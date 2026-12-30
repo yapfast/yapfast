@@ -46,7 +46,7 @@ pub struct WidgetGame {
 pub struct Game {
     pub id: String,
     pub name: String,
-    /// The address of its icon, else of its cover.
+    /// The address of its cover, else of its icon.
     pub icon: Option<String>,
 }
 
@@ -118,8 +118,8 @@ pub fn parse_games(value: &Value) -> Vec<Game> {
             Some(Game {
                 id: id.to_owned(),
                 name: game["name"].as_str().unwrap_or(UNKNOWN_GAME).to_owned(),
-                icon: game_picture(id, &media["icon"])
-                    .or_else(|| game_picture(id, &media["cover"])),
+                icon: game_picture(id, &media["cover"])
+                    .or_else(|| game_picture(id, &media["icon"])),
             })
         })
         .collect()
@@ -242,21 +242,31 @@ mod tests {
                 "cover": {"type": "url", "value": "https://cdn.discordapp.com/x.png"},
             }},
             {"id": "12", "name": "Bare Game"},
+            {"id": "13", "name": "Icon Only", "media": {
+                "icon": {"type": "hash", "value": "ic"},
+            }},
             {"name": "No id"},
         ]));
-        assert_eq!(games.len(), 3);
+        assert_eq!(games.len(), 4);
         assert!(
             games[0]
                 .icon
                 .as_deref()
                 .unwrap()
-                .contains("/app-icons/10/ic.png")
+                .contains("/app-icons/10/co.png")
         );
         assert_eq!(
             games[1].icon.as_deref(),
             Some("https://cdn.discordapp.com/x.png")
         );
         assert_eq!(games[2].icon, None);
+        assert!(
+            games[3]
+                .icon
+                .as_deref()
+                .unwrap()
+                .contains("/app-icons/13/ic.png")
+        );
 
         let mut widgets = parse(&json!({"widgets": [
             {"data": {"type": "played_games", "games": [{"game_id": "12"}, {"game_id": "99"}]}},

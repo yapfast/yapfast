@@ -47,8 +47,8 @@ pub struct Participant {
     /// Muted or deafened by a Discord server, which shows in red; `muted`
     /// and `deafened` say so too.
     pub server_muted: bool,
-    /// Discord won't let them speak here (`suppress`), apart from any
-    /// mute; never shown speaking.
+    /// Suppressed by Discord or still waiting to accept a stage invitation.
+    /// Never shown speaking, regardless of mute.
     pub speaking_blocked: bool,
     pub server_deafened: bool,
     pub speaking: bool,
@@ -70,6 +70,12 @@ pub struct Participant {
 #[derive(Clone, Debug)]
 pub struct Sharing {
     pub phase: SharePhase,
+    pub resolution: Resolution,
+    pub source_size: Option<(u32, u32)>,
+    /// The source confirmed by the capture worker.
+    pub source_title: Option<Arc<str>>,
+    /// The stream is using CPU H264 after GPU encoding failed.
+    pub gpu_encoding_fallback: bool,
     /// What's being shared, as the UI previews it.
     pub frames: Arc<crate::frames::Frames>,
     /// Who watches it, by user id, as Discord lists them.
@@ -117,9 +123,18 @@ impl Resolution {
     }
 }
 
+/// A Linux playback application as the sound server identifies it. Several
+/// programs can use the same binary (for example Electron), and several
+/// playback streams can belong to one application.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
+pub struct PlaybackApp {
+    pub name: String,
+    pub program: Option<String>,
+}
+
 /// Audio shared with Go Live. A window's id means nothing after a restart,
 /// so its application is remembered by its program ([`State::stream_app`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StreamAudio {
     Off,
@@ -127,13 +142,15 @@ pub enum StreamAudio {
     All,
     /// The application owning this window, including its child processes.
     Window(u64),
+    /// Matching playback streams, even when they start after going live.
+    Playback(Arc<PlaybackApp>),
 }
 
 /// How a screen is shared: chosen before going live, and remembered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct StreamQuality {
     pub resolution: Resolution,
-    /// Frames a second: 15, 30 or 60.
+    /// Frames a second. Plugins can choose rates outside the menu presets.
     pub fps: u32,
     /// A sharper picture from more of the encoder's work, at about twice
     /// the CPU.
@@ -142,6 +159,11 @@ pub struct StreamQuality {
     /// A quality-oriented preset on the hardware encoder when available.
     #[serde(default)]
     pub gpu_high_quality: bool,
+}
+
+impl StreamQuality {
+    /// Rates offered before going live and when changing a running stream.
+    pub const FRAME_RATES: [u32; 4] = [5, 15, 30, 60];
 }
 
 impl Default for StreamQuality {
@@ -323,6 +345,8 @@ pub struct State {
     /// The call's connection, while it measures how it's doing, and how
     /// good it is.
     pub link: Option<Link>,
+    /// The Discord voice gateway host, while connected.
+    pub server_host: Option<Arc<str>>,
     pub link_quality: Quality,
     /// Media leaves end-to-end encrypted.
     pub end_to_end: bool,
@@ -391,6 +415,7 @@ impl Default for State {
             camera_phase: CameraPhase::Off,
             can_film: false,
             link: None,
+            server_host: None,
             link_quality: Quality::Unknown,
             end_to_end: false,
             soundboard: None,
@@ -413,7 +438,7 @@ impl State {
     /// is remembered by its program, where the system names it.
     pub(crate) fn share_audio(&mut self, audio: StreamAudio) {
         self.stream_audio = audio;
-        self.stream_app = match audio {
+        self.stream_app = match self.stream_audio {
             StreamAudio::Window(window) => {
                 crate::audio_io::window_programs(&[window]).pop().flatten()
             }
@@ -421,7 +446,7 @@ impl State {
         };
     }
 
-    fn disconnected(&mut self) {
+    pub(crate) fn disconnected(&mut self) {
         self.phase = Phase::Disconnected;
         self.room = None;
         self.participants.clear();
@@ -434,6 +459,7 @@ impl State {
         self.camera_phase = CameraPhase::Off;
         self.can_film = false;
         self.link = None;
+        self.server_host = None;
         self.link_quality = Quality::Unknown;
         self.end_to_end = false;
         self.soundboard = None;
@@ -469,6 +495,9 @@ pub enum Command {
     /// Change outgoing audio without restarting the video. The choice is
     /// remembered for next time.
     StreamAudio(StreamAudio),
+    /// Change one quality setting on an active stream.
+    StreamResolution(Resolution),
+    StreamFps(u32),
     /// Share the screen or window picked last in place of the one shared,
     /// keeping the stream; in a Wayland session, what the system's dialog picks.
     SwitchLive,
@@ -742,8 +771,8 @@ pub(crate) struct Chosen {
     audio: ChosenAudio,
 }
 
-/// The stream's audio as it's kept: an application by its program's name,
-/// as a window's id means nothing after a restart.
+/// Keep Linux playback identities and Windows program names across restarts.
+/// A window's id is valid only for the life of that window.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ChosenAudio {
@@ -751,11 +780,13 @@ enum ChosenAudio {
     #[default]
     All,
     Application(String),
+    Playback(Arc<PlaybackApp>),
 }
 
 impl ChosenAudio {
     fn of(state: &State) -> Self {
-        match (state.stream_audio, &state.stream_app) {
+        match (&state.stream_audio, &state.stream_app) {
+            (StreamAudio::Playback(app), _) => Self::Playback(app.clone()),
             (StreamAudio::Off, _) => Self::Off,
             (_, Some(program)) => Self::Application(program.clone()),
             _ => Self::All,
@@ -770,6 +801,7 @@ impl ChosenAudio {
             Self::Off => (StreamAudio::Off, None),
             Self::All => (StreamAudio::All, None),
             Self::Application(program) => (StreamAudio::All, Some(program)),
+            Self::Playback(app) => (StreamAudio::Playback(app), None),
         }
     }
 }
@@ -854,12 +886,13 @@ pub(crate) fn collect_devices(audio: &PlatformAudio, state: &mut State) {
 
 /// WebRTC's PulseAudio devices have no GUID, and LiveKit selects only by GUID,
 /// which would always pick the first device. Those devices go by name instead,
-/// as `name:` and the name WebRTC reports.
+/// as `name:` and the name WebRTC reports. macOS goes by CoreAudio's device
+/// UID instead of the device number LiveKit reports there.
 pub(crate) fn device_id(guid: &str, name: &str) -> String {
     if guid.is_empty() {
         format!("{NAMED}{name}")
     } else {
-        guid.into()
+        crate::audio_io::device_id(guid)
     }
 }
 
@@ -1021,6 +1054,13 @@ mod tests {
         assert_eq!(kept(&state), (StreamAudio::All, None));
         state.share_audio(StreamAudio::Off);
         assert_eq!(kept(&state), (StreamAudio::Off, None));
+        let music = StreamAudio::Playback(Arc::new(PlaybackApp {
+            name: "Music".into(),
+            program: Some("player".into()),
+        }));
+        state.share_audio(music.clone());
+        assert_eq!(kept(&state), (music, None));
+
         // A window's id isn't kept: its application is, and until the share
         // menu finds a window of it everything is shared.
         state.stream_audio = StreamAudio::Window(42);

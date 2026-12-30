@@ -7,10 +7,11 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use aes_gcm::{Aes256Gcm, KeyInit, aead::AeadInPlace};
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use chacha20poly1305::XChaCha20Poly1305;
 
 mod audio;
+mod feedback;
 mod pace;
 mod packetize;
 mod receive;
@@ -20,6 +21,7 @@ mod timing;
 mod transport;
 
 pub use audio::*;
+pub use feedback::*;
 pub(crate) use pace::*;
 pub use packetize::*;
 pub use receive::*;

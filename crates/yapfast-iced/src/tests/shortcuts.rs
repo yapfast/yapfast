@@ -43,6 +43,53 @@ fn built_in_shortcuts_do_nothing_before_signin() {
 }
 
 #[test]
+fn alt_arrows_switch_channels_even_when_captured_by_a_widget() {
+    use iced::{
+        event::Status,
+        keyboard::{
+            Key, Modifiers,
+            key::{Code, Named, Physical},
+        },
+    };
+
+    let (mut app, _folder) = preview();
+    let window = app.shell.window.expect("preview window");
+    let selected = |app: &crate::app::App| app.client.state().selected.clone();
+    let up = || {
+        shortcuts::heard(
+            &Key::Named(Named::ArrowUp),
+            Physical::Code(Code::ArrowUp),
+            Modifiers::ALT,
+            Status::Captured,
+            window,
+        )
+        .expect("previous channel")
+    };
+    let down = || {
+        shortcuts::heard(
+            &Key::Named(Named::ArrowDown),
+            Physical::Code(Code::ArrowDown),
+            Modifiers::ALT,
+            Status::Ignored,
+            window,
+        )
+        .expect("next channel")
+    };
+
+    assert_eq!(selected(&app).as_deref(), Some("general"));
+    let _ = app.update(up());
+    assert_eq!(selected(&app).as_deref(), Some("general"));
+    let _ = app.update(down());
+    assert_eq!(selected(&app).as_deref(), Some("games"));
+    let _ = app.update(down());
+    let _ = app.update(down());
+    assert_eq!(selected(&app).as_deref(), Some("weekend"));
+    assert!(!app.client.state().voice.active());
+    let _ = app.update(up());
+    assert_eq!(selected(&app).as_deref(), Some("games"));
+}
+
+#[test]
 fn configured_keybinds_take_priority_over_built_ins() {
     use iced::keyboard::{
         Key, Location, Modifiers,
@@ -138,6 +185,7 @@ fn a_built_in_chord_does_not_also_act_on_the_focused_message() {
         Shortcut::Emoji,
         Physical::Code(Code::KeyE),
         Modifiers::CTRL,
+        iced::window::Id::unique(),
     ));
     assert_eq!(
         app.win.picker.get().map(|picker| picker.tab),

@@ -60,8 +60,11 @@ pkgs.runCommand "yapfast-appdir-${yapfast.version}" {
   mkdir -p "$appdir/usr/bin"
   # wrapProgram's wrapper sets Nix's library path; the binary itself is beside it.
   cp ${yapfast}/bin/.yapfast-wrapped "$appdir/usr/bin/yapfast"
-  chmod u+w "$appdir/usr/bin/yapfast"
-  patchelf --set-interpreter ${interpreter} --remove-rpath "$appdir/usr/bin/yapfast"
+  # The plugin system's helper: an AppDir with only the app has the feature and
+  # no way to run a plugin.
+  cp ${yapfast}/bin/.yapfast-plugins-wrapped "$appdir/usr/bin/yapfast-plugins"
+  chmod u+w "$appdir/usr/bin/yapfast" "$appdir/usr/bin/yapfast-plugins"
+  patchelf --set-interpreter ${interpreter} --remove-rpath "$appdir/usr/bin/yapfast" "$appdir/usr/bin/yapfast-plugins"
 
   needed=$(readelf -d "$appdir/usr/bin/yapfast" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
   for library in $needed; do
@@ -77,6 +80,7 @@ pkgs.runCommand "yapfast-appdir-${yapfast.version}" {
     name=''${pair%%:*} floor=''${pair#*:} asked=$(newest "''${pair%%:*}")
     if [ "$(printf '%s\n' "$asked" "$floor" | sort -V | tail -1)" != "$floor" ]; then
       echo "yapfast asks for $name $asked, newer than the $floor the AppImage promises" >&2
+      readelf --dyn-syms --wide "$appdir/usr/bin/yapfast" | grep -F "@''${name}_$asked " >&2
       exit 1
     fi
   done

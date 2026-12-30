@@ -6,9 +6,9 @@
 | [Voice](voice.md) | Server voice channels, [a card of who is in one](voice.md#who-is-in-a-voice-channel), [how long each one's call has gone on](voice.md#how-long-a-channels-call-has-gone-on), mute, deafen, per-person volume, [moving people to another channel](servers.md#someones-menu-in-a-voice-channel) from their menu or [by dragging them](servers.md#dragging-someone-to-another-voice-channel), voice gate with its sensitivity, [push-to-talk](voice.md#push-to-talk) and [keybinds](../keybinds.md) for mute, deafen and the input mode, [DeepFilterNet noise suppression](voice.md#microphone) and its strength, taking a room's echo out, [camera video](voice.md#camera-video), [the soundboard](voice.md#soundboard) | A check of Windows audio, cameras and keybinds on real Windows, and of keybinds on real Wayland desktops |
 | [DM calls](voice.md#dm-calls) | Starting, ringing, answering and declining DM and group DM calls, with cameras | A check by hand through real Discord |
 | [Go Live](go-live.md) | Sharing a screen with its sound, watching streams, several at once | A check on real Windows |
-| [Channels and messages](messages.md) | History, live updates, sending, replies, edits, reactions, files, embeds, custom emoji, stickers, spoilers, unread state and [marking a message unread](messages.md#mark-unread-and-message-links), notifications and their settings, member lists, pinning messages, pins and search, a channel's topic and header, server, folder, category and [channel menus](servers.md#a-channels-menu), [forwarding](messages.md#forwarding), pinning channels to the top, [following channels](servers.md#following-channels), invites, [joining by invite](servers.md#joining-by-invite), [server onboarding and membership verification](servers.md#server-onboarding-and-membership-verification), [scheduled events from their links](servers.md#event-links), Discord's own channel, message and profile links, making and changing channels, [server settings](server-settings.md)' Server Profile, Engagement, Boost Perks, [Emoji](server-settings.md#emoji), [Stickers](server-settings.md#stickers), [Soundboard](server-settings.md#soundboard), [Members](server-settings.md#members), [Roles](server-settings.md#roles), [Invites](server-settings.md#invites), [Safety Setup](server-settings.md#safety-setup), [Audit Log](server-settings.md#audit-log), [Bans](server-settings.md#bans) and [Delete Server](server-settings.md#delete-server-and-transfer-ownership), [channel settings](server-settings.md#channel-settings) and their permissions, [two-factor authentication](server-settings.md#two-factor-authentication), threads, a channel's list of them and starting them, [forums](servers.md#forums), [server privacy settings](servers.md#privacy-settings), leaving servers, [bots' buttons, dropdown menus and forms](messages.md#bots-buttons-menus-and-forms), their radio groups, checkboxes and file uploads included, [apps' slash commands](messages.md#apps-commands), [context-menu commands](messages.md#apps) and [who used one](messages.md#who-used-an-apps-command) | The rest of a server's settings |
+| [Channels and messages](messages.md) | History, live updates, sending, replies, edits, reactions, files, embeds, custom emoji, stickers, spoilers, unread state and [marking a message unread](messages.md#mark-unread-and-message-links), notifications and their settings, member lists, pinning messages, pins and search, a channel's topic and header, server, folder, category and [channel menus](servers.md#a-channels-menu), folder settings with a folder's name and colour or taking it apart, [forwarding](messages.md#forwarding), pinning channels to the top, [following channels](servers.md#following-channels), invites, [joining by invite and creating a server](servers.md#joining-by-invite-and-creating-a-server), [server onboarding and membership verification](servers.md#server-onboarding-and-membership-verification), [scheduled events from their links](servers.md#event-links), Discord's own channel, message and profile links, making and changing channels, [server settings](server-settings.md)' Server Profile, Engagement, Boost Perks, [Emoji](server-settings.md#emoji), [Stickers](server-settings.md#stickers), [Soundboard](server-settings.md#soundboard), [Members](server-settings.md#members), [Roles](server-settings.md#roles), [Invites](server-settings.md#invites), [Safety Setup](server-settings.md#safety-setup), [Audit Log](server-settings.md#audit-log), [Bans](server-settings.md#bans) and [Delete Server](server-settings.md#delete-server-and-transfer-ownership), [channel settings](server-settings.md#channel-settings) and their permissions, [two-factor authentication](server-settings.md#two-factor-authentication), threads, a channel's list of them and starting them, [forums](servers.md#forums), [server privacy settings](servers.md#privacy-settings), leaving servers, [bots' buttons, dropdown menus and forms](messages.md#bots-buttons-menus-and-forms), their radio groups, checkboxes and file uploads included, [apps' slash commands](messages.md#apps-commands), [context-menu commands](messages.md#apps) and [who used one](messages.md#who-used-an-apps-command) | The rest of a server's settings |
 | [DMs](people.md#dms) | DMs, group DMs, message requests and spam, starting a DM, [a DM's menu](people.md#a-dms-menu): pinning, muting, closing and leaving a group | |
-| [Friends](people.md#friends-and-requests) and [profiles](people.md#profiles) | Friends list, friend requests, adding by username, profile cards with their badges and others' [Rich Presence buttons](people.md#profiles), others' server tags and their servers' cards, the DM panel, custom status, [editing one's profile](people.md#editing-ones-main-profile), with its theme, name style and server tag, and [server profiles](people.md#editing-ones-server-profile), notes, friend nicknames, removing friends, ignoring, blocking and unblocking, also [from a profile](people.md#profiles), [the blocked list](people.md#friends-and-requests) | A list of the ignored; changing the username |
+| [Friends](people.md#friends-and-requests) and [profiles](people.md#profiles) | Friends list (with Blocked tab), friend requests, adding by username, profile cards with their badges and others' [Rich Presence buttons](people.md#profiles), others' server tags and their servers' cards, the DM panel, custom status, [editing one's profile](people.md#editing-ones-main-profile), with its theme, name style and server tag, [changing one's username](people.md#changing-ones-username), and [server profiles](people.md#editing-ones-server-profile), notes, friend nicknames, removing friends, ignoring, blocking and unblocking, also [from a profile](people.md#profiles), [blocked and ignored lists](people.md#friends-and-requests), [Connected Apps](people.md#connected-apps): linked accounts and authorized apps | |
 | [Favorites](favorites.md) | Account-synced channel, DM and group DM favorites, saved categories and order, add/remove | Category editing and drag-to-reorder |
 | [Mirroring](#mirroring-into-matrix) | | Planned and not started |
 
@@ -74,6 +74,18 @@ Yapfast follows the rules Discord documents for every client:
   Discord's HELLO and each send give up after 10 seconds, so a dead connection
   fails rather than hangs. Yapfast drops a connection without a close frame,
   because a close with 1000 or 1001 ends the session.
+- **Cached READY state.** Beside the saved account snapshot in
+  `discord-account.json`, Yapfast keeps each server's version from the last
+  READY along with `highest_last_message_id`, `read_state_version`,
+  `user_guild_settings_version`, `api_code_version` and the cached unread and
+  notification state. When identifying with a local cache, it sends those
+  versions in `client_state` (with `user_settings_version: -1` and
+  `private_channels_version: "0"`) and merges `data_mode: "partial"` guilds
+  (with their `channel_updates`, the newest message of each channel that had
+  one since) and partial `read_state` / `user_guild_settings` payloads onto
+  the cached snapshot, keeping READY smaller on restarts and reconnects. A
+  partial guild with `unable_to_sync_deletes` loses its version, so the next
+  READY brings it in full; Discord's client asks for its deleted ids instead.
 - **Gateway send limit.** A connection may send 120 commands a minute and is
   closed with 4008 past that. Yapfast holds commands back at 110, so heartbeats
   always fit. The connection runs in a task of its own, so heartbeats go on
@@ -131,15 +143,15 @@ it only works in servers that install the bot, and bots can't join DM calls.
 
 Link by QR code, the method mautrix-discord uses. Yapfast shows a code from
 Discord's remote login service, and the person scans it with the Discord phone
-app. "Use a token" takes a token copied from another app or a browser
-instead, once `GET /users/@me` accepts it; email/password login isn't
-offered. A build with Matrix links from Settings, under Discord; one without
-Matrix links on its sign-in screen, and signing out there unlinks. Either way,
-Yapfast first says that Discord doesn't allow third-party clients, so linking
-puts the account at risk, and shows the code only when asked. It also says
-that a pasted token can make Discord sign the app it came from out, as the
-same session suddenly speaks as another client, and that the code is the
-safe way.
+app. "Use a token" identifies with a pasted token on the Gateway first,
+then checks the same user with `GET /users/@me` using any token refreshed in
+READY. QR sign-in
+is safer because reusing a session can sign the original app out.
+Yapfast offers no email/password login. A build with Matrix
+links from Settings, under Discord. One without Matrix links on its sign-in
+screen, and signing out there unlinks. Both explain that Discord doesn't
+allow third-party clients and linking puts the account at risk. The code
+appears only when asked.
 
 HTTPS requests and WebSockets alike trust the certificates the system trusts,
 through `rustls-platform-verifier`, so a reverse proxy whose CA is in the
@@ -160,13 +172,16 @@ Discord's web origin) works as Discord's own login page does,
    to the key), and Yapfast shows "Confirm on your phone".
 5. Confirming sends a ticket, which `POST /users/@me/remote-auth/login` trades
    for the login, encrypted to the key again.
+6. For either login method, before storing or activating the login, Yapfast
+   waits up to a minute for the main Gateway to send READY with the
+   account's user ID. If this fails, the previous account stays active.
+   The chat actor takes over the same connection, including any token
+   refresh in READY, without a second IDENTIFY.
 
 The gateway closes the connection when the QR session times out, and Yapfast
 connects again for a new code while the code is on screen. Saying no on
 the phone stops linking, with "Try again". The key lives only in memory for the
-one attempt. The `rsa` crate carries the Marvin timing advisory
-(RUSTSEC-2023-0071), which needs an attacker to time many decryptions; Yapfast
-decrypts three messages from Discord per attempt. Linking connects Discord at
+one attempt. Linking connects Discord at
 once, without restarting: voice reaches it through a slot the chat backend
 fills. When Discord can't start then, or as Yapfast starts, such as when the
 credential store can't be read, Yapfast says why. What waits on Discord, such as
@@ -194,7 +209,7 @@ Sentry and private state tokens off, so the browser reaches only `127.0.0.1`.
 The relay knows hCaptcha's five hosts (`js`, `newassets`, `api`, `imgs` and
 `accounts`), sends along only the headers that say what the browser wants, and
 gives the origin as hCaptcha's frames'. If Discord rejects the ticket with code 20042, Yapfast asks you to
-start again with a new QR code. [Joining by invite](servers.md#joining-by-invite)
+start again with a new QR code. [Joining by invite](servers.md#joining-by-invite-and-creating-a-server)
 shows Discord's captchas the same way. Other Discord API requests (such as
 friend requests, opening DMs, or sending messages) also open the challenge page
 in the browser through `Api::with_captcha`, show a notice until the challenge
@@ -212,7 +227,7 @@ any Discord call and deletes the account's token; with other accounts linked,
 the next one connects in its place (see below). For a QR login it also ends
 the session with `POST /auth/logout`. A pasted token's session is the app or
 browser it came from, which that would sign out, so Yapfast only forgets it,
-and when no account is left, says the other app stays signed in.
+and when no account is left, says it didn't ask Discord to sign out the other app.
 
 ### Several accounts
 
@@ -223,8 +238,7 @@ check on the active one, and Manage Accounts; pressing it opens Manage
 Accounts. That dialog (`crates/yapfast-iced/src/accounts.rs`) has a row for
 each account, with "Active account" under the one in use, Switch on the
 others and a menu with Log out on each, and "Add an account", which links
-another by the same QR code or token as the first. Adding an account switches
-to it. The words are Discord's client's.
+another by QR code or token. Adding an account switches to it.
 
 Each account has an entry of its own in the credential store
 (`discord-account-<id>`), with an index of the ids and the active one
@@ -237,18 +251,28 @@ one, or with one for another token, it counts as pasted. The name and picture ea
 account once it has connected, so the list is complete without connecting
 every account. `crates/yapfast-discord/src/token.rs` holds all of it; a login
 Discord refreshes (`auth_token` in READY) goes to the account it belongs to,
-whichever is active by then.
+whichever is active by then. A late refresh or refusal can only replace the
+exact credential that was used, even after relinking the same user.
 
-Only the active account is connected. Switching drops its session and starts
+A Gateway close of 4004 or an authenticated API response of HTTP 401 with
+Discord code 0 stops both the Gateway and authenticated HTTP requests. Yapfast
+clears the rejected credential locally and keeps the account row for "Link
+again". It cannot switch to or restore that login. This sends no logout
+request. Other 401 codes, including MFA challenges, apply to one operation.
+Gateway closes 4010–4014 stop the connection with an update notice and leave
+the credential intact. A 4003 close ends the Gateway session; Yapfast waits
+before identifying again and does not attempt to resume that session.
+
+Only the active account stays connected. Switching drops its session and starts
 the other's, and the chat actor (`DiscordCommand::SwitchAccount` in
 `crates/yapfast-core/src/chat.rs`) drops the old session before the new one
 starts, so the old one saves what it kept under its own login. What Yapfast
 keeps to show while it connects holds one account at a time, labelled by its
 login: after a switch the other account's files are deleted, and the first
 connect fills them again. Logging out of the account in use ends its session
-on Discord, if it was a QR login, and activates the next one; logging out of
-another ends its session with that account's own token, again only for a QR
-login, and leaves the connection alone. Logging out of the last one is
+on Discord if it was a QR login, and activates the next one with a login.
+Logging out of another ends its session with that account's own token,
+again only for a QR login, and leaves the connection alone. Logging out of the last one is
 unlinking.
 
 A switch goes Home, to the friends list, and drops the way back to the other
@@ -269,24 +293,12 @@ out" notice.
 
 In rough order. The browser covers these until then.
 
-- Renaming and recolouring server folders.
-- Invite cards in messages.
 - Discord's voice settings beyond those above.
 - Activities, and the rest of a server's settings.
 - [Mirroring into Matrix](#mirroring-into-matrix).
-- The blocked on the friends page, beside Online and All.
 - A custom status's end while Yapfast is closed, or set from a device whose
   clock is off: Yapfast trusts the time Discord gives.
 - Opening embed pictures from a card in the viewer with their neighbours.
-- A smaller READY. Yapfast identifies with an empty
-  `client_state.guild_versions`, so every connect brings every server in full.
-  Discord's web client, when it has a local cache, sends each server's
-  version from its last READY, with `highest_last_message_id`,
-  `read_state_version`, `user_guild_settings_version`,
-  `user_settings_version`, `private_channels_version` and `api_code_version`,
-  and Discord leaves out what hasn't changed. Yapfast would keep those versions
-  beside its saved snapshot, fill in what READY leaves out from it, and the
-  fake would answer the same way.
 
 ## Mirroring into Matrix
 
@@ -316,7 +328,9 @@ the linked account, kept in memory. `YAPFAST_DISCORD_TEST_SECOND_ACCOUNT=1`
 links a second one, Bea, whose login the fake takes beside Alice's and answers
 as hers, to show the account switcher. With `YAPFAST_DISCORD_TEST_UNLINKED=1` too,
 Yapfast starts unlinked and links against the fake, whose controls scan and
-confirm the code. The fake resumes a dropped gateway session, replaying what it
+confirm the code. `YAPFAST_DISCORD_TEST_NO_KEYRING=1` beside it refuses the
+link as a Linux desktop without a keyring does, until Keep it in a file is
+pressed. The fake resumes a dropped gateway session, replaying what it
 missed, and can send op 7. The tests in `crates/yapfast-discord/tests/fake_server/`
 run against it, each test on a fake of its own; `scripts/test-fake-discord
 FILTER` runs one area, such as `forum`. With `--env PATH`, the fake serves an environment's content in

@@ -23,6 +23,7 @@ use crate::{
     theme::Theme,
     widgets::Pic,
 };
+use yapfast_core::i18n::{self, tr};
 
 /// The fields, for focus and the tests.
 pub const HOMESERVER: &str = "sign-in-homeserver";
@@ -105,12 +106,16 @@ pub enum Event {
     Restore,
     Preview,
     /// Discord: show the code (or a new one), open the token's field,
-    /// write the token, link with it, open the captcha again.
+    /// write the token, link with it, open the captcha again; without a
+    /// keyring, keep the login in a file, or open the guide to setting one
+    /// up.
     ShowCode,
     OpenToken,
     Token(String),
     LinkToken,
     OpenCaptcha,
+    KeepInFile,
+    KeyringGuide,
     /// Matrix's verify banner.
     Recovery(String),
     Recover,
@@ -124,16 +129,18 @@ impl std::fmt::Debug for Event {
             Event::Homeserver(text) => return write!(formatter, "Homeserver({text:?})"),
             Event::Username(text) => return write!(formatter, "Username({text:?})"),
             Event::Password(_) => "Password(..)",
-            Event::Login => "Login",
-            Event::Restore => "Restore",
-            Event::Preview => "Preview",
+            Event::Login => tr("Login"),
+            Event::Restore => tr("Restore"),
+            Event::Preview => tr("Preview"),
             Event::ShowCode => "ShowCode",
             Event::OpenToken => "OpenToken",
             Event::Token(_) => "Token(..)",
             Event::LinkToken => "LinkToken",
             Event::OpenCaptcha => "OpenCaptcha",
+            Event::KeepInFile => "KeepInFile",
+            Event::KeyringGuide => "KeyringGuide",
             Event::Recovery(_) => "Recovery(..)",
-            Event::Recover => "Recover",
+            Event::Recover => tr("Recover"),
             Event::RefreshTrust => "RefreshTrust",
         };
         formatter.write_str(name)
@@ -178,6 +185,7 @@ impl SignIn {
                 return Task::none();
             }
             Event::ShowCode => {
+                self.drop_token();
                 cx.dispatch(Action::LinkDiscord);
                 return Task::none();
             }
@@ -194,6 +202,17 @@ impl SignIn {
             }
             Event::OpenCaptcha => {
                 cx.dispatch(Action::OpenDiscordCaptcha);
+                return Task::none();
+            }
+            Event::KeepInFile => {
+                // Linking goes on as it was started: with the token, if one
+                // was pasted.
+                let token = (self.token_open && !self.token.is_empty()).then(|| self.token.clone());
+                cx.dispatch(Action::KeepDiscordLoginInFile(token));
+                return Task::none();
+            }
+            Event::KeyringGuide => {
+                cx.dispatch(Action::OpenKeyringGuide);
                 return Task::none();
             }
             Event::Recovery(text) => self.recovery = text,
@@ -244,7 +263,7 @@ impl SignIn {
                 self.code = None;
                 // Linked: the token pasted, kept until now to fix a refused
                 // one, goes with its field.
-                if state.account.is_some() && !self.token.is_empty() {
+                if self.token_open {
                     self.drop_token();
                 }
                 return;
@@ -300,19 +319,21 @@ pub fn view<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
         });
     let preview = column![
         mark,
-        text("Just looking?")
+        text(tr("Just looking?"))
             .size(20)
             .font(BOLD)
             .color(theme.text)
             .align_x(Alignment::Center),
-        text("Try the layout with sample conversations. Nothing leaves this computer.")
-            .size(15)
-            .color(theme.secondary)
-            .align_x(Alignment::Center)
-            .width(Length::Fill),
+        text(tr(
+            "Try the layout with sample conversations. Nothing leaves this computer."
+        ))
+        .size(15)
+        .color(theme.secondary)
+        .align_x(Alignment::Center)
+        .width(Length::Fill),
         action(
             theme,
-            "Explore local preview",
+            tr("Explore local preview"),
             Kind::Plain,
             (!state.busy).then_some(Message::SignIn(Event::Preview)),
         )
@@ -377,8 +398,8 @@ fn discord_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
     let theme = cx.look.theme;
     let state = cx.state;
     let mut form = column![
-        title(theme, "Sign in to Yapfast"),
-        text("Link your Discord account with your phone.")
+        title(theme, tr("Sign in to Yapfast")),
+        text(tr("Link your Discord account with your phone."))
             .color(theme.secondary)
             .align_x(Alignment::Center)
             .width(Length::Fill),
@@ -414,14 +435,51 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let form = ctx.sign_in;
     let link = ctx.state.discord_link.as_ref();
     match link {
+        // No keyring to keep the login in: a file is offered first, and
+        // the guide to setting one up beside it.
+        Some(DiscordLink::NoKeyring) => column![
+            text(tr("No keyring is running"))
+                .size(17)
+                .font(BOLD)
+                .color(theme.text),
+            text(
+                tr("Yapfast keeps your login in the system keyring, and none is running. It can keep it in a file that only your user can read instead.")
+            )
+            .size(14)
+            .color(theme.secondary)
+            .width(Length::Fill),
+            container(
+                row![
+                    action(
+                        theme,
+                        tr("Keep it in a file"),
+                        Kind::Primary,
+                        Some(Message::SignIn(Event::KeepInFile)),
+                    ),
+                    action(
+                        theme,
+                        tr("Set up a keyring"),
+                        Kind::Plain,
+                        Some(Message::SignIn(Event::KeyringGuide)),
+                    ),
+                ]
+                .spacing(8)
+            )
+            .padding(Padding {
+                top: 8.0,
+                ..Padding::ZERO
+            }),
+        ]
+        .spacing(8)
+        .into(),
         None | Some(DiscordLink::Failed(_)) => {
             let warning = container(
                 row![
                     ctx.look.glyph(Icon::TriangleAlert, 18, theme.danger),
-                    text(
+                    text(tr(
                         "Discord doesn't allow apps like Yapfast on personal accounts. \
                          Linking puts your account at some risk of being suspended."
-                    )
+                    ))
                     .size(14)
                     .color(theme.text)
                     .width(Length::Fill),
@@ -443,10 +501,9 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             let mut panel = column![].spacing(12).width(Length::Fill);
             if ctx.state.discord_session_kept {
                 panel = panel.push(
-                    text(
-                        "Yapfast forgot your login on this computer. If you pasted a \
-                         token, the app or browser you copied it from is still signed in.",
-                    )
+                    text(tr(
+                        "Yapfast forgot this login locally without asking Discord to sign out the original app."
+                    ))
                     .size(14)
                     .color(theme.secondary)
                     .width(Length::Fill),
@@ -459,7 +516,11 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             let again = link.is_some() && !form.token_open;
             let mut buttons = row![action(
                 theme,
-                if again { "Try again" } else { "Show the code" },
+                if again {
+                    tr("Try again")
+                } else {
+                    tr("Show the code")
+                },
                 if form.token_open {
                     Kind::Plain
                 } else {
@@ -471,16 +532,15 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             if !form.token_open {
                 buttons = buttons.push(action(
                     theme,
-                    "Use a token",
+                    tr("Use a token"),
                     Kind::Plain,
                     Some(Message::SignIn(Event::OpenToken)),
                 ));
             }
             panel = panel.push(buttons).push(
-                text(
-                    "Pasting a token from another app can make Discord sign that app \
-                     out. The QR code is the safe way to link.",
-                )
+                text(tr(
+                    "QR sign-in is safer. Reusing a token can sign you out of the original app."
+                ))
                 .size(13)
                 .color(theme.secondary)
                 .width(Length::Fill),
@@ -488,14 +548,14 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             if form.token_open {
                 panel = panel.push(
                     column![
-                        label(theme, "TOKEN"),
+                        label(theme, tr("TOKEN")),
                         row![
-                            field(theme, TOKEN, "Discord token", &form.token, true, true)
+                            field(theme, TOKEN, tr("Discord token"), &form.token, true, true)
                                 .on_input(|text| Message::SignIn(Event::Token(text)))
                                 .on_submit(Message::SignIn(Event::LinkToken)),
                             action(
                                 theme,
-                                "Link",
+                                tr("Link"),
                                 Kind::Primary,
                                 (!form.token.is_empty())
                                     .then_some(Message::SignIn(Event::LinkToken)),
@@ -503,10 +563,18 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                         ]
                         .spacing(8)
                         .align_y(Alignment::Center),
-                        text(
+                        text(tr(
+                            "Sign in at discord.com in your browser. Open Developer Tools, \
+                             choose Network and reload the page. Select a /users/@me request \
+                             and copy the Authorization value from Request Headers."
+                        ))
+                        .size(13)
+                        .color(theme.secondary)
+                        .width(Length::Fill),
+                        text(tr(
                             "Anyone with your token can use your account. Paste it only \
                              here, and never share it."
-                        )
+                        ))
                         .size(13)
                         .color(theme.secondary)
                         .width(Length::Fill),
@@ -516,26 +584,26 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             }
             panel.into()
         }
-        Some(DiscordLink::Checking) => text("Checking the token...")
+        Some(DiscordLink::Checking) => text(tr("Connecting to Discord..."))
             .size(15)
             .color(theme.secondary)
             .into(),
         Some(DiscordLink::Captcha(_)) => column![
-            text("Solve the captcha in your browser")
+            text(tr("Solve the captcha in your browser"))
                 .size(17)
                 .font(BOLD)
                 .color(theme.text),
-            text(
+            text(tr(
                 "Discord wants to check you're a person before it links your account. \
                  Yapfast opened the check in your browser; linking finishes once it's \
                  solved."
-            )
+            ))
             .size(14)
             .color(theme.secondary)
             .width(Length::Fill),
             container(action(
                 theme,
-                "Open it again",
+                tr("Open it again"),
                 Kind::Plain,
                 Some(Message::SignIn(Event::OpenCaptcha)),
             ))
@@ -556,12 +624,15 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                 (Some((_, code, side)), _) => Pic::square(code.clone(), *side).into(),
                 (None, Some(_)) => column![
                     ctx.look.glyph(Icon::Check, 40, theme.live),
-                    text("Scanned").size(15).font(BOLD).color(theme.text),
+                    text(tr("Scanned")).size(15).font(BOLD).color(theme.text),
                 ]
                 .spacing(8)
                 .align_x(Alignment::Center)
                 .into(),
-                (None, None) => text("Getting a code...").size(14).color(theme.muted).into(),
+                (None, None) => text(tr("Getting a code..."))
+                    .size(14)
+                    .color(theme.muted)
+                    .into(),
             };
             let ground = if code.is_some() {
                 Color::WHITE
@@ -573,15 +644,20 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                 .style(move |_| rounded(ground, 12));
             let (heading, words) = match scanned {
                 Some(name) => (
-                    "Confirm on your phone".to_owned(),
-                    format!("Linking {name}. Tap Log in on your phone to finish."),
+                    tr("Confirm on your phone").to_owned(),
+                    i18n::fill(
+                        tr("Linking {}. Tap Log in on your phone to finish."),
+                        &[&name],
+                    ),
                 ),
                 None => (
-                    "Scan it with the Discord app".to_owned(),
-                    "On your phone, open Discord, go to Settings, tap Scan QR Code, and \
+                    tr("Scan it with the Discord app").to_owned(),
+                    tr(
+                        "On your phone, open Discord, go to Settings, tap Scan QR Code, and \
                      point the camera here. A new code replaces this one after a couple of \
-                     minutes."
-                        .to_owned(),
+                     minutes.",
+                    )
+                    .to_owned(),
                 ),
             };
             row![
@@ -611,7 +687,7 @@ fn matrix_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
     let open = !state.busy;
     let input = |id, placeholder, value, secure| field(theme, id, placeholder, value, secure, open);
     let mut homeserver = input(HOMESERVER, "", &form.homeserver, false);
-    let mut username = input(USERNAME, "@you:matrix.org", &form.username, false);
+    let mut username = input(USERNAME, tr("@you:matrix.org"), &form.username, false);
     let mut password = input(PASSWORD, "", &form.password, true);
     if open {
         homeserver = homeserver.on_input(|text| Message::SignIn(Event::Homeserver(text)));
@@ -621,27 +697,27 @@ fn matrix_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
             .on_submit(Message::SignIn(Event::Login));
     }
     let mut form = column![
-        title(theme, "Sign in to Yapfast"),
-        text("Use your existing Matrix account.")
+        title(theme, tr("Sign in to Yapfast")),
+        text(tr("Use your existing Matrix account."))
             .color(theme.secondary)
             .align_x(Alignment::Center)
             .width(Length::Fill),
         Space::new().height(12),
-        label(theme, "HOMESERVER"),
+        label(theme, tr("HOMESERVER")),
         homeserver,
         Space::new().height(4),
-        label(theme, "MATRIX ID"),
+        label(theme, tr("MATRIX ID")),
         username,
         Space::new().height(4),
-        label(theme, "PASSWORD"),
+        label(theme, tr("PASSWORD")),
         password,
         Space::new().height(12),
         action(
             theme,
             if state.busy {
-                "Connecting..."
+                tr("Connecting...")
             } else {
-                "Sign in"
+                tr("Sign in")
             },
             Kind::Primary,
             open.then_some(Message::SignIn(Event::Login)),
@@ -662,7 +738,7 @@ fn matrix_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
         form = form.push(
             action(
                 theme,
-                "Retry saved session",
+                tr("Retry saved session"),
                 Kind::Plain,
                 Some(Message::SignIn(Event::Restore)),
             )
@@ -670,10 +746,12 @@ fn matrix_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
         );
     }
     form.push(
-        text("Sign in with your Matrix password. Single sign-on isn't available yet.")
-            .size(13)
-            .color(theme.muted)
-            .width(Length::Fill),
+        text(tr(
+            "Sign in with your Matrix password. Single sign-on isn't available yet.",
+        ))
+        .size(13)
+        .color(theme.muted)
+        .width(Length::Fill),
     )
     .into()
 }
@@ -691,7 +769,7 @@ pub fn verify_banner<'a>(cx: Ctx<'a>) -> Option<Element<'a, Message>> {
     let mut key = field(
         theme,
         RECOVERY,
-        "Recovery key",
+        tr("Recovery key"),
         &cx.sign_in.recovery,
         true,
         open,
@@ -715,26 +793,26 @@ pub fn verify_banner<'a>(cx: Ctx<'a>) -> Option<Element<'a, Message>> {
             row![
                 lock,
                 column![
-                    text("Verify this device to send messages")
+                    text(tr("Verify this device to send messages"))
                         .font(BOLD)
                         .color(theme.text),
-                    text(
+                    text(tr(
                         "Use your Matrix recovery key, or verify Yapfast in another client \
                          and check again."
-                    )
+                    ))
                     .size(14)
                     .color(theme.secondary),
                     row![
                         key,
                         action(
                             theme,
-                            "Recover",
+                            tr("Recover"),
                             Kind::Primary,
                             open.then_some(Message::SignIn(Event::Recover)),
                         ),
                         action(
                             theme,
-                            "Check again",
+                            tr("Check again"),
                             Kind::Plain,
                             open.then_some(Message::SignIn(Event::RefreshTrust)),
                         ),

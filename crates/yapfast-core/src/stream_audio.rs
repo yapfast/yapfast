@@ -73,6 +73,11 @@ fn is_discord_client(name: &str) -> bool {
     .any(|client| name.contains(client))
 }
 
+/// Applications currently playing on Linux, excluding the call.
+pub fn playback_apps() -> Vec<crate::voice::PlaybackApp> {
+    crate::audio_io::playback_apps(is_discord_client)
+}
+
 /// One application's sound, waiting to be mixed.
 #[derive(Default)]
 struct Input {
@@ -183,7 +188,12 @@ fn listen(
         }
     };
     match audio {
-        crate::voice::StreamAudio::All => crate::audio_io::others(is_discord_client, heard, stop),
+        crate::voice::StreamAudio::All => {
+            crate::audio_io::others(None, is_discord_client, heard, stop)
+        }
+        crate::voice::StreamAudio::Playback(app) => {
+            crate::audio_io::others(Some(app), is_discord_client, heard, stop)
+        }
         crate::voice::StreamAudio::Window(window) => {
             crate::audio_io::window_audio(window, heard, stop)
         }
@@ -409,6 +419,71 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         capture.join().unwrap();
         assert!(loudest > 0.0, "heard nothing");
+    }
+
+    /// On a private PulseAudio with YAPFAST_TEST_AUDIO=1 and YAPFAST_TONE
+    /// naming a five-second WAV. Both players use the same binary.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn captures_only_the_selected_playback_application() {
+        let tone = std::env::var("YAPFAST_TONE").expect("YAPFAST_TONE names a WAV file");
+        let play = |name| {
+            std::process::Command::new("paplay")
+                .args(["--client-name", name, "--volume=8192", &tone])
+                .spawn()
+                .unwrap()
+        };
+        let mut music = play("Music");
+        let mut game = play("Game");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let selected = loop {
+            let apps = playback_apps();
+            if apps.iter().any(|app| app.name == "Game")
+                && let Some(music) = apps.into_iter().find(|app| app.name == "Music")
+            {
+                break music;
+            }
+            assert!(Instant::now() < deadline, "players not listed");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let inputs = Inputs::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let capture = listen(
+            inputs.clone(),
+            stop.clone(),
+            crate::voice::StreamAudio::Playback(Arc::new(selected)),
+        )
+        .unwrap();
+        let has_sound = || {
+            inputs
+                .lock()
+                .unwrap()
+                .values()
+                .any(|input| input.samples.iter().any(|sample| *sample != 0.0))
+        };
+        while !has_sound() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let heard = has_sound();
+        let processes: Vec<_> = inputs
+            .lock()
+            .unwrap()
+            .values()
+            .map(|input| input.process)
+            .collect();
+        let _ = music.kill();
+        let _ = music.wait();
+        std::thread::sleep(Duration::from_millis(200));
+        let quiet = inputs.lock().unwrap().is_empty();
+        let game_playing = game.try_wait().unwrap().is_none();
+        let _ = game.kill();
+        let _ = game.wait();
+        stop.store(true, Ordering::Relaxed);
+        capture.join().unwrap();
+        assert!(heard, "heard no sound");
+        assert_eq!(processes, [Some(music.id())]);
+        assert!(game_playing && quiet, "stopping Music must not share Game");
     }
 
     /// Plays a quiet tone from this process, as Yapfast plays a call, and hears

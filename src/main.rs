@@ -14,13 +14,17 @@ mod color_scheme;
 #[cfg(feature = "desktop")]
 mod copy;
 #[cfg(feature = "desktop")]
+mod crash;
+#[cfg(feature = "desktop")]
 mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod desktop_entry;
-#[cfg(feature = "desktop")]
+#[cfg(all(feature = "desktop", any(target_os = "linux", windows)))]
 mod drop;
 #[cfg(feature = "desktop")]
 mod icon;
+#[cfg(feature = "desktop")]
+mod idle;
 #[cfg(feature = "desktop")]
 mod instance;
 #[cfg(feature = "desktop")]
@@ -33,6 +37,8 @@ mod notify;
 mod paste;
 #[cfg(feature = "desktop")]
 mod protocol;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod taskbar;
 
 /// The window's app ID on Linux, and the name of its desktop entry and
 /// icon; keybinds' portal session goes by it too.
@@ -72,12 +78,23 @@ fn fix_mmap_threshold() {
 }
 
 fn main() -> Result<()> {
+    yapfast_core::startup::began();
     fix_mmap_threshold();
     // A stream worker starts nothing else: no UI, runtime or TLS.
     #[cfg(feature = "discord")]
     if std::env::args().nth(1).as_deref() == Some(yapfast_core::stream_worker::ARGUMENT) {
         logging::init_to_stderr();
         return yapfast_core::stream_worker::run();
+    }
+    #[cfg(feature = "desktop")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(crash::ARGUMENT)) {
+        yapfast_iced::show_crash_dialog(
+            std::env::args_os()
+                .nth(2)
+                .as_deref()
+                .map(std::path::Path::new),
+        );
+        return Ok(());
     }
     let mut arguments: Vec<_> = std::env::args().skip(1).collect();
     // `yapfast theme check | install | new | export`: a theme's tools, with
@@ -99,6 +116,11 @@ fn main() -> Result<()> {
     let handed = handed_link(&mut arguments);
     let renderer = renderer_argument(&mut arguments)?;
     let background = flag_argument(&mut arguments, "--background");
+    // Safe mode must be read before anything opens the plugin store or helper.
+    #[cfg(feature = "plugins")]
+    yapfast_core::cli::parse_no_plugins(&mut arguments);
+    #[cfg(not(feature = "plugins"))]
+    let _ = flag_argument(&mut arguments, NO_PLUGINS);
     let default_theme = flag_argument(&mut arguments, "--default-theme");
     let theme_dev = theme_dev_argument(&mut arguments)?;
     let mut links: Vec<String> = handed.clone().ok().flatten().into_iter().collect();
@@ -113,54 +135,53 @@ fn main() -> Result<()> {
     }
 
     #[cfg(all(windows, feature = "desktop"))]
-    match data_directory(&arguments) {
-        Some(directory) if !has_console() => logging::init_to_file(&directory.join("yapfast.log")),
-        _ => logging::init(),
+    let console = has_console();
+    #[cfg(all(not(windows), feature = "desktop"))]
+    let console = true;
+    #[cfg(feature = "plugins")]
+    if cli::plugins_allowed() {
+        build_info::build_plugin_helper_for_cargo_run()?;
     }
-    #[cfg(not(all(windows, feature = "desktop")))]
-    logging::init();
-    if let Err(refused) = handed {
-        tracing::warn!(
-            refused,
-            "a handed link came as several arguments; starting without it"
-        );
-    }
-    let open_link = links.pop().and_then(|link| {
-        let written = written_link(&link);
-        if written.is_none() {
-            tracing::info!("Yapfast has no place for the link it was handed; starting without it");
-        }
-        written
-    });
-    yapfast_core::init_tls()?;
-
-    let runtime = BackgroundRuntime::new().context("could not start background workers")?;
-    #[cfg(feature = "matrix")]
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "session")
-    {
-        return runtime.block_on(cli::session(&arguments[1..]));
-    }
-    let start = Start {
-        renderer,
-        background,
-        default_theme,
-        theme_dev,
-        arguments: &arguments,
-        open_link,
-    };
-    match arguments.as_slice() {
-        [] => launch(runtime, yapfast_core::default_directory()?, false, start),
-        [argument] if argument == "--preview" => {
-            launch(runtime, yapfast_core::default_directory()?, true, start)
-        }
-        [argument, path] if argument == "--data-dir" => launch(runtime, path.into(), false, start),
+    let window = match arguments.as_slice() {
+        [] => Some((None, false)),
+        [argument] if argument == "--preview" => Some((None, true)),
+        [argument, path] if argument == "--data-dir" => Some((Some(path), false)),
         [preview, argument, path] if preview == "--preview" && argument == "--data-dir" => {
-            launch(runtime, path.into(), true, start)
+            Some((Some(path), true))
         }
+        _ => None,
+    };
+    let open_link = links.last().and_then(|link| written_link(link));
+    let link_notice = (handed.err(), !links.is_empty() && open_link.is_none());
+    if let Some((path, preview)) = window {
+        let root = match path {
+            Some(path) => path.into(),
+            None => yapfast_core::default_directory()?,
+        };
+        let start = Start {
+            #[cfg(feature = "desktop")]
+            console,
+            renderer,
+            background,
+            default_theme,
+            theme_dev,
+            arguments: &arguments,
+            open_link,
+        };
+        return launch(root, preview, start, link_notice);
+    }
+
+    logging::init();
+    log_link_notice(link_notice);
+    let runtime = start_runtime()?;
+    match arguments.as_slice() {
+        #[cfg(feature = "matrix")]
+        [command, rest @ ..] if command == "session" => runtime.block_on(cli::session(rest)),
         #[cfg(feature = "desktop")]
         [argument] if argument == RELEASE_DISCORD_LINKS => {
+            if cfg!(target_os = "macos") {
+                bail!("use Settings → Advanced to give Discord links back on macOS");
+            }
             protocol::set_discord_enabled(&yapfast_core::default_directory()?, false)
                 .context("could not give Discord links back")
         }
@@ -199,9 +220,27 @@ fn main() -> Result<()> {
         }
         [argument] if argument == "--help" || argument == "-h" => {
             println!("{}", help());
+
             Ok(())
         }
         _ => bail!("unknown argument; run yapfast --help"),
+    }
+}
+
+fn start_runtime() -> Result<BackgroundRuntime> {
+    yapfast_core::init_tls()?;
+    BackgroundRuntime::new().context("could not start background workers")
+}
+
+fn log_link_notice((refused, unsupported): (Option<usize>, bool)) {
+    if let Some(refused) = refused {
+        tracing::warn!(
+            refused,
+            "a handed link came as several arguments; starting without it"
+        );
+    }
+    if unsupported {
+        tracing::info!("Yapfast has no place for the link it was handed; starting without it");
     }
 }
 
@@ -222,18 +261,6 @@ fn has_console() -> bool {
     }
 }
 
-/// The folder Yapfast keeps its files in, which holds the log without a console.
-#[cfg(all(windows, feature = "desktop"))]
-fn data_directory(arguments: &[String]) -> Option<std::path::PathBuf> {
-    match arguments
-        .iter()
-        .position(|argument| argument == "--data-dir")
-    {
-        Some(index) => arguments.get(index + 1).map(Into::into),
-        None => yapfast_core::default_directory().ok(),
-    }
-}
-
 /// What `--help` prints: the commands, and what a start without them opens
 /// in this build's window.
 fn help() -> String {
@@ -241,19 +268,22 @@ fn help() -> String {
         "Without arguments, opens Yapfast's window and restores a saved session.\n\
          --renderer selects tiny-skia (software) or wgpu (gpu) for this start, over the setting.\n\
          If wgpu fails to start, Yapfast restarts with tiny-skia.\n\
-         --background starts in the system tray with a saved session.\n\
-         LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n\
-         --release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n"
+         --background starts in the system tray with a saved session, as starting at sign-in does.\n\
+         --no-plugins starts without the plugin system for this run, keeping which plugins are enabled for the next.\n\
+         LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n"
     } else {
         "This build has no window; only the commands below that need none run.\n"
     };
-    let links = if cfg!(feature = "desktop") {
-        " | --release-discord-links"
+    let (links, link_help) = if cfg!(all(feature = "desktop", not(target_os = "macos"))) {
+        (
+            " | --release-discord-links",
+            "--release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n",
+        )
     } else {
-        ""
+        ("", "")
     };
     format!(
-        "Usage: yapfast [--preview] [--data-dir PATH] [--renderer gpu|software] [--background] [--default-theme] [--theme-dev FOLDER] [LINK]\n\
+        "Usage: yapfast [--preview] [--data-dir PATH] [--renderer gpu|software] [--background] [--no-plugins] [--default-theme] [--theme-dev FOLDER] [LINK]\n\
          \x20      yapfast [--smoke-test | --version | --help{links}]\n\
          \x20      yapfast --call-experiment [--resume PATH]\n\
          \x20      yapfast [--voice-demo | --audio-devices]\n\
@@ -267,6 +297,7 @@ fn help() -> String {
          \x20      yapfast session logout [--data-dir PATH]\n\
          \n\
          {window}\
+         {link_help}\
          --theme-dev FOLDER shows the theme in FOLDER and shows it again each time a file in it is saved.\n\
          --default-theme starts in the default look, keeping the theme chosen; Ctrl+Shift+T turns a theme off while Yapfast runs.\n\
          --preview opens local sample conversations without connecting to Matrix.\n\
@@ -293,6 +324,8 @@ const GPU_FALLBACK_REASON: &str = "YAPFAST_GPU_FALLBACK_REASON";
     allow(dead_code, reason = "only the window uses it")
 )]
 struct Start<'a> {
+    #[cfg(feature = "desktop")]
+    console: bool,
     renderer: Option<&'static str>,
     background: bool,
     /// `--default-theme`: this start shows the default look, keeping the
@@ -382,6 +415,10 @@ fn relaunch_program(
 ) -> Result<()> {
     let mut command = std::process::Command::new(program);
     command.args(arguments);
+    #[cfg(feature = "plugins")]
+    if yapfast_core::plugins::safe_mode() {
+        command.arg(NO_PLUGINS);
+    }
     match gpu_failure {
         Some(reason) => command
             .args(["--renderer", "software"])
@@ -411,17 +448,30 @@ fn relaunch_program(
 /// starting at sign-in and Discord's links kept up to date.
 #[cfg(feature = "desktop")]
 fn launch(
-    runtime: BackgroundRuntime,
     root: std::path::PathBuf,
     preview: bool,
     start: Start<'_>,
+    link_notice: (Option<usize>, bool),
 ) -> Result<()> {
+    let config = std::fs::read(root.join("layout.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let multiple_windows = config
+        .as_ref()
+        .and_then(|layout| layout.get("multiple_windows")?.as_bool())
+        .unwrap_or(false);
+    let log_level = config
+        .and_then(|mut layout| layout.as_object_mut()?.remove("log_level"))
+        .and_then(|level| serde_json::from_value(level).ok());
+    // Before the single-instance check, so what it says is kept.
+    logging::init_desktop(&root, start.console, log_level);
+    log_link_notice(link_notice);
     let instance = if preview {
         instance::Instance::default()
     } else {
         match instance::claim(
             &root,
-            !multiple_windows(&root),
+            !multiple_windows,
             start.background,
             start.open_link.clone(),
         ) {
@@ -429,6 +479,23 @@ fn launch(
             instance::Start::Handed => return Ok(()),
         }
     };
+    let result = crash::run(&root, || {
+        run_desktop(root.clone(), preview, start, instance)
+    });
+    if result.is_err() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "desktop")]
+fn run_desktop(
+    root: std::path::PathBuf,
+    preview: bool,
+    start: Start<'_>,
+    instance: instance::Instance,
+) -> Result<()> {
+    let runtime = start_runtime()?;
     // Before the window maps, as the desktop looks up its icon then.
     #[cfg(target_os = "linux")]
     if !preview {
@@ -443,6 +510,8 @@ fn launch(
     yapfast_core::keep_discord_files(&root);
     let runtime = std::sync::Arc::new(runtime);
     let shell = desktop::Shell::new(runtime.clone(), preview, instance);
+    #[cfg(target_os = "macos")]
+    tray::install_window_menu();
     let ran = yapfast_iced::run(
         runtime,
         root,
@@ -459,7 +528,7 @@ fn launch(
                 let build = build_info::current();
                 yapfast_iced::Build {
                     headline: build.headline(),
-                    channel: build.channel().label().to_owned(),
+                    channel: build.channel().label(),
                     details: build.details(),
                     tone: build.channel().tone(),
                     summary: build.summary(),
@@ -484,19 +553,8 @@ fn launch(
     }
 }
 
-/// Whether Settings → Advanced allows more than one Yapfast on a folder, as
-/// `layout.json` keeps it.
-#[cfg(feature = "desktop")]
-fn multiple_windows(root: &std::path::Path) -> bool {
-    std::fs::read(root.join("layout.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .and_then(|layout| layout.get("multiple_windows")?.as_bool())
-        .unwrap_or(false)
-}
-
 #[cfg(not(feature = "desktop"))]
-fn launch(_: BackgroundRuntime, _: std::path::PathBuf, _: bool, _: Start<'_>) -> Result<()> {
+fn launch(_: std::path::PathBuf, _: bool, _: Start<'_>, _: (Option<usize>, bool)) -> Result<()> {
     bail!(
         "this build has no desktop UI; run --help for headless commands or rebuild with default features"
     )
@@ -508,6 +566,9 @@ fn flag_argument(arguments: &mut Vec<String>, flag: &str) -> bool {
     arguments.retain(|argument| argument != flag);
     arguments.len() != before
 }
+
+/// Starts in safe mode, without plugins.
+const NO_PLUGINS: &str = "--no-plugins";
 
 /// Comes before the link a desktop hands Yapfast, as its registrations
 /// write it: `yapfast --open-link LINK`.
@@ -607,6 +668,8 @@ mod tests {
     fn a_restart_keeps_the_theme_flags_and_drops_the_one_start_ones() {
         let arguments = strings(&["--preview", "--data-dir", "folder"]);
         let start = Start {
+            #[cfg(feature = "desktop")]
+            console: true,
             renderer: Some("software"),
             background: true,
             default_theme: true,

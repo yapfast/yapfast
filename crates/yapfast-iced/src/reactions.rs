@@ -8,7 +8,10 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{Space, button, column, container, mouse_area, row, text},
 };
-use yapfast_core::application::{Action, AppState};
+use yapfast_core::{
+    application::{Action, AppState},
+    emoji::shortcode,
+};
 
 use crate::{
     app::Message,
@@ -16,12 +19,12 @@ use crate::{
     ctx::{Ctx, Cx, Focus, Request},
     dialog::dialog,
     fonts::{BOLD, MEDIUM},
-    message::emoji_shortcode,
     pictures::Icon,
     style::scrollbar,
     sync::Scroll,
     widgets::Pic,
 };
+use yapfast_core::i18n::tr;
 
 /// A person's row, and the room before the list's end at which the next
 /// page is asked for.
@@ -109,11 +112,15 @@ impl<'a> View<'a> {
             .on_press(Message::Reactions(Event::Close))
             .style(lit_style(None, theme.hover, 6.0));
         let head = row![
-            text(if window.poll { "Votes" } else { "Reactions" })
-                .size(20)
-                .font(BOLD)
-                .color(theme.text)
-                .width(Length::Fill),
+            text(if window.poll {
+                tr("Votes")
+            } else {
+                tr("Reactions")
+            })
+            .size(20)
+            .font(BOLD)
+            .color(theme.text)
+            .width(Length::Fill),
             close
         ]
         .align_y(Alignment::Center)
@@ -171,19 +178,26 @@ impl<'a> View<'a> {
             let pointed = self.s.pointed.as_deref() == Some(person.id.as_str());
             let avatar = (!person.avatar.is_empty()).then_some(person.avatar.as_str());
             let mut words = column![
-                text(person.name.as_str())
-                    .size(16)
-                    .font(MEDIUM)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None)
+                self.cx.cover_name(
+                    person.name.as_str(),
+                    Some(person.username.as_str()),
+                    text(person.name.as_str())
+                        .size(16)
+                        .font(MEDIUM)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                )
             ]
             .width(Length::Fill);
             if !person.username.is_empty() {
                 words = words.push(
-                    text(person.username.as_str())
-                        .size(12)
-                        .color(theme.muted)
-                        .wrapping(text::Wrapping::None),
+                    self.cx.cover(
+                        crate::privacy::Detail::Usernames,
+                        text(person.username.as_str())
+                            .size(12)
+                            .color(theme.muted)
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             }
             let mut line = row![self.cx.avatar(avatar, &person.name, 32.0, 16.0, 1.0), words]
@@ -199,7 +213,7 @@ impl<'a> View<'a> {
                 line = line.push(
                     iced::widget::tooltip(
                         remove,
-                        controls::tip(theme, "Remove Reaction"),
+                        controls::tip(theme, tr("Remove Reaction")),
                         iced::widget::tooltip::Position::Top,
                     )
                     .gap(6),
@@ -213,7 +227,7 @@ impl<'a> View<'a> {
         }
         if window.loading || state.more_reactors() {
             people = people.push(
-                container(text("Loading...").size(14).color(theme.secondary))
+                container(text(tr("Loading...")).size(14).color(theme.secondary))
                     .center_x(Length::Fill)
                     .height(ROW)
                     .align_y(Alignment::Center),
@@ -269,11 +283,14 @@ impl<'a> View<'a> {
         }
         if let Some(name) = name {
             face = face.push(
-                text(name)
-                    .size(14)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None)
-                    .width(Length::Fill),
+                self.cx.cover_preview(
+                    name,
+                    text(name)
+                        .size(14)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                        .width(Length::Fill),
+                ),
             );
         }
         let count_words = count.to_string();
@@ -353,7 +370,7 @@ impl<'a> View<'a> {
         match yapfast_core::emoji::unicode_glyph(key).and_then(|key| self.cx.emoji_picture(key, 20))
         {
             Some(picture) => Pic::square(picture, 20.0).into(),
-            None => text(emoji_shortcode(key)).size(12).into(),
+            None => text(shortcode(key)).size(12).into(),
         }
     }
 }

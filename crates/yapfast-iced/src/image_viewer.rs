@@ -25,6 +25,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, AppState},
     chat::{self, Attachment, Picture},
+    i18n::tr,
     links,
 };
 
@@ -206,7 +207,7 @@ impl Viewed {
                 }
             }
             Event::Zoom(change, room) => {
-                self.zoom.apply(change, room, !cx.layout.reduce_motion);
+                self.zoom.apply(change, room, !cx.layout.reduced_motion());
             }
             Event::ZoomSettled(start) => self.zoom.settle(start),
             Event::Saved(item, index, path) => {
@@ -305,7 +306,7 @@ pub fn save(item: String, index: usize, state: &AppState) -> Task<Message> {
     Task::perform(
         async move {
             rfd::AsyncFileDialog::new()
-                .set_title("Save attachment")
+                .set_title(tr("Save attachment"))
                 .set_file_name(name)
                 .save_file()
                 .await
@@ -347,13 +348,25 @@ impl<'a> View<'a> {
                     Size::new(picture.width as f32, picture.height as f32)
                 })
             };
-            let (picture_view, size, room) = self.picture(picture, natural);
+            let (picture_view, size, room) =
+                self.picture(picture, natural, crate::layout::AnimationKind::Other);
             let note = match (picture.is_some(), full.is_some(), avatar.waited) {
                 (false, _, true) => "Avatar unavailable",
                 (_, false, false) => "Loading avatar...",
                 _ => "",
             };
-            let viewer = self.viewer(picture_view, size, room, avatar.title.clone(), vec![]);
+            let viewer = self.viewer(
+                self.cx
+                    .private_shape(crate::privacy::Detail::Avatars, picture_view, 0.0),
+                size,
+                room,
+                if self.cx.privacy.covers(crate::privacy::Detail::DisplayNames) {
+                    String::new()
+                } else {
+                    avatar.title.clone()
+                },
+                vec![],
+            );
             return Some(self.finish(viewer, note));
         }
         let viewer = state.viewer.as_ref()?;
@@ -366,7 +379,7 @@ impl<'a> View<'a> {
         };
         let note = match loaded {
             Some(Some(Err(error))) => *error,
-            Some(None) => "Loading the full image...",
+            Some(None) => tr("Loading the full image..."),
             _ => "",
         };
         let natural = self
@@ -378,7 +391,12 @@ impl<'a> View<'a> {
                 natural_size(full.map(|full| (full.width, full.height)), attachment)
             });
         let shown = full.or(attachment.preview.as_ref());
-        let (picture, viewport, room) = self.picture(shown, natural);
+        let kind = if attachment.placement == chat::Placement::Sticker {
+            crate::layout::AnimationKind::Sticker
+        } else {
+            crate::layout::AnimationKind::Gif
+        };
+        let (picture, viewport, room) = self.picture(shown, natural, kind);
         let (item, index) = (viewer.item.clone(), viewer.index);
         let picture = RightPress::new(picture, move |_| {
             Message::Image(Event::Menu(item.clone(), index, false))
@@ -399,7 +417,7 @@ impl<'a> View<'a> {
                     .face_button(
                         self.cx.look.glyph(Icon::Download, 20, Color::WHITE),
                         32.0,
-                        "Save",
+                        tr("Save"),
                         Message::Image(Event::Save(viewer.item.clone(), viewer.index)),
                     )
                     .below()
@@ -407,10 +425,15 @@ impl<'a> View<'a> {
             );
         }
         let mut shown = self.viewer(
-            picture.into(),
+            self.cx
+                .private_shape(crate::privacy::Detail::Messages, picture, 0.0),
             viewport,
             room,
-            attachment.name.clone(),
+            if self.cx.privacy.covers(crate::privacy::Detail::Messages) {
+                String::new()
+            } else {
+                attachment.name.clone()
+            },
             buttons,
         );
         if images.len() > 1
@@ -427,8 +450,9 @@ impl<'a> View<'a> {
     /// and that box and room.
     fn picture(
         self,
-        shown: Option<&Arc<Picture>>,
+        shown: Option<&'a Arc<Picture>>,
         natural: Size,
+        kind: crate::layout::AnimationKind,
     ) -> (Element<'a, Message>, Size, media_zoom::Room) {
         let room = Size::new(
             (self.cx.look.window.width - SIDES).max(1.0),
@@ -443,7 +467,10 @@ impl<'a> View<'a> {
         );
         let room = media_zoom::Room { fitted, room };
         let viewport = self.zoom.viewport(room);
-        let shot = Shot::new(shown, fitted).fit(Fit::Contain).bare();
+        let shot = Shot::new(shown, fitted)
+            .animation_kind(kind)
+            .fit(Fit::Contain)
+            .bare();
         // Fitted, a copy at its size; zoomed, the core's pixels, which
         // the zoom scales as it draws.
         let picture = if self.zoom.active() {
@@ -493,7 +520,7 @@ impl<'a> View<'a> {
                 .face_button(
                     self.cx.look.glyph(Icon::X, 20, Color::WHITE),
                     32.0,
-                    "Close",
+                    tr("Close"),
                     Message::Image(Event::Close),
                 )
                 .below()
@@ -572,7 +599,47 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
         .and_then(|message| message.attachments.get(index))
         .and_then(|attachment| attachment.url.clone())
         .unwrap_or_default();
-    let rows = media_rows(index, video, preview, !link.is_empty());
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "a build without the plugin system adds no row")
+    )]
+    let mut rows = media_rows(index, video, preview, !link.is_empty());
+    // What plugins add to a picture's or a sticker's menu: a picture is named
+    // as its attachment (`<message>:<index>`), a sticker by its id.
+    #[cfg(feature = "plugins")]
+    {
+        // The picture as `<message>:<index>`, the message by the id every
+        // surface names it with (`d:<id>`), not an own message's row nonce.
+        let attachment = app.client.state().message(&item).and_then(|message| {
+            Some((
+                message.item.clone(),
+                message.attachments.get(index)?.clone(),
+            ))
+        });
+        if let Some((message, attachment)) = attachment {
+            let sticker = (attachment.placement == yapfast_core::chat::Placement::Sticker)
+                .then(|| {
+                    attachment.url.as_deref().and_then(|url| {
+                        yapfast_plugin_api::event::StickerView::id_of(url).map(str::to_owned)
+                    })
+                })
+                .flatten();
+            let added = match sticker {
+                Some(id) => crate::plugins_ui::rows_here(
+                    app,
+                    yapfast_core::plugins::ui::Target::Sticker,
+                    &id,
+                ),
+                None if !video => crate::plugins_ui::rows_here(
+                    app,
+                    yapfast_core::plugins::ui::Target::Image,
+                    &format!("{message}:{index}"),
+                ),
+                None => Vec::new(),
+            };
+            rows.extend(added);
+        }
+    }
     if app.client.state().viewer.is_some() || app.playback.clip_full {
         if rows.is_empty() {
             return Task::none();
@@ -598,6 +665,9 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
         return iced::widget::operation::focus(crate::app::NOBODY);
     }
     if let Some(menu) = &mut app.win.menu {
+        // A plugin's rows about the picture sit with the picture's own rows
+        // (Save, Copy, Open), not at the menu's end with the message's
+        // plugins' rows after Copy Message ID: they are about the picture.
         let mut extra = rows.into_iter();
         if let Some(first) = extra.next() {
             // Before Delete and Copy Message ID.
@@ -612,6 +682,10 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
             }];
             inserted.extend(extra);
             menu.rows.splice(at..at, inserted);
+        }
+        #[cfg(feature = "plugins")]
+        {
+            menu.rows = crate::menus::plugin_rows_tidied(std::mem::take(&mut menu.rows));
         }
     }
     task
@@ -648,18 +722,22 @@ pub fn media_rows(index: usize, video: bool, preview: bool, link: bool) -> Vec<M
     let mut rows = Vec::new();
     let row = |act, label, icon| MenuRow::new(act, label, icon).key(key.clone());
     if link && !video && !preview {
-        rows.push(row(MenuAct::CopyImage, "Copy Image", Icon::Image));
+        rows.push(row(MenuAct::CopyImage, tr("Copy Image"), Icon::Image));
     }
     if !preview {
         rows.push(row(
             MenuAct::SaveMedia,
-            if video { "Save Video" } else { "Save Image" },
+            if video {
+                tr("Save Video")
+            } else {
+                tr("Save Image")
+            },
             Icon::Download,
         ));
     }
     if link {
-        rows.push(row(MenuAct::CopyMediaLink, "Copy Link", Icon::Chain));
-        rows.push(row(MenuAct::OpenMediaLink, "Open Link", Icon::Link));
+        rows.push(row(MenuAct::CopyMediaLink, tr("Copy Link"), Icon::Chain));
+        rows.push(row(MenuAct::OpenMediaLink, tr("Open Link"), Icon::Link));
     }
     rows
 }

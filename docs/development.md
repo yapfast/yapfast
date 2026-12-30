@@ -21,6 +21,11 @@ nix develop path:./nix
 cargo run --locked --profile fast
 ```
 
+On both platforms, `cargo run` starts the desktop app and uses Cargo to
+build or refresh the separate `yapfast-plugins` helper in the same profile.
+Passing `-- --no-plugins` skips that step, as does setting `YAPFAST_PLUGINS`
+to a helper you built separately. A plain `cargo build` builds both binaries.
+
 `path:./nix` also works before files are tracked and keeps Cargo output out of
 the Nix source snapshot. On Linux, run the `cargo` commands below inside the shell;
 [the shells](building.md#shells) says what each one provides. Local work
@@ -65,6 +70,12 @@ development. On Linux, `scripts/ui-session start --discord` starts both on a
 private display ([seeing the app](building.md#seeing-the-app)). On Windows,
 start the fake with Bun and run Cargo with the PowerShell environment setup in
 [Contributing](../CONTRIBUTING.md#build-and-test).
+
+## Languages
+
+Write new interface text in English inside `tr("...")`. Run
+`scripts/i18n update` and `scripts/i18n check` to refresh and validate the
+[translation catalogs](i18n.md).
 
 ## Renderer
 

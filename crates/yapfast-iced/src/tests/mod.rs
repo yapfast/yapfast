@@ -12,7 +12,11 @@ use std::{
 
 use iced::{Point, Settings, mouse, widget::Id};
 use iced_test::{Simulator, selector::Candidate};
-use yapfast_core::{application::Action, runtime::BackgroundRuntime};
+use yapfast_core::{
+    application::Action,
+    i18n::{Language, pin_language},
+    runtime::BackgroundRuntime,
+};
 
 use crate::{
     app::{App, Message},
@@ -21,15 +25,17 @@ use crate::{
 };
 
 /// The preview at the window's own size, its data in a folder of its own.
-pub(super) fn preview() -> (App, tempfile::TempDir) {
+pub(crate) fn preview() -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     (start(&folder, true), folder)
 }
 
 /// The window on `folder`'s data: the preview, or else the sign-in screen
 /// of a Yapfast that has no account yet.
-fn start(folder: &tempfile::TempDir, preview: bool) -> App {
+pub(super) fn start(folder: &tempfile::TempDir, preview: bool) -> App {
     install_fonts();
+    // Simulate an English system. A saved choice overrides it on this thread.
+    pin_language(Some(Language::ENGLISH));
     let runtime = Arc::new(BackgroundRuntime::new().expect("runtime"));
     let mut client = Client::new(runtime, folder.path().into());
     if preview {
@@ -48,17 +54,25 @@ pub(super) fn themed(
     variant: serde_json::Value,
     files: &[(&str, &[u8])],
 ) -> (App, tempfile::TempDir) {
+    themed_with_options(variant, serde_json::json!([]), files)
+}
+
+fn themed_with_options(
+    mut variant: serde_json::Value,
+    options: serde_json::Value,
+    files: &[(&str, &[u8])],
+) -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     let source = folder.path().join("variant-theme");
     std::fs::create_dir_all(&source).expect("theme source");
-    let mut variant = variant;
     variant["base"] = "yap".into();
     let manifest = serde_json::json!({
         "theme_api": 1,
         "id": "dev.example.variant",
         "name": "Variant",
         "version": "1.0.0",
-        "variants": { "dark": variant }
+        "variants": { "dark": variant },
+        "options": options
     });
     std::fs::write(
         source.join(yapfast_core::themes::MANIFEST),
@@ -95,7 +109,7 @@ pub(crate) fn twemoji() -> &'static [u8] {
 }
 
 /// The workspace's ignored `.local`, where tests keep their fixtures.
-fn local() -> PathBuf {
+pub(super) fn local() -> PathBuf {
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local");
     std::fs::create_dir_all(&local).expect(".local");
     local
@@ -291,6 +305,7 @@ fn a_picture_shown(app: &mut App) -> Arc<yapfast_core::chat::Picture> {
                 preview: Some(shown),
                 preview_failed: false,
                 placement: Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,
@@ -412,6 +427,9 @@ fn redraw(app: &App) {
 
 mod accounts;
 mod arrange;
+mod away;
+#[cfg(feature = "plugins")]
+mod bring;
 mod calls;
 mod cards;
 mod channel_settings;
@@ -420,12 +438,18 @@ mod editor;
 mod header;
 mod link_dialogs;
 mod media;
+mod mention_colours;
 mod menus;
 mod navigation;
+mod paging;
 mod people;
 mod pickers;
+#[cfg(feature = "plugins")]
+mod plugins;
 mod polls;
+mod privacy;
 mod rows;
+mod scroll_runaway;
 mod server;
 mod server_dialogs;
 mod settings;

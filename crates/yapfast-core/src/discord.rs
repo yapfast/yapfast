@@ -95,9 +95,6 @@ const MAX_PICTURE_BYTES: usize = 4 * 1024 * 1024;
 /// Profile banners, at the full profile's width; Discord's are 5:2.
 #[cfg(feature = "discord")]
 const BANNER_SIZE: (u32, u32) = (600, 240);
-/// The size Discord serves them at; a larger one is shrunk to it.
-#[cfg(feature = "discord")]
-const PICTURE_SIZE: u32 = 128;
 /// Decorations and nameplates. A decoration is 288 pixels square, shrunk to
 /// show on the card's 96 pixels as sharply as an avatar on its 80. A nameplate,
 /// 448x84 or 672x126, is shrunk to the smaller, twice a row's height.
@@ -143,6 +140,45 @@ const LAST_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// The server part of a DM's room id.
 pub const DM_GUILD: &str = "@me";
+
+/// Encoded bytes held until a decoder takes its turn. Public pictures
+/// above one cache chunk can be read in place. Small files stay cheaper
+/// to read directly, and private pictures stay encrypted on disk.
+#[cfg(feature = "discord")]
+enum Encoded {
+    Bytes(Vec<u8>),
+    Mapped(memmap2::Mmap),
+}
+
+#[cfg(feature = "discord")]
+impl Encoded {
+    fn cached(url: &str) -> Option<Self> {
+        use std::io::Read;
+        use yapfast_discord::cache::{KeptReader, open_picture};
+
+        let mut reader = open_picture(url, MAX_PICTURE_BYTES)?;
+        let size = reader.length()? as usize;
+        if size >= 64 * 1024
+            && let KeptReader::Plain(file) = &reader
+        {
+            // SAFETY: the public picture cache publishes a new file
+            // by rename. Neither replacement nor eviction edits this one.
+            if let Ok(mapped) = unsafe { memmap2::Mmap::map(file) } {
+                return Some(Self::Mapped(mapped));
+            }
+        }
+        let mut data = Vec::with_capacity(size);
+        reader.read_to_end(&mut data).ok()?;
+        Some(Self::Bytes(data))
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Bytes(data) => data,
+            Self::Mapped(data) => data,
+        }
+    }
+}
 
 /// A picture decoded from what was downloaded from `url`. When it's an
 /// animation and Yapfast keeps the file on disk, its frames read from there
@@ -205,6 +241,135 @@ pub fn discord_link(link: &str) -> Option<String> {
     yapfast_discord::link::parse_written(link).map(|(_, link)| link)
 }
 
+/// How many coded links Discord's client takes from one message.
+#[cfg(feature = "discord")]
+const CODED_LINKS: usize = 10;
+
+/// The hosts a link may be written without `http://` for, at a word's
+/// start, as Discord's client reads them: its invite, template and web
+/// hosts.
+#[cfg(feature = "discord")]
+const BARE_HOSTS: [&str; 4] = ["discord.gg", "discord.new", "discord.com", "discordapp.com"];
+
+/// The invite codes linked in `body`, each once and in order, as Discord's
+/// client finds them for its invite cards: code blocks and spans left out,
+/// a link ending at a space or one of `"()[]<>` and losing trailing
+/// punctuation, `discord.gg/...` taken without its `https://`, and a link
+/// in `<...>` still taken. At most 10, as the client takes.
+pub fn invite_codes(body: &str) -> Vec<String> {
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = body;
+        Vec::new()
+    }
+    #[cfg(feature = "discord")]
+    {
+        if !body
+            .as_bytes()
+            .windows(7)
+            .any(|word| word.eq_ignore_ascii_case(b"discord"))
+        {
+            return Vec::new();
+        }
+        let text = without_code(body);
+        let mut codes: Vec<String> = Vec::new();
+        let mut at = 0;
+        while at < text.len() && codes.len() < CODED_LINKS {
+            let rest = &text[at..];
+            let schemed = ["http://", "https://"].iter().any(|scheme| {
+                rest.get(..scheme.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+            });
+            // Unblanked text sits on the same characters as `body`'s.
+            let bare = !schemed
+                && BARE_HOSTS.iter().any(|host| rest.starts_with(host))
+                && body[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(char::is_whitespace);
+            if !schemed && !bare {
+                at += rest.chars().next().map_or(1, char::len_utf8);
+                continue;
+            }
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '(' | ')' | '[' | ']' | '<' | '>')
+                })
+                .unwrap_or(rest.len());
+            let link =
+                rest[..end].trim_end_matches(['.', ',', ';', ':', '?', '\'', '*', '_', '~', '|']);
+            let link = if bare {
+                format!("http://{link}")
+            } else {
+                link.to_owned()
+            };
+            if let Some((DiscordRoute::Invite { code }, _)) =
+                yapfast_discord::link::parse_written(&link)
+                && !codes.contains(&code)
+            {
+                codes.push(code);
+            }
+            at += end.max(1);
+        }
+        codes
+    }
+}
+
+/// `body` with its code blanked to spaces, as Discord's client blanks it
+/// before looking for links: a block in three or more backticks, to the
+/// next three or the end, and a span in one or two.
+#[cfg(feature = "discord")]
+fn without_code(body: &str) -> String {
+    let mut text = body.as_bytes().to_vec();
+    let ticks = |at: usize| {
+        body.as_bytes()[at..]
+            .iter()
+            .take_while(|&&b| b == b'`')
+            .count()
+    };
+    let mut at = 0;
+    while at < text.len() {
+        if text[at] != b'`' {
+            at += 1;
+            continue;
+        }
+        let opening = ticks(at);
+        let end = if opening >= 3 {
+            let mut look = at + opening;
+            loop {
+                if look >= text.len() {
+                    break Some(text.len());
+                }
+                let run = ticks(look);
+                if run >= 3 {
+                    break Some(look + run);
+                }
+                look += run.max(1);
+            }
+        } else {
+            // The span's ticks, its text without a tick, then as many
+            // ticks again and no more.
+            let inside = at + opening;
+            let text_end = inside
+                + body.as_bytes()[inside..]
+                    .iter()
+                    .take_while(|&&b| b != b'`')
+                    .count();
+            (text_end > inside && text_end < text.len() && ticks(text_end) == opening)
+                .then_some(text_end + opening)
+        };
+        match end {
+            Some(end) => {
+                text[at..end].fill(b' ');
+                at = end;
+            }
+            None => at += 1,
+        }
+    }
+    // Only whole characters became spaces, between backticks.
+    String::from_utf8(text).unwrap_or_default()
+}
+
 /// The Discord server a server id names, as [`server_id`] makes it.
 pub fn parse_server(id: &str) -> Option<&str> {
     id.strip_prefix(PREFIX).filter(|guild| !guild.contains(':'))
@@ -219,6 +384,47 @@ pub fn status_parts(status: &str) -> (Option<String>, &str) {
         return (emoji_picture(&emoji.id), words);
     }
     (None, status)
+}
+
+/// `text` with each custom emoji in Discord's markup (`<:name:id>`,
+/// `<a:name:id>`) written as the timeline writes it, `:name:`, and those
+/// emoji, each once, with their pictures: what a plugin's replacement says
+/// draws as a message's own emoji do. Text without any comes back as it was.
+pub fn emoji_markup(text: &str) -> (String, Vec<crate::chat::CustomEmoji>) {
+    #[cfg(feature = "discord")]
+    {
+        let found = yapfast_discord::message::custom_emoji(text);
+        if found.is_empty() {
+            return (text.to_owned(), Vec::new());
+        }
+        let mut shown = text.to_owned();
+        let emoji = found
+            .into_iter()
+            .map(|emoji| {
+                let named = format!(":{}:", emoji.name);
+                for markup in [
+                    format!("<:{}:{}>", emoji.name, emoji.id),
+                    format!("<a:{}:{}>", emoji.name, emoji.id),
+                ] {
+                    shown = shown.replace(&markup, &named);
+                }
+                chat::CustomEmoji {
+                    text: named,
+                    picture: yapfast_discord::ready::custom_emoji(
+                        &emoji.id,
+                        emoji.animated,
+                        chat::EMOJI_PICTURE_SIZE,
+                    ),
+                    id: emoji.id,
+                    animated: emoji.animated,
+                    usable: true,
+                }
+            })
+            .collect();
+        (shown, emoji)
+    }
+    #[cfg(not(feature = "discord"))]
+    (text.to_owned(), Vec::new())
 }
 
 /// The address of a custom emoji's picture; none in a build without Discord.
@@ -399,10 +605,13 @@ impl Indexed {
         snapshot: &'a Snapshot,
         server: &yapfast_discord::ready::Server,
     ) -> Option<&'a (String, u64)> {
-        snapshot
-            .listed
-            .as_ref()
-            .filter(|(channel, _)| server.text_channels.iter().any(|text| &text.id == channel))
+        snapshot.listed.as_ref().filter(|(channel, _)| {
+            server
+                .text_channels
+                .iter()
+                .chain(server.threads.iter())
+                .any(|text| &text.id == channel)
+        })
     }
 
     fn viewing(snapshot: &Snapshot, server: &yapfast_discord::ready::Server) -> Vec<String> {
@@ -757,6 +966,8 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         members: dm.people as u64,
         unread: u64::from(dm.unread),
         mentions: dm.mentions,
+        // Every message in a DM is a mention by name.
+        mention_kinds: crate::mention::MentionKinds::of_total(dm.mentions),
         muted: dm.muted,
         last_read: read_item(dm.last_read),
         locked: false,
@@ -791,7 +1002,9 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .map(voice_person)
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
+        recipients: dm.members.clone(),
         avatar: dm.avatar.clone(),
+        named: dm.named,
         group_avatars: dm.group_avatars.as_ref().map(|pair| {
             pair.clone().map(|member| chat::GroupAvatar {
                 id: member.id,
@@ -884,11 +1097,11 @@ fn server_rooms(
         .into_iter()
         .map(|(_, _, channel)| room_id(&server.id, channel))
         .collect();
-    // With Show All Channels off, the list leaves out the text channels
-    // this account doesn't follow, itself or through their category, as
-    // Discord's client does; pinned ones show above the rest all the same,
-    // and voice channels all show, as Discord's client lists them after
-    // the rest.
+    // With Show All Channels off, the list leaves out channels this account
+    // doesn't follow directly or through their category, as Discord's
+    // client does; pinned ones show above the rest all the same, and voice
+    // ones left out list after the categories, as Discord's client lists
+    // them.
     let follows_only = server.follows_only();
     let unlisted = |channel: &yapfast_discord::ready::Channel| {
         follows_only
@@ -933,6 +1146,7 @@ fn server_rooms(
                     .map_or(0, |members| members.len() as u64),
                 unread: u64::from(marks.unread),
                 mentions: marks.mentions,
+                mention_kinds: marks.mention_kinds().into(),
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
                 locked: marks.access == Access::Hidden,
@@ -951,10 +1165,12 @@ fn server_rooms(
                 people: in_voice(snapshot, &channel.id),
                 voice_started: voice_started(snapshot, &channel.id),
                 ringing: vec![],
+                recipients: Vec::new(),
                 call_region: None,
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
+                named: false,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -968,7 +1184,7 @@ fn server_rooms(
                 parent: None,
                 forum: false,
                 mark: mark(server, channel),
-                unlisted: false,
+                unlisted: unlisted(channel),
                 tag: None,
                 official: false,
                 empty: false,
@@ -992,6 +1208,7 @@ fn server_rooms(
                     .map_or(0, |(_, count)| *count),
                 unread: u64::from(marks.unread),
                 mentions: marks.mentions,
+                mention_kinds: marks.mention_kinds().into(),
                 // Muted itself or through its category.
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
@@ -1010,10 +1227,12 @@ fn server_rooms(
                 person: None,
                 people: vec![],
                 ringing: vec![],
+                recipients: Vec::new(),
                 call_region: None,
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
+                named: false,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -1039,7 +1258,12 @@ fn server_rooms(
         // Each thread's channel is the room listed before the first of them.
         let parent = rooms.len() - 1;
         for thread in threads.remove(channel.id.as_str()).into_iter().flatten() {
-            let room = thread_room(server, thread, &rooms[parent], me, premium);
+            let members = snapshot
+                .listed
+                .as_ref()
+                .filter(|(listed, _)| rooms[parent].forum && *listed == thread.id)
+                .map_or(0, |(_, count)| *count);
+            let room = thread_room(server, thread, &rooms[parent], me, premium, members);
             channels.push(room.id.clone());
             rooms.push(room);
         }
@@ -1161,6 +1385,7 @@ fn thread_room(
     parent: &ChatRoom,
     me: &str,
     premium: u8,
+    members: u64,
 ) -> ChatRoom {
     ChatRoom {
         id: room_id(&server.id, &thread.id),
@@ -1170,10 +1395,10 @@ fn thread_room(
         direct: false,
         voice: false,
         encrypted: false,
-        // Its member list is its channel's.
-        members: 0,
+        members,
         unread: u64::from(thread.marks.unread),
         mentions: thread.marks.mentions,
+        mention_kinds: thread.marks.mention_kinds().into(),
         muted: thread.marks.muted,
         last_read: read_item(thread.marks.last_read),
         locked: false,
@@ -1192,10 +1417,12 @@ fn thread_room(
         person: None,
         people: vec![],
         ringing: vec![],
+        recipients: Vec::new(),
         call_region: None,
         incoming: false,
         avatar: None,
         group_avatars: None,
+        named: false,
         decoration: None,
         nameplate: None,
         style: None,
@@ -1600,11 +1827,13 @@ impl PictureLoads {
         let Some(reading) = self.buffers.take(&pending.batch).await else {
             return;
         };
-        let (data, buffer) = match discord.kept_picture(&pending.url, MAX_PICTURE_BYTES).await {
-            Some(kept) => {
-                tracing::trace!(url = %pending.url, bytes = kept.len(), "read a Discord picture from cache");
-                (kept, Some(reading))
-            }
+        let url = pending.url.clone();
+        let cached = tokio::task::spawn_blocking(move || Encoded::cached(&url))
+            .await
+            .ok()
+            .flatten();
+        let (data, buffer) = match cached {
+            Some(kept) => (kept, Some(reading)),
             None => {
                 drop(reading);
                 match download(
@@ -1616,7 +1845,7 @@ impl PictureLoads {
                 )
                 .await
                 {
-                    Ok(data) => (data, None),
+                    Ok(data) => (Encoded::Bytes(data), None),
                     Err(for_good) => {
                         // Cache-only failures must not blacklist a picture
                         // before the foreground has ever tried to show it.
@@ -1629,7 +1858,6 @@ impl PictureLoads {
             }
         };
         if pending.events().is_none() {
-            tracing::debug!(url = %pending.url, bytes = data.len(), "prefetched a picture");
             return;
         }
         let buffer = match buffer {
@@ -1652,7 +1880,7 @@ impl PictureLoads {
         } else if pending.url.contains("/badge-icons/") {
             (BADGE_SIZE, BADGE_SIZE)
         } else {
-            (PICTURE_SIZE, PICTURE_SIZE)
+            (chat::ICON_SIDE, chat::ICON_SIDE)
         };
         let Some(decoding) = self.decodes.take(&pending.batch).await else {
             return;
@@ -1662,18 +1890,22 @@ impl PictureLoads {
             // Blocking work cannot be stopped by aborting the async task.
             // Keep both bounds in force until that work actually finishes.
             let (_buffer, _decoding) = (buffer, decoding);
-            let decode = if yapfast_discord::ready::is_asset_svg(&address) {
-                chat::decode_svg
+            let picture = if yapfast_discord::ready::is_asset_svg(&address) {
+                chat::decode_svg(data.bytes(), width, height)
+            } else if (width, height) == (chat::ICON_SIDE, chat::ICON_SIDE)
+                && let Encoded::Bytes(bytes) = data
+            {
+                chat::decode_icon(bytes)
             } else {
-                chat::decode_picture
+                chat::decode_picture(data.bytes(), width, height)
             };
-            decode(&data, width, height).map(|picture| read_kept(&address, picture))
+            picture.map(|picture| read_kept(&address, picture))
         })
         .await;
         match decoded {
             Ok(Some(picture)) => pending.show(picture),
             _ => {
-                tracing::debug!(url = %pending.url, "could not decode a Discord picture");
+                tracing::debug!(width, height, "picture decode failed");
                 locked(&self.failed).insert(pending.url.clone());
             }
         }
@@ -1846,9 +2078,9 @@ async fn download(
                     locked(backoff).failed(started, Instant::now());
                 }
                 if retryable && tries < PICTURE_TRIES {
-                    tracing::debug!(%error, %url, tries, "will download a Discord picture again");
+                    tracing::trace!(failure = ?yapfast_discord::api::request_failure(&error), attempt = tries, "retrying picture download");
                 } else {
-                    tracing::debug!(%error, %url, "could not download a Discord picture");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), attempts = tries, "picture download failed");
                     return Err(!retryable);
                 }
             }
@@ -2350,7 +2582,7 @@ mod tests {
             .iter()
             .map(|(thread, marks)| (thread.id.clone(), *marks))
             .collect();
-        server.threads = threads.into_iter().map(|(thread, _)| thread).collect();
+        server.threads = Arc::new(threads.into_iter().map(|(thread, _)| thread).collect());
         let marks: Vec<(&str, ChannelMarks)> = marks
             .iter()
             .map(|(id, marks)| (id.as_str(), *marks))
@@ -2527,6 +2759,66 @@ mod tests {
             ("thread 40", parent("22"))
         );
         assert!((rooms, servers) == index(&viewing, false));
+    }
+
+    #[test]
+    fn a_forum_posts_member_count_follows_its_own_list() {
+        let server = with_threads(
+            Server {
+                id: "10".into(),
+                text_channels: vec![Channel {
+                    id: "21".into(),
+                    forum: Some(Box::default()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            vec![(
+                Channel {
+                    id: "44".into(),
+                    parent: Some("21".into()),
+                    thread: Some(Box::default()),
+                    ..Default::default()
+                },
+                ChannelMarks {
+                    access: Access::Join,
+                    ..Default::default()
+                },
+            )],
+        );
+        let mut snapshot = Snapshot {
+            servers: vec![server],
+            viewing: vec!["44".into()],
+            ..Default::default()
+        };
+        let mut index = Index::default();
+        index.update(&snapshot, false);
+        assert_eq!(
+            index
+                .rooms()
+                .find(|room| room.id == room_id("10", "44"))
+                .unwrap()
+                .members,
+            0
+        );
+        snapshot.listed = Some(("44".into(), 70));
+        index.update(&snapshot, false);
+        assert_eq!(
+            index
+                .rooms()
+                .find(|room| room.id == room_id("10", "44"))
+                .unwrap()
+                .members,
+            70
+        );
+        assert_eq!(
+            index
+                .rooms()
+                .find(|room| room.id == room_id("10", "21"))
+                .unwrap()
+                .members,
+            0
+        );
     }
 
     #[test]
@@ -2798,7 +3090,7 @@ mod tests {
                 speaking_blocked: false,
                 server_deafened: false,
                 streaming: false,
-                video: false,
+                video: true,
                 elsewhere: false,
                 style: None,
                 tag: None,
@@ -2807,6 +3099,7 @@ mod tests {
         assert!(kept.update_into(&call, false, &mut rooms, &mut servers));
         assert_eq!(rooms.len(), 1);
         assert_eq!(rooms[0].people.len(), 1);
+        assert!(rooms[0].people[0].video, "the DM's call shows its camera");
         assert_eq!(kept.dm_sources.len(), 1);
     }
 

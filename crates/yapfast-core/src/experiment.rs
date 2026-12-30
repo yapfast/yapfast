@@ -67,8 +67,14 @@ pub async fn run() -> Result<()> {
     request.name = Some("Yapfast encrypted audio experiment".into());
     request.invite = sessions[1..]
         .iter()
-        .map(|session| session.client.user_id().unwrap().to_owned())
-        .collect();
+        .map(|session| {
+            session
+                .client
+                .user_id()
+                .map(ToOwned::to_owned)
+                .context("a disposable session has no Matrix user ID")
+        })
+        .collect::<Result<_>>()?;
     request.initial_state = vec![Raw::from_json_string(json!({"type":"m.room.encryption", "state_key":"", "content":{"algorithm":"m.megolm.v1.aes-sha2"}}).to_string())?];
     let room = sessions[0].client.create_room(request).await?;
     for session in &sessions[1..] {
@@ -85,7 +91,11 @@ pub async fn run() -> Result<()> {
     drop(room);
 
     let alice = sessions.remove(0);
-    let device_id = alice.client.device_id().unwrap().to_owned();
+    let device_id = alice
+        .client
+        .device_id()
+        .context("the disposable session has no Matrix device ID")?
+        .to_owned();
     drop(alice);
     let restored = Session::restore(root.join("alice")).await?;
     restored.synchronize().await?;
@@ -115,7 +125,11 @@ pub async fn run() -> Result<()> {
         .enable()
         .await
         .map_err(|_| anyhow::anyhow!("could not enable recovery for the disposable account"))?;
-    let username = restored.client.user_id().unwrap().localpart();
+    let username = restored
+        .client
+        .user_id()
+        .context("the restored session has no Matrix user ID")?
+        .localpart();
     let second =
         Session::login(root.join("alice-recovery"), HOMESERVER, username, PASSWORD).await?;
     second.synchronize().await?;

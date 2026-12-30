@@ -113,8 +113,12 @@ events! {
     ThreadMemberUpdate = "THREAD_MEMBER_UPDATE",
     /// Someone joined or left a thread, this account among them.
     ThreadMembersUpdate = "THREAD_MEMBERS_UPDATE",
+    /// The participants of a subscribed thread.
+    ThreadMemberListUpdate = "THREAD_MEMBER_LIST_UPDATE",
     ChannelRecipientAdd = "CHANNEL_RECIPIENT_ADD",
     ChannelRecipientRemove = "CHANNEL_RECIPIENT_REMOVE",
+    /// Discord Activities in a channel, by instance: who takes part.
+    EmbeddedActivityUpdateV2 = "EMBEDDED_ACTIVITY_UPDATE_V2",
     VoiceStateUpdate = "VOICE_STATE_UPDATE",
     VoiceServerUpdate = "VOICE_SERVER_UPDATE",
     /// Calls in DMs and group DMs.
@@ -237,8 +241,13 @@ mod tests {
             ("THREAD_LIST_SYNC", Event::ThreadListSync),
             ("THREAD_MEMBER_UPDATE", Event::ThreadMemberUpdate),
             ("THREAD_MEMBERS_UPDATE", Event::ThreadMembersUpdate),
+            ("THREAD_MEMBER_LIST_UPDATE", Event::ThreadMemberListUpdate),
             ("CHANNEL_RECIPIENT_ADD", Event::ChannelRecipientAdd),
             ("CHANNEL_RECIPIENT_REMOVE", Event::ChannelRecipientRemove),
+            (
+                "EMBEDDED_ACTIVITY_UPDATE_V2",
+                Event::EmbeddedActivityUpdateV2,
+            ),
             ("VOICE_STATE_UPDATE", Event::VoiceStateUpdate),
             ("VOICE_SERVER_UPDATE", Event::VoiceServerUpdate),
             ("CALL_CREATE", Event::CallCreate),

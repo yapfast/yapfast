@@ -108,7 +108,9 @@ async fn shows_decorations_and_nameplates() {
     let mut live = discord.live();
     discord.view(&guild, Some(&general));
     let members = live_where(&mut live, |event| match event {
-        Live::Members { channel, members } if channel == general => Some(members),
+        Live::Members {
+            channel, members, ..
+        } if channel == general => Some(members),
         _ => None,
     })
     .await;
@@ -623,4 +625,86 @@ async fn edits_the_main_profile_as_discords_client_does() {
     assert_eq!(tag().await, None);
     post_control(server, "/_control/profile-reset", "");
     snapshot_where(discord, renamed("Alice")).await;
+}
+
+/// Changing her username as Discord's client does: a wrong password or a
+/// taken name is refused in Discord's words and changes nothing, and a free
+/// one is hers, the account's snapshot following.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn changes_the_username_with_the_password() {
+    let fixture = Fixture::start("changes_the_username_with_the_password").await;
+    let discord = &fixture.discord;
+    let wrong = discord
+        .change_username("alice_2", "wrong")
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.to_string(), "Password: Password does not match.");
+    let taken = discord.change_username("bob", "hunter2").await.unwrap_err();
+    assert_eq!(taken.to_string(), "Username: Username is unavailable.");
+    let username = |name: &'static str| {
+        move |snapshot: &Snapshot| {
+            snapshot
+                .account
+                .as_ref()
+                .is_some_and(|account| account.username == name)
+        }
+    };
+    snapshot_where(discord, username("alice")).await;
+    let changed = discord.change_username("alice_2", "hunter2").await.unwrap();
+    assert_eq!(changed, "alice_2");
+    snapshot_where(discord, username("alice_2")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn lists_and_changes_connected_apps() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("connected_apps").await;
+    let (accounts, apps) = discord.connected_apps().await.unwrap();
+    let kinds: Vec<&str> = accounts
+        .iter()
+        .map(|account| account.kind.as_str())
+        .collect();
+    assert_eq!(kinds, ["github", "steam"]);
+    assert!(!accounts[0].on_profile && accounts[1].on_profile && accounts[1].show_activity);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].name, "Bloxlink");
+    assert_eq!(apps[0].authorized_ms, 1_795_305_600_000);
+    assert_eq!(apps[0].permissions.len(), 2);
+
+    let before = discord.snapshots().borrow().connections_changed;
+    let github = discord
+        .set_connection("github", "alice-gh", Some(true), None)
+        .await
+        .unwrap();
+    assert!(github.on_profile);
+    // Discord says the links changed, which the snapshot counts.
+    snapshot_where(&discord, |snapshot| snapshot.connections_changed > before).await;
+    discord
+        .remove_connection("steam", "76561198000000001")
+        .await
+        .unwrap();
+    let url = discord.authorize_connection("twitch").await.unwrap();
+    assert_eq!(url, "https://auth.example/twitch?state=fake-state");
+    discord.deauthorize(&apps[0].id).await.unwrap();
+
+    let (accounts, apps) = discord.connected_apps().await.unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert!(accounts[0].on_profile);
+    assert!(apps.is_empty());
+    let changes: serde_json::Value =
+        serde_json::from_str(&control(server, "GET", "/_control/connection-changes", "")).unwrap();
+    assert_eq!(changes[0]["method"], "PATCH");
+    assert_eq!(changes[0]["body"], serde_json::json!({"visibility": true}));
+    assert_eq!(changes[1]["method"], "DELETE");
+    assert_eq!(
+        changes[1]["path"],
+        "/users/@me/connections/steam/76561198000000001"
+    );
+    assert_eq!(changes[2]["method"], "DELETE");
 }

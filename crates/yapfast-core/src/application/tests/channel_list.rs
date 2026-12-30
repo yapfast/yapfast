@@ -169,18 +169,26 @@ fn a_community_server_lists_only_the_channels_followed_as_discords_client_does()
                 && *follow == [("11".into(), 4096), ("12".into(), 4096), ("13".into(), 4096), ("14".into(), 4096)]
     ));
 
-    // Following #general alone: #news goes; #memes stays, mentioning her,
-    // and Lounge, a voice channel, as every voice channel does.
+    // Following #general alone hides #news and Lounge. #memes stays
+    // because it mentions her; Lounge, a voice channel, lists after the
+    // categories, as Discord's client lists those not followed.
     settings(&mut app, 16384 | 1, &[("11", 4096)]);
     assert_eq!(
         app.server_notifications("discord:10").unwrap().show_all,
         Some(false)
     );
-    assert_eq!(listed(&app), ["general", "memes", "Lounge"]);
+    assert_eq!(listed(&app), ["general", "memes"]);
+    let unfollowed = |app: &Application| -> Vec<String> {
+        app.state
+            .unfollowed_voice(&app.state.navigation)
+            .map(|room| room.name.clone())
+            .collect()
+    };
+    assert_eq!(unfollowed(&app), ["Lounge"]);
     app.dispatch(Action::SelectRoom("discord:10:12".into()));
     assert_eq!(
         listed(&app),
-        ["general", "news", "memes", "Lounge"],
+        ["general", "news", "memes"],
         "the open one stays"
     );
     assert_eq!(
@@ -240,9 +248,9 @@ fn a_community_server_lists_only_the_channels_followed_as_discords_client_does()
     );
     assert_eq!(follow(&mut app, "discord:10:4", false), Some(0));
     settings(&mut app, 16384, &[("4", 0), ("12", 2048)]);
-    assert_eq!(listed(&app), ["general", "news", "memes", "Lounge"]);
+    assert_eq!(listed(&app), ["general", "news", "memes"]);
     app.dispatch(Action::SelectRoom("discord:10:13".into()));
-    assert_eq!(listed(&app), ["news", "memes", "Lounge"]);
+    assert_eq!(listed(&app), ["news", "memes"]);
     assert_eq!(
         follow(&mut app, "discord:10:12", true),
         Some(2048 | 4096),
@@ -315,6 +323,11 @@ fn browse_channels_ticks_the_channels_followed_as_discords_client_does() {
         ]
     );
     assert!(ticked(&app).iter().all(|(_, followed, _)| *followed));
+    assert!(matches!(
+        tick(&mut app, "discord:10:4", false).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ShowAllChannels { flags: 16384, follow, .. }))]
+            if follow.is_empty()
+    ));
     // Clearing one follows the rest and lists only those.
     assert!(matches!(
         tick(&mut app, "discord:10:12", false).as_slice(),
@@ -329,6 +342,14 @@ fn browse_channels_ticks_the_channels_followed_as_discords_client_does() {
 
     // Discord's word shows; ticking a channel or the category follows it.
     settings(&mut app, 16384, &[("11", 4096), ("13", 4096), ("14", 4096)]);
+    assert!(matches!(
+        tick(&mut app, "discord:10:14", false).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::FollowChannel { room, flags: 0 }))]
+            if room == "discord:10:14"
+    ));
+    settings(&mut app, 16384, &[("14", 0)]);
+    assert!(!app.state.scoped_rooms().any(|room| room.voice));
+    settings(&mut app, 16384, &[("14", 4096)]);
     assert_eq!(
         ticked(&app),
         [

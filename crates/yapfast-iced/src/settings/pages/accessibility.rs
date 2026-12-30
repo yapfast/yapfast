@@ -1,22 +1,25 @@
 //! Accessibility, laid out as Discord's page: a preview, the text size in
-//! chat, and reduced motion with when GIFs, emoji and stickers play; and
-//! what reduced motion changes as it comes and goes.
+//! chat, Discord's Chat Message Display and Space Between Message Groups,
+//! and reduced motion with when GIFs, emoji and stickers play; and what
+//! reduced motion changes as it comes and goes.
 
 use iced::{
     Element,
     widget::{column, row, text},
 };
+use yapfast_core::i18n::tr;
 
 use super::{ANIMATES, Pref, pref};
-use crate::settings::Page;
+use crate::settings::{Card, Drop, Key, Page};
 use crate::{
     app::Message,
-    controls::{choices, slider},
+    controls::slider,
     ctx::{Cx, Pref as Shown, Request},
     fonts::MEDIUM,
-    form::{self, switch},
-    layout::{SCROLL_SPEEDS, TEXT_SIZES},
+    form,
+    layout::{AnimationKind, GROUP_SPACINGS, SCROLL_SPEEDS, TEXT_SIZES},
 };
+use yapfast_core::themes::layout::MessageStyle;
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn accessibility_page(self) -> Element<'a, Message> {
@@ -24,14 +27,14 @@ impl<'a> Page<'a> {
         let layout = self.cx.layout;
         let size = super::message_size(&layout.prefs);
         let preview = column![
-            text("Preview").size(14).font(MEDIUM).color(theme.muted),
+            text(tr("Preview")).size(14).font(MEDIUM).color(theme.muted),
             self.sample(vec![
-                text("what happened to all the beans")
+                text(tr("what happened to all the beans"))
                     .size(size)
                     .color(theme.text)
                     .into(),
                 row![
-                    text("here's a link ").size(size).color(theme.text),
+                    text(tr("here's a link ")).size(size).color(theme.text),
                     text("https://discord.com/accessibility")
                         .size(size)
                         .color(theme.link),
@@ -50,81 +53,152 @@ impl<'a> Page<'a> {
             .map(|&size| (u32::from(size - least), format!("{size}px")))
             .collect();
         let text_size = slider(
-            "Text size in chat",
+            tr("Text size in chat"),
             u32::from(px - least),
             u32::from(most - least),
             move |value| pref(Pref::TextPx(least.saturating_add(value as u8))),
         )
         .step(1)
         .marks(marks)
-        .shown(format!("{px}px"))
         .on_release(pref(Pref::KeepTextPx))
+        .inline()
         .view(theme);
-        let scroll_speed = SCROLL_SPEEDS
+        let speed = layout.prefs.scroll_speed();
+        let speed_index = SCROLL_SPEEDS.partition_point(|&stop| stop < speed);
+        let speed_marks = SCROLL_SPEEDS
             .iter()
-            .position(|&speed| speed == layout.prefs.scroll_speed())
-            .unwrap_or(1);
+            .enumerate()
+            .map(|(index, speed)| (index as u32, format!("{speed}%")))
+            .collect();
+        let scroll_speed = slider(
+            tr("Scroll speed"),
+            speed_index as u32,
+            (SCROLL_SPEEDS.len() - 1) as u32,
+            |index| pref(Pref::ScrollSpeed(index as usize)),
+        )
+        .step(1)
+        .marks(speed_marks)
+        .inline()
+        .view(theme);
+        // Discord's Chat Message Display (`messageDisplayCompact`) and
+        // Space Between Message Groups, which sticks to its marks and,
+        // unset, is the display's own: 16 px in Default, none in Compact.
+        let compact = layout.prefs.message_display_compact;
+        let spacing = layout
+            .prefs
+            .group_spacing()
+            .unwrap_or(if compact { 0 } else { 16 });
+        let group_spacing = slider(
+            tr("Space between message groups"),
+            u32::from(spacing),
+            u32::from(GROUP_SPACINGS[GROUP_SPACINGS.len() - 1]),
+            |value| {
+                let nearest = GROUP_SPACINGS
+                    .iter()
+                    .copied()
+                    .min_by_key(|mark| (i64::from(*mark) - i64::from(value)).abs())
+                    .unwrap_or(0);
+                pref(Pref::GroupSpacing(Some(nearest)))
+            },
+        )
+        .step(1)
+        .marks(
+            GROUP_SPACINGS
+                .iter()
+                .map(|&px| (u32::from(px), format!("{px}px")))
+                .collect(),
+        )
+        .inline()
+        .view(theme);
+        // A theme with its own message layout keeps it.
+        let own_layout = compact
+            && self
+                .cx
+                .themes
+                .package_layout(&theme.id)
+                .and_then(|layout| layout.messages)
+                .is_some_and(|style| style != MessageStyle::Flat);
         let reduced = layout.reduced_motion();
         let sync = layout.sync_reduced_motion;
         let animate = ANIMATES
             .iter()
             .position(|kind| *kind == layout.animate())
             .unwrap_or(0);
-        let mut plays = vec![
-            form::heading(theme, "PLAY GIFS, EMOJI AND STICKERS"),
-            choices(
-                theme,
-                &["While Yapfast is focused", "Always", "Never"],
-                animate,
-                |index| pref(Pref::Animate(index)),
-            ),
-        ];
-        if layout.animate_stilled && reduced {
-            plays.push(form::note(
-                theme,
-                "This setting has been automatically disabled because of your Reduced Motion setting.",
+        let look = self.cx.look;
+        let value = |shown: String| text(shown).size(13).font(MEDIUM).color(theme.text);
+        let reading = self
+            .card(Card::Reading)
+            .push(
+                self.row(Key::TextSize)
+                    .end(value(format!("{px}px")))
+                    .below(text_size)
+                    .view(look),
+            )
+            .push(
+                self.row(Key::ScrollSpeed)
+                    .end(value(format!("{speed}%")))
+                    .below(scroll_speed)
+                    .view(look),
+            );
+        let mut display = self.row(Key::ChatDisplay).end(self.end_dropdown(
+            Drop::ChatDisplay,
+            &[tr("Default"), tr("Compact")],
+            usize::from(compact),
+            |index| pref(Pref::CompactDisplay(index == 1)),
+        ));
+        if own_layout {
+            display = display.hint(tr(
+                "Your theme lays messages out its own way, so they keep its layout.",
             ));
         }
-        form::page([
-            form::title(theme, "Accessibility"),
-            preview.into(),
-            form::group([
-                form::heading(theme, "TEXT READABILITY"),
-                text_size,
-                form::note(theme, "Adjust the size of the chat font."),
-            ]),
-            form::rule(theme),
-            form::group([
-                form::heading(theme, "SCROLL SPEED"),
-                choices(
-                    theme,
-                    &["50%", "100%", "150%", "200%", "300%"],
-                    scroll_speed,
-                    |index| pref(Pref::ScrollSpeed(index)),
-                ),
-            ]),
-            form::rule(theme),
-            form::group([
-                form::heading(theme, "REDUCED MOTION"),
-                switch(
-                    "Enable Reduced Motion",
-                    reduced,
-                    Some(pref(Pref::ReducedMotion(!reduced))),
-                )
-                .description(
-                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing.",
-                )
-                .view(self.cx.look),
-                switch(
-                    "Sync with computer setting",
-                    sync,
-                    Some(pref(Pref::SyncReducedMotion(!sync))),
-                )
-                .description("Reduced motion follows whether your desktop turns its animations off.")
-                .view(self.cx.look),
-            ]),
-            form::group(plays),
-        ])
+        let density = self.card(Card::Density).push(display.view(look)).push(
+            self.row(Key::GroupSpacing)
+                .end(value(format!("{spacing}px")))
+                .below(group_spacing)
+                .view(look),
+        );
+        let motion = self
+            .card(Card::Motion)
+            .push(self.flip(Key::ReducedMotion, reduced, Pref::ReducedMotion))
+            .push(self.flip(Key::SyncReducedMotion, sync, Pref::SyncReducedMotion))
+            .push(self.flip(Key::SmoothScroll, layout.smooth_scroll(), |on| {
+                Pref::SmoothScroll(Some(on))
+            }));
+        let stilled = layout.animate_stilled && reduced;
+        let mut plays = self.card(Card::Animations).push(
+            self.row(Key::Animations)
+                .off(stilled.then_some(
+                    tr("This setting has been automatically disabled because of your Reduced Motion setting."),
+                ))
+                .end(self.end_choice(
+                    Drop::Animations,
+                    &[tr("While Yapfast is focused"), tr("Always"), tr("Never"), tr("On hover")],
+                    animate,
+                    form::ROW_END,
+                    true,
+                    |index| pref(Pref::Animate(index)),
+                ))
+                .view(look),
+        );
+        for (kind, key) in [
+            (AnimationKind::Gif, Key::AnimateGifs),
+            (AnimationKind::Sticker, Key::AnimateStickers),
+            (AnimationKind::Emoji, Key::AnimateEmoji),
+            (AnimationKind::Other, Key::AnimateOther),
+        ] {
+            let enabled = kind.enabled(&layout.prefs);
+            plays = plays.push(
+                self.switch(key, enabled, Some(pref(Pref::AnimateKind(kind, !enabled))))
+                    .view(look),
+            );
+        }
+        form::sections(
+            std::iter::once(preview.into())
+                .chain(reading.view(look))
+                .chain(density.view(look))
+                .chain(motion.view(look))
+                .chain(plays.view(look)),
+        )
     }
 }
 

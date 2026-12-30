@@ -384,10 +384,15 @@ fn a_tree_that_opens_one_folder_leaves_the_rails_folders_as_they_were() {
     };
     open_folder(&mut app, "folder:friends");
     assert_eq!(opened(&app), ["folder:friends"]);
+    assert!(listed(&app, FRIENDS));
+    assert!(!listed(&app, COOP));
     open_folder(&mut app, "folder:coop");
     assert_eq!(opened(&app), ["folder:coop"], "one at a time");
+    assert!(listed(&app, COOP), "the tree updates on the folder click");
+    assert!(!listed(&app, FRIENDS));
     assert_eq!(app.layout.open_folders, stock, "the rail's are kept");
     open_folder(&mut app, "folder:coop");
     assert!(opened(&app).is_empty());
+    assert!(!listed(&app, COOP));
     assert_eq!(app.layout.open_folders, stock);
 }

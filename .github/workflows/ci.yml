@@ -3,18 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: &ignore
-      - "**.md"
-      - "docs/**"
-      - "**.png"
-      - "**.jpg"
-      - "**.jpeg"
-      - "**.webp"
-      - "**.gif"
-      - "**.mp4"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: *ignore
   workflow_dispatch:
 
 # Least privilege: jobs only need to read the repo.
@@ -28,45 +18,85 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  BUN_VERSION: 1.5.0
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0 # incremental builds only bloat the CI cache
 jobs:
-  # TODO: uncomment once #313 bump versions and #314 code formatting are merged,
-  # otherwise CI will fail on the existing code.
-  # formatting:
-  #   name: formatting
-  #   runs-on: ubuntu-26.04
-  #   timeout-minutes: 5
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #       with:
-  #         persist-credentials: false
-  #     - uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
-  #       with:
-  #         prek-version: "0.5.11"
-  # dependencies:
-  #   name: dependencies (${{ matrix.tool }})
-  #   runs-on: ubuntu-26.04
-  #   timeout-minutes: 5
-  #   strategy:
-  #     fail-fast: false # let both tools report even if one fails
-  #     matrix:
-  #       include:
-  #         - tool: cargo-audit # audits dependencies & vulnerabilities
-  #           # TODO: once the audit errors are fixed, drop --ignore and use `--deny warnings`.
-  #           run: cargo audit --ignore RUSTSEC-2026-0459
-  #         - tool: cargo-machete
-  #           run: cargo machete # finds unused dependencies
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #       with:
-  #         persist-credentials: false
-  #     - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-  #       with:
-  #         tool: ${{ matrix.tool }}
-  #     - run: ${{ matrix.run }}
+  sources:
+    name: documentation and plugin fixtures
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      skip-build: ${{ steps.changes.outputs.skip-build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Check links and fixture assets even on docs-only and media-only PRs.
+      - run: scripts/check-doc-links
+      - run: scripts/i18n check
+      - run: scripts/check-plugin-fixtures
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Type-check and reproduce the QuickJS bundles
+        run: |
+          scripts/sdk-types --check
+          (cd sdk && bun install --frozen-lockfile --ignore-scripts && bun run check && bun test tests)
+          for entry in plugins/*/plugin.ts; do bun sdk/build.ts "$entry"; done
+          git diff --exit-code -- plugins
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A PR checkout includes both parents of the merge. For manual
+          # runs and pushes without the old tip in this checkout, build.
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BASE" HEAD -- . ':!docs/**' ':!*.md' ':!*.png' \
+               ':!*.jpg' ':!*.jpeg' ':!*.webp' ':!*.gif' ':!*.mp4'; then
+            echo "skip-build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  formatting:
+    needs: sources
+    if: needs.sources.outputs.skip-build != 'true'
+    name: formatting
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
+        with:
+          prek-version: "0.6.2"
+  dependencies:
+    needs: sources
+    if: needs.sources.outputs.skip-build != 'true'
+    name: dependencies (${{ matrix.tool }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false # let both tools report even if one fails
+      matrix:
+        include:
+          - tool: cargo-audit # fails on high and critical vulnerabilities, see .cargo/audit.toml
+            run: cargo audit
+          - tool: cargo-machete
+            run: cargo machete # finds unused dependencies
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: ${{ matrix.tool }}
+      - run: ${{ matrix.run }}
 
   linux:
+    needs: sources
+    if: needs.sources.outputs.skip-build != 'true'
     name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
     timeout-minutes: 40 # a cold build must finish, or main never saves a cache
@@ -105,9 +135,9 @@ jobs:
       # kache caches every crate's compile, ours included, so a PR rebuilds
       # only the crates it changes. Its files live in one directory, saved
       # with actions/cache below.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      - uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288 # v1
         with:
-          version: 2.4.0
+          version: 2.5.1
           cache-dir: ${{ runner.temp }}/kache
           max-size: 6GiB
           # The action's own cache keeps one entry per Cargo.lock and never
@@ -124,23 +154,39 @@ jobs:
             ~/.cargo/git/db
           key: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.run_id }}
           restore-keys: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         if: ${{ matrix.name == 'tests' }}
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.154
       - name: cargo ${{ matrix.name }}
         run: ${{ matrix.run }}
+      # The workspace unifies features from other crates and their test
+      # dependencies. Check the standalone core on the shorter Clippy job.
+      - name: Clippy for the standalone plugin core
+        if: matrix.name == 'clippy'
+        run: cargo clippy --locked --profile fast --all-targets -p yapfast-core --no-default-features --features plugins -- -D warnings
+      - name: Link standalone core tests
+        if: matrix.name == 'clippy'
+        run: cargo test --locked --profile fast -p yapfast-core --no-default-features --features plugins --no-run
       # The tests job then runs the Discord tests against the fake Discord
       # (testing/fake_discord.ts), on top of the build above.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ matrix.name == 'tests' }}
         with:
-          bun-version: 1.4.5
+          bun-version: ${{ env.BUN_VERSION }}
       - name: fake Discord tests
         if: ${{ matrix.name == 'tests' }}
         run: scripts/test-fake-discord
         env:
           NEXTEST_PROFILE: ci
+      # Build after all tests so the default binaries replace the
+      # test-feature binaries only once. Reuse this runner's target directory.
+      - name: Build and smoke-test the desktop app
+        if: matrix.name == 'tests'
+        run: |
+          cargo build --locked --profile fast --workspace
+          target/fast/yapfast --smoke-test
+          python3 -B sdk/tests/smoke.py
       # Only main writes the cache; PRs just read it. Each run saves a new
       # entry and GitHub drops the oldest past the repo's 10 GB.
       - name: trim the kache store to max-size and stop writing to it

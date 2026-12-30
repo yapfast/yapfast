@@ -4,7 +4,11 @@
 //! GUILD_MEMBER_LIST_UPDATE events, and keeps them current with operations
 //! on those rows.
 
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Instant,
+};
 
 use serde_json::Value;
 
@@ -15,8 +19,45 @@ use crate::{
     ready::Server,
 };
 
-/// The rows Yapfast asks for, group headings included.
+/// The rows in one range Discord sends, group headings included, as its
+/// client asks for them: `[0, 99]`, `[100, 199]` and on.
 pub const ROWS: usize = 100;
+
+/// The ranges a list on screen asks for while its rows `first` to `last`
+/// are in view, as Discord's client works them out (module 361610 of its web
+/// client): the view and half a view's rows over and under it, in whole
+/// ranges, and always the first range.
+pub fn ranges(first: usize, last: usize) -> Vec<[usize; 2]> {
+    let half = last.saturating_sub(first).div_ceil(2);
+    let mut from = first.saturating_sub(half);
+    let to = last + half;
+    let mut ranges = Vec::new();
+    if from > 0 {
+        ranges.push([0, ROWS - 1]);
+        from = from.max(ROWS);
+    }
+    from = from / ROWS * ROWS;
+    while from <= to {
+        ranges.push([from, from + ROWS - 1]);
+        from += ROWS;
+    }
+    ranges
+}
+
+/// Where a list's rows fall in a list sized to its full count, as Discord's
+/// client lays it out: a heading over each group, then a row for each of
+/// its members, whether Discord sent that row or not. Those it didn't show
+/// as placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rows {
+    /// The rows in all, headings included.
+    pub total: usize,
+    /// Each group's heading: its row, its text with its size, such as
+    /// `Online — 12`, and the address of its role's picture.
+    pub headings: Vec<(usize, String, Option<Arc<str>>)>,
+    /// The row of each member listed, in their order.
+    pub members: Vec<usize>,
+}
 
 /// One person in the list, ready to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,13 +159,22 @@ enum Row {
     Unknown,
 }
 
+impl Row {
+    fn user(&self) -> Option<&str> {
+        match self {
+            Self::Member(user) => Some(user),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct MemberList {
     guild: String,
     /// The channel it shows for, of those sharing it.
     channel: String,
-    /// Who can read its channels, as Discord's id for the list; see
-    /// [`Server::readers`]. Channels with the same readers share a list.
+    /// The list's key; see [`Server::readers`]. Channels with the same
+    /// readers share a list, and each forum post has its own.
     readers: String,
     /// When Discord last sent anything for it; not saved, so a saved list
     /// is asked for again.
@@ -133,10 +183,16 @@ pub struct MemberList {
     /// Whether Discord has sent the list yet.
     #[serde(default)]
     synced: bool,
+    /// The rows Discord sent, from the first; rows past them, up to the
+    /// list's full count, are ones it hasn't sent.
     rows: Vec<Row>,
     /// Each group's size, which may exceed the rows Yapfast asked for.
     counts: HashMap<String, u64>,
-    /// How many people can read the channel.
+    /// The groups in Discord's order, each a heading row and its members'
+    /// rows; empty in a list saved before Yapfast kept it.
+    #[serde(default)]
+    order: Vec<String>,
+    /// How many members the list has.
     count: Option<u64>,
     /// The listed members' roles and presence, by user id.
     people: HashMap<String, Person>,
@@ -152,6 +208,7 @@ impl MemberList {
             synced: false,
             rows: Vec::new(),
             counts: HashMap::new(),
+            order: Vec::new(),
             count: None,
             people: HashMap::new(),
         }
@@ -174,6 +231,10 @@ impl MemberList {
         &self.readers
     }
 
+    pub fn is_thread(&self) -> bool {
+        self.readers.starts_with("thread:")
+    }
+
     /// Whether Discord sent anything for it within `within`.
     pub fn heard_within(&self, within: std::time::Duration) -> bool {
         self.heard.is_some_and(|heard| heard.elapsed() < within)
@@ -184,7 +245,7 @@ impl MemberList {
         self.heard.map(|heard| heard + within)
     }
 
-    /// How many people can read the channel, once Discord has said.
+    /// How many members the list has, once Discord has said.
     pub fn count(&self) -> Option<u64> {
         self.count
     }
@@ -199,10 +260,41 @@ impl MemberList {
         self.synced
     }
 
+    /// How many rows the list has, headings included, sent or not.
+    fn total(&self) -> usize {
+        total(&self.rows, &self.order, &self.counts)
+    }
+
+    /// Keeps only its first range of rows, as a list kept for a channel
+    /// shown again has: Discord sends the rest only while it's on screen.
+    pub fn first_range(&self) -> Self {
+        let rows = self.rows[..self.rows.len().min(ROWS)].to_vec();
+        let listed: HashSet<&str> = rows.iter().filter_map(Row::user).collect();
+        Self {
+            guild: self.guild.clone(),
+            channel: self.channel.clone(),
+            readers: self.readers.clone(),
+            heard: self.heard,
+            synced: self.synced,
+            counts: self.counts.clone(),
+            order: self.order.clone(),
+            count: self.count,
+            people: self
+                .people
+                .iter()
+                .filter(|(user, _)| listed.contains(user.as_str()))
+                .map(|(user, person)| (user.clone(), person.clone()))
+                .collect(),
+            rows,
+        }
+    }
+
     /// Applies one GUILD_MEMBER_LIST_UPDATE, learning the members it carries.
     /// Returns whether this list changed. Updates to other lists, such as the
-    /// one of a channel shown before, are left out.
-    pub fn apply(&mut self, data: &Value, names: &mut Names) -> bool {
+    /// one of a channel shown before, are left out. A list `on_screen` takes
+    /// in every row Discord sends and lets go of those it stops sending, as
+    /// Discord's client does; another keeps its first range as last sent.
+    pub fn apply(&mut self, data: &Value, names: &mut Names, on_screen: bool) -> bool {
         if data["guild_id"] != self.guild.as_str() || data["id"] != self.readers.as_str() {
             return false;
         }
@@ -216,12 +308,14 @@ impl MemberList {
             self.count = Some(count);
         }
         if let Some(groups) = data["groups"].as_array() {
-            self.counts = groups
+            let groups: Vec<(String, u64)> = groups
                 .iter()
                 .filter_map(|group| {
                     Some((group["id"].as_str()?.to_owned(), group["count"].as_u64()?))
                 })
                 .collect();
+            self.order = groups.iter().map(|(id, _)| id.clone()).collect();
+            self.counts = groups.into_iter().collect();
         }
         for op in ops {
             let index = op["index"].as_u64().map(|index| index as usize);
@@ -232,55 +326,190 @@ impl MemberList {
                 ))
             });
             match (op["op"].as_str(), index, range) {
-                (Some("SYNC"), _, Some((start, end))) => {
+                // Rows from `start` on, as Discord's client writes them.
+                (Some("SYNC"), _, Some((start, _))) if on_screen || start < ROWS => {
                     let items: Vec<Row> = op["items"]
                         .as_array()
                         .into_iter()
                         .flatten()
                         .map(|item| row(&self.guild, item, names, &mut self.people))
                         .collect();
-                    // Fewer items than asked for: the list ends there.
-                    let ended = items.len() <= end.saturating_sub(start);
-                    if self.rows.len() < start {
-                        self.rows.resize(start, Row::Unknown);
-                    }
                     let after = start + items.len();
-                    let tail = if ended || self.rows.len() <= after {
-                        Vec::new()
-                    } else {
-                        self.rows.split_off(after)
-                    };
-                    self.rows.truncate(start);
-                    self.rows.extend(items);
-                    self.rows.extend(tail);
-                }
-                (Some("INSERT"), Some(index), _) => {
-                    let row = row(&self.guild, &op["item"], names, &mut self.people);
-                    self.rows.insert(index.min(self.rows.len()), row);
-                }
-                (Some("UPDATE"), Some(index), _) => {
-                    let row = row(&self.guild, &op["item"], names, &mut self.people);
-                    if let Some(slot) = self.rows.get_mut(index) {
-                        *slot = row;
+                    if self.rows.len() < after {
+                        self.rows.resize(after, Row::Unknown);
                     }
+                    self.rows.splice(start..after, items);
+                }
+                (Some("INSERT"), Some(index), _) if on_screen || index <= self.rows.len() => {
+                    let row = row(&self.guild, &op["item"], names, &mut self.people);
+                    if self.rows.len() < index {
+                        self.rows.resize(index, Row::Unknown);
+                    }
+                    self.rows.insert(index, row);
+                }
+                (Some("UPDATE"), Some(index), _) if index < self.rows.len() => {
+                    self.rows[index] = row(&self.guild, &op["item"], names, &mut self.people);
                 }
                 (Some("DELETE"), Some(index), _) if index < self.rows.len() => {
                     self.rows.remove(index);
                 }
-                // INVALIDATE: Discord stops sending these rows, as when Yapfast
-                // subscribes to another channel's list. They stay as last
-                // sent, shown when the channel is again, until a sync.
+                // Discord stops sending these rows, as the view scrolls away
+                // from them: the list on screen lets them go. Another list's,
+                // as when Yapfast subscribes to another channel's, stay as
+                // last sent, shown when the channel is again, until a sync.
+                (Some("INVALIDATE"), _, Some((start, end))) if on_screen => {
+                    let end = (end + 1).min(self.rows.len());
+                    if start < end {
+                        self.rows[start..end].fill(Row::Unknown);
+                    }
+                }
                 _ => {}
             }
         }
-        self.rows.truncate(ROWS);
+        if !on_screen {
+            self.rows.truncate(ROWS);
+        }
+        if !self.order.is_empty() {
+            self.rows.truncate(self.total());
+        }
+        while self.rows.last() == Some(&Row::Unknown) {
+            self.rows.pop();
+        }
         self.heard = Some(Instant::now());
-        let rows = &self.rows;
-        self.people.retain(|user, _| {
-            rows.iter()
-                .any(|row| matches!(row, Row::Member(listed) if listed == user))
-        });
+        let listed: HashSet<&str> = self.rows.iter().filter_map(Row::user).collect();
+        self.people.retain(|user, _| listed.contains(user.as_str()));
         true
+    }
+
+    /// Replaces the participants of a subscribed thread, or applies its
+    /// membership changes after the initial list has arrived.
+    pub fn apply_thread(&mut self, data: &Value, names: &mut Names, snapshot: bool) -> bool {
+        let thread = if snapshot {
+            &data["thread_id"]
+        } else {
+            &data["id"]
+        };
+        if !self.is_thread()
+            || data["guild_id"] != self.guild.as_str()
+            || thread != self.channel.as_str()
+        {
+            return false;
+        }
+        if snapshot {
+            let Some(members) = data["members"].as_array() else {
+                return false;
+            };
+            self.rows.clear();
+            self.people.clear();
+            self.add_thread_members(members, names);
+            self.synced = true;
+        } else {
+            if !self.synced {
+                return false;
+            }
+            if let Some(removed) = data["removed_member_ids"].as_array() {
+                for user in removed.iter().filter_map(Value::as_str) {
+                    self.people.remove(user);
+                }
+            }
+            self.rows.retain(|row| {
+                row.user()
+                    .is_some_and(|user| self.people.contains_key(user))
+            });
+            if let Some(added) = data["added_members"].as_array() {
+                self.add_thread_members(added, names);
+            }
+        }
+        // Its rows are its participants; `listing` groups them.
+        self.count = Some(self.rows.len() as u64);
+        self.heard = Some(Instant::now());
+        true
+    }
+
+    /// A thread's participants in groups, as Discord's client lists them
+    /// (its ThreadMemberListStore and ThreadMemberList): those online under
+    /// their highest hoisted role, else Online, then everyone offline; the
+    /// groups in their roles' order, each by name, then by id. Its rows,
+    /// group order and sizes, as a channel's list keeps them.
+    fn thread_groups(
+        &self,
+        server: Option<&Server>,
+        names: &Names,
+    ) -> (Vec<Row>, Vec<String>, HashMap<String, u64>) {
+        let mut members: Vec<(String, String, &str)> = self
+            .rows
+            .iter()
+            .filter_map(Row::user)
+            .map(|user| {
+                let person = self.people.get(user);
+                let roles = names
+                    .shared_roles(&self.guild, user)
+                    .or_else(|| person.map(|person| person.roles.clone()))
+                    .unwrap_or_default();
+                let group = match person.map(|person| person.presence) {
+                    None | Some(Presence::Offline) => "offline".to_owned(),
+                    Some(_) => server
+                        .and_then(|server| server.hoisted_role(&roles))
+                        .unwrap_or("online")
+                        .to_owned(),
+                };
+                let name = names
+                    .name(&self.guild, user)
+                    .unwrap_or_default()
+                    .to_lowercase();
+                (group, name, user)
+            })
+            .collect();
+        members.sort_by(|a, b| (&a.1, a.2.len(), a.2).cmp(&(&b.1, b.2.len(), b.2)));
+        let rank = |group: &str| match group {
+            "online" => (1, 0),
+            "offline" => (2, 0),
+            role => (
+                0,
+                -server
+                    .and_then(|server| server.role_positions.get(role).copied())
+                    .unwrap_or_default(),
+            ),
+        };
+        let mut order: Vec<String> = Vec::new();
+        let mut counts = HashMap::new();
+        for (group, _, _) in &members {
+            *counts.entry(group.clone()).or_insert(0) += 1;
+            if !order.contains(group) {
+                order.push(group.clone());
+            }
+        }
+        order.sort_by_key(|group| rank(group));
+        let mut rows = Vec::with_capacity(members.len() + order.len());
+        for group in &order {
+            rows.push(Row::Group(group.clone()));
+            rows.extend(
+                members
+                    .iter()
+                    .filter(|(of, _, _)| of == group)
+                    .map(|(_, _, user)| Row::Member((*user).to_owned())),
+            );
+        }
+        (rows, order, counts)
+    }
+
+    fn add_thread_members(&mut self, members: &[Value], names: &mut Names) {
+        for item in members {
+            let Some(user) = item["user_id"].as_str() else {
+                continue;
+            };
+            let known = self.people.contains_key(user);
+            if item["member"].is_object() {
+                names.learn_member(&self.guild, &item["member"]);
+            }
+            self.people.insert(
+                user.to_owned(),
+                person(&self.guild, user, &item["presence"], names),
+            );
+            if !known {
+                self.rows.push(Row::Member(user.to_owned()));
+            }
+        }
     }
 
     /// Applies a PRESENCE_UPDATE to a listed member; returns whether it changed.
@@ -308,12 +537,63 @@ impl MemberList {
 
     /// The members in the rows Yapfast has, in Discord's order.
     pub fn members(&self, server: Option<&Server>, names: &Names) -> Vec<ListedMember> {
+        self.listing(server, names).0
+    }
+
+    /// The members in the rows Yapfast has, in Discord's order, and where
+    /// they fall in the list sized to its full count, once Discord has said
+    /// its groups.
+    pub fn listing(
+        &self,
+        server: Option<&Server>,
+        names: &Names,
+    ) -> (Vec<ListedMember>, Option<Rows>) {
+        if self.is_thread() {
+            let (rows, order, counts) = self.thread_groups(server, names);
+            return self.list(&rows, &order, &counts, server, names);
+        }
+        self.list(&self.rows, &self.order, &self.counts, server, names)
+    }
+
+    fn list(
+        &self,
+        rows: &[Row],
+        order: &[String],
+        counts: &HashMap<String, u64>,
+        server: Option<&Server>,
+        names: &Names,
+    ) -> (Vec<ListedMember>, Option<Rows>) {
+        // Each group's heading row, as Discord's client places them from
+        // the groups' sizes.
+        let mut headings = Vec::with_capacity(order.len());
+        let mut at = 0;
+        for id in order {
+            headings.push((at, id.as_str()));
+            at += counts.get(id).map_or(0, |count| *count as usize) + 1;
+        }
         let mut members = Vec::new();
+        let mut places = Vec::new();
+        let mut next = 0;
         let mut group: Option<(&str, String)> = None;
-        for row in &self.rows {
+        for (index, row) in rows.iter().enumerate() {
+            if headings.is_empty() {
+                if let Row::Group(id) = row {
+                    group = Some((id, heading(id, counts, server)));
+                }
+            } else {
+                while next < headings.len() && headings[next].0 <= index {
+                    let id = headings[next].1;
+                    group = Some((id, heading(id, counts, server)));
+                    next += 1;
+                }
+            }
             match row {
-                Row::Group(id) => group = Some((id, self.heading(id, server))),
+                Row::Group(_) => {}
+                // A member where the groups' sizes put a heading is one the
+                // groups don't count yet.
+                Row::Member(_) if headings.iter().any(|(at, _)| *at == index) => {}
                 Row::Member(user) => {
+                    places.push(index);
                     let mut person = self.people.get(user).cloned().unwrap_or_default();
                     // GUILD_MEMBER_UPDATE changes them in Names, without
                     // a list operation for the row.
@@ -354,21 +634,47 @@ impl MemberList {
                 Row::Unknown => {}
             }
         }
-        members
+        let layout = (!headings.is_empty()).then(|| Rows {
+            total: total(rows, order, counts),
+            headings: headings
+                .iter()
+                .map(|(at, id)| {
+                    (
+                        *at,
+                        heading(id, counts, server),
+                        server.and_then(|server| server.group_role_icon(id)),
+                    )
+                })
+                .collect(),
+            members: places,
+        });
+        (members, layout)
     }
+}
 
-    fn heading(&self, id: &str, server: Option<&Server>) -> String {
-        let name = match id {
-            "online" => "Online",
-            "offline" => "Offline",
-            role => server
-                .and_then(|server| server.role_names.get(role))
-                .map_or("Members", String::as_str),
-        };
-        match self.counts.get(id) {
-            Some(count) => format!("{name} — {count}"),
-            None => name.to_owned(),
-        }
+/// How many rows a list has, headings included, sent or not.
+fn total(rows: &[Row], order: &[String], counts: &HashMap<String, u64>) -> usize {
+    if order.is_empty() {
+        return rows.len();
+    }
+    order
+        .iter()
+        .map(|group| counts.get(group).map_or(0, |count| *count as usize) + 1)
+        .sum()
+}
+
+/// A group's heading, with its size once Discord has said it.
+fn heading(id: &str, counts: &HashMap<String, u64>, server: Option<&Server>) -> String {
+    let name = match id {
+        "online" => "Online",
+        "offline" => "Offline",
+        role => server
+            .and_then(|server| server.role_names.get(role))
+            .map_or("Members", String::as_str),
+    };
+    match counts.get(id) {
+        Some(count) => format!("{name} — {count}"),
+        None => name.to_owned(),
     }
 }
 
@@ -384,16 +690,17 @@ fn row(guild: &str, item: &Value, names: &mut Names, people: &mut HashMap<String
     };
     names.learn_member(guild, member);
     let presence = &member["presence"];
-    people.insert(
-        user.to_owned(),
-        Person {
-            roles: names.shared_roles(guild, user).unwrap_or_default(),
-            presence: Presence::parse(presence),
-            activity: activity(&presence["activities"]),
-            activities: activities(&presence["activities"]),
-        },
-    );
+    people.insert(user.to_owned(), person(guild, user, presence, names));
     Row::Member(user.to_owned())
+}
+
+fn person(guild: &str, user: &str, presence: &Value, names: &Names) -> Person {
+    Person {
+        roles: names.shared_roles(guild, user).unwrap_or_default(),
+        presence: Presence::parse(presence),
+        activity: activity(&presence["activities"]),
+        activities: activities(&presence["activities"]),
+    }
 }
 
 /// What Discord shows under a member's name: their custom status, else what
@@ -446,6 +753,87 @@ mod tests {
 
     fn member(id: &str, name: &str) -> Value {
         json!({"member": {"user": {"id": id, "username": name}, "roles": [], "nick": null}})
+    }
+
+    #[test]
+    fn thread_member_lists_track_only_their_participants() {
+        let mut list = MemberList::new("10".into(), "20".into(), "thread:20".into());
+        let mut names = Names::default();
+        let joined = |id: &str, name: &str| {
+            json!({
+                "user_id": id, "member": member(id, name)["member"],
+                "presence": {"status": "online"}
+            })
+        };
+        let sync = json!({"guild_id": "10", "thread_id": "20", "members": [joined("2", "Bob")]});
+        assert!(list.apply_thread(&sync, &mut names, true));
+        assert_eq!(list.count(), Some(1));
+        assert_eq!(list.members(None, &names)[0].name, "Bob");
+        assert_eq!(list.members(None, &names)[0].presence, Presence::Online);
+        assert!(!list.apply_thread(
+            &json!({"guild_id": "10", "thread_id": "21", "members": []}),
+            &mut names,
+            true
+        ));
+        let change = json!({"guild_id": "10", "id": "20", "added_members": [joined("3", "Carol")], "removed_member_ids": ["2"]});
+        assert!(list.apply_thread(&change, &mut names, false));
+        assert_eq!(list.count(), Some(1));
+        assert_eq!(list.members(None, &names)[0].name, "Carol");
+        assert!(!list.lists("2"));
+        assert!(
+            list.apply_thread(&change, &mut names, false),
+            "replayed changes are safe"
+        );
+        assert_eq!(list.count(), Some(1));
+    }
+
+    #[test]
+    fn thread_member_lists_group_as_discords_client_does() {
+        let mut server = Server::default();
+        for (id, name, position, hoist) in [
+            ("50", "Mods", 5, true),
+            ("60", "Admins", 9, true),
+            ("70", "Quiet", 7, false),
+        ] {
+            server.put_role(&json!({"id": id, "name": name, "position": position, "hoist": hoist}));
+        }
+        let mut list = MemberList::new("10".into(), "20".into(), "thread:20".into());
+        let mut names = Names::default();
+        let joined = |id: &str, name: &str, roles: &[&str], status: &str| {
+            json!({
+                "user_id": id,
+                "member": {"user": {"id": id, "username": name}, "roles": roles, "nick": null},
+                "presence": {"status": status}
+            })
+        };
+        let sync = json!({"guild_id": "10", "thread_id": "20", "members": [
+            joined("1", "zed", &[], "online"),
+            joined("2", "Amy", &["50", "60"], "idle"),
+            joined("3", "bob", &["50"], "online"),
+            joined("4", "Cat", &["70"], "online"),
+            joined("5", "al", &["50"], "offline"),
+            joined("6", "ann", &["50"], "dnd"),
+        ]});
+        assert!(list.apply_thread(&sync, &mut names, true));
+        let (members, rows) = list.listing(Some(&server), &names);
+        let listed: Vec<(&str, &str)> = members
+            .iter()
+            .map(|member| (member.group.as_str(), member.name.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Admins — 1", "Amy"),
+                ("Mods — 2", "ann"),
+                ("Mods — 2", "bob"),
+                ("Online — 2", "Cat"),
+                ("Online — 2", "zed"),
+                ("Offline — 1", "al"),
+            ]
+        );
+        let rows = rows.unwrap();
+        assert_eq!(rows.total, 10);
+        assert_eq!(rows.members, [1, 3, 4, 6, 7, 9]);
     }
 
     #[test]
@@ -532,6 +920,7 @@ mod tests {
             !list.apply(
                 &json!({"guild_id": "10", "id": "123", "ops": [{"op": "SYNC", "range": [0, 99], "items": [member("9", "x")]}]}),
                 &mut names,
+                true,
             ),
             "another channel's list, as one shown before, is left out"
         );
@@ -539,6 +928,7 @@ mod tests {
             !list.apply(
                 &json!({"guild_id": "10", "id": "everyone", "ops": [{"op": "UPDATE", "index": 0, "item": member("9", "x")}]}),
                 &mut names,
+                true,
             ),
             "an update before the sync means nothing"
         );
@@ -557,6 +947,7 @@ mod tests {
                 ]}],
             }),
             &mut names,
+            true,
         ));
         assert_eq!(list.count(), Some(3));
         let members = list.members(Some(&server), &names);
@@ -602,6 +993,7 @@ mod tests {
                 ],
             }),
             &mut names,
+            true,
         ));
         let names_shown: Vec<_> = list
             .members(Some(&server), &names)
@@ -621,9 +1013,91 @@ mod tests {
         assert!(list.apply(
             &json!({"guild_id": "10", "id": "everyone", "ops": [{"op": "INVALIDATE", "range": [0, 99]}]}),
             &mut names,
+            false,
         ));
         let kept = list.members(Some(&server), &names);
         assert_eq!(kept.len(), 3);
         assert_eq!(kept[1].group, "Online — 2", "the groups' sizes stay");
+    }
+
+    #[test]
+    fn asks_for_the_ranges_in_view_as_discords_client_does() {
+        assert_eq!(ranges(0, 20), [[0, 99]]);
+        assert_eq!(ranges(90, 110), [[0, 99], [100, 199]]);
+        assert_eq!(ranges(450, 470), [[0, 99], [400, 499]]);
+        assert_eq!(ranges(495, 515), [[0, 99], [400, 499], [500, 599]]);
+        assert_eq!(ranges(1000, 1006), [[0, 99], [900, 999], [1000, 1099]]);
+    }
+
+    #[test]
+    fn sizes_the_list_to_its_full_count_and_lets_go_of_rows_scrolled_away() {
+        let mut names = Names::default();
+        let mut list = MemberList::new("10".into(), "11".into(), "everyone".into());
+        let people = |from: usize, to: usize| -> Vec<Value> {
+            (from..to)
+                .map(|n| member(&(1000 + n).to_string(), &format!("m{n}")))
+                .collect()
+        };
+        let mut first = vec![json!({"group": {"id": "online", "count": 300}})];
+        first.extend(people(0, 99));
+        assert!(list.apply(
+            &json!({
+                "guild_id": "10", "id": "everyone", "member_count": 300,
+                "groups": [{"id": "online", "count": 300}],
+                "ops": [{"op": "SYNC", "range": [0, 99], "items": first}],
+            }),
+            &mut names,
+            true,
+        ));
+        let (members, rows) = list.listing(None, &names);
+        let rows = rows.expect("Discord said the groups");
+        assert_eq!(members.len(), 99);
+        assert_eq!(rows.total, 301, "a heading and 300 members");
+        assert_eq!(rows.headings, [(0, "Online — 300".into(), None)]);
+        assert_eq!(rows.members, (1..100).collect::<Vec<_>>());
+
+        // Scrolled down: rows 200 to 299 come, 100 to 199 stay unsent.
+        assert!(list.apply(
+            &json!({
+                "guild_id": "10", "id": "everyone",
+                "groups": [{"id": "online", "count": 300}],
+                "ops": [{"op": "SYNC", "range": [200, 299], "items": people(199, 299)}],
+            }),
+            &mut names,
+            true,
+        ));
+        let (members, rows) = list.listing(None, &names);
+        let rows = rows.unwrap();
+        assert_eq!(members.len(), 199);
+        assert_eq!(rows.members[99], 200);
+        assert_eq!(members[99].name, "m199");
+        assert_eq!(members[99].group, "Online — 300");
+        assert!(list.lists("1199"));
+
+        // Back up: Discord stops sending them, and the list lets them go.
+        assert!(list.apply(
+            &json!({"guild_id": "10", "id": "everyone", "ops": [{"op": "INVALIDATE", "range": [200, 299]}]}),
+            &mut names,
+            true,
+        ));
+        let (members, rows) = list.listing(None, &names);
+        assert_eq!(members.len(), 99);
+        assert_eq!(rows.unwrap().total, 301);
+        assert!(!list.lists("1199"));
+        assert_eq!(list.rows.len(), 100);
+
+        // A list kept for later keeps its first range alone.
+        assert!(list.apply(
+            &json!({
+                "guild_id": "10", "id": "everyone",
+                "ops": [{"op": "SYNC", "range": [200, 299], "items": people(199, 299)}],
+            }),
+            &mut names,
+            true,
+        ));
+        let kept = list.first_range();
+        assert_eq!(kept.rows.len(), 100);
+        assert!(!kept.lists("1199") && kept.lists("1000"));
+        assert_eq!(kept.listing(None, &names).1.unwrap().total, 301);
     }
 }

@@ -8,7 +8,8 @@ use windows_sys::Win32::{
         MonitorFromRect, MonitorFromWindow,
     },
     UI::WindowsAndMessaging::{
-        GetWindowRect, IsIconic, IsZoomed, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+        GetWindowRect, IsIconic, IsZoomed, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SetWindowPos,
     },
 };
 
@@ -62,42 +63,57 @@ pub fn put(window: HWND, at: [i32; 2]) {
     let Some(made) = frame(window) else {
         return;
     };
-    let (width, height) = (made.right - made.left, made.bottom - made.top);
-    let rect = |height: i32| RECT {
+    let width = made.right - made.left;
+    let title_bar = RECT {
         left: at[0],
         top: at[1],
         right: at[0].saturating_add(width),
-        bottom: at[1].saturating_add(height),
+        bottom: at[1].saturating_add(TITLE_BAR),
     };
-    // SAFETY: these only read the rectangle passed and the window's place.
-    let (monitor, [x, y]) = unsafe {
-        if MonitorFromRect(&rect(TITLE_BAR), MONITOR_DEFAULTTONULL).is_null() {
-            (
-                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
-                [made.left, made.top],
-            )
-        } else {
-            (MonitorFromRect(&rect(height), MONITOR_DEFAULTTONEAREST), at)
+    // Move before clamping to the target monitor's work area: moving across
+    // monitors of different DPIs triggers WM_DPICHANGED, which rescales the
+    // window from the primary monitor's size to the target monitor's DPI.
+    // Clamping before that move would shrink an unscaled primary-monitor rect
+    // against the target's work area and then rescale it down a second time.
+    // SAFETY: only reads `title_bar` and moves the window from its own thread.
+    unsafe {
+        if !MonitorFromRect(&title_bar, MONITOR_DEFAULTTONULL).is_null() {
+            SetWindowPos(
+                window,
+                std::ptr::null_mut(),
+                at[0],
+                at[1],
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
+    }
+    let Some(placed) = frame(window) else {
+        return;
     };
-    let (width, height) = monitor_info(monitor).map_or((width, height), |info| {
+    let (width, height) = (placed.right - placed.left, placed.bottom - placed.top);
+    // SAFETY: only reads which monitor the window is on.
+    let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+    let (clamped_w, clamped_h) = monitor_info(monitor).map_or((width, height), |info| {
         let work = info.rcWork;
         (
             width.min(work.right - work.left),
             height.min(work.bottom - work.top),
         )
     });
-    // SAFETY: moves and sizes the window whose handle this is, from its
-    // own thread.
-    unsafe {
-        SetWindowPos(
-            window,
-            std::ptr::null_mut(),
-            x,
-            y,
-            width,
-            height,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
+    if (clamped_w, clamped_h) != (width, height) {
+        // SAFETY: sizes the window whose handle this is, from its own thread.
+        unsafe {
+            SetWindowPos(
+                window,
+                std::ptr::null_mut(),
+                0,
+                0,
+                clamped_w,
+                clamped_h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
     }
 }

@@ -58,6 +58,10 @@ pub enum Heard {
         token: Option<String>,
         link: Option<String>,
     },
+    /// The system finished changing the default handler for Discord links.
+    DiscordLinksChanged,
+    /// A desktop accessibility setting changed.
+    SystemMotion(bool),
     /// The look at the releases, or the update, went a step further.
     Updates,
     /// Files dragged over the window, where winit doesn't follow them.
@@ -88,12 +92,23 @@ pub trait PointerAt: Send + Sync {
 /// shows About.
 pub const ABOUT: &str = "yapfast:about";
 
+/// Local call status in the system tray.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayVoice {
+    #[default]
+    Disconnected,
+    Idle,
+    Speaking,
+    Muted,
+    Deafened,
+}
+
 /// The tray's icon while it's there.
 pub trait Tray {
     /// A tray shows the icon now, so the window can close into it.
     fn available(&self) -> bool;
-    /// The unread dot, and Disconnect in its menu during a call.
-    fn show(&self, unread: bool, call: bool);
+    /// The unread indicator, microphone state and Disconnect during a call.
+    fn show(&self, unread: u8, call: bool, voice: TrayVoice);
     fn set_icon(&self, _root: &Path, _source: IconTarget, _choice: &IconChoice) {}
 }
 
@@ -210,8 +225,6 @@ pub trait Desktop: Send + Sync {
     }
     /// Brings a shown window forward with a later start's token.
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
-    /// Follows files dragged over a new Wayland window.
-    fn decorate(&self, _window: &dyn iced::window::Window, _tell: Tell) {}
     /// Asks the desktop to blur what's behind the see-through `window`, with
     /// Windows' material `backdrop`, or with none to stop; `fresh` is a
     /// window just made. Whether the desktop blurs it, as far as it says;
@@ -227,6 +240,9 @@ pub trait Desktop: Send + Sync {
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}
+    /// Updates the app's notification count on a Linux panel or dock.
+    #[cfg(target_os = "linux")]
+    fn launcher_unread(&self, _unread: i64) {}
     /// Asks where the pointer is over `window`, whose physical pixels are
     /// `scale` of its logical ones; none where the platform says itself
     /// (Wayland) or won't.
@@ -263,6 +279,8 @@ pub trait Desktop: Send + Sync {
     fn window_icon(&self, _root: &Path, _choice: &IconChoice) -> Option<(Vec<u8>, u32, u32)> {
         None
     }
+    /// Sets a process-wide application icon where the desktop uses one.
+    fn set_application_icon(&self, _root: &Path, _choice: &IconChoice) {}
     /// Windows has separate native icons for the title bar and taskbar.
     fn set_window_icon(
         &self,
@@ -312,6 +330,14 @@ pub trait Desktop: Send + Sync {
     /// `prefers-reduced-motion`; none where it doesn't say. It may wait on
     /// D-Bus, so the window asks off its thread.
     fn reduced_motion(&self) -> Option<bool> {
+        None
+    }
+    /// How long since anyone last pressed a key, moved the pointer or clicked
+    /// anywhere on the computer, as Discord's client reads
+    /// `powerMonitor.getSystemIdleTime`; none where this build can't tell,
+    /// which leaves it to the window's own input. It may wait on D-Bus, so
+    /// the window asks off its thread.
+    fn system_idle(&self) -> Option<std::time::Duration> {
         None
     }
     /// Whether the desktop asks for light or dark, as it is and then each
