@@ -143,6 +143,8 @@ pub struct Decoder {
     hardware: bool,
     decoded_any: bool,
     consecutive_failures: u32,
+    /// Software took over from the graphics card and has shown nothing yet.
+    restarting: bool,
     decode: DecodeFn,
     free: FreeFn,
 }
@@ -206,11 +208,13 @@ fn open_software(codec: Codec, threads: c_uint) -> Result<(*mut Raw, DecodeFn, F
     Ok((raw, decode, free))
 }
 
+/// Four threads, or as many as the machine has cores.
+fn threads_for_a_large_stream() -> u32 {
+    std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4) as u32)
+}
+
 #[cfg(hwdec)]
 fn open_hardware(codec: Codec) -> Option<(*mut Raw, DecodeFn, FreeFn)> {
-    if std::env::var_os("YAPFAST_HWDEC").is_some_and(|v| v == "0") {
-        return None;
-    }
     let slot = hwdec_slot(codec)?;
     if HWDEC_DISABLED[slot].load(Ordering::Relaxed) {
         return None;
@@ -227,31 +231,35 @@ fn open_hardware(codec: Codec) -> Option<(*mut Raw, DecodeFn, FreeFn)> {
 impl Decoder {
     /// A decoder on up to four threads, for a stream shown large.
     pub fn new(codec: Codec) -> Result<Self> {
-        let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4));
-        Self::with_threads(codec, threads as u32)
+        Self::with_threads(codec, threads_for_a_large_stream())
+    }
+
+    /// A decoder on the graphics card, where it has one for `codec`, or as
+    /// [`Self::new`]. When the card can't decode the stream, software takes
+    /// over. For a stream worker alone: the driver takes tens of megabytes
+    /// and time to open, and a crash in it ends the process.
+    pub fn on_gpu(codec: Codec) -> Result<Self> {
+        #[cfg(hwdec)]
+        if let Some((raw, decode, free)) = open_hardware(codec) {
+            tracing::info!(?codec, "decoding the stream on the GPU");
+            return Ok(Self {
+                raw,
+                codec,
+                threads: threads_for_a_large_stream(),
+                hardware: true,
+                decoded_any: false,
+                consecutive_failures: 0,
+                restarting: false,
+                decode,
+                free,
+            });
+        }
+        Self::new(codec)
     }
 
     /// A decoder on `threads` threads; each keeps frames of its own.
     pub fn with_threads(codec: Codec, threads: u32) -> Result<Self> {
         let threads = threads.max(1) as c_uint;
-        #[cfg(hwdec)]
-        if let Some((raw, decode, free)) = open_hardware(codec) {
-            tracing::info!(?codec, "opened VA-API hardware decoder");
-            return Ok(Self {
-                raw,
-                codec,
-                threads,
-                hardware: true,
-                decoded_any: false,
-                consecutive_failures: 0,
-                decode,
-                free,
-            });
-        }
-        Self::with_software(codec, threads)
-    }
-
-    fn with_software(codec: Codec, threads: c_uint) -> Result<Self> {
         let (raw, decode, free) = open_software(codec, threads)?;
         Ok(Self {
             raw,
@@ -260,6 +268,7 @@ impl Decoder {
             hardware: false,
             decoded_any: false,
             consecutive_failures: 0,
+            restarting: false,
             decode,
             free,
         })
@@ -292,6 +301,7 @@ impl Decoder {
         self.free = free;
         self.hardware = false;
         self.consecutive_failures = 0;
+        self.restarting = true;
         #[cfg(hwdec)]
         if disable_codec_for_process && let Some(slot) = hwdec_slot(self.codec) {
             HWDEC_DISABLED[slot].store(true, Ordering::Relaxed);
@@ -322,9 +332,8 @@ impl Decoder {
             if fatal_hw {
                 self.fallback_to_software(decoded == -2 || !self.decoded_any)?;
                 raw = RawPicture::zeroed();
-                // Retry the current packet on software. After reorder delay the
-                // original keyframe may already be gone; Go Live requests a new
-                // keyframe and camera tiles resume on the next one.
+                // This frame decodes in software if it's a keyframe; else the
+                // decoder fails until one comes, which the caller asks for.
                 // SAFETY: the frame outlives the call; `self.raw` is the fresh
                 // software decoder opened above.
                 decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
@@ -332,9 +341,13 @@ impl Decoder {
         }
         match decoded {
             ..0 => bail!("could not decode a {:?} frame ({decoded})", self.codec),
+            // FFmpeg's HEVC decoder skips the frames before a keyframe without
+            // an error, and nobody would ask for one.
+            0 if self.restarting => bail!("the {:?} decoder waits for a keyframe", self.codec),
             0 => Ok(None),
             _ => {
                 self.decoded_any = true;
+                self.restarting = false;
                 self.consecutive_failures = 0;
                 let nv12 = raw.v.is_null() && raw.v_stride == 0;
                 if raw.width <= 0
@@ -441,7 +454,7 @@ mod tests {
 
     fn check(codec: Codec, frame: &[u8]) {
         check_with(Decoder::new(codec).unwrap(), frame);
-        check_with(Decoder::with_software(codec, 2).unwrap(), frame);
+        check_with(Decoder::on_gpu(codec).unwrap(), frame);
     }
 
     #[test]
@@ -475,6 +488,7 @@ mod tests {
             hardware: true,
             decoded_any: false,
             consecutive_failures: 0,
+            restarting: false,
             decode: fail_unsupported,
             free: noop_free,
         };
@@ -491,6 +505,7 @@ mod tests {
             hardware: true,
             decoded_any: true,
             consecutive_failures: 0,
+            restarting: false,
             decode: fail_transient,
             free: noop_free,
         };
@@ -501,6 +516,31 @@ mod tests {
         let pic = dec.decode(h264).unwrap().expect("decoded after threshold");
         assert_eq!((pic.width, pic.height), (320, 180));
         assert!(!dec.hardware);
+
+        // Taking over between keyframes, software says it needs one, for
+        // every codec, until it has decoded a picture.
+        #[cfg(hevcdec)]
+        {
+            let file = fixture("stream-h265.h265");
+            let first = first_unit(&file, 35 << 1);
+            let second = first_unit(&file[first.len()..], 35 << 1);
+            let mut dec = Decoder {
+                raw: std::ptr::null_mut(),
+                codec: Codec::H265,
+                threads: 1,
+                hardware: true,
+                decoded_any: true,
+                consecutive_failures: MAX_CONSECUTIVE_HW_FAILURES - 1,
+                restarting: false,
+                decode: fail_transient,
+                free: noop_free,
+            };
+            assert!(dec.decode(second).is_err());
+            assert!(!dec.hardware);
+            assert!(dec.decode(second).is_err());
+            assert!(dec.decode(first).unwrap().is_some());
+            assert!(dec.decode(second).unwrap().is_some());
+        }
     }
 
     /// The first access unit of an Annex B recording: up to its second
