@@ -222,7 +222,9 @@ is part of the tier's line:
 - 64 connections a plugin at once (`limits::MAX_SOCKETS`), each a task and a
   buffer in Yapfast; 48 KiB a piece and 512 KiB a WebSocket message, so a piece
   fits one answer on the pipe; 30 seconds to open, after which its task is let
-  go.
+  go; 64 sends waiting on a connection that hasn't written them
+  (`limits::MAX_SOCKET_QUEUED_SENDS`), after which `net.send` is answered with
+  an error until one is written, while `net.close` always gets through.
 
 Turning the plugin off, revoking `net.socket`, or turning powerful plugins off
 closes every connection it holds.

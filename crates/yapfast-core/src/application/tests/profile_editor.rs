@@ -829,3 +829,66 @@ fn changing_username_validates_dispatches_and_updates_account_state() {
     assert_eq!(app.state.username_error, None);
     assert_eq!(app.state.account_username.as_deref(), Some("alice_2"));
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn the_card_switches_profiles_without_losing_unsaved_changes() {
+    let mut app = discord_server();
+    let server = Some("discord:10".to_owned());
+    app.dispatch(Action::EditProfile);
+    app.apply(Event::OwnProfile {
+        server: None,
+        result: Ok(chat::OwnProfile::default()),
+    });
+    app.dispatch(Action::WriteProfile {
+        field: ProfileText::Pronouns,
+        text: "she/her".into(),
+    });
+    assert!(
+        app.dispatch(Action::SwitchProfile(server.clone()))
+            .is_empty()
+    );
+    assert!(app.state.profile_editor.as_ref().unwrap().main());
+    app.dispatch(Action::UndoProfileEdits);
+    assert!(matches!(
+        app.dispatch(Action::SwitchProfile(server.clone())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::OwnProfile { server: chosen }))]
+            if chosen == &server
+    ));
+    let editor = app.state.profile_editor.as_ref().unwrap();
+    assert!(!editor.page && editor.server == server && editor.loading());
+    app.apply(Event::OwnProfile {
+        server: server.clone(),
+        result: Ok(chat::OwnProfile::default()),
+    });
+    app.dispatch(Action::WriteProfile {
+        field: ProfileText::Pronouns,
+        text: "they/them".into(),
+    });
+    assert!(matches!(
+        app.dispatch(Action::SaveProfile).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SaveProfile { server: chosen, change }))]
+            if chosen == &server && change.pronouns.as_deref() == Some("they/them")
+    ));
+    assert!(app.dispatch(Action::SwitchProfile(None)).is_empty());
+    app.apply(Event::ProfileSaved {
+        server: server.clone(),
+        result: Ok(()),
+    });
+    assert!(app.dispatch(Action::SwitchProfile(None)).is_empty());
+    app.apply(Event::OwnProfile {
+        server,
+        result: Ok(chat::OwnProfile {
+            pronouns: "they/them".into(),
+            ..Default::default()
+        }),
+    });
+    assert!(matches!(
+        app.dispatch(Action::SwitchProfile(None)).as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::OwnProfile { server: None }
+        ))]
+    ));
+    let editor = app.state.profile_editor.as_ref().unwrap();
+    assert!(!editor.page && editor.main());
+}

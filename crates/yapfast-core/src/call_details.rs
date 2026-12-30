@@ -147,10 +147,10 @@ pub fn sharing_rows(stream: &StreamStats) -> Vec<(&'static str, String)> {
 
 /// The Stream tab's rows for the stream this account watches.
 pub fn watching_rows(watching: &WatchStats) -> Vec<(&'static str, String)> {
-    let decoder = if watching.decoder.is_empty() {
-        "Starting".to_owned()
-    } else {
-        format!("{} on the CPU", watching.decoder)
+    let decoder = match watching.decoder.as_str() {
+        "" => "Starting".to_owned(),
+        gpu @ ("VA-API" | "NVDEC") => format!("{gpu} on the GPU"),
+        library => format!("{library} on the CPU"),
     };
     vec![
         ("Decoder:", decoder),
@@ -278,6 +278,17 @@ mod tests {
             "VA-API on the GPU (radeonsi)"
         );
         assert_eq!(encoder("x264"), "x264 on the CPU");
+        for (decoder, shown) in [
+            ("VA-API", "VA-API on the GPU"),
+            ("NVDEC", "NVDEC on the GPU"),
+            ("dav1d", "dav1d on the CPU"),
+        ] {
+            let watching = WatchStats {
+                decoder: decoder.into(),
+                ..WatchStats::default()
+            };
+            assert_eq!(watching_rows(&watching)[0].1, shown);
+        }
         assert_eq!(rate(3812), "3.8 Mbit/s");
         assert_eq!(rate(800), "800 kbit/s");
     }

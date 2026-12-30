@@ -22,9 +22,25 @@ fn without_an_account_the_sign_in_screen_shows_and_the_preview_leaves_it() {
         assert!(shows(&app, "Use your existing Matrix account."));
     } else {
         assert!(shows(&app, "Show the code"));
+        let hint = "Sign in at discord.com in your browser. Open Developer Tools, \
+                    choose Network and reload the page. Select a /users/@me request \
+                    and copy the Authorization value from Request Headers.";
+        assert!(!shows(&app, hint));
         interact(&mut app, |ui| {
             ui.click("Use a token").expect("Use a token");
         });
+        assert!(shows(&app, hint));
+        if let Some(path) = std::env::var_os("YAPFAST_TEST_TOKEN_LOGIN_SNAPSHOT") {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                app.shell.frame,
+                app.view(),
+            );
+            ui.snapshot(&iced::Theme::Dark)
+                .unwrap()
+                .matches_image(path)
+                .unwrap();
+        }
         interact(&mut app, |ui| {
             ui.click(Id::new(signin::TOKEN)).expect("the token's field");
             ui.typewrite("a-token");

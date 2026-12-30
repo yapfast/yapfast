@@ -270,11 +270,7 @@ pub(super) fn customize<'a>(
     let frame = cell(ctx, plus(), 100.0, None, shop());
     let line = theme.line;
     let head = row![
-        text(tr("Main Profile"))
-            .size(16)
-            .font(SEMIBOLD)
-            .color(theme.text)
-            .width(Length::Fill),
+        super::profile_choice(ctx, editor, core),
         ctx.look
             .icon_button(
                 Icon::ChevronsRight,
