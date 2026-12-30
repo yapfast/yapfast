@@ -584,6 +584,22 @@ impl Edge {
     }
 }
 
+/// Whether a message shows the same kinds of parts as before, so that what
+/// [`row_height`] missed of its height then it misses now: the estimate
+/// doesn't read an embed's text or lay out a card.
+pub fn same_parts(
+    (old, old_look): (&ChatMessage, &RowLook),
+    (new, look): (&ChatMessage, &RowLook),
+) -> bool {
+    let (a, b) = (&old_look.body, &look.body);
+    a.plugin_hidden == b.plugin_hidden
+        && a.plugin_collapsed == b.plugin_collapsed
+        && a.media_hidden == b.media_hidden
+        && a.embeds.len() == b.embeds.len()
+        && old.cards.len() == new.cards.len()
+        && old.poll.is_some() == new.poll.is_some()
+}
+
 /// A row's height before it's measured: the lines its text wraps to,
 /// estimated by character count at the timeline's width, its pictures and
 /// reactions, and the space and dividers above it. In a log (`irc`, where
