@@ -358,7 +358,7 @@ fn typing_with_nothing_focused_goes_to_the_composer() {
     window_key(&mut app, letter("x"));
     app.call.popup = None;
     // Nor with Ctrl held, nor keys that write nothing, nor Enter.
-    window_chord(&mut app, letter("x"), keyboard::Modifiers::CTRL);
+    window_chord(&mut app, letter("x"), keyboard::Modifiers::COMMAND);
     window_key(&mut app, keyboard::Key::Named(key::Named::ArrowDown));
     window_key(&mut app, keyboard::Key::Named(key::Named::Enter));
     assert_eq!(app.composer.draft.text(), "Hello");

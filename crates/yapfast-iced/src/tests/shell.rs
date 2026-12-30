@@ -24,7 +24,7 @@ use crate::{
 /// A tray that keeps what it was told to show, there while `available`.
 struct Kept {
     available: bool,
-    shown: Arc<Mutex<Vec<bool>>>,
+    shown: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Tray for Kept {
@@ -32,14 +32,14 @@ impl Tray for Kept {
         self.available
     }
 
-    fn show(&self, unread: bool, _call: bool, _voice: crate::TrayVoice) {
+    fn show(&self, unread: u8, _call: bool, _voice: crate::TrayVoice) {
         self.shown.lock().expect("shown").push(unread);
     }
 }
 
 /// The window open, with a tray beside it; what the tray shows.
-fn with_tray(app: &mut App, available: bool) -> Arc<Mutex<Vec<bool>>> {
-    let shown = Arc::<Mutex<Vec<bool>>>::default();
+fn with_tray(app: &mut App, available: bool) -> Arc<Mutex<Vec<u8>>> {
+    let shown = Arc::<Mutex<Vec<u8>>>::default();
     app.shell.tray = Some(Box::new(Kept {
         available,
         shown: Arc::clone(&shown),
@@ -255,24 +255,36 @@ fn closing_without_a_tray_or_with_close_to_tray_off_quits() {
 }
 
 #[test]
-fn the_tray_shows_the_dot_for_a_mention_or_an_unread_dm_not_a_channel() {
+fn the_tray_counts_unread_mentions_and_dms() {
     let (mut app, _folder) = preview();
     let shown = with_tray(&mut app, true);
-    let last = |shown: &Arc<Mutex<Vec<bool>>>| *shown.lock().expect("shown").last().expect("shown");
+    let last = || *shown.lock().expect("shown").last().expect("shown");
     change(&mut app, |state| {
         for room in state.rooms.iter_mut().map(Arc::make_mut) {
             room.unread = 0;
             room.mentions = 0;
         }
     });
-    assert!(!last(&shown));
+    assert_eq!(last(), 0);
     unread(&mut app, "games", 0);
-    assert!(!last(&shown), "an unread channel isn't enough");
-    unread(&mut app, "games", 1);
-    assert!(last(&shown), "a mention is");
+    assert_eq!(last(), 0, "an unread channel isn't enough");
+    unread(&mut app, "games", 2);
+    let mentions = if cfg!(any(windows, target_os = "macos")) {
+        2
+    } else {
+        1
+    };
+    assert_eq!(last(), mentions);
     unread(&mut app, "games", 0);
     unread(&mut app, "riley", 0);
-    assert!(last(&shown), "so is an unread DM");
+    assert_eq!(last(), 1);
+    change(&mut app, |state| {
+        for room in state.rooms.iter_mut().map(Arc::make_mut) {
+            room.unread = 0;
+            room.mentions = 0;
+        }
+    });
+    assert_eq!(last(), 0, "reading the DM clears the badge");
 }
 
 #[test]
@@ -1431,4 +1443,58 @@ fn under_the_desktops_title_bar_discords_bar_stays_without_moving_the_window() {
     app.shell.bar_under_frame = false;
     window_bar::fit_window(&mut app);
     assert_eq!(app.window.height, frame.height);
+}
+
+#[test]
+fn release_notice_stays_in_the_top_bar_and_opens_about() {
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    let capture = |app: &App, name: &str| {
+        if let Some(folder) = std::env::var_os("YAPFAST_TEST_UPDATE_SNAPSHOTS") {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                app.shell.frame,
+                app.view(),
+            );
+            ui.snapshot(&iced::Theme::Dark)
+                .expect("drawn")
+                .matches_image(std::path::Path::new(&folder).join(name))
+                .expect("written");
+        }
+    };
+    let offers = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.find(iced::widget::Id::new(window_bar::UPDATE)).is_ok()
+    };
+    assert!(!offers(&app));
+    capture(&app, "before.png");
+
+    app.update_available = true;
+    assert!(offers(&app));
+    capture(&app, "after.png");
+    interact(&mut app, |ui| {
+        ui.click(iced::widget::Id::new(window_bar::UPDATE))
+            .expect("the release notice");
+    });
+    assert_eq!(app.win.settings_section, Section::About);
+    assert!(app.win.settings.is_open());
+    let _ = app.close_settings();
+    assert!(offers(&app));
+
+    app.layout.discord_bar = Some(false);
+    window_bar::fit_window(&mut app);
+    assert_eq!(window_bar::bar_height(&app), window_bar::SLIM);
+    assert!(offers(&app));
+
+    app.shell.own_title_bar = false;
+    app.shell.bar_under_frame = false;
+    window_bar::fit_window(&mut app);
+    assert_eq!(window_bar::bar_height(&app), window_bar::SLIM);
+    assert!(offers(&app));
+
+    app.update_available = false;
+    window_bar::fit_window(&mut app);
+    assert_eq!(window_bar::bar_height(&app), 0.0);
+    assert!(!offers(&app));
 }

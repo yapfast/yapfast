@@ -236,6 +236,7 @@ pub struct Piece<'a, M> {
     /// A selection is being dragged: the pointer's place over this piece is
     /// reported.
     dragging: bool,
+    drag_inside: bool,
     selected: Part,
     highlight: Color,
     /// Pictures drawn over spans, by the span's place: custom emoji.
@@ -324,6 +325,7 @@ impl<'a, M> Piece<'a, M> {
             ellipsis: false,
             starts: true,
             dragging: false,
+            drag_inside: false,
             selected: Part::None,
             pictures: Vec::new(),
             moving: Vec::new(),
@@ -453,6 +455,12 @@ impl<'a, M> Piece<'a, M> {
 
     pub fn starts(mut self, starts: bool) -> Self {
         self.starts = starts;
+        self
+    }
+
+    /// Restrict drag hit-testing to this piece when text is placed side by side.
+    pub fn drag_inside(mut self, inside: bool) -> Self {
+        self.drag_inside = inside;
         self
     }
 
@@ -1192,6 +1200,9 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
                     // what's right of it.
                     let level = position.y >= bounds.y && position.y < bounds.y + bounds.height;
                     let beside = match self.part {
+                        _ if self.drag_inside => {
+                            position.x >= bounds.x && position.x < bounds.x + bounds.width
+                        }
                         part if part >= FIRST_PART => true,
                         0 => position.x < bounds.x + bounds.width,
                         _ => position.x >= bounds.x,

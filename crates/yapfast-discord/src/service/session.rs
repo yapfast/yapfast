@@ -976,6 +976,15 @@ impl Session<'_> {
                     self.publisher.changed();
                 }
             }
+            Event::ThreadMemberListUpdate | Event::ThreadMembersUpdate => {
+                if self.shared.lists.thread_update(
+                    &self.tracker,
+                    data,
+                    *event == Event::ThreadMemberListUpdate,
+                ) {
+                    self.publisher.changed();
+                }
+            }
             Event::GuildMembersChunk | Event::RateLimited => {
                 applied = self.searches.answer(&mut self.tracker, &dispatch);
             }

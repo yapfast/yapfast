@@ -50,11 +50,13 @@ pub enum Progress {
 
 /// Why the login couldn't be kept, or the link made. A locked keyring says
 /// what to do in its own words.
-fn failed(error: &anyhow::Error) -> Progress {
+fn failed(error: &anyhow::Error, pasted: bool) -> Progress {
     if let Some(closed) = error.downcast_ref::<yapfast_discord::gateway::Closed>()
         && closed.is_final()
     {
-        return Progress::Failed(if closed.code == 4004 {
+        return Progress::Failed(if closed.code == 4004 && pasted {
+            "Discord rejected this token. Copy it again, or scan a code instead.".into()
+        } else if closed.code == 4004 {
             "Discord rejected this login. Try scanning a new code.".into()
         } else {
             "Discord refused the Gateway configuration. Check for a Yapfast update.".into()
@@ -108,8 +110,9 @@ async fn run(pasted: Option<String>, progress: impl Fn(Progress)) {
     // Before a code shows: one confirmed starts a session on Discord that
     // would be lost with a login that can't be kept.
     if let Err(error) = token::check() {
-        return progress(failed(&error));
+        return progress(failed(&error, pasted.is_some()));
     }
+    let was_pasted = pasted.is_some();
     let linked = if let Some(pasted) = pasted {
         LinkedSession::confirm_pasted(&pasted).await
     } else {
@@ -135,9 +138,41 @@ async fn run(pasted: Option<String>, progress: impl Fn(Progress)) {
             Some(Stopped::Expired) => Progress::Expired,
             Some(stopped) => Progress::Failed(stopped.to_string()),
             None => {
-                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not link Discord");
-                failed(&error)
+                tracing::warn!(
+                    failure = ?yapfast_discord::api::request_failure(&error),
+                    close_code = error.downcast_ref::<yapfast_discord::gateway::Closed>().map(|closed| closed.code),
+                    "could not link Discord"
+                );
+                failed(&error, was_pasted)
             }
         },
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(code: u16, pasted: bool) -> String {
+        let closed = yapfast_discord::gateway::Closed {
+            code,
+            reason: String::new(),
+        };
+        match failed(&anyhow::Error::new(closed), pasted) {
+            Progress::Failed(message) => message,
+            _ => panic!("{code} fails"),
+        }
+    }
+
+    #[test]
+    fn a_rejected_token_asks_for_the_token_again_and_a_rejected_code_for_a_new_code() {
+        assert_eq!(
+            message(4004, true),
+            "Discord rejected this token. Copy it again, or scan a code instead."
+        );
+        assert_eq!(
+            message(4004, false),
+            "Discord rejected this login. Try scanning a new code."
+        );
+    }
 }

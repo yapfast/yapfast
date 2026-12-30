@@ -75,6 +75,20 @@ impl<'a> Page<'a> {
             };
             parts.push(text(status).size(14).color(ink).into());
         }
+        if shown.status != UpdateStatus::Failed
+            && shown.status != UpdateStatus::Checking
+            && !shown.error.is_empty()
+        {
+            parts.push(
+                text(i18n::fill(
+                    tr("Couldn't check for updates: {}"),
+                    &[&shown.error],
+                ))
+                .size(14)
+                .color(theme.danger_text)
+                .into(),
+            );
+        }
         if shown.installing {
             let fraction = shown.install_progress.clamp(0.0, 1.0);
             let sidebar = theme.sidebar;

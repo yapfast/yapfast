@@ -87,6 +87,7 @@ pub enum Pop {
     More,
     Top,
     Bottom,
+    Profile,
 }
 
 /// What's done in the editor.
@@ -102,7 +103,10 @@ pub enum Event {
     /// banner colour's box.
     Picture(ProfilePicture),
     Pick(ProfilePicture),
-    Picked(ProfilePicture, PathBuf),
+    Picked(ProfilePicture, PathBuf, Option<String>),
+    SwitchProfile(Option<String>),
+    /// The bar's shake steps, after a switch refused for unsaved changes.
+    Shake(crate::form::ShakeStep),
     Reset(ProfilePicture),
     Pop(Option<Pop>),
     /// A theme colour chosen on its pad.
@@ -142,6 +146,7 @@ pub struct Editor {
     pub(super) shown: Shown,
     /// It shows in Settings' Profiles, not over the window.
     pub(crate) page: bool,
+    server: Option<String>,
     editing: Option<Text>,
     colour_open: bool,
     pop: Option<Pop>,
@@ -158,6 +163,9 @@ pub struct Editor {
     pub(crate) style: Option<crate::profile::name_style::Window>,
     /// The core's editor and lists changes its card was made at.
     made: (u64, u64),
+    /// Switches refused for unsaved changes, and the bar's shake.
+    nudge: u32,
+    pub(crate) shake: crate::form::Shake,
 }
 
 impl Editor {
@@ -194,10 +202,11 @@ impl Editor {
         self.tab.filter(|tab| tabs.contains(tab)).unwrap_or(tabs[0])
     }
 
-    fn new(shown: Shown, page: bool) -> Self {
+    fn new(shown: Shown, page: bool, server: Option<String>) -> Self {
         Self {
             shown,
             page,
+            server,
             editing: None,
             colour_open: false,
             pop: None,
@@ -211,6 +220,8 @@ impl Editor {
             bio: Draft::default(),
             style: None,
             made: (0, 0),
+            nudge: 0,
+            shake: crate::form::Shake::default(),
         }
     }
 
@@ -354,7 +365,11 @@ impl Editor {
             .as_ref()
             .expect("the editor opens only while the core's is open");
         let view = Arc::new(preview(state, core));
-        Self::new(Shown::new(preview_look(state, &view, link)), core.page)
+        Self::new(
+            Shown::new(preview_look(state, &view, link)),
+            core.page,
+            core.server.clone(),
+        )
     }
 
     /// Takes in the core's editor: its card is made again only when what it
@@ -463,6 +478,7 @@ impl Editor {
                     ProfilePicture::Avatar => tr("Change Avatar"),
                     ProfilePicture::Banner => tr("Change Banner"),
                 };
+                let server = editor.server.clone();
                 return Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
@@ -473,13 +489,30 @@ impl Editor {
                             .map(|file| file.path().to_owned())
                     },
                     move |path| match path {
-                        Some(path) => message(Event::Picked(kind, path)),
+                        Some(path) => message(Event::Picked(kind, path, server)),
                         None => Message::Nothing,
                     },
                 );
             }
-            Event::Picked(kind, path) => {
-                cx.dispatch(Action::PickProfilePicture { kind, path });
+            Event::Picked(kind, path, server) => {
+                if editor.server == server {
+                    cx.dispatch(Action::PickProfilePicture { kind, path });
+                }
+            }
+            Event::SwitchProfile(server) => {
+                editor.stop_editing();
+                // With unsaved changes the profile isn't left: the bar
+                // shakes instead, as Discord's does.
+                if cx.state().profile_editor.as_ref().is_some_and(unsaved) {
+                    editor.nudge = editor.nudge.wrapping_add(1);
+                    return editor
+                        .shake
+                        .start(editor.nudge, |step| message(Event::Shake(step)));
+                }
+                cx.dispatch(Action::SwitchProfile(server));
+            }
+            Event::Shake(step) => {
+                return editor.shake.step(step, |step| message(Event::Shake(step)));
             }
             Event::Reset(kind) => {
                 editor.pop = None;
@@ -612,12 +645,16 @@ pub fn follow(slot: &mut Slot<Editor>, cx: &mut Cx<'_>) {
     let link = rgb(cx.theme.link);
     // The card's editor and Settings' page are two screens: one goes as the
     // other comes.
-    let open = cx.state().profile_editor.as_ref().map(|core| core.page);
+    let open = cx
+        .state()
+        .profile_editor
+        .as_ref()
+        .map(|core| (core.page, core.server.clone()));
     let Some(editor) = slot.follow(
         open,
         cx,
-        |editor, page| editor.page == *page,
-        |page, cx| {
+        |editor, (page, server)| editor.page == *page && editor.server == *server,
+        |(page, _), cx| {
             if page {
                 cx.request(Request::OpenSettings(crate::settings::Section::Profiles));
             } else {
@@ -776,6 +813,49 @@ fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, reveal: f32, main: bool) -> f32
     (column - if main { 2.0 * PREVIEW_INSET } else { 0.0 }).max(1.0)
 }
 
+/// Whether leaving the profile would lose what was written, or what's
+/// being saved.
+fn unsaved(core: &ProfileEditor) -> bool {
+    core.change().is_some() || core.saving
+}
+
+/// The profile picker stays available even when the styles panel is hidden.
+fn profile_choice<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    editor: &Editor,
+    core: &ProfileEditor,
+) -> Element<'a, Message> {
+    let mut names = vec![tr("Main Profile").to_owned()];
+    let mut ids = vec![None];
+    let mut pictures = vec![None];
+    let open = editor.pop == Some(Pop::Profile);
+    for server in ctx.state.servers.iter().filter(|server| server.discord) {
+        names.push(server.name.clone());
+        ids.push(Some(server.id.clone()));
+        pictures.push(if open || core.server.as_ref() == Some(&server.id) {
+            server
+                .icon
+                .as_deref()
+                .and_then(|url| ctx.picture(url, 20, 20, true))
+        } else {
+            None
+        });
+    }
+    let chosen = ids.iter().position(|id| *id == core.server);
+    crate::form::dropdown(
+        names,
+        chosen,
+        open,
+        message(Event::Pop(Some(Pop::Profile))),
+        move |index| message(Event::SwitchProfile(ids[index].clone())),
+    )
+    .width(Length::Fill)
+    .height(32.0)
+    .enabled(core.can_switch() || unsaved(core))
+    .pictures(pictures)
+    .view(ctx.look)
+}
+
 pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let editor = ctx.profiles.editor.get()?;
     let core = ctx
@@ -822,8 +902,16 @@ pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, M
         true,
     );
     let edge = theme.edge;
+    let mut content = column![];
+    if !main || reveal == 0.0 {
+        content = content.push(
+            container(profile_choice(ctx, editor, core))
+                .max_width(234.0)
+                .padding([8, 12]),
+        );
+    }
     let mut card = stack![
-        container(parts)
+        container(content.push(parts.height(Length::Fill)))
             .width(card_width)
             .height(card_height)
             .padding(1)

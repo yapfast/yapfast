@@ -143,8 +143,9 @@ it only works in servers that install the bot, and bots can't join DM calls.
 
 Link by QR code, the method mautrix-discord uses. Yapfast shows a code from
 Discord's remote login service, and the person scans it with the Discord phone
-app. "Use a token" accepts a pasted token after checking it with
-`GET /users/@me` and confirming the same user in Gateway READY. QR sign-in
+app. "Use a token" identifies with a pasted token on the Gateway first,
+then checks the same user with `GET /users/@me` using any token refreshed in
+READY. QR sign-in
 is safer because reusing a session can sign the original app out.
 Yapfast offers no email/password login. A build with Matrix
 links from Settings, under Discord. One without Matrix links on its sign-in
@@ -259,7 +260,8 @@ clears the rejected credential locally and keeps the account row for "Link
 again". It cannot switch to or restore that login. This sends no logout
 request. Other 401 codes, including MFA challenges, apply to one operation.
 Gateway closes 4010–4014 stop the connection with an update notice and leave
-the credential intact.
+the credential intact. A 4003 close ends the Gateway session; Yapfast waits
+before identifying again and does not attempt to resume that session.
 
 Only the active account stays connected. Switching drops its session and starts
 the other's, and the chat actor (`DiscordCommand::SwitchAccount` in

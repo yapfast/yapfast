@@ -4,7 +4,7 @@
 # ask Git for in the sandbox, and `release` makes it call itself a stable
 # release or a nightly instead of a development build (src/build_info.rs).
 # `features` are Cargo's.
-{ pkgs, commit ? "", date ? "", release ? false, features ? [ "desktop" "discord" "plugins" ] }:
+{ pkgs, commit ? "", date ? "", release ? false, features ? [ "desktop" "discord" "plugins" "deep-filter" ] }:
 let
   inherit (pkgs) lib;
   native = import ./native.nix { inherit pkgs; };

@@ -9,9 +9,11 @@ use image::{ImageFormat, ImageReader, RgbaImage, imageops};
 use yapfast_core::theme::{self, Theme};
 use yapfast_iced::{IconChoice, IconTarget};
 
+#[cfg(any(target_os = "linux", windows))]
 pub use crate::APP_ID;
 
 /// A picture as straight (not premultiplied) RGBA, four bytes a pixel.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
@@ -38,31 +40,48 @@ pub fn prepare(path: &Path) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_FILE {
         return Err("Choose an image no larger than 8 MiB.".into());
     }
-    let invalid = "Choose a readable PNG, ICO, JPEG or WebP image.";
-    let mut reader = ImageReader::new(Cursor::new(bytes))
+    let invalid = "Choose a readable PNG, ICO, JPEG, WebP or SVG image.";
+    let mut reader = ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|_| invalid)?;
-    if !matches!(
-        reader.format(),
-        Some(ImageFormat::Png | ImageFormat::Ico | ImageFormat::Jpeg | ImageFormat::WebP)
-    ) {
-        return Err(invalid.into());
-    }
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    reader.limits(limits);
-    let decoded = reader.decode().map_err(|err| match err {
-        image::ImageError::Limits(_) => "Choose an image up to 4096 × 4096 pixels.",
-        _ => invalid,
-    })?;
-    let mut resized = if (decoded.width(), decoded.height()) == (ICON_SIZE, ICON_SIZE) {
-        decoded.into_rgba8()
-    } else {
-        decoded
-            .resize(ICON_SIZE, ICON_SIZE, imageops::FilterType::Lanczos3)
-            .into_rgba8()
+    let mut resized = match reader.format() {
+        None => {
+            let rendered = rasterize(&bytes, ICON_SIZE).ok_or(invalid)?;
+            // Text, raster pictures and linked files are not drawn, which can leave nothing.
+            if rendered
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 0)
+            {
+                return Err(
+                    "Choose an SVG drawn with shapes. Text, pictures and linked \
+                     files in it are left out."
+                        .into(),
+                );
+            }
+            RgbaImage::from_raw(rendered.width, rendered.height, rendered.pixels).ok_or(invalid)?
+        }
+        Some(ImageFormat::Png | ImageFormat::Ico | ImageFormat::Jpeg | ImageFormat::WebP) => {
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(MAX_SIDE);
+            limits.max_image_height = Some(MAX_SIDE);
+            limits.max_alloc = Some(128 * 1024 * 1024);
+            reader.limits(limits);
+            let decoded = reader.decode().map_err(|err| match err {
+                image::ImageError::Limits(_) => "Choose an image up to 4096 × 4096 pixels.",
+                _ => invalid,
+            })?;
+            if (decoded.width(), decoded.height()) == (ICON_SIZE, ICON_SIZE) {
+                decoded.into_rgba8()
+            } else {
+                decoded
+                    .resize(ICON_SIZE, ICON_SIZE, imageops::FilterType::Lanczos3)
+                    .into_rgba8()
+            }
+        }
+        Some(_) => return Err(invalid.into()),
     };
     if resized.dimensions() != (ICON_SIZE, ICON_SIZE) {
         let mut square = RgbaImage::new(ICON_SIZE, ICON_SIZE);
@@ -92,6 +111,13 @@ pub fn save(root: &Path, target: IconTarget, png: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(
+    not(any(target_os = "linux", windows, test)),
+    allow(
+        dead_code,
+        reason = "this platform validates artwork without drawing a tray icon"
+    )
+)]
 pub enum Artwork {
     Default,
     Theme(&'static Theme),
@@ -119,7 +145,7 @@ impl Artwork {
         }
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub fn window(&self, size: u32) -> Option<Rgba> {
         let svg = include_str!("../assets/icons/app/icon.svg");
         match self {
@@ -174,6 +200,7 @@ impl Artwork {
         rasterize(svg.as_bytes(), size)
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
     pub fn tray(&self, size: u32, unread: bool) -> Option<Rgba> {
         let accent = match self {
             Self::Default => 0xffbf47,
@@ -212,10 +239,41 @@ impl Artwork {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl Rgba {
+    pub fn png(&self) -> image::ImageResult<Vec<u8>> {
+        use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png).write_image(
+            &self.pixels,
+            self.width,
+            self.height,
+            ExtendedColorType::Rgba8,
+        )?;
+        Ok(png)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_application(artwork: &Artwork) {
+    unsafe extern "C" {
+        fn yapfast_set_application_icon(png: *const u8, len: usize);
+    }
+    if let Some(icon) = artwork.window(256)
+        && let Ok(png) = icon.png()
+    {
+        // SAFETY: AppKit copies the PNG during this call on the event loop.
+        unsafe { yapfast_set_application_icon(png.as_ptr(), png.len()) };
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn scale(image: &RgbaImage, size: u32) -> RgbaImage {
     imageops::resize(image, size, size, imageops::FilterType::Lanczos3)
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn rgba(image: RgbaImage) -> Rgba {
     let (width, height) = image.dimensions();
     Rgba {
@@ -226,12 +284,23 @@ fn rgba(image: RgbaImage) -> Rgba {
 }
 
 /// An SVG drawn `size` pixels across its wider side, with resvg.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub fn rasterize(svg: &[u8], size: u32) -> Option<Rgba> {
     use resvg::{tiny_skia, usvg};
-    let tree =
-        usvg::Tree::from_data(svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    let mut resolvers = usvg::Resolvers::default();
+    // Imported icons must be self-contained and may not read other files.
+    resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+    let tree = usvg::Tree::from_str(
+        std::str::from_utf8(svg).ok()?,
+        &usvg::Options::default(),
+        &resolvers,
+    )
+    .ok()?;
     let view = tree.size();
-    let scale = size as f32 / view.width().max(view.height()).max(1.0);
+    let scale = size as f32 / view.width().max(view.height());
+    if !scale.is_finite() {
+        return None;
+    }
     let width = (view.width() * scale).round().max(1.0) as u32;
     let height = (view.height() * scale).round().max(1.0) as u32;
     let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
@@ -439,6 +508,69 @@ pub fn set_taskbar(window: windows_sys::Win32::Foundation::HWND, unread: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_supported_icon_formats() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let green = image::Rgba([40, 180, 60, 255]);
+        for extension in ["png", "jpg", "jpeg", "ico", "webp", "svg"] {
+            let source = root.join(format!("source.{extension}"));
+            if extension == "svg" {
+                std::fs::write(&source, br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32"><rect width="64" height="32" fill="#28b43c"/></svg>"##).unwrap();
+            } else if matches!(extension, "jpg" | "jpeg") {
+                image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+                    64,
+                    32,
+                    image::Rgb([40, 180, 60]),
+                ))
+                .save(&source)
+                .unwrap();
+            } else {
+                RgbaImage::from_pixel(64, 32, green).save(&source).unwrap();
+            }
+            let png = prepare(&source).unwrap_or_else(|error| panic!("{extension}: {error}"));
+            let image = image::load_from_memory_with_format(&png, ImageFormat::Png)
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(image.dimensions(), (ICON_SIZE, ICON_SIZE), "{extension}");
+            let center = image.get_pixel(128, 128);
+            assert!(
+                center
+                    .0
+                    .iter()
+                    .zip(green.0)
+                    .all(|(a, b)| a.abs_diff(b) <= 3),
+                "{extension}"
+            );
+            assert_eq!(image.get_pixel(128, 0)[3], 0, "{extension}");
+        }
+        let invalid = root.join("invalid.svg");
+        std::fs::write(&invalid, b"not an image").unwrap();
+        assert!(prepare(&invalid).is_err());
+    }
+
+    #[test]
+    fn an_svg_that_draws_nothing_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let linked = root.join("linked.svg");
+        std::fs::write(&linked, br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#28b43c"/></svg>"##).unwrap();
+        let source = root.join("source.svg");
+        std::fs::write(
+            &source,
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><image href="{}" width="8" height="8"/><text y="8">A</text></svg>"#,
+                linked.display()
+            ),
+        )
+        .unwrap();
+        assert!(
+            prepare(&source)
+                .unwrap_err()
+                .starts_with("Choose an SVG drawn")
+        );
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
