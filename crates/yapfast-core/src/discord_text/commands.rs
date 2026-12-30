@@ -813,6 +813,15 @@ pub fn live(
         return;
     }
     if let Ok(Live::Notify { guild, message }) = &event {
+        // Nobody blocked is notified from.
+        if discord
+            .snapshots()
+            .borrow()
+            .blocked
+            .contains(&message.author_id)
+        {
+            return;
+        }
         let _ = events.send(Event::Notify(notification(
             discord,
             guild.as_deref(),
