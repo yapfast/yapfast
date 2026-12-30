@@ -38,10 +38,14 @@ to use a borderless window.
   overlay none; those on SDL and Wine let go.
 - `settle` runs after every message. It makes the surface, places it or closes
   it as what shows on it asks, so there's none while nothing shows.
-- Open, the surface covers its monitor. Closed, it's only as large as what's
-  pinned, with an empty input region and no keyboard. The compositor lays a
-  surface out a moment after it's asked, so `origin` tells by the size the
-  view gets which of the last two places it's drawn for.
+- Open, the surface covers its monitor. Closed, it reaches from the monitor's
+  top left corner just over what's pinned, with an empty input region and no
+  keyboard. It never moves: a surface that does shows its last picture at the
+  new place for a frame. Hyprland animates a surface's size, so Yapfast gives
+  it a `no_anim` rule for this one over its socket
+  (`hyprland::still_overlay`). The compositor lays a
+  surface out a moment after it's asked, so until it has grown the view draws
+  what it did closed (`spread`).
 - The CPU renderer keeps the surface's alpha through `vendor/softbuffer`.
 - While a widget is dragged its place is in `Overlay::drag`; `layout.json` gets
   it when it's let go. Places are kept for each size of monitor and brought

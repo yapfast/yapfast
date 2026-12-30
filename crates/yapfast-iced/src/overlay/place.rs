@@ -1,7 +1,7 @@
 //! Where the overlay's widgets go on a monitor: their places as they open,
 //! dragged, resized and kept, with no window in it.
 
-use iced::{Point, Rectangle, Size, Vector};
+use iced::{Rectangle, Size, Vector};
 
 /// How far widgets stay from the monitor's edges as they snap to them.
 pub const MARGIN: f32 = 16.0;
@@ -84,21 +84,25 @@ pub fn resized(was: Rectangle, by: Vector, least: Size, shaped: bool, monitor: S
     }
 }
 
-/// The room all of `places` take together, in whole pixels.
-pub fn around(places: impl IntoIterator<Item = Rectangle>) -> Option<Rectangle> {
+/// The room from the monitor's top left that holds all of `places`, in whole
+/// pixels. It always starts there: a surface that moves as it's resized shows
+/// what it had at its new place for a frame, and compositors that animate
+/// moves slide it. Its last pixels are clear where the `monitor` goes on: as
+/// it grows, a compositor may stretch them over the rest for a frame.
+pub fn around(places: impl IntoIterator<Item = Rectangle>, monitor: Size) -> Option<Size> {
+    const CLEAR: f32 = 2.0;
     let all = places.into_iter().reduce(|all, place| all.union(&place))?;
-    let (left, top) = (all.x.floor(), all.y.floor());
-    Some(Rectangle::new(
-        Point::new(left, top),
-        Size::new(
-            (all.x + all.width).ceil() - left,
-            (all.y + all.height).ceil() - top,
-        ),
+    let reach = |end: f32, most: f32| (end.ceil() + CLEAR).min(most).max(1.0);
+    Some(Size::new(
+        reach(all.x + all.width, monitor.width),
+        reach(all.y + all.height, monitor.height),
     ))
 }
 
 #[cfg(test)]
 mod tests {
+    use iced::Point;
+
     use super::*;
 
     const MONITOR: Size = Size::new(1920.0, 1080.0);
@@ -154,9 +158,14 @@ mod tests {
     }
 
     #[test]
-    fn the_surface_is_no_larger_than_its_widgets() {
-        assert_eq!(around([]), None);
-        let all = around([at(10.4, 40.0, 100.0, 50.0), at(60.0, 80.0, 100.2, 50.0)]);
-        assert_eq!(all, Some(at(10.0, 40.0, 151.0, 90.0)));
+    fn the_surface_reaches_its_widgets_from_the_corner() {
+        assert_eq!(around([], MONITOR), None);
+        let parts = [at(10.4, 40.0, 100.0, 50.0), at(60.0, 80.0, 100.2, 50.0)];
+        assert_eq!(around(parts, MONITOR), Some(Size::new(163.0, 132.0)));
+        let corner = at(MONITOR.width - 50.0, 0.0, 50.0, 50.0);
+        assert_eq!(
+            around([corner], MONITOR),
+            Some(Size::new(MONITOR.width, 52.0))
+        );
     }
 }

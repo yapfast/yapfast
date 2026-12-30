@@ -136,11 +136,13 @@ fn hyprland(stop: &AtomicBool, teller: &mut Teller) -> Result<()> {
             pid: window["pid"].as_u64().map(|pid| pid as u32),
         }))
     };
+    crate::hyprland::still_overlay();
     teller.tell(ask()?);
     let events = UnixStream::connect(crate::hyprland::socket(".socket2.sock")?)?;
     follow(events, stop, |line| {
         if line == Some("configreloaded>>") {
             crate::hyprland::bind_again();
+            crate::hyprland::still_overlay();
         }
         if line.is_none_or(|line| {
             ["activewindow>>", "closewindow>>", "workspace>>"]

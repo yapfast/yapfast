@@ -55,13 +55,14 @@ fn send(event: Event) -> Message {
 }
 
 /// The surface: nothing until the monitor's size is known, then what shows
-/// where it goes, whichever part of the monitor the surface has.
+/// where it goes. Until the surface has grown over the monitor it shows what
+/// it did closed.
 pub fn view(app: &App, id: iced::window::Id) -> Element<'_, Message> {
     let board = responsive(move |size| match app.overlay.monitor {
         // A widget hears of a press in its own space, so where it was on the
         // surface is noted here.
         Some(monitor) => RightPress::spot(
-            board(app, monitor, app.overlay.origin(size)),
+            board(app, monitor, app.overlay.spread(size)),
             app.ctx().pressed,
         )
         .into(),
@@ -73,8 +74,7 @@ pub fn view(app: &App, id: iced::window::Id) -> Element<'_, Message> {
         .into()
 }
 
-fn board(app: &App, monitor: Size, origin: Point) -> Element<'_, Message> {
-    let open = app.overlay.open;
+fn board(app: &App, monitor: Size, open: bool) -> Element<'_, Message> {
     let mut layers = stack![].width(Length::Fill).height(Length::Fill);
     if open {
         layers = layers.push(
@@ -89,8 +89,8 @@ fn board(app: &App, monitor: Size, origin: Point) -> Element<'_, Message> {
             .on_press(Message::Nothing),
         );
     }
-    let put = |place, element| put(place, origin, element);
-    for part in parts(app) {
+    let shown = parts(app).into_iter();
+    for part in shown.filter(|part| open || pinned(app, *part)) {
         let place = place_of(app, part, monitor);
         layers = layers.push(put(place, widget(app, part, place.size())));
         if open {
@@ -163,12 +163,11 @@ fn board(app: &App, monitor: Size, origin: Point) -> Element<'_, Message> {
     layers.into()
 }
 
-/// `element` at `place` on the monitor, on a surface that starts at
-/// `origin`.
-fn put<'a>(place: Rectangle, origin: Point, element: Element<'a, Message>) -> Element<'a, Message> {
+/// `element` at `place` on the monitor.
+fn put(place: Rectangle, element: Element<'_, Message>) -> Element<'_, Message> {
     pin(container(element).width(place.width).height(place.height))
-        .x(place.x - origin.x)
-        .y(place.y - origin.y)
+        .x(place.x)
+        .y(place.y)
         .into()
 }
 

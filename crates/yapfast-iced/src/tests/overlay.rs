@@ -270,6 +270,35 @@ fn the_chat_offers_conversations_and_sends_what_is_written() {
     assert!(has(&mut app, "on my way"));
 }
 
+/// Asked to cover the monitor, the surface keeps its room for a moment.
+#[test]
+fn what_is_pinned_stays_in_place_while_the_surface_grows() {
+    let (mut app, _folder) = playing();
+    let name = someone(&app);
+    let mut friends = app.layout.overlay.place(Part::Friends, MONITOR);
+    send(&mut app, Event::Toggle);
+    overlay::laid_out(&mut app, MONITOR);
+    // Where the smaller surface would have them too.
+    send(&mut app, Event::Grab(Part::Friends, Hold::Move));
+    send(&mut app, Event::Drag(Point::new(friends.x, 0.0)));
+    send(&mut app, Event::Drag(Point::new(0.0, 0.0)));
+    send(&mut app, Event::Drop);
+    friends = app.layout.overlay.place(Part::Friends, MONITOR);
+    assert!(friends.x + friends.width < 600.0);
+    let id = overlay::laid_out(&mut app, MONITOR);
+    let at = |app: &App, size, text: &str| {
+        let view = overlay::view(app, id);
+        let mut ui = Simulator::with_size(Settings::default(), size, view);
+        ui.find(text).ok().and_then(|found| found.visible_bounds())
+    };
+    let small = Size::new(600.0, 1000.0);
+    assert!(at(&app, MONITOR, "Search friends").is_some());
+    assert!(at(&app, small, "Search friends").is_none(), "not yet");
+    let kept = at(&app, small, &name).expect("it's pinned");
+    let open = at(&app, MONITOR, &name).expect("it shows");
+    assert_eq!(kept.position(), open.position());
+}
+
 /// Where a text on the overlay is drawn.
 fn drawn(app: &mut App, text: &str) -> iced::Rectangle {
     let id = overlay::laid_out(app, MONITOR);

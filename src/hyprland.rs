@@ -1,7 +1,8 @@
 //! Hyprland's own socket. Its portal leaves it to the person to bind an
 //! app's global shortcut to keys in Hyprland's configuration, so the Game
 //! Overlay's would do nothing until they had. Yapfast binds that one while
-//! it runs, never over a bind that's there, and writes no configuration.
+//! it runs, never over a bind that's there, and has Hyprland not animate the
+//! overlay. It writes no configuration.
 
 use std::{
     io::{Read, Write},
@@ -187,6 +188,37 @@ pub fn bind_again() {
     let bound = bound();
     if bound.made {
         make_all(&bound);
+    }
+}
+
+/// Has Hyprland show the Game Overlay's surface as it is at once. It
+/// animates a surface's size, so one that opens from a pinned widget over the
+/// whole monitor would zoom in. The rule is for that surface alone, and goes
+/// as Hyprland reads its configuration.
+pub fn still_overlay() {
+    let still = || -> Result<()> {
+        let namespace = "^yapfast-overlay$";
+        let made = ask(&format!(
+            "eval hl.layer_rule({{ name = {}, match = {{ namespace = {} }}, no_anim = true }})",
+            quoted("yapfast-overlay"),
+            quoted(namespace),
+        ))?;
+        if made.trim() == "ok" {
+            return Ok(());
+        }
+        let made = ask(&format!(
+            "keyword layerrule no_anim true,match:namespace {namespace}"
+        ))?;
+        if made.trim() != "ok" {
+            bail!("Hyprland said: {}", made.trim());
+        }
+        Ok(())
+    };
+    if let Err(error) = still() {
+        tracing::info!(
+            error = format!("{error:#}"),
+            "Hyprland animates the overlay"
+        );
     }
 }
 

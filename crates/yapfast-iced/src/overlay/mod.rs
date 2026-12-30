@@ -318,11 +318,11 @@ struct Drag {
     now: Rectangle,
 }
 
-/// Where the surface is on its monitor.
+/// What the surface has of its monitor, always from the top left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Room {
     Monitor,
-    Part(Rectangle),
+    Part(Size),
 }
 
 #[derive(Default)]
@@ -331,10 +331,10 @@ pub struct Overlay {
     /// and the keyboard.
     window: Option<window::Id>,
     takes: bool,
-    /// The monitor's size, once the surface covered it, and where the
-    /// surface was put last and before.
+    /// The monitor's size, once the surface covered it, and what the
+    /// surface was given last.
     monitor: Option<Size>,
-    rooms: Option<[Room; 2]>,
+    room: Option<Room>,
     /// Opened with the shortcut.
     pub open: bool,
     /// The window in front, while the desktop tells which it is.
@@ -529,21 +529,12 @@ impl Overlay {
         self.tiles.iter().find(|tile| tile.number == number)
     }
 
-    /// Where the surface starts on its monitor when it's laid out at
-    /// `size`: for a moment after it's asked to change it still has the
-    /// room it had.
-    fn origin(&self, size: Size) -> Point {
+    /// It's open and has the whole monitor to draw on: a surface laid out
+    /// at `size` keeps the room it had for a moment after it's asked to grow.
+    fn spread(&self, size: Size) -> bool {
         let near = |a: f32, b: f32| (a - b).abs() < 1.0;
-        let fits = |room: &Room| match room {
-            Room::Monitor => self
-                .monitor
-                .is_none_or(|m| near(m.width, size.width) && near(m.height, size.height)),
-            Room::Part(area) => near(area.width, size.width) && near(area.height, size.height),
-        };
-        match self.rooms.iter().flatten().find(|room| fits(room)) {
-            Some(Room::Part(area)) => area.position(),
-            _ => Point::ORIGIN,
-        }
+        let whole = |m: Size| near(m.width, size.width) && near(m.height, size.height);
+        self.open && self.monitor.is_none_or(whole)
     }
 }
 
@@ -675,11 +666,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             if app.overlay.window == Some(id) {
                 // It opens over the whole monitor, which nothing else tells
                 // the size of.
-                if matches!(app.overlay.rooms, None | Some([Room::Monitor, _]))
+                if matches!(app.overlay.room, None | Some(Room::Monitor))
                     && app.overlay.monitor != Some(size)
                 {
                     app.overlay.monitor = Some(size);
-                    app.overlay.rooms = Some([Room::Monitor; 2]);
+                    app.overlay.room = Some(Room::Monitor);
                     stage::place_videos(app);
                 }
             }
@@ -1217,17 +1208,13 @@ pub fn settle(app: &mut App) -> Task<Message> {
                 .into_iter()
                 .map(|part| place_of(app, part, monitor));
             let toasts = toasts_show(app).then(|| place_of(app, Part::Notices, monitor));
-            place::around(parts.chain(toasts)).map_or(Room::Monitor, Room::Part)
+            place::around(parts.chain(toasts), monitor).map_or(Room::Monitor, Room::Part)
         };
-        let rooms = app.overlay.rooms.get_or_insert([Room::Monitor; 2]);
-        if rooms[0] != room {
-            *rooms = [room, rooms[0]];
+        let had = app.overlay.room.replace(room).unwrap_or(Room::Monitor);
+        if had != room {
             tasks.push(match room {
                 Room::Monitor => window::maximize(id, true),
-                Room::Part(area) => Task::batch([
-                    window::move_to(id, area.position()),
-                    window::resize(id, area.size()),
-                ]),
+                Room::Part(size) => window::resize(id, size),
             });
         }
     }
@@ -1264,7 +1251,7 @@ fn make(app: &mut App) -> Task<Message> {
     let overlay = &mut app.overlay;
     overlay.window = Some(id);
     overlay.takes = false;
-    overlay.rooms = None;
+    overlay.room = None;
     overlay.monitor = None;
     opened.discard()
 }
