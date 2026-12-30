@@ -208,7 +208,7 @@ pub(crate) fn change_quality(app: &mut App, command: Command) -> Task<Message> {
 pub struct Share {
     /// The screens with their pictures once taken, the windows, the
     /// cameras; then every source in the menu's order (screens, windows,
-    /// the system's dialog, cameras).
+    /// the entire screen and the system's dialog, cameras).
     pub screens: Vec<(String, Option<SourcePreview>)>,
     pub windows: Vec<(String, Option<SourcePreview>)>,
     pub cameras: Vec<String>,
@@ -489,13 +489,15 @@ pub(crate) fn list(
             _ => None,
         })
         .collect();
-    // Where the system's dialog picks a screen or window, the
-    // menu's first choice asks it, before the cameras.
+    // Where the system's dialog picks a screen or window, the menu's first
+    // choice is the entire screen, which it asks about once, and the next
+    // asks it, before the cameras.
     let dialog = yapfast_core::stream_worker::portal_picks();
     let sources = screens
         .iter()
         .chain(&windows)
         .map(|listed| listed.source.clone())
+        .chain(dialog.then_some(Source::EntireScreen(None)))
         .chain(dialog.then_some(Source::Screen))
         .chain(cameras.iter().map(|listed| listed.source.clone()))
         .collect();
@@ -568,7 +570,8 @@ pub(crate) fn list(
         cameras: cameras.iter().map(|listed| listed.title.clone()).collect(),
         sources,
         dialog,
-        pick: (!switching || dialog_alone).then_some(0),
+        // Alone, it's the dialog that switches what's shared.
+        pick: (!switching || dialog_alone).then_some(usize::from(dialog_alone)),
         quality: voice.quality,
         switching,
         count,
@@ -667,6 +670,10 @@ pub(in crate::call) fn share_event(app: &mut App, event: ShareEvent) -> Task<Mes
                 return Task::none();
             };
             let picked = share.pick.and_then(|at| share.sources.get(at)).cloned();
+            let picked = picked.map(|source| match source {
+                Source::EntireScreen(_) => entire_screen(app),
+                source => source,
+            });
             let command = if share.switching {
                 picked.map(|source| {
                     yapfast_core::stream_worker::pick(source);
@@ -682,10 +689,33 @@ pub(in crate::call) fn share_event(app: &mut App, event: ShareEvent) -> Task<Mes
             if let Some(command) = command {
                 app.client.dispatch(Action::Voice(command));
             }
-            return Task::batch([app.sync(), crate::composer::refocus(app)]);
+            let gone = if share.switching {
+                crate::overlay::give_way(app)
+            } else {
+                Task::none()
+            };
+            return Task::batch([app.sync(), gone, crate::composer::refocus(app)]);
         }
     }
     Task::none()
+}
+
+/// The entire screen, the one shared before where the desktop remembers it.
+fn entire_screen(app: &App) -> Source {
+    Source::EntireScreen(app.client.state().voice.screen.clone())
+}
+
+/// Goes live with the entire screen at the quality chosen last, without the
+/// menu, as the Game Overlay's button does.
+pub(crate) fn go_live(app: &mut App) -> Task<Message> {
+    super::close_popup(app);
+    yapfast_core::stream_worker::pick(entire_screen(app));
+    let quality = app.client.state().voice.quality;
+    app.client.dispatch(Action::Voice(Command::GoLive {
+        quality,
+        effective_resolution: quality.resolution,
+    }));
+    app.sync()
 }
 
 /// The share menu: the sources, which scroll, over the settings' rows and
@@ -734,17 +764,33 @@ pub(super) fn share_menu<'a>(
     }
     let dialog_index = share.screens.len() + share.windows.len();
     if share.dialog {
-        choices =
-            choices
-                .push(heading(theme, tr("SCREEN"), 4.0))
-                .push(crate::call::popups::popup_row(
-                    ctx,
-                    tr("Screen or window"),
-                    Some(tr("Picked in the system's dialog").into()),
-                    None,
-                    checked(dialog_index),
-                    Some(pick(dialog_index)),
-                ));
+        let known = ctx.state.voice.screen.is_some();
+        choices = choices.push(heading(theme, tr("SCREEN"), 4.0));
+        for (at, label, hint) in [
+            (
+                dialog_index,
+                tr("Entire screen"),
+                if known {
+                    tr("The one shared before")
+                } else {
+                    tr("Picked in the system's dialog once")
+                },
+            ),
+            (
+                dialog_index + 1,
+                tr("Screen or window"),
+                tr("Picked in the system's dialog"),
+            ),
+        ] {
+            choices = choices.push(crate::call::popups::popup_row(
+                ctx,
+                label,
+                Some(hint.into()),
+                None,
+                checked(at),
+                Some(pick(at)),
+            ));
+        }
     }
     if !share.cameras.is_empty() {
         let top = if dialog_index > 0 || share.dialog {
@@ -753,7 +799,7 @@ pub(super) fn share_menu<'a>(
             4.0
         };
         choices = choices.push(heading(theme, tr("CAMERAS"), top));
-        let first = dialog_index + usize::from(share.dialog);
+        let first = dialog_index + 2 * usize::from(share.dialog);
         for (index, title) in share.cameras.iter().enumerate() {
             let at = first + index;
             choices = choices.push(crate::call::popups::popup_row(

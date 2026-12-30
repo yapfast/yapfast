@@ -2,37 +2,49 @@
 //! of actions and new messages, in Yapfast's theme.
 
 use iced::{
-    Alignment, Color, Element, Length, Padding, Point, Rectangle, Size,
+    Alignment, Color, Element, Length, Point, Rectangle, Size,
     widget::{
         Space, button, column, container, image, mouse_area, pin, responsive, row, sensor, stack,
-        text,
+        text, tooltip,
     },
 };
 use yapfast_core::{i18n::tr, voice};
 
-use super::{Event, FIELD, Part, Toast, over_game, parts, pinned, place, place_of, toasts_place};
+use super::{
+    Event, FIELD, Part, Toast, over_game, parts, pinned, place, place_of, recent, recent::Recent,
+};
 use crate::{
     app::{App, Message},
-    call::{Focus, stage},
+    call::{Focus, Popup, stage},
     controls::{self, lights},
     elide::elide,
     fonts::{BOLD, MEDIUM, SEMIBOLD},
-    pictures::Icon,
+    pictures::{Face, Icon},
     privacy::Detail,
     style::{self, faded},
+    theme::rgb,
     widgets::RightPress,
 };
 use place::Hold;
 
-/// The room new messages take, at the monitor's bottom right.
+/// The room new messages take until it's resized.
 pub const TOASTS_ROOM: Size = Size::new(340.0, 3.0 * (TOAST + 8.0));
-const TOAST: f32 = 68.0;
+pub const TOAST: f32 = 68.0;
 /// How dark the game gets while the overlay is open.
 const DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 /// The most conversations to choose from.
 const CONVERSATIONS: usize = 60;
 /// The most messages the conversation shows.
 const MESSAGES: usize = 40;
+/// The chat's strip of conversations, and an icon on it.
+const STRIP: f32 = 60.0;
+const TILE: f32 = 40.0;
+/// Someone in the call: their picture with the ring round it, and the room
+/// they take in the list.
+const FACE: f32 = 36.0;
+const PERSON: f32 = 44.0;
+/// Round what the dashes frame.
+const FRAME: f32 = 6.0;
 
 fn send(event: Event) -> Message {
     Message::Overlay(event)
@@ -93,8 +105,8 @@ fn board(app: &App, monitor: Size, origin: Point) -> Element<'_, Message> {
             layers = layers.push(put(grip, self::grip(app, part)));
         }
     }
-    if !app.overlay.toasts.is_empty() && (open || over_game(app)) {
-        layers = layers.push(put(toasts_place(monitor), toasts(app)));
+    if !open && !app.overlay.toasts.is_empty() && over_game(app) {
+        layers = layers.push(put(place_of(app, Part::Notices, monitor), toasts(app)));
     }
     if open {
         layers = layers.push(
@@ -115,6 +127,21 @@ fn board(app: &App, monitor: Size, origin: Point) -> Element<'_, Message> {
                     crate::menus::Event::Close,
                 )))
                 .push(menu);
+        }
+        if let Some(popup) = crate::call::call_popup_view(app.ctx(), monitor.width) {
+            // Settings are in Yapfast's window, under the overlay.
+            let popup = popup.map(|message| match message {
+                Message::Settings(event) => match *event {
+                    crate::settings::Event::Open(section) => send(Event::Settings(section)),
+                    event => crate::app::settings(event),
+                },
+                message => message,
+            });
+            layers = layers
+                .push(controls::outside_menu(Message::Call(
+                    crate::call::Event::Close,
+                )))
+                .push(popup);
         }
         // While a widget is held, the pointer is the drag's wherever it is.
         if app.overlay.drag.is_some() {
@@ -167,7 +194,9 @@ fn name_of(app: &App, part: Part) -> String {
                 }
             },
         ),
+        Part::Friends => tr("Friends").to_owned(),
         Part::Sounds => tr("Soundboard").to_owned(),
+        Part::Notices => tr("Notifications").to_owned(),
         Part::Tile(_) => app
             .overlay
             .tile(part)
@@ -191,60 +220,74 @@ fn shown_name<'a>(app: &'a App, person: &'a voice::Participant) -> &'a str {
         .display_name(app.client.state(), &person.person, &person.user)
 }
 
-/// The bar over a widget while the overlay is open: its name, by which it's
-/// dragged, its pin and its close button.
+/// What's over a widget while the overlay is open: its name, by which it's
+/// dragged, its pin and its close button, each on a ground of its own.
 fn header(app: &App, part: Part) -> Element<'_, Message> {
     let theme = &app.theme;
     let look = app.look();
-    let pinned = pinned(app, part);
-    let (pin_icon, pin_label) = if pinned {
-        (Icon::Pin, tr("Unpin from game"))
-    } else {
-        (Icon::PinOff, tr("Pin over game"))
+    let (ground, edge, lit) = (theme.panel, theme.line, theme.accent);
+    let chip = move |on: bool| {
+        move |_: &iced::Theme| container::Style {
+            background: Some(ground.into()),
+            border: iced::Border {
+                color: if on { lit } else { edge },
+                width: 1.0,
+                radius: 13.0.into(),
+            },
+            ..Default::default()
+        }
+    };
+    let round = |icon, label: &'static str, event, on: bool| {
+        container(
+            look.icon_button(icon, label, send(event))
+                .size(24.0, 14)
+                .radius(12.0)
+                .ink(if on { theme.accent } else { theme.secondary }),
+        )
+        .padding(1)
+        .style(chip(on))
     };
     let name = app.ctx().cover(
         Detail::DisplayNames,
         elide(name_of(app, part))
-            .size(13)
+            .shrink()
+            .size(12)
             .font(SEMIBOLD)
             .color(theme.text),
     );
-    let mut bar = row![container(name).width(Length::Fill)]
-        .spacing(2)
-        .align_y(Alignment::Center);
+    let mut bar = row![
+        container(name)
+            .height(26)
+            .padding([0, 10])
+            .align_y(Alignment::Center)
+            .style(chip(false))
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
     if part == Part::Chat {
-        bar = bar.push(
-            look.icon_button(
-                Icon::ChevronDown,
-                tr("Choose a conversation"),
-                send(Event::Choose),
-            )
-            .size(24.0, 15)
-            .ink(if app.overlay.choosing {
-                theme.accent
-            } else {
-                theme.muted
-            }),
-        );
+        bar = bar.push(round(
+            Icon::ChevronDown,
+            tr("Choose a conversation"),
+            Event::Choose,
+            app.overlay.choosing,
+        ));
     }
-    let bar = bar
-        .push(
-            look.icon_button(pin_icon, pin_label, send(Event::Pin(part)))
-                .size(24.0, 15)
-                .ink(if pinned { theme.accent } else { theme.muted }),
-        )
-        .push(
-            look.icon_button(Icon::X, tr("Close"), send(Event::Show(part)))
-                .size(24.0, 15),
-        );
-    let ground = theme.panel;
+    // New messages show over a game or not at all.
+    if part != Part::Notices {
+        let pinned = pinned(app, part);
+        let (icon, label) = if pinned {
+            (Icon::Pin, tr("Unpin from game"))
+        } else {
+            (Icon::PinOff, tr("Pin over game"))
+        };
+        bar = bar.push(round(icon, label, Event::Pin(part), pinned));
+    }
+    bar = bar.push(round(Icon::X, tr("Close"), Event::Show(part), false));
     mouse_area(
         container(bar)
             .width(Length::Fill)
             .height(Length::Fill)
-            .align_y(Alignment::Center)
-            .padding(Padding::ZERO.left(10).right(3))
-            .style(move |_| style::rounded(ground, style::corners([8.0, 8.0, 0.0, 0.0]))),
+            .align_y(Alignment::Center),
     )
     .on_press(send(Event::Grab(part, Hold::Move)))
     .interaction(iced::mouse::Interaction::Grab)
@@ -276,49 +319,161 @@ fn grip(app: &App, part: Part) -> Element<'_, Message> {
 fn widget(app: &App, part: Part, size: Size) -> Element<'_, Message> {
     let open = app.overlay.open;
     let filled = match part {
-        Part::Voice => people(app),
+        Part::Voice if app.client.state().voice.active() => return people(app, size.width),
+        Part::Voice => channels(app),
         Part::Chat => chat(app),
+        Part::Friends => super::friends::view(app, size),
         Part::Sounds => crate::call::soundboard(app.ctx()),
+        Part::Notices => return notices(app),
         Part::Tile(_) => return tile(app, part, size),
     };
-    // Over a game the list of people is only as tall as they are.
-    if part == Part::Voice && !open {
-        return filled;
-    }
     let ground = faded(app.theme.panel, solid(app));
+    let edge = if open {
+        app.theme.line
+    } else {
+        Color::TRANSPARENT
+    };
     container(filled)
         .width(Length::Fill)
         .height(Length::Fill)
         .clip(true)
-        .style(move |_| style::rounded(ground, style::corners([0.0, 0.0, 8.0, 8.0])))
+        .style(move |_| container::Style {
+            background: Some(ground.into()),
+            border: iced::Border {
+                color: edge,
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..Default::default()
+        })
         .into()
 }
 
-/// Who is in the call. Over a game each is a chip of their own.
-fn people(app: &App) -> Element<'_, Message> {
+/// Dashes round a widget without a ground of its own, while it can be
+/// dragged.
+fn framed<'a>(app: &App, filled: Element<'a, Message>) -> Element<'a, Message> {
+    let ink = app.theme.faint;
+    // Drawn as it is, with nothing to animate.
+    let dashes = crate::widgets::gauge(std::time::Duration::from_secs(3600), move |to, bounds| {
+        dashes(to, bounds, ink);
+    })
+    .height(Length::Fill);
+    stack![filled, dashes]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+/// A rounded frame of dashes just inside `bounds`.
+fn dashes(renderer: &mut crate::widgets::Renderer, bounds: Rectangle, ink: Color) {
+    use iced::advanced::{Renderer as _, renderer::Quad};
+    const DASH: f32 = 6.0;
+    const GAP: f32 = 5.0;
+    const WIDE: f32 = 1.5;
+    const ROUND: f32 = 14.0;
+    let mut fill = |x, y, width, height| {
+        renderer.fill_quad(
+            Quad {
+                bounds: Rectangle {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+                ..Default::default()
+            },
+            ink,
+        );
+    };
+    let (left, top) = (bounds.x, bounds.y);
+    let (right, bottom) = (left + bounds.width, top + bounds.height);
+    let dashes = |length: f32| {
+        let room = (length - ROUND * 2.0).max(0.0);
+        let count = (room / (DASH + GAP)) as usize;
+        (0..count).map(|dash| ROUND + GAP / 2.0 + dash as f32 * (DASH + GAP))
+    };
+    for at in dashes(bounds.width) {
+        fill(left + at, top, DASH, WIDE);
+        fill(left + at, bottom - WIDE, DASH, WIDE);
+    }
+    for at in dashes(bounds.height) {
+        fill(left, top + at, WIDE, DASH);
+        fill(right - WIDE, top + at, WIDE, DASH);
+    }
+    // A corner's dash follows its curve, a point at a time.
+    let round = ROUND - WIDE / 2.0;
+    for step in 0..=12 {
+        let angle = (25.0 + step as f32 * 40.0 / 12.0).to_radians();
+        let (x, y) = (ROUND - round * angle.cos(), ROUND - round * angle.sin());
+        let half = WIDE / 2.0;
+        for (x, y) in [
+            (left + x, top + y),
+            (right - x, top + y),
+            (left + x, bottom - y),
+            (right - x, bottom - y),
+        ] {
+            fill(x - half, y - half, WIDE, WIDE);
+        }
+    }
+}
+
+/// Who is in the call: over a game, and framed by dashes with the overlay
+/// open.
+fn people(app: &App, width: f32) -> Element<'_, Message> {
     let open = app.overlay.open;
     let voice = &app.client.state().voice;
     let speaking_only = app.layout.overlay.speaking_only && !open;
-    if !voice.active() {
-        return channels(app);
-    }
-    let mut list = column![].spacing(if open { 0 } else { 4 });
+    let mut list = column![].padding(FRAME).width(Length::Fill);
     for person in &voice.participants {
         if speaking_only && !stage::speaking(person) {
             continue;
         }
-        list = list.push(person_row(app, voice, person));
+        list = list.push(person_row(app, voice, person, width - FRAME * 2.0));
     }
     if open {
-        return crate::widgets::scroll_view(list.width(Length::Fill).padding(6))
-            .height(Length::Fill)
-            .into();
+        let list = crate::widgets::scroll_view(list).height(Length::Fill);
+        return framed(app, list.into());
     }
     list.into()
 }
 
+/// How tall the list of people in a call is.
+pub fn people_height(people: &[voice::Participant]) -> f32 {
+    people.len().max(1) as f32 * PERSON + FRAME * 2.0
+}
+
+/// The pictures of server tags beside names in the call, by address.
+pub fn wanted(app: &App) -> Vec<String> {
+    let state = app.client.state();
+    let people = &state.voice.participants;
+    let tags = people.iter().filter_map(|person| tag(app, person));
+    tags.filter_map(|tag| tag.badge.as_deref().map(str::to_owned))
+        .collect()
+}
+
+/// The server tag someone in the call wears.
+fn tag<'a>(app: &'a App, person: &voice::Participant) -> Option<&'a yapfast_core::chat::ServerTag> {
+    let state = app.client.state();
+    let call = state.voice.room.as_ref()?;
+    let room = state.rooms.iter().find(|room| &room.id == call)?;
+    let listed = room.people.iter().find(|one| one.id == person.person)?;
+    state.cosmetics.tag(listed.tag.as_ref())
+}
+
+/// Where new messages show, dragged while the overlay is open.
+fn notices(app: &App) -> Element<'_, Message> {
+    let filled = if app.overlay.toasts.is_empty() {
+        container(app.look().glyph(Icon::Bell, 24, app.theme.faint))
+            .center(Length::Fill)
+            .into()
+    } else {
+        toasts(app)
+    };
+    framed(app, filled)
+}
+
 /// The voice channels with people in them, to join one.
-fn channels(app: &App) -> Element<'_, Message> {
+pub fn channels(app: &App) -> Element<'_, Message> {
     let theme = &app.theme;
     let state = app.client.state();
     let mut list = column![].spacing(2).width(Length::Fill).padding(6);
@@ -345,7 +500,7 @@ fn channels(app: &App) -> Element<'_, Message> {
 }
 
 /// The conversations to answer in: DMs, and channels with something unread.
-fn conversations(app: &App) -> Element<'_, Message> {
+pub fn conversations(app: &App) -> Element<'_, Message> {
     let state = app.client.state();
     let mut list = column![].spacing(2).width(Length::Fill).padding(6);
     let shown = state
@@ -441,20 +596,22 @@ fn place_row<'a>(
 }
 
 /// What an empty widget says.
-fn note<'a>(theme: &crate::theme::Theme, said: &'static str) -> Element<'a, Message> {
+pub fn note<'a>(theme: &crate::theme::Theme, said: &'static str) -> Element<'a, Message> {
     container(text(said).size(13).color(theme.muted).center())
         .center(Length::Fill)
         .padding(12)
         .into()
 }
 
-/// Someone in the call: ringed while they speak, their marks, and, with
-/// the overlay open, their stream and camera to put on it. A right click
+/// Someone in the call: their picture, ringed while they speak, their name
+/// and marks on a ground of their own beside it, and, with the overlay open,
+/// their stream and camera to put on it. A right click
 /// opens their volume, Mute and the rest of their menu.
 fn person_row<'a>(
     app: &'a App,
     voice: &'a voice::State,
     person: &'a voice::Participant,
+    width: f32,
 ) -> Element<'a, Message> {
     let theme = &app.theme;
     let look = app.look();
@@ -470,8 +627,8 @@ fn person_row<'a>(
     let avatar = container(app.ctx().avatar_animated(
         person.avatar.as_deref(),
         name,
-        28.0,
-        14.0,
+        FACE - 4.0,
+        FACE / 2.0 - 2.0,
         opacity,
         speaking,
     ))
@@ -480,7 +637,7 @@ fn person_row<'a>(
         border: iced::Border {
             color: ring,
             width: 2.0,
-            radius: 16.0.into(),
+            radius: (FACE / 2.0).into(),
         },
         ..Default::default()
     });
@@ -492,23 +649,42 @@ fn person_row<'a>(
     let label = app.ctx().cover(
         Detail::DisplayNames,
         elide(name)
+            .shrink()
             .size(14)
             .font(if speaking { BOLD } else { MEDIUM })
             .color(faded(ink, opacity)),
     );
-    let mut line = row![
-        avatar,
-        container(label).width(if open { Length::Fill } else { Length::Shrink }),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+    let mut marks = row![].spacing(6).align_y(Alignment::Center);
+    // What the marks and the buttons leave the name.
+    let mut left = width - FACE - 34.0;
+    if let Some(tag) = tag(app, person) {
+        left -= 18.0 + 9.0 * tag.text.chars().count() as f32 + 16.0;
+        marks = marks.push(app.ctx().tag_chip(
+            &tag.text,
+            tag.badge.as_deref(),
+            crate::looks::Chip {
+                size: 12.0,
+                font: SEMIBOLD,
+                height: 18.0,
+                pad: 4.0,
+                radius: 4.0,
+                fill: style::CHIP,
+                ink: theme.text,
+            },
+            opacity,
+        ));
+    }
+    let mut mark = |marks: iced::widget::Row<'a, Message>, icon, ink| {
+        left -= 22.0;
+        marks.push(look.glyph(icon, 16, ink))
+    };
     if person.muted || person.deafened || person.speaking_blocked {
         let ink = if person.server_muted || person.speaking_blocked {
             theme.danger
         } else {
             theme.muted
         };
-        line = line.push(look.glyph(Icon::MicOff, 16, ink));
+        marks = mark(marks, Icon::MicOff, ink);
     }
     if person.deafened {
         let ink = if person.server_deafened {
@@ -516,17 +692,15 @@ fn person_row<'a>(
         } else {
             theme.muted
         };
-        line = line.push(look.glyph(Icon::HeadphoneOff, 16, ink));
+        marks = mark(marks, Icon::HeadphoneOff, ink);
     }
-    if !open {
-        if person.streaming {
-            line = line.push(controls::live_pill(theme, None));
-        }
-        let ground = faded(theme.panel, solid(app));
-        return container(line)
-            .padding(Padding::from([2, 10]).left(3))
-            .style(move |_| style::rounded(ground, 18.0))
-            .into();
+    let films = stage::camera_shown(app, person);
+    if films {
+        marks = mark(marks, Icon::Video, theme.muted);
+    }
+    if person.streaming {
+        left -= 44.0;
+        marks = marks.push(controls::live_pill(theme, None));
     }
     let on = |shows: &Focus| app.overlay.tiles.iter().any(|tile| &tile.shows == shows);
     let put = |icon, label: &'static str, shows: Focus| {
@@ -539,27 +713,51 @@ fn person_row<'a>(
             .size(26.0, 17)
             .ink(ink)
     };
-    if stage::camera_shown(app, person) {
+    let mut buttons = row![].align_y(Alignment::Center);
+    if open && films {
+        left -= 26.0;
         let shows = Focus::Person(person.id.clone());
-        line = line.push(put(Icon::Video, tr("Pin camera over game"), shows));
+        buttons = buttons.push(put(Icon::Video, tr("Pin camera over game"), shows));
     }
-    if person.streaming && !person.local {
+    if open && person.streaming && !person.local {
+        left -= 26.0;
         let shows = Focus::Stream(person.id.clone());
-        line = line.push(put(Icon::ScreenShare, tr("Pin stream over game"), shows));
+        buttons = buttons.push(put(Icon::ScreenShare, tr("Pin stream over game"), shows));
     }
-    let hover = theme.hover;
-    let face = button(line)
-        .padding(Padding::from([2, 6]))
-        .width(Length::Fill)
-        .on_press(Message::Nothing)
-        .style(move |_, status| button::Style {
-            background: lights(status).then(|| hover.into()),
-            border: style::round(6.0),
-            ..Default::default()
-        });
+    let (ground, edge) = (
+        faded(theme.panel, solid(app)),
+        faded(theme.line, solid(app)),
+    );
+    let words = container(
+        row![container(label).max_width(left.max(40.0)), marks]
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
+    .height(28)
+    .padding([0, 11])
+    .align_y(Alignment::Center)
+    .style(move |_| container::Style {
+        background: Some(ground.into()),
+        border: iced::Border {
+            color: edge,
+            width: 1.0,
+            radius: 14.0.into(),
+        },
+        ..Default::default()
+    });
+    let line = container(
+        row![avatar, words, buttons]
+            .spacing(4)
+            .align_y(Alignment::Center),
+    )
+    .height(PERSON)
+    .align_y(Alignment::Center);
+    if !open {
+        return line.into();
+    }
     let (room, user) = (voice.room.clone().unwrap_or_default(), person.id.clone());
     let pressed = app.ctx().pressed;
-    RightPress::new(face, move |_| {
+    RightPress::new(line, move |_| {
         let at = pressed.get();
         send(Event::Person(room.clone(), user.clone(), None, at))
     })
@@ -650,9 +848,162 @@ fn room(app: &App) -> Option<&yapfast_core::chat::ChatRoom> {
     Some(room)
 }
 
+/// The chat, beside the strip of conversations while the overlay is open.
+fn chat(app: &App) -> Element<'_, Message> {
+    if !app.overlay.open {
+        return conversation(app);
+    }
+    let line = app.theme.line;
+    row![
+        strip(app),
+        container(Space::new())
+            .width(1)
+            .height(Length::Fill)
+            .style(move |_| style::fill(line)),
+        container(conversation(app)).width(Length::Fill),
+    ]
+    .into()
+}
+
+/// The conversations opened or heard from last, as Discord's overlay has
+/// them: the call's own first, then DMs by their picture and channels by
+/// their server's, with what's unread.
+fn strip(app: &App) -> Element<'_, Message> {
+    let theme = &app.theme;
+    let state = app.client.state();
+    let mut list = column![].spacing(8).padding([10, 0]);
+    let called = state.voice.room.as_ref().filter(|_| state.voice.active());
+    if let Some(room) = called.and_then(|id| state.rooms.iter().find(|room| &room.id == id)) {
+        let live = theme.live;
+        let face = container(app.look().glyph(Icon::Volume, 20, live))
+            .center(TILE)
+            .style(move |_| container::Style {
+                background: Some(faded(live, 0.25).into()),
+                border: iced::Border {
+                    color: live,
+                    width: 2.0,
+                    radius: 12.0.into(),
+                },
+                ..Default::default()
+            });
+        list = list
+            .push(strip_tile(app, room, &room.name, face.into(), None))
+            .push(container(controls::separator(theme)).padding([0, 14]));
+    }
+    for Recent { room, server } in recent::recents(app) {
+        let ctx = app.ctx();
+        let Some(server) = server else {
+            let group = crate::pictures::room_group_icon(room);
+            let dot = room
+                .presence
+                .map(|presence| (presence, rgb(theme.panel), Point::new(26.0, 26.0)));
+            let face = ctx.face(
+                Face::new(room.avatar.as_deref(), &room.name, TILE)
+                    .group(group.as_ref().map(crate::pictures::GroupIcon::as_face))
+                    .dot(dot),
+            );
+            list = list.push(strip_tile(app, room, &room.name, face, None));
+            continue;
+        };
+        let face = ctx.avatar(server.icon.as_deref(), &server.name, TILE, 12.0, 1.0);
+        let face = ctx.private_shape(Detail::Servers, face, 12.0);
+        // The emoji channels' names often start with, else the kind's glyph.
+        let first = room.name.chars().next();
+        let mark: Element<'_, Message> = match first.filter(|first| emoji(*first)) {
+            Some(emoji) => text(emoji.to_string())
+                .size(10)
+                .shaping(text::Shaping::Advanced)
+                .into(),
+            None => {
+                let icon = if room.voice { Icon::Volume } else { Icon::Hash };
+                app.look().glyph(icon, 12, theme.secondary).into()
+            }
+        };
+        list = list.push(strip_tile(app, room, &server.name, face, Some(mark)));
+    }
+    container(crate::widgets::scroll_view(list).height(Length::Fill))
+        .width(STRIP)
+        .into()
+}
+
+fn emoji(first: char) -> bool {
+    matches!(first, '\u{2190}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}')
+}
+
+/// A conversation on the strip: what's at the left edge says whether it's
+/// open or unread, and the corners have its mentions and its channel.
+fn strip_tile<'a>(
+    app: &'a App,
+    room: &'a yapfast_core::chat::ChatRoom,
+    name: &'a str,
+    face: Element<'a, Message>,
+    channel: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let theme = &app.theme;
+    let state = app.client.state();
+    let selected = state.selected.as_ref() == Some(&room.id);
+    let unread = room.mentions > 0 || (room.unread > 0 && !room.muted);
+    let high = match (selected, unread) {
+        (true, _) => TILE - 6.0,
+        (false, true) => 8.0,
+        (false, false) => 0.0,
+    };
+    let ink = theme.text;
+    let edge = container(Space::new())
+        .width(4)
+        .height(high)
+        .style(move |_| style::rounded(ink, style::corners([0.0, 3.0, 3.0, 0.0])));
+    let mut layers = stack![
+        container(edge)
+            .width(STRIP)
+            .height(TILE + 4.0)
+            .align_y(Alignment::Center),
+        container(face).center_x(STRIP).center_y(TILE + 4.0),
+    ];
+    let ground = theme.panel;
+    if let Some(channel) = channel {
+        let mark = container(channel)
+            .center(18)
+            .style(move |_| style::rounded(ground, 9.0));
+        layers = layers.push(pin(mark).x(37).y(TILE - 13.0));
+    }
+    if room.mentions > 0 {
+        let (count, kind) = crate::mention_badge::badge_for(room.mention_kinds());
+        let badge = crate::mention_badge::pill(
+            &app.ctx(),
+            &count,
+            kind,
+            controls::RAIL_COUNT,
+            Some(ground),
+        );
+        layers = layers.push(pin(badge).x(34).y(0));
+    }
+    let tile = button(layers)
+        .padding(0)
+        .on_press(send(Event::Chosen(room.id.clone())))
+        .style(|_, _| button::Style::default());
+    // Its name, unless streamer mode covers names.
+    let detail = if room.direct {
+        Detail::DisplayNames
+    } else {
+        Detail::Servers
+    };
+    if crate::privacy::shown(app).covers(detail) {
+        return tile.into();
+    }
+    let label = if room.direct || name == room.name {
+        name.to_owned()
+    } else {
+        format!("{name}  #{}", room.name)
+    };
+    tooltip(tile, controls::tip(theme, label), tooltip::Position::Right)
+        .gap(4)
+        .into()
+}
+
 /// The conversation open in Yapfast: its last messages, and with the
 /// overlay open a field to answer in.
-fn chat(app: &App) -> Element<'_, Message> {
+fn conversation(app: &App) -> Element<'_, Message> {
     let theme = &app.theme;
     let state = app.client.state();
     if app.overlay.open && app.overlay.choosing {
@@ -763,7 +1114,7 @@ fn plain(body: &crate::markdown::Body) -> String {
     words
 }
 
-/// New messages, the last at the bottom. A click opens its conversation.
+/// New messages, from the top, the last under the others. A click opens its conversation.
 fn toasts(app: &App) -> Element<'_, Message> {
     let mut list = column![].spacing(8);
     for toast in &app.overlay.toasts {
@@ -772,7 +1123,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
     container(list)
         .width(Length::Fill)
         .height(Length::Fill)
-        .align_y(Alignment::End)
+        .clip(true)
         .into()
 }
 
@@ -830,6 +1181,23 @@ fn actions(app: &App) -> Element<'_, Message> {
     let red = |on: bool| if on { theme.danger } else { theme.text };
     let lit = |on: bool| if on { theme.accent } else { theme.text };
     let shown = |part| app.layout.overlay.left(part).shown;
+    // Each device's button has its menu beside it, which opens above.
+    let more = |label: &'static str, popup| {
+        app.ctx().spot(
+            look.icon_button(Icon::ChevronDown, label, send(Event::Menu(popup)))
+                .size(20.0, 14)
+                .radius(6.0)
+                .ink(if app.call.popup == Some(popup) {
+                    theme.accent
+                } else {
+                    theme.secondary
+                }),
+        )
+    };
+    let gap = || {
+        let line = theme.overlay;
+        container(Space::new().width(1).height(24)).style(move |_| style::fill(line))
+    };
     let mut bar = row![
         press(
             if voice.muted { Icon::MicOff } else { Icon::Mic },
@@ -841,6 +1209,7 @@ fn actions(app: &App) -> Element<'_, Message> {
             red(voice.muted),
             Message::Account(crate::account::Event::Mute),
         ),
+        more(tr("Input options"), Popup::Input),
         press(
             if voice.deafened {
                 Icon::HeadphoneOff
@@ -855,36 +1224,56 @@ fn actions(app: &App) -> Element<'_, Message> {
             red(voice.deafened),
             Message::Account(crate::account::Event::Deafen),
         ),
+        more(tr("Output options"), Popup::Output),
     ]
-    .spacing(4)
+    .spacing(2)
     .align_y(Alignment::Center);
-    let gap = || {
-        let line = theme.overlay;
-        container(Space::new().width(1).height(24)).style(move |_| style::fill(line))
-    };
-    if voice.active() {
+    if voice.active() && voice.can_film {
+        let on = voice.camera_phase != voice::CameraPhase::Off;
         bar = bar
             .push(press(
-                Icon::PhoneOff,
-                tr("Disconnect"),
-                theme.danger,
-                Message::Call(crate::call::Event::Leave),
+                if on { Icon::Video } else { Icon::VideoOff },
+                if on {
+                    tr("Turn off camera")
+                } else {
+                    tr("Turn on camera")
+                },
+                if on { theme.live } else { theme.text },
+                Message::Call(crate::call::Event::Camera),
             ))
-            .push(if voice.sharing.is_some() {
-                press(
-                    Icon::ScreenShareOff,
-                    tr("Stop sharing"),
-                    theme.danger,
-                    Message::Call(crate::call::Event::StopSharing),
-                )
-            } else {
-                press(
-                    Icon::ScreenShare,
-                    tr("Share your screen"),
-                    theme.text,
-                    send(Event::Share),
-                )
-            });
+            .push(more(tr("Camera options"), Popup::Camera));
+    }
+    if voice.active() {
+        bar = bar.push(press(
+            Icon::PhoneOff,
+            tr("Disconnect"),
+            theme.danger,
+            Message::Call(crate::call::Event::Leave),
+        ));
+        if voice.sharing.is_some() || stage::can_share(app.ctx()) {
+            let live = voice.sharing.is_some();
+            let ground = theme.live;
+            let share = press(
+                Icon::ScreenShare,
+                if live {
+                    tr("Stop streaming")
+                } else {
+                    tr("Go Live")
+                },
+                if live { Color::WHITE } else { theme.text },
+                send(Event::Share),
+            );
+            // Lit for as long as it's on.
+            bar = bar
+                .push(container(share).style(move |_| {
+                    if live {
+                        style::rounded(ground, 8.0)
+                    } else {
+                        container::Style::default()
+                    }
+                }))
+                .push(more(tr("Stream options"), Popup::Share));
+        }
     }
     bar = bar.push(gap()).push(press(
         Icon::Users,
@@ -911,6 +1300,18 @@ fn actions(app: &App) -> Element<'_, Message> {
             lit(shown(Part::Chat)),
             send(Event::Show(Part::Chat)),
         ))
+        .push(press(
+            Icon::UserCircle,
+            tr("Friends"),
+            lit(shown(Part::Friends)),
+            send(Event::Show(Part::Friends)),
+        ))
+        .push(press(
+            Icon::Bell,
+            tr("Notifications"),
+            lit(app.layout.overlay.messages),
+            send(Event::Show(Part::Notices)),
+        ))
         .push(gap())
         .push(press(
             Icon::WindowReturn,
@@ -925,8 +1326,24 @@ fn actions(app: &App) -> Element<'_, Message> {
             send(Event::Close),
         ));
     let ground = theme.panel;
-    container(bar)
-        .padding(6)
-        .style(move |_| style::rounded(ground, 14.0))
-        .into()
+    let mut bar = column![
+        container(bar)
+            .padding(6)
+            .style(move |_| style::rounded(ground, 14.0))
+    ]
+    .spacing(8)
+    .align_x(Alignment::Center);
+    // What went wrong, such as sharing that couldn't start.
+    if let Some(error) = &voice.error {
+        let said = text(error.as_str()).size(13).color(theme.danger);
+        bar = column![
+            container(said)
+                .padding([6, 12])
+                .style(move |_| style::rounded(ground, 10.0)),
+            bar
+        ]
+        .spacing(8)
+        .align_x(Alignment::Center);
+    }
+    bar.into()
 }

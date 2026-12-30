@@ -322,6 +322,10 @@ pub struct State {
     pub cameras: Vec<Device>,
     pub microphone: Option<String>,
     pub speaker: Option<String>,
+    /// The desktop's token for the screen shared last as an entire screen,
+    /// which shares it again without asking; see
+    /// [`crate::stream_worker::Source::EntireScreen`].
+    pub screen: Option<String>,
     /// The chosen camera's id; none for the first one.
     pub camera: Option<String>,
     pub error: Option<String>,
@@ -404,6 +408,7 @@ impl Default for State {
             cameras: vec![],
             microphone: None,
             speaker: None,
+            screen: None,
             camera: None,
             error: None,
             warning: None,
@@ -565,6 +570,7 @@ impl Controller {
             initial.microphone = chosen.microphone;
             initial.speaker = chosen.speaker;
             initial.camera = chosen.camera;
+            initial.screen = chosen.screen;
             initial.quality = chosen.quality;
             (initial.stream_audio, initial.stream_app) = chosen.audio.restored();
         }
@@ -766,6 +772,8 @@ pub(crate) struct Chosen {
     #[serde(default)]
     camera: Option<String>,
     #[serde(default)]
+    screen: Option<String>,
+    #[serde(default)]
     quality: StreamQuality,
     #[serde(default)]
     audio: ChosenAudio,
@@ -820,6 +828,7 @@ impl Chosen {
             microphone: state.microphone.clone(),
             speaker: state.speaker.clone(),
             camera: state.camera.clone(),
+            screen: state.screen.clone(),
             quality: state.quality,
             audio: ChosenAudio::of(state),
         };
@@ -979,7 +988,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(DEVICES);
         assert!(Chosen::read(&path).microphone.is_none());
-        let state = State {
+        let mut state = State {
             microphone: Some("name:USB Microphone".into()),
             speaker: Some("name:Null Output".into()),
             camera: Some("usb-0000:00:14.0-1".into()),
@@ -991,8 +1000,10 @@ mod tests {
             },
             ..Default::default()
         };
+        state.screen = Some("a token".into());
         Chosen::write(Some(&path), &state);
         let chosen = Chosen::read(&path);
+        assert_eq!(chosen.screen.as_deref(), Some("a token"));
         assert_eq!(chosen.microphone.as_deref(), Some("name:USB Microphone"));
         assert_eq!(chosen.speaker.as_deref(), Some("name:Null Output"));
         assert_eq!(chosen.camera.as_deref(), Some("usb-0000:00:14.0-1"));

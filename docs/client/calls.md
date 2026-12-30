@@ -107,7 +107,9 @@ The call's views and what they do are in `call/`.
   of the one before, and keeps it for the next call, as Settings'
   choice does.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
-  window previews two to a row, the system dialog where supported and the
+  window previews two to a row, or where the system's dialog picks, the
+  entire screen, which it asks about once, and the dialog itself
+  (docs/client/overlay.md, Going live), then the
   available cameras, which scroll past two rows of previews. The preview
   worker exits when it finishes or the menu closes. Under them, always in
   view, each setting is one row that names what's chosen (Audio,

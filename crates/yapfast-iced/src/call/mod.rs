@@ -49,7 +49,8 @@ pub use popups::device_rows;
 #[cfg(test)]
 pub use popups::{Listing, ShareEvent};
 pub(crate) use popups::{
-    SOUNDBOARD_WIDTH, load_sound_pictures, person::open_voice_menu, soundboard::soundboard,
+    SOUNDBOARD_WIDTH, call_popup_view, close_popup, load_sound_pictures, person::open_voice_menu,
+    share::go_live, soundboard::soundboard,
 };
 pub use stage::{Focus, speaking};
 

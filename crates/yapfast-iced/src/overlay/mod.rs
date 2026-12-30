@@ -1,6 +1,6 @@
 //! Game Overlay, as Discord's client shows over a game: who is in the call,
-//! streams and cameras, the conversation, the soundboard and new messages,
-//! each a widget with its own place on the monitor.
+//! streams and cameras, the conversation, friends, the soundboard and new
+//! messages, each a widget with its own place on the monitor.
 //!
 //! A shortcut opens it over the game, which dims: every widget and the bar
 //! of actions show and take the pointer and the keyboard. Closed, only the
@@ -13,13 +13,16 @@
 //! window. Desktops without that layer don't have it ([`supported`]).
 //!
 //! - `place.rs`, where widgets go: dragging, snapping, resizing;
-//! - `widgets.rs`, how they look.
+//! - `recent.rs`, the conversations the chat's strip goes through;
+//! - `widgets.rs`, how they look, and `friends.rs`, how the friends do.
 //!
 //! The surface is there only while something shows on it, and open covers
 //! the monitor. Closed it's no larger than the pinned widgets, as the
 //! compositor blends all of it over each of the game's frames.
 
+mod friends;
 pub mod place;
+mod recent;
 mod widgets;
 
 use std::{
@@ -32,18 +35,22 @@ use std::{
 use iced::{Point, Rectangle, Size, Task, widget::operation, window};
 use yapfast_core::{
     application::Action,
-    chat::{Alert, Picture},
+    chat::{AccountPresence, Alert, Picture},
     keybinds::{self, Binding, Shortcut},
+    stream_worker,
+    voice::SharePhase,
 };
 
 use crate::{
     app::{App, Message},
-    call::{Focus, popout, stage},
+    call::{Focus, Popup, popout, stage},
     ctx::{Cx, cx},
     desktop::Front,
 };
 pub use place::Hold;
 
+pub use friends::Tab;
+pub use recent::{opened, pinged};
 pub use widgets::view;
 
 /// The application ID of the overlay's window, by which `vendor/winit`
@@ -51,11 +58,20 @@ pub use widgets::view;
 pub const APP_ID: &str = "yapfast-overlay";
 /// The message field's id.
 const FIELD: &str = "overlay-message";
+/// The friends' search field's id.
+const SEARCH: &str = "overlay-friends";
 /// How long a new message shows, and the most shown at once.
 const TOAST_LASTS: Duration = Duration::from_secs(6);
 const TOASTS: usize = 3;
+/// How long the desktop gets to share a screen it remembers before the
+/// overlay makes way for its dialog, and how long when it's sure to ask.
+const REMEMBERED: Duration = Duration::from_millis(2500);
+const ASKED: Duration = Duration::from_millis(150);
 /// The games settings list, the last played first kept.
 const GAMES: usize = 40;
+
+/// The voice list's width until it's resized.
+const VOICE: f32 = 300.0;
 
 /// A widget of the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,7 +80,11 @@ pub enum Part {
     Voice,
     /// The conversation open in Yapfast.
     Chat,
+    /// The account's status, friends, DMs and voice channels.
+    Friends,
     Sounds,
+    /// New messages, which show here over a game too.
+    Notices,
     /// A stream or camera, by the number its place is kept under.
     Tile(usize),
 }
@@ -72,14 +92,16 @@ pub enum Part {
 impl Part {
     /// The widgets the bar opens and closes, which stay as they were from
     /// one start to the next.
-    pub const KEPT: [Self; 3] = [Self::Voice, Self::Chat, Self::Sounds];
+    pub const KEPT: [Self; 4] = [Self::Voice, Self::Chat, Self::Friends, Self::Sounds];
 
     /// Its name in `layout.json`.
     fn key(self) -> String {
         match self {
             Self::Voice => "voice".to_owned(),
             Self::Chat => "chat".to_owned(),
+            Self::Friends => "friends".to_owned(),
             Self::Sounds => "sounds".to_owned(),
+            Self::Notices => "notices".to_owned(),
             Self::Tile(number) => format!("tile{number}"),
         }
     }
@@ -87,7 +109,9 @@ impl Part {
     fn least(self) -> Size {
         match self {
             Self::Voice => Size::new(180.0, 80.0),
-            Self::Chat => Size::new(260.0, 200.0),
+            Self::Chat => Size::new(320.0, 200.0),
+            Self::Friends => Size::new(260.0, 240.0),
+            Self::Notices => Size::new(240.0, widgets::TOAST),
             Self::Sounds => Size::new(crate::call::SOUNDBOARD_WIDTH, 200.0),
             Self::Tile(_) => Size::new(192.0, 108.0),
         }
@@ -101,13 +125,25 @@ impl Part {
             // From halfway down, where games keep little of their own.
             Self::Voice => (
                 Point::new(margin, (monitor.height / 2.0).round()),
-                Size::new(260.0, 360.0),
+                Size::new(VOICE, 360.0),
             ),
-            // Beside the voice list.
+            // Beside the voice list, over the bar of actions.
             Self::Chat => (
-                Point::new(margin * 2.0 + 260.0, monitor.height - 420.0 - margin),
-                Size::new(380.0, 420.0),
+                Point::new(
+                    margin * 2.0 + VOICE,
+                    monitor.height - 420.0 - margin * 2.0 - 52.0,
+                ),
+                Size::new(460.0, 420.0),
             ),
+            // At the right, under the first streams and cameras.
+            Self::Friends => (
+                Point::new(
+                    monitor.width - 340.0 - margin,
+                    monitor.height - 480.0 - margin,
+                ),
+                Size::new(340.0, 480.0),
+            ),
+            Self::Notices => (Point::new(margin, under), widgets::TOASTS_ROOM),
             Self::Sounds => (
                 Point::new(
                     (monitor.width - crate::call::SOUNDBOARD_WIDTH) / 2.0,
@@ -175,6 +211,9 @@ pub struct Kept {
     /// Each widget's place, for each size of monitor, as `x y width height`.
     pub places: BTreeMap<String, BTreeMap<String, [f32; 4]>>,
     pub games: Vec<Game>,
+    /// The conversations opened or heard from last, the latest first, one
+    /// for each server.
+    pub recent: Vec<String>,
 }
 
 /// The least and the usual opacity.
@@ -206,6 +245,7 @@ impl Default for Kept {
             ]),
             places: BTreeMap::new(),
             games: Vec::new(),
+            recent: Vec::new(),
         }
     }
 }
@@ -226,6 +266,12 @@ impl Kept {
                     place::inside(place, monitor)
                 },
             )
+    }
+
+    /// How far down a widget was put.
+    fn top(&self, part: Part, monitor: Size) -> Option<f32> {
+        let places = self.places.get(&size_key(monitor))?;
+        places.get(&part.key()).map(|place| place[1])
     }
 
     /// The overlay stays off this game.
@@ -299,6 +345,15 @@ pub struct Overlay {
     pub draft: String,
     /// The conversations to choose from show in place of the messages.
     pub choosing: bool,
+    /// Its surface is away while the desktop's own dialog asks what to
+    /// share, which would open under it; and whether that was seen to.
+    away: bool,
+    asking: bool,
+    /// What the friends' widget shows, its search, and whether the statuses
+    /// to choose from show.
+    pub tab: Tab,
+    pub filter: String,
+    pub statuses: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -327,11 +382,29 @@ pub enum Event {
     /// The conversations to choose from, and one chosen.
     Choose,
     Chosen(String),
+    /// The next of the strip's conversations, or the one before.
+    Cycle {
+        back: bool,
+    },
+    /// Someone's DM, by their id.
+    Write(String),
+    Tab(Tab),
+    Filter(String),
+    /// The statuses to choose from, and one chosen.
+    Statuses,
+    Status(AccountPresence),
+    /// The bar's menu of the microphones, speakers or cameras, or of what to
+    /// share.
+    Menu(Popup),
+    /// Yapfast's settings, in its own window.
+    Settings(crate::settings::Section),
     /// Another channel's call.
     Join(String),
-    /// Sharing the screen starts in Yapfast's window, as the desktop's own
-    /// dialog would open under the overlay.
+    /// Goes live with the entire screen, or stops.
     Share,
+    /// The desktop's dialog has had time to open: the overlay gets out of
+    /// its way until it's answered.
+    GiveWay,
     /// Someone right clicked, by the call's room and their id, on a stream
     /// or camera of theirs if one's given.
     Person(String, String, Option<Focus>, Point),
@@ -339,7 +412,7 @@ pub enum Event {
     OpenYapfast,
 }
 
-/// Escape, whether or not a field took it.
+/// Escape and Ctrl+Tab, whether or not a field took them.
 pub fn keys() -> iced::Subscription<Message> {
     use iced::keyboard::{Event as Keyboard, Key, key::Named};
     iced::event::listen_with(|event, _, _| match event {
@@ -348,6 +421,13 @@ pub fn keys() -> iced::Subscription<Message> {
             repeat: false,
             ..
         }) => Some(Message::Overlay(Event::Escape)),
+        iced::Event::Keyboard(Keyboard::KeyPressed {
+            key: Key::Named(Named::Tab),
+            modifiers,
+            ..
+        }) if modifiers.control() => Some(Message::Overlay(Event::Cycle {
+            back: modifiers.shift(),
+        })),
         _ => None,
     })
 }
@@ -458,7 +538,7 @@ pub(crate) fn parts(app: &App) -> Vec<Part> {
             // With the overlay open it has the channels to join.
             Part::Voice => called || overlay.open,
             Part::Sounds => called,
-            Part::Chat | Part::Tile(_) => true,
+            _ => true,
         };
         left.shown && filled && (overlay.open || left.pinned)
     });
@@ -467,7 +547,9 @@ pub(crate) fn parts(app: &App) -> Vec<Part> {
         .iter()
         .filter(|tile| overlay.open || (tile.pinned && films(app, &tile.shows)))
         .map(|tile| Part::Tile(tile.number));
-    let mut parts: Vec<_> = kept.chain(tiles).collect();
+    // Over a game they show without the box they're dragged by.
+    let notices = (overlay.open && app.layout.overlay.messages).then_some(Part::Notices);
+    let mut parts: Vec<_> = notices.into_iter().chain(kept).chain(tiles).collect();
     // Those never held stay under, in the order above.
     parts.sort_by_key(|part| overlay.raised.iter().position(|raised| raised == part));
     parts
@@ -493,10 +575,28 @@ fn raise(app: &mut App, part: Part) {
 
 /// Where a widget is now, held or not.
 fn place_of(app: &App, part: Part, monitor: Size) -> Rectangle {
-    match &app.overlay.drag {
+    let place = match &app.overlay.drag {
         Some(drag) if drag.part == part => drag.now,
         _ => app.layout.overlay.place(part, monitor),
+    };
+    match own_height(app, part) {
+        Some(height) => {
+            // From where it was put, which its kept height may not fit at.
+            let y = match &app.overlay.drag {
+                Some(drag) if drag.part == part => place.y,
+                _ => app.layout.overlay.top(part, monitor).unwrap_or(place.y),
+            };
+            place::inside(Rectangle { y, height, ..place }, monitor)
+        }
+        None => place,
     }
+}
+
+/// The height of a widget that's as tall as what's in it: the people in a
+/// call.
+fn own_height(app: &App, part: Part) -> Option<f32> {
+    let voice = &app.client.state().voice;
+    (part == Part::Voice && voice.active()).then(|| widgets::people_height(&voice.participants))
 }
 
 fn pinned(app: &App, part: Part) -> bool {
@@ -504,18 +604,6 @@ fn pinned(app: &App, part: Part) -> bool {
         Some(tile) => tile.pinned,
         None => app.layout.overlay.left(part).pinned,
     }
-}
-
-/// Where new messages show.
-fn toasts_place(monitor: Size) -> Rectangle {
-    let size = widgets::TOASTS_ROOM;
-    Rectangle::new(
-        Point::new(
-            monitor.width - size.width - place::MARGIN,
-            monitor.height - size.height - place::MARGIN,
-        ),
-        size,
-    )
 }
 
 /// The streams and cameras showing on the overlay, and each one's size in
@@ -546,7 +634,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Close => return set_open(app, false),
         Event::Escape => {
-            if app.win.menu.take().is_none() {
+            if app.call.popup.is_some() || app.call.share_listing.is_some() {
+                if !crate::call::popups::share::close_side(app) {
+                    crate::call::close_popup(app);
+                }
+            } else if app.win.menu.take().is_none() {
                 return set_open(app, false);
             }
         }
@@ -572,6 +664,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Show(part) => match part {
             Part::Tile(number) => return close_tile(app, number),
+            // As the setting of new messages does.
+            Part::Notices => {
+                let kept = &mut app.layout.overlay;
+                kept.messages = !kept.messages;
+                keep(&cx!(app));
+            }
             _ => {
                 let mut left = app.layout.overlay.left(part);
                 left.shown = !left.shown;
@@ -582,7 +680,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                     crate::call::load_sound_pictures(app);
                 }
                 if part == Part::Chat && shown {
-                    return Task::batch([app.sync(), operation::focus(FIELD)]);
+                    return show_chat(app);
                 }
                 return app.sync();
             }
@@ -628,12 +726,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Drag(at) => drag(app, at),
         Event::Drop => {
             if let (Some(drag), Some(monitor)) = (app.overlay.drag.take(), app.overlay.monitor) {
-                let Rectangle {
-                    x,
-                    y,
-                    width,
-                    height,
-                } = drag.now;
+                let Rectangle { x, y, width, .. } = drag.now;
+                // One as tall as what's in it keeps the height it has
+                // otherwise.
+                let height = match own_height(app, drag.part) {
+                    Some(_) => app.layout.overlay.place(drag.part, monitor).height,
+                    None => drag.now.height,
+                };
                 app.layout
                     .overlay
                     .places
@@ -650,13 +749,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             };
             if let Some(toast) = app.overlay.toasts.remove(at) {
-                app.client.dispatch(Action::OpenChat(toast.room));
-                let left = Left {
-                    shown: true,
-                    ..app.layout.overlay.left(Part::Chat)
-                };
-                keep_left(app, Part::Chat, left);
-                return Task::batch([app.sync(), operation::focus(FIELD)]);
+                return choose(app, toast.room);
             }
         }
         Event::Draft(text) => app.overlay.draft = text,
@@ -672,22 +765,58 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Choose => app.overlay.choosing = !app.overlay.choosing,
         Event::Chosen(room) => {
+            return choose(app, room);
+        }
+        Event::Cycle { back } => {
+            if let Some(room) = recent::next(app, back) {
+                return choose(app, room);
+            }
+        }
+        Event::Write(user) => {
             app.overlay.choosing = false;
             app.overlay.draft.clear();
-            app.client.dispatch(Action::OpenChat(room));
+            app.client.dispatch(Action::MessagePerson(user));
+            return show_chat(app);
+        }
+        Event::Tab(tab) => app.overlay.tab = tab,
+        Event::Filter(filter) => {
+            app.overlay.filter = filter;
+            // The pictures of those found.
             return app.sync();
+        }
+        Event::Statuses => app.overlay.statuses = !app.overlay.statuses,
+        Event::Status(status) => {
+            app.overlay.statuses = false;
+            app.client.dispatch(Action::SetStatus(status));
+            return app.sync();
+        }
+        Event::Menu(popup) => {
+            close_menu(app);
+            let opened = crate::call::update(app, crate::call::Event::Open(popup));
+            // The devices are what it's opened for: listed at once.
+            app.call.listing = matches!(app.call.popup, Some(Popup::Input | Popup::Output));
+            return opened;
+        }
+        Event::Settings(section) => {
+            let closed = set_open(app, false);
+            let settings = crate::app::settings(crate::settings::Event::Open(section));
+            return Task::batch([closed, app.open_window().chain(Task::done(settings))]);
         }
         Event::Join(room) => {
             return Task::done(Message::Call(crate::call::Event::Join(room)));
         }
         Event::Share => {
-            let closed = set_open(app, false);
-            let window = app.open_window();
-            let share = crate::call::Event::Open(crate::call::Popup::Share);
-            return Task::batch([closed, window.chain(Task::done(Message::Call(share)))]);
+            if app.client.state().voice.sharing.is_some() {
+                return crate::call::update(app, crate::call::Event::StopSharing);
+            }
+            return crate::call::go_live(app);
+        }
+        Event::GiveWay => {
+            app.overlay.away = app.overlay.open && choosing(app);
         }
         Event::Person(room, user, tile, at) => {
             let place = app.overlay.window.zip(app.overlay.monitor);
+            crate::call::close_popup(app);
             return crate::call::open_voice_menu(app, place, tile, room, user, at);
         }
         Event::OpenYapfast => {
@@ -705,16 +834,102 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
     app.overlay.open = open;
     app.overlay.drag = None;
     app.overlay.choosing = false;
+    app.overlay.statuses = false;
+    app.overlay.filter.clear();
     close_menu(app);
+    crate::call::close_popup(app);
+    recent::settle(app);
     stage::place_videos(app);
     if open {
-        app.overlay.toasts.clear();
         if app.layout.overlay.left(Part::Sounds).shown {
             crate::call::load_sound_pictures(app);
-            return app.sync();
         }
+        // The account's banner, over the friends.
+        if app.client.state().account_profile.is_none() {
+            app.client.dispatch(Action::LoadOwnProfile);
+            app.client.dispatch(Action::CloseOwnProfile);
+        }
+        return app.sync();
     }
     Task::none()
+}
+
+/// A conversation opens in the chat.
+fn choose(app: &mut App, room: String) -> Task<Message> {
+    app.overlay.choosing = false;
+    if app.client.state().selected.as_ref() != Some(&room) {
+        app.overlay.draft.clear();
+        app.client.dispatch(Action::OpenChat(room));
+    }
+    show_chat(app)
+}
+
+fn show_chat(app: &mut App) -> Task<Message> {
+    let left = app.layout.overlay.left(Part::Chat);
+    if !left.shown {
+        keep_left(
+            app,
+            Part::Chat,
+            Left {
+                shown: true,
+                ..left
+            },
+        );
+    }
+    raise(app, Part::Chat);
+    Task::batch([app.sync(), operation::focus(FIELD)])
+}
+
+/// The desktop is being asked what to share.
+fn choosing(app: &App) -> bool {
+    let sharing = &app.client.state().voice.sharing;
+    sharing
+        .as_ref()
+        .is_some_and(|sharing| sharing.phase == SharePhase::Choosing)
+}
+
+/// What's shared is being switched: the overlay closes when the desktop's
+/// dialog asks for what, as nothing tells when it's answered.
+pub fn give_way(app: &mut App) -> Task<Message> {
+    if app.overlay.open && stream_worker::asks_desktop() == Some(false) {
+        return set_open(app, false);
+    }
+    Task::none()
+}
+
+/// While the desktop's dialog asks what to share, the overlay is out of its
+/// way, and back once it's answered. It isn't gone for a screen the desktop
+/// remembers, unless it asks after all.
+fn step_aside(app: &mut App) -> Task<Message> {
+    let asks = choosing(app).then(stream_worker::asks_desktop).flatten();
+    let asking = app.overlay.open && asks.is_some();
+    if asking == app.overlay.asking {
+        return Task::none();
+    }
+    app.overlay.asking = asking;
+    app.overlay.away = false;
+    if !asking {
+        return Task::none();
+    }
+    let wait = if asks == Some(true) {
+        REMEMBERED
+    } else {
+        ASKED
+    };
+    Task::perform(tokio::time::sleep(wait), |()| {
+        Message::Overlay(Event::GiveWay)
+    })
+}
+
+/// The pictures its widgets show while it's open, by address.
+pub fn wanted(app: &App) -> Vec<String> {
+    if !app.overlay.open {
+        return Vec::new();
+    }
+    let mut urls = recent::wanted(app);
+    urls.extend(friends::wanted(app));
+    urls.extend(widgets::wanted(app));
+    urls
 }
 
 fn close_menu(app: &mut App) {
@@ -917,16 +1132,19 @@ pub fn settle(app: &mut App) -> Task<Message> {
             app.overlay.open = false;
         }
     }
-    let shows = on && (app.overlay.open || !parts(app).is_empty() || toasts_show(app));
+    let aside = step_aside(app);
+    let shows =
+        on && !app.overlay.away && (app.overlay.open || !parts(app).is_empty() || toasts_show(app));
     let Some(id) = app.overlay.window else {
-        return if shows { make(app) } else { Task::none() };
+        let made = if shows { make(app) } else { Task::none() };
+        return Task::batch([aside, made]);
     };
     if !shows {
         close_menu(app);
         app.overlay.window = None;
-        return window::close(id);
+        return Task::batch([aside, window::close(id)]);
     }
-    let mut tasks = Vec::new();
+    let mut tasks = vec![aside];
     let open = app.overlay.open;
     if let Some(monitor) = app.overlay.monitor {
         let room = if open {
@@ -935,7 +1153,7 @@ pub fn settle(app: &mut App) -> Task<Message> {
             let parts = parts(app)
                 .into_iter()
                 .map(|part| place_of(app, part, monitor));
-            let toasts = toasts_show(app).then(|| toasts_place(monitor));
+            let toasts = toasts_show(app).then(|| place_of(app, Part::Notices, monitor));
             place::around(parts.chain(toasts)).map_or(Room::Monitor, Room::Part)
         };
         let rooms = app.overlay.rooms.get_or_insert([Room::Monitor; 2]);

@@ -384,6 +384,7 @@ impl App {
         }
         if switched {
             crate::theme_transition::begin(self);
+            crate::overlay::opened(self);
         }
         let state = self.client.state();
         // The edit ended (saved, cancelled, or its room left): its field
@@ -1471,6 +1472,9 @@ impl App {
         }
         for url in self.status.activity_pictures() {
             want(Some(url));
+        }
+        for url in crate::overlay::wanted(self) {
+            want(Some(&url));
         }
         for url in crate::friends::friends_pictures(self) {
             want(Some(&url));

@@ -1157,6 +1157,7 @@ impl App {
     /// compositors answer by focusing the window and switching to its
     /// workspace.
     fn alert(&mut self, mut alert: Alert) -> Task<Message> {
+        crate::overlay::pinged(self, &alert);
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
         // Streamer mode may keep notifications back, or let them say only

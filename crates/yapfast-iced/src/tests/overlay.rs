@@ -1,5 +1,6 @@
 //! The Game Overlay: opened and closed, what stays over a game, dragging and
-//! what's kept of it, new messages, its shortcut, and answering from it.
+//! what's kept of it, new messages, its shortcut, answering from it, and the
+//! conversations, friends and menus on it.
 
 use iced::{Point, Settings, Size};
 use iced_test::Simulator;
@@ -97,6 +98,8 @@ fn the_voice_list_starts_halfway_down_and_covers_nothing() {
         let voice = kept.place(Part::Voice, monitor);
         assert!((voice.y - monitor.height / 2.0).abs() <= 1.0);
         assert!(!voice.intersects(&kept.place(Part::Chat, monitor)));
+        assert!(!voice.intersects(&kept.place(Part::Notices, monitor)));
+        assert!(kept.place(Part::Notices, monitor).x < 100.0, "at the left");
     }
 }
 
@@ -229,4 +232,164 @@ fn the_chat_offers_conversations_and_sends_what_is_written() {
     let last = app.client.state().messages.last().unwrap();
     assert_eq!(last.body, "on my way");
     assert!(has(&mut app, "on my way"));
+}
+
+fn open(app: &mut App, room: &str) {
+    let open = yapfast_core::application::Action::OpenChat(room.to_owned());
+    app.client.dispatch(open);
+    let _ = app.sync();
+}
+
+fn direct(app: &App) -> Vec<String> {
+    let rooms = app.client.state().rooms.iter();
+    rooms
+        .filter(|room| room.direct && !room.locked)
+        .map(|room| room.id.clone())
+        .collect()
+}
+
+#[test]
+fn ctrl_tab_goes_through_the_last_conversations_and_back() {
+    let (mut app, _folder) = playing();
+    let rooms = direct(&app);
+    app.layout.overlay.recent.clear();
+    for room in &rooms[..3] {
+        open(&mut app, room);
+    }
+    let kept = app.layout.overlay.recent.clone();
+    assert_eq!(kept[..3], [2, 1, 0].map(|at: usize| rooms[at].clone()));
+    send(&mut app, Event::Toggle);
+    let cycle = |app: &mut App, back| {
+        send(app, Event::Cycle { back });
+        app.client.state().selected.clone().unwrap()
+    };
+    assert_eq!(cycle(&mut app, false), rooms[1]);
+    assert_eq!(cycle(&mut app, false), rooms[0], "the order holds");
+    assert_eq!(cycle(&mut app, true), rooms[1]);
+    // Closed, the one open is the latest.
+    send(&mut app, Event::Toggle);
+    assert_eq!(app.layout.overlay.recent[0], rooms[1]);
+    assert_eq!(app.layout.overlay.recent.len(), kept.len());
+}
+
+#[test]
+fn a_server_has_one_conversation_on_the_strip() {
+    let (mut app, _folder) = playing();
+    app.layout.overlay.recent.clear();
+    let channels = app.client.state().servers[0].channels.clone();
+    for room in &channels[..2] {
+        open(&mut app, room);
+    }
+    assert_eq!(app.layout.overlay.recent, [channels[1].clone()]);
+}
+
+#[test]
+fn a_dm_that_comes_joins_the_strip() {
+    let (mut app, _folder) = playing();
+    let rooms = direct(&app);
+    app.layout.overlay.recent = vec![rooms[0].clone()];
+    let mut alert = yapfast_core::chat::Alert {
+        room: rooms[1].clone(),
+        title: "Someone".into(),
+        body: "hey".into(),
+        picture: None,
+        call: false,
+        mention: false,
+        quiet: false,
+        volume: None,
+        plugin: None,
+    };
+    overlay::pinged(&mut app, &alert);
+    assert_eq!(app.layout.overlay.recent[0], rooms[1]);
+    // A channel's message that mentions nobody doesn't.
+    alert.room = app.client.state().servers[0].channels[0].clone();
+    overlay::pinged(&mut app, &alert);
+    assert_eq!(app.layout.overlay.recent.len(), 2);
+}
+
+#[test]
+fn notifications_have_a_box_to_drag_while_open() {
+    let (mut app, _folder) = playing();
+    assert!(!overlay::parts(&app).contains(&Part::Notices));
+    send(&mut app, Event::Toggle);
+    assert!(overlay::parts(&app).contains(&Part::Notices));
+    assert!(has(&mut app, "Notifications"));
+    send(&mut app, Event::Show(Part::Notices));
+    assert!(!app.layout.overlay.messages, "closed, none show");
+    assert!(!overlay::parts(&app).contains(&Part::Notices));
+}
+
+#[test]
+fn the_friends_are_searched_and_written_to() {
+    let (mut app, _folder) = playing();
+    let (user, room) = {
+        let state = app.client.state();
+        let room = state.rooms.iter().find(|room| room.direct).unwrap();
+        ("77".to_owned(), room.id.clone())
+    };
+    super::change(&mut app, |state| {
+        let friend = |id: &str, name: &str, presence| yapfast_core::chat::Friend {
+            id: id.into(),
+            name: name.into(),
+            nickname: None,
+            avatar: None,
+            decoration: None,
+            presence: Some(presence),
+            activity: None,
+            activities: Default::default(),
+            since: None,
+            style: None,
+        };
+        use yapfast_core::chat::Presence;
+        state.friends = vec![
+            friend("77", "Robin", Presence::Online),
+            friend("78", "Alexis", Presence::Offline),
+        ];
+        let rooms = state.rooms.iter().map(|listed| {
+            let mut listed = (**listed).clone();
+            if listed.id == room {
+                listed.person = Some("77".into());
+            }
+            std::sync::Arc::new(listed)
+        });
+        state.rooms = rooms.collect();
+    });
+    send(&mut app, Event::Toggle);
+    assert!(has(&mut app, "Robin"));
+    assert!(!has(&mut app, "Alexis"), "offline");
+    send(&mut app, Event::Filter("alex".into()));
+    assert!(has(&mut app, "Alexis"));
+    assert!(!has(&mut app, "Robin"));
+    send(&mut app, Event::Show(Part::Chat));
+    send(&mut app, Event::Write(user));
+    assert_eq!(app.client.state().selected, Some(room));
+    assert!(app.layout.overlay.left(Part::Chat).shown);
+}
+
+#[test]
+fn a_device_menu_opens_on_it_and_escape_closes_that_first() {
+    let (mut app, _folder) = playing();
+    super::change(&mut app, |state| {
+        state.voice.speakers = vec![yapfast_core::voice::Device {
+            id: "one".into(),
+            name: "Headset".into(),
+        }];
+    });
+    send(&mut app, Event::Toggle);
+    send(&mut app, Event::Menu(crate::call::Popup::Output));
+    assert!(has(&mut app, "Headset"));
+    send(&mut app, Event::Escape);
+    assert_eq!(app.call.popup, None);
+    assert!(app.overlay.open);
+    send(&mut app, Event::Escape);
+    assert!(!app.overlay.open);
+}
+
+#[test]
+fn going_live_leaves_the_overlay_open() {
+    let (mut app, _folder) = playing();
+    send(&mut app, Event::Toggle);
+    send(&mut app, Event::Share);
+    assert!(app.overlay.open);
+    assert_eq!(app.call.popup, None, "no menu to go through");
 }

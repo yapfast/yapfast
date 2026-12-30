@@ -1,7 +1,7 @@
 # Game Overlay
 
 Widgets over a game, as Discord's overlay has on Windows: who's in the call,
-streams and cameras, new messages, a conversation and the soundboard. It's
+streams and cameras, new messages, a conversation, friends and the soundboard. It's
 off until Settings → Game Overlay turns it on, and Linux only.
 
 Shift+\` opens and closes it (a [keybind](../keybinds.md) like the others).
@@ -71,19 +71,41 @@ A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
 
 ## Widgets
 
-- Voice: a chip for each person over a game, ringed while they speak, or only
-  those speaking. Open, a right click has the call's menu for them, and the
+- Voice: each person's picture, ringed while they speak, with their name, server
+  tag and marks on a chip beside it, or only those speaking. In a call it's as
+  tall as they are, whatever height it's resized to. Open, a right click has the call's menu for them, and the
   buttons at a row's end put their stream or camera on the overlay. Out of a
   call it lists the voice channels with people in them, to join.
 - Streams and cameras: the call's own frames, so one shown here and in the
   window is decoded once (`stage::place_videos`).
 - Messages: the conversation open in Yapfast, plainly, with a field to answer
-  in and a list to choose another from.
-- New messages show at the bottom right in place of the desktop's
+  in and a list to choose another from. Down its side is a strip of the
+  conversations opened last and the DMs and channels that pinged, the latest
+  first and one for each server (`overlay/recent.rs`). Ctrl+Tab goes to the
+  next and Ctrl+Shift+Tab to the one before; their order holds while the
+  overlay is open. `layout.json` keeps it.
+- Friends: this account, whose status a click changes, over the friends in a
+  game and online, the DMs, or the voice channels with people in them. A click
+  on a friend opens their DM in Messages.
+- Notifications: where new messages show in place of the desktop's
   notifications, so mutes, Do Not Disturb and streamer mode hold
-  (`overlay::told`).
-- The bar: mute, deafen, disconnect, share, the widgets, Yapfast's window.
-  Sharing goes on in the window, as the desktop's dialog would open under the
-  overlay.
+  (`overlay::told`). It starts at the top left. Over a game its box doesn't
+  show, only the messages do; closing it turns them off, as the setting does.
+- The bar: mute, deafen and the camera, each with its devices in a menu beside
+  it, sharing, disconnect, the widgets, Yapfast's window. The menus are the
+  call's own, which the window leaves to the overlay while it's open.
+
+## Going live
+
+The bar's Go Live shares the entire screen at the quality chosen last, and is
+lit while it's shared; its menu is the call's share menu. In a Wayland session
+the desktop's dialog picks the screen the first time, and Yapfast keeps the
+token its portal gives (`Source::EntireScreen`) to share it again without
+asking. The desktop decides: Hyprland's dialog has "Allow a restore token" to
+tick for that. Without a token it asks each time.
+
+That dialog is a window, and would open under the overlay. So while the desktop
+is asked what to share, `step_aside` takes the surface away, and it's back once
+that's answered.
 
 `src/tests/overlay.rs` has its tests.
