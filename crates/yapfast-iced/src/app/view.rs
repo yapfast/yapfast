@@ -648,7 +648,7 @@ impl App {
         if let Some(peek) = crate::peek::view(self, self.ctx()) {
             layers = layers.push(peek);
         }
-        if let Some(face) = crate::rail::drag_face(&self.rail, self.ctx()) {
+        if let Some(face) = crate::rail::drag_face(self) {
             layers = layers.push(face);
         }
         // A row dragged toward the conversation for a plugin: the drop zone
