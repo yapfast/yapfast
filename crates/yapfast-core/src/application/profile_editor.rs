@@ -4,8 +4,9 @@
 //! banner that takes Nitro; and the profile in one server, from a server's
 //! "Edit server profile", with a nickname and pronouns anyone may set and
 //! an avatar, banner and bio that take Nitro. A server's, and the main
-//! one from Settings' Profiles, are edited in that page; the card's Edit
-//! Profile edits the main one over the window. See "Editing one's profile"
+//! one from Settings' Profiles, can be edited in that page; the card's Edit
+//! Profile switches between the main and server profiles over the window.
+//! See "Editing one's profile"
 //! in docs/discord/people.md.
 
 use super::*;
@@ -123,6 +124,17 @@ pub struct ProfileEditor {
 }
 
 impl ProfileEditor {
+    /// A profile can be left when there is no pending edit or save.
+    pub fn can_switch(&self) -> bool {
+        !self.loading()
+            && !self.saving
+            && !self.refreshing
+            && self.reading.is_none()
+            && self.change().is_none()
+            && self.accent().is_ok()
+            && self.theme().is_ok()
+    }
+
     /// Waiting for Discord to send the profile.
     pub fn loading(&self) -> bool {
         self.profile.is_none() && self.error.is_none()
@@ -391,9 +403,10 @@ impl Application {
     }
 
     /// Opens the editor of this account's profile in a Discord server, by
-    /// its server id or one of its channels' room ids, in Settings'
+    /// its server id or one of its channels' room ids, on the card or in
+    /// Settings'
     /// Profiles, and asks Discord for the profile.
-    pub(super) fn edit_server_profile(&mut self, place: String) -> Vec<Effect> {
+    pub(super) fn edit_server_profile(&mut self, place: String, page: bool) -> Vec<Effect> {
         let guild = discord::parse_server(&place)
             .or_else(|| discord::parse_room(&place).map(|(guild, _)| guild));
         let Some(server) = guild.map(discord::server_id) else {
@@ -414,7 +427,7 @@ impl Application {
             .unwrap_or_default();
         self.state.profile_editor_changed();
         self.state.profile_editor = Some(ProfileEditor {
-            page: true,
+            page,
             may_rename: self.may(&server, Permission::ChangeNickname)
                 || self.may(&server, Permission::ManageNicknames),
             premium: self.premium_type(),
@@ -427,6 +440,20 @@ impl Application {
                 server: Some(server),
             },
         ))]
+    }
+
+    /// Keep the current draft until it has been saved or reset.
+    pub(super) fn switch_profile(&mut self, server: Option<String>) -> Vec<Effect> {
+        let Some(editor) = self.state.profile_editor.as_ref() else {
+            return vec![];
+        };
+        if editor.page || editor.server == server || !editor.can_switch() {
+            return vec![];
+        }
+        match server {
+            Some(server) => self.edit_server_profile(server, false),
+            None => self.edit_profile(false),
+        }
     }
 
     /// This account's Nitro, as `premium_type` gives it: 0 for none.

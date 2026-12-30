@@ -194,6 +194,9 @@ pub struct Server {
     /// grants or takes them by hand.
     #[serde(default)]
     pub managed_roles: Arc<HashSet<String>>,
+    /// Roles whose members a member list shows apart (`hoist`), by id.
+    #[serde(default)]
+    pub hoisted_roles: Arc<HashSet<String>>,
     /// Which messages notify its members unless they choose: Discord's
     /// `default_message_notifications`.
     #[serde(default)]
@@ -762,16 +765,28 @@ impl Server {
         }
     }
 
-    /// Who can read `channel`, as Discord's id for its member list, which
-    /// channels with the same readers share: `everyone` when @everyone sees
+    /// The parent whose member list a text-channel thread shares. Forum
+    /// posts have their own lists.
+    pub fn member_list_parent(&self, channel: &str) -> Option<&Channel> {
+        let channel = self.channel(channel)?;
+        channel.thread.as_ref()?;
+        self.parent(channel).filter(|parent| parent.forum.is_none())
+    }
+
+    /// Key for a member list: a unique key for a forum post, else
+    /// shared by channels with the same readers: `everyone` when @everyone sees
     /// it and no overwrite hides it, else a hash of the overwrites that allow
     /// or deny seeing it. Discord's client works it out the same way.
     pub fn readers(&self, channel: &str) -> String {
         let Some(mut channel) = self.channel(channel) else {
             return format!("channel:{channel}");
         };
-        // A thread lists its channel's readers.
+        // Forum posts have their own participant lists, keyed by post id.
+        // Text-channel threads list their parent channel's readers.
         if let Some(parent) = channel.thread.as_ref().and_then(|_| self.parent(channel)) {
+            if parent.forum.is_some() {
+                return format!("thread:{}", channel.id);
+            }
             channel = parent;
         }
         // Without the server's roles, @everyone is taken to see channels,
@@ -1336,6 +1351,11 @@ impl Server {
             } else {
                 Arc::make_mut(&mut self.mentionable_roles).remove(&id);
             }
+            if value["hoist"].as_bool() == Some(true) {
+                Arc::make_mut(&mut self.hoisted_roles).insert(id.clone());
+            } else {
+                Arc::make_mut(&mut self.hoisted_roles).remove(&id);
+            }
             match value["icon"].as_str().filter(|hash| !hash.is_empty()) {
                 Some(hash) => {
                     Arc::make_mut(&mut self.role_icons)
@@ -1384,6 +1404,16 @@ impl Server {
         Arc::make_mut(&mut self.role_positions).remove(id);
         Arc::make_mut(&mut self.mentionable_roles).remove(id);
         Arc::make_mut(&mut self.managed_roles).remove(id);
+        Arc::make_mut(&mut self.hoisted_roles).remove(id);
+    }
+
+    /// The highest of `roles` whose members a member list shows apart.
+    pub fn hoisted_role<'a>(&self, roles: &'a [String]) -> Option<&'a str> {
+        roles
+            .iter()
+            .filter(|role| self.hoisted_roles.contains(*role))
+            .max_by_key(|role| self.role_positions.get(*role).copied().unwrap_or_default())
+            .map(String::as_str)
     }
 
     /// Whether `user`, holding `roles`, may mention @everyone, @here and every role
@@ -2721,6 +2751,38 @@ mod tests {
         // Where @everyone sees nothing, a role's overwrite is the list.
         server.roles = HashMap::from([("10".into(), 0)]).into();
         assert_eq!(server.readers("5"), murmur3(b"allow:30").to_string());
+    }
+
+    #[test]
+    fn forum_posts_have_their_own_member_lists() {
+        let mut server = Server {
+            text_channels: vec![Channel {
+                id: "forum".into(),
+                forum: Some(Box::default()),
+                ..Default::default()
+            }],
+            threads: Arc::new(
+                ["first", "second"]
+                    .into_iter()
+                    .map(|id| Channel {
+                        id: id.into(),
+                        parent: Some("forum".into()),
+                        thread: Some(Box::default()),
+                        ..Default::default()
+                    })
+                    .collect(),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(server.readers("first"), "thread:first");
+        assert_eq!(server.readers("second"), "thread:second");
+        assert!(server.member_list_parent("first").is_none());
+        assert!(server.member_list_parent("second").is_none());
+        assert_eq!(server.readers("forum"), "everyone");
+
+        server.text_channels[0].forum = None;
+        assert_eq!(server.readers("first"), "everyone");
+        assert_eq!(server.member_list_parent("first").unwrap().id, "forum");
     }
 
     #[test]

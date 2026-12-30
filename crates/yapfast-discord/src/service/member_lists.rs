@@ -98,8 +98,8 @@ impl MemberLists {
         }
     }
 
-    /// The channel whose member list is on screen, and how many people can
-    /// read it, as [`Snapshot::listed`].
+    /// The channel whose member list is on screen, and how many members it
+    /// lists, as [`Snapshot::listed`].
     pub(super) fn listed(&self) -> Option<(String, u64)> {
         self.shown
             .as_ref()
@@ -123,6 +123,12 @@ impl MemberLists {
                     guild.clone(),
                     (list.readers().to_owned(), self.ranges.clone()),
                 );
+                if list.is_thread() {
+                    gateway
+                        .subscribe_thread_members(guild, list.channel())
+                        .await?;
+                    continue;
+                }
                 channel = Some((list.channel(), self.ranges.as_slice()));
             }
             gateway.subscribe(guild, channel).await?;
@@ -266,14 +272,15 @@ impl MemberLists {
         let Some(list) = self.shown.as_mut() else {
             return Ok(());
         };
-        let sent = self
-            .subscribed
-            .get(list.guild())
-            .filter(|(readers, _)| readers == list.readers());
-        if sent.is_some_and(|(_, ranges)| *ranges == self.ranges) {
+        let subscribed = self.subscribed.get(list.guild());
+        let sent = subscribed.filter(|(readers, _)| readers == list.readers());
+        if sent.is_some_and(|(_, ranges)| *ranges == self.ranges)
+            && (!list.is_thread() || list.synced())
+        {
             return Ok(());
         }
         if sent.is_none()
+            && subscribed.is_none_or(|(readers, _)| !readers.starts_with("thread:"))
             && self.ranges == FIRST_RANGE
             && list.heard_within(LIST_FRESH)
             && let Some(at) = list.stale_at(LIST_FRESH)
@@ -285,6 +292,11 @@ impl MemberLists {
             list.guild().to_owned(),
             (list.readers().to_owned(), self.ranges.clone()),
         );
+        if list.is_thread() {
+            return gateway
+                .subscribe_thread_members(list.guild(), list.channel())
+                .await;
+        }
         gateway
             .subscribe(list.guild(), Some((list.channel(), &self.ranges)))
             .await
@@ -311,6 +323,9 @@ impl MemberLists {
     /// no longer on screen, are left out.
     pub(super) fn wants(&mut self, target: (&str, &str), first: usize, last: usize) -> bool {
         let (guild, channel) = target;
+        if self.shown.as_ref().is_some_and(MemberList::is_thread) {
+            return false;
+        }
         if self
             .listing
             .as_ref()
@@ -361,6 +376,32 @@ impl MemberLists {
                     .collect(),
             );
         }
+        if changed {
+            self.publish(tracker);
+        }
+        counted
+    }
+
+    /// A thread's participant list comes as a whole, separately from the
+    /// guild member list. Ignore updates for posts that are no longer open.
+    pub(super) fn thread_update(
+        &mut self,
+        tracker: &Tracker,
+        data: &Value,
+        snapshot: bool,
+    ) -> bool {
+        let Some(list) = self.shown.as_mut().filter(|list| list.is_thread()) else {
+            return false;
+        };
+        let count = list.count();
+        let changed = {
+            let mut names = self
+                .names
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            list.apply_thread(data, &mut names, snapshot)
+        };
+        let counted = count != list.count();
         if changed {
             self.publish(tracker);
         }
@@ -517,7 +558,7 @@ impl MemberLists {
     /// Keeps a member list Discord sent, for when a channel with the same
     /// readers is shown again: its first range, which shows at the top.
     fn keep(&mut self, list: MemberList) {
-        if !list.synced() {
+        if !list.synced() || list.is_thread() {
             return;
         }
         let list = list.first_range();

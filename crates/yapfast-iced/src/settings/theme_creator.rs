@@ -2978,7 +2978,11 @@ mod tests {
         let pictures = tempfile::tempdir().unwrap();
         let wallpapers = pictures.path().join("Wallpapers");
         std::fs::create_dir(&wallpapers).unwrap();
-        std::os::unix::fs::symlink(&wallpapers, pictures.path().join("wallpapers")).unwrap();
+        let lowercase = pictures.path().join("wallpapers");
+        // A file system that ignores case already has it under both names.
+        if !lowercase.exists() {
+            std::os::unix::fs::symlink(&wallpapers, lowercase).unwrap();
+        }
         ::image::RgbaImage::from_pixel(4, 4, ::image::Rgba([200, 40, 80, 255]))
             .save(wallpapers.join("dunes.png"))
             .unwrap();
