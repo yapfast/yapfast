@@ -14,8 +14,8 @@ use yapfast_core::{
 };
 
 use super::{
-    Event, FIELD, Part, Toast, offers, over_game, parts, pinned, place, place_of, recent,
-    recent::Recent,
+    Event, FIELD, Part, Toast, marked_corner, offers, over_game, parts, pinned, place, place_of,
+    recent, recent::Recent,
 };
 use crate::{
     app::{App, Message},
@@ -29,7 +29,7 @@ use crate::{
     theme::rgb,
     widgets::RightPress,
 };
-use place::Hold;
+use place::{Corner, Hold};
 
 /// The room new messages take until it's resized.
 pub const TOASTS_ROOM: Size = Size::new(340.0, 3.0 * (TOAST + 8.0));
@@ -92,7 +92,15 @@ fn board(app: &App, monitor: Size, open: bool) -> Element<'_, Message> {
     let shown = parts(app).into_iter();
     for part in shown.filter(|part| open || pinned(app, *part)) {
         let place = place_of(app, part, monitor);
-        layers = layers.push(put(place, widget(app, part, place.size())));
+        let mut shown = widget(app, part, place.size());
+        if open {
+            // What nothing in it takes a press on drags it, as its header does.
+            shown = mouse_area(container(shown).width(Length::Fill).height(Length::Fill))
+                .on_press(send(Event::Grab(part, Hold::Move)))
+                .interaction(iced::mouse::Interaction::Grab)
+                .into();
+        }
+        layers = layers.push(put(place, shown));
         if open {
             // A stream's card says whose it is itself.
             if !offers(app, part) {
@@ -103,13 +111,13 @@ fn board(app: &App, monitor: Size, open: bool) -> Element<'_, Message> {
                 };
                 layers = layers.push(put(bar, header(app, part)));
             }
-            let grip = Rectangle {
-                x: place.x + place.width - 18.0,
-                y: place.y + place.height - 18.0,
-                width: 18.0,
-                height: 18.0,
-            };
-            layers = layers.push(put(grip, self::grip(app, part)));
+            let marked = marked_corner(app, part, place, monitor);
+            for corner in Corner::ALL {
+                let mark = corner == marked;
+                let side = if mark { 18.0 } else { 12.0 };
+                let held = corner.square(place, side);
+                layers = layers.push(put(held, grip(app, part, corner, mark)));
+            }
         }
     }
     if !open && !app.overlay.toasts.is_empty() && over_game(app) {
@@ -307,25 +315,47 @@ fn header(app: &App, part: Part) -> Element<'_, Message> {
     .into()
 }
 
-/// The corner a widget is resized by.
-fn grip(app: &App, part: Part) -> Element<'_, Message> {
-    let ink = app.theme.secondary;
+/// A corner a widget is resized by, with a mark in it or without.
+fn grip(app: &App, part: Part, corner: Corner, marked: bool) -> Element<'_, Message> {
+    let ink = if marked {
+        app.theme.secondary
+    } else {
+        Color::TRANSPARENT
+    };
+    // Rounder towards the widget's middle; from the top left, clockwise.
+    let rounds = match (corner.left, corner.top) {
+        (true, true) => [4.0, 0.0, 8.0, 0.0],
+        (false, true) => [0.0, 4.0, 0.0, 8.0],
+        (false, false) => [8.0, 0.0, 4.0, 0.0],
+        (true, false) => [0.0, 8.0, 0.0, 4.0],
+    };
+    let side = |start| {
+        if start {
+            Alignment::Start
+        } else {
+            Alignment::End
+        }
+    };
     mouse_area(
         container(
             container(Space::new().width(8).height(8)).style(move |_| container::Style {
                 background: Some(ink.into()),
-                border: style::round(style::corners([8.0, 0.0, 4.0, 0.0])),
+                border: style::round(style::corners(rounds)),
                 ..Default::default()
             }),
         )
         .width(Length::Fill)
         .height(Length::Fill)
-        .align_x(Alignment::End)
-        .align_y(Alignment::End)
+        .align_x(side(corner.left))
+        .align_y(side(corner.top))
         .padding(3),
     )
-    .on_press(send(Event::Grab(part, Hold::Resize)))
-    .interaction(iced::mouse::Interaction::ResizingDiagonallyDown)
+    .on_press(send(Event::Grab(part, Hold::Resize(corner))))
+    .interaction(if corner.left == corner.top {
+        iced::mouse::Interaction::ResizingDiagonallyDown
+    } else {
+        iced::mouse::Interaction::ResizingDiagonallyUp
+    })
     .into()
 }
 
@@ -879,18 +909,15 @@ fn tile(app: &App, part: Part, size: Size) -> Element<'_, Message> {
         (Some(room), Some(user)) if app.overlay.open => {
             let shows = tile.shows.clone();
             let pressed = app.ctx().pressed;
-            RightPress::new(
-                mouse_area(face).on_press(send(Event::Grab(part, Hold::Move))),
-                move |_| {
-                    let (room, user) = (room.clone(), user.clone());
-                    send(Event::Person(
-                        room,
-                        user,
-                        Some(shows.clone()),
-                        pressed.get(),
-                    ))
-                },
-            )
+            RightPress::new(face, move |_| {
+                let (room, user) = (room.clone(), user.clone());
+                send(Event::Person(
+                    room,
+                    user,
+                    Some(shows.clone()),
+                    pressed.get(),
+                ))
+            })
             .into()
         }
         _ => face,

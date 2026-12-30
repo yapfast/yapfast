@@ -47,6 +47,10 @@ to use a borderless window.
   surface out a moment after it's asked, so until it has grown the view draws
   what it did closed (`spread`).
 - The CPU renderer keeps the surface's alpha through `vendor/softbuffer`.
+- A widget is dragged by its header, or by anywhere in it that nothing takes a
+  press on, and resized by any of its corners. The corner towards the middle of
+  the monitor, which has the most room, is marked (`Corner::inner`). Streams
+  and cameras keep their shape.
 - While a widget is dragged its place is in `Overlay::drag`; `layout.json` gets
   it when it's let go. Places are kept for each size of monitor and brought
   back inside it (`overlay/place.rs`).

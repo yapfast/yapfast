@@ -47,7 +47,7 @@ use crate::{
     ctx::{Cx, cx},
     desktop::Front,
 };
-pub use place::Hold;
+pub use place::{Corner, Hold};
 
 pub use friends::Tab;
 pub use recent::{opened, pinged};
@@ -608,6 +608,22 @@ fn place_of(app: &App, part: Part, monitor: Size) -> Rectangle {
     }
 }
 
+/// The corner of a widget that's marked to resize it by: the one held, or the
+/// one with the most room.
+fn marked_corner(app: &App, part: Part, place: Rectangle, monitor: Size) -> Corner {
+    if let Some(drag) = &app.overlay.drag
+        && drag.part == part
+        && let Hold::Resize(corner) = drag.hold
+    {
+        return corner;
+    }
+    let inner = Corner::inner(place, monitor);
+    Corner {
+        top: inner.top && own_height(app, part).is_none(),
+        ..inner
+    }
+}
+
 /// The height of a widget that's as tall as what's in it: the people in a
 /// call.
 fn own_height(app: &App, part: Part) -> Option<f32> {
@@ -990,15 +1006,20 @@ fn drag(app: &mut App, at: Point) {
             .map(|part| place_of(app, part, monitor))
             .collect()
     };
+    let part = app.overlay.drag.as_ref().map(|drag| drag.part);
+    let own_height = part.is_some_and(|part| own_height(app, part).is_some());
     let Some(drag) = &mut app.overlay.drag else {
         return;
     };
-    let by = at - *drag.from.get_or_insert(at);
+    let mut by = at - *drag.from.get_or_insert(at);
     drag.now = match drag.hold {
         Hold::Move => place::moved(drag.was, by, &others, monitor),
-        Hold::Resize => {
+        Hold::Resize(corner) => {
             let shaped = matches!(drag.part, Part::Tile(_));
-            place::resized(drag.was, by, drag.part.least(), shaped, monitor)
+            if own_height {
+                by.y = 0.0;
+            }
+            place::resized(drag.was, by, corner, drag.part.least(), shaped, monitor)
         }
     };
 }

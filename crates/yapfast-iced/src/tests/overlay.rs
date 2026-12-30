@@ -10,7 +10,7 @@ use super::calls::in_call;
 use crate::{
     app::{App, Message},
     desktop::Front,
-    overlay::{self, Event, Hold, Part},
+    overlay::{self, Corner, Event, Hold, Part},
 };
 
 const MONITOR: Size = Size::new(1920.0, 1080.0);
@@ -160,7 +160,11 @@ fn a_dragged_widget_stays_on_the_monitor_and_is_kept() {
     drag(&mut app, Hold::Move, Point::new(-5000.0, 9000.0));
     let edge = place(&app);
     assert!(edge.x >= 0.0 && edge.y + edge.height <= MONITOR.height);
-    drag(&mut app, Hold::Resize, Point::new(160.0, 60.0));
+    drag(
+        &mut app,
+        Hold::Resize(Corner::new(false, false)),
+        Point::new(160.0, 60.0),
+    );
     assert!(place(&app).width > edge.width);
     // Another size of monitor has places of its own.
     let other = Size::new(2560.0, 1440.0);
@@ -200,6 +204,68 @@ fn a_right_click_opens_the_menu_where_the_widget_was_dragged() {
     }
     let menu = app.win.menu.as_ref().expect("their menu");
     assert!(menu.at.x > 800.0 && menu.at.y > 300.0, "{:?}", menu.at);
+}
+
+/// Presses the surface at `at` and moves the pointer `by`, as one would.
+fn pull(app: &mut App, at: Point, by: iced::Vector) {
+    let id = overlay::laid_out(app, MONITOR);
+    let sent: Vec<Message> = {
+        let view = overlay::view(app, id);
+        let mut ui = Simulator::with_size(Settings::default(), MONITOR, view);
+        ui.point_at(at);
+        let press = iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left);
+        let _ = ui.simulate([iced::Event::Mouse(press)]);
+        ui.into_messages().collect()
+    };
+    for message in sent {
+        let _ = app.update(message);
+    }
+    send(app, Event::Drag(at));
+    send(app, Event::Drag(at + by));
+    send(app, Event::Drop);
+}
+
+#[test]
+fn a_stream_grows_from_the_corner_with_room() {
+    let (mut app, _folder) = playing();
+    streamer(&mut app);
+    send(&mut app, Event::Toggle);
+    overlay::laid_out(&mut app, MONITOR);
+    let place = |app: &App| app.layout.overlay.place(Part::Tile(0), MONITOR);
+    let was = place(&app);
+    assert!(was.x + was.width > MONITOR.width - 20.0, "at the edge");
+    let corner = was.position() + iced::Vector::new(6.0, 6.0);
+    pull(&mut app, corner, iced::Vector::new(-160.0, -90.0));
+    let now = place(&app);
+    // As near as its shape lets it.
+    assert!((now.width - was.width - 160.0).abs() < 1.0);
+    assert!((now.x + now.width - was.x - was.width).abs() < 0.01);
+    assert!((now.y + now.height - was.y - was.height).abs() < 0.01);
+}
+
+#[test]
+fn a_widgets_empty_room_drags_it() {
+    let (mut app, _folder) = playing();
+    send(&mut app, Event::Toggle);
+    overlay::laid_out(&mut app, MONITOR);
+    let by = iced::Vector::new(200.0, 120.0);
+    for part in [Part::Notices, Part::Friends] {
+        let place = |app: &App| app.layout.overlay.place(part, MONITOR);
+        // Friends go left, where there's room.
+        let by = if part == Part::Friends { by * -1.0 } else { by };
+        let was = place(&app);
+        let low = Point::new(was.center_x(), was.y + was.height - 24.0);
+        pull(&mut app, low, by);
+        let now = place(&app);
+        assert!((now.x - was.x - by.x).abs() <= 10.0, "{part:?} {now:?}");
+        assert_eq!(now.size(), was.size());
+        assert_ne!(now.position(), was.position());
+    }
+    // What's pressed in it still does what it does.
+    let was = app.layout.overlay.place(Part::Friends, MONITOR);
+    let search = drawn(&mut app, "Search friends").center();
+    pull(&mut app, search, by);
+    assert_eq!(app.layout.overlay.place(Part::Friends, MONITOR), was);
 }
 
 #[test]

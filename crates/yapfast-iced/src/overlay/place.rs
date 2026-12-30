@@ -14,7 +14,46 @@ const CATCH: f32 = 10.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     Move,
-    Resize,
+    Resize(Corner),
+}
+
+/// The corner a widget is resized by; the one opposite stays put.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corner {
+    pub left: bool,
+    pub top: bool,
+}
+
+impl Corner {
+    pub const ALL: [Self; 4] = [
+        Self::new(true, true),
+        Self::new(false, true),
+        Self::new(true, false),
+        Self::new(false, false),
+    ];
+
+    pub const fn new(left: bool, top: bool) -> Self {
+        Self { left, top }
+    }
+
+    /// The corner of `place` with the most room beyond it: the one towards
+    /// the middle of `monitor`.
+    pub fn inner(place: Rectangle, monitor: Size) -> Self {
+        Self::new(
+            place.center_x() > monitor.width / 2.0,
+            place.center_y() > monitor.height / 2.0,
+        )
+    }
+
+    /// A square `side` across in this corner of `place`.
+    pub fn square(self, place: Rectangle, side: f32) -> Rectangle {
+        Rectangle {
+            x: place.x + if self.left { 0.0 } else { place.width - side },
+            y: place.y + if self.top { 0.0 } else { place.height - side },
+            width: side,
+            height: side,
+        }
+    }
 }
 
 /// `place` inside `monitor`, its header too, made smaller if it must be.
@@ -62,12 +101,30 @@ pub fn moved(was: Rectangle, by: Vector, others: &[Rectangle], monitor: Size) ->
     )
 }
 
-/// A widget that was at `was`, its bottom right corner dragged `by`: never
-/// under `least` or past the monitor, and keeping its shape with `shaped`.
-pub fn resized(was: Rectangle, by: Vector, least: Size, shaped: bool, monitor: Size) -> Rectangle {
-    let room = Size::new(monitor.width - was.x, monitor.height - was.y);
-    let mut width = (was.width + by.x).clamp(least.width.min(room.width), room.width);
-    let mut height = (was.height + by.y).clamp(least.height.min(room.height), room.height);
+/// A widget that was at `was`, its `corner` dragged `by`: never under `least`
+/// or past the monitor, its header too, and keeping its shape with `shaped`.
+pub fn resized(
+    was: Rectangle,
+    by: Vector,
+    corner: Corner,
+    least: Size,
+    shaped: bool,
+    monitor: Size,
+) -> Rectangle {
+    let (right, bottom) = (was.x + was.width, was.y + was.height);
+    let (wider, room_across) = if corner.left {
+        (-by.x, right)
+    } else {
+        (by.x, monitor.width - was.x)
+    };
+    let (taller, room_down) = if corner.top {
+        (-by.y, bottom - HEADER)
+    } else {
+        (by.y, monitor.height - was.y)
+    };
+    let room = Size::new(room_across, room_down);
+    let mut width = (was.width + wider).clamp(least.width.min(room.width), room.width);
+    let mut height = (was.height + taller).clamp(least.height.min(room.height), room.height);
     if shaped && was.height > 0.0 {
         let shape = was.width / was.height;
         // The side dragged further leads, inside the room of both.
@@ -78,9 +135,10 @@ pub fn resized(was: Rectangle, by: Vector, least: Size, shaped: bool, monitor: S
         height = width / shape;
     }
     Rectangle {
+        x: if corner.left { right - width } else { was.x },
+        y: if corner.top { bottom - height } else { was.y },
         width,
         height,
-        ..was
     }
 }
 
@@ -146,6 +204,9 @@ mod tests {
     fn a_resized_picture_keeps_its_shape_and_its_room() {
         let was = at(100.0, 100.0, 480.0, 270.0);
         let least = Size::new(160.0, 90.0);
+        let resized = |was, by, least, shaped, monitor| {
+            resized(was, by, Corner::new(false, false), least, shaped, monitor)
+        };
         let bigger = resized(was, Vector::new(160.0, 0.0), least, true, MONITOR);
         assert_eq!((bigger.width, bigger.height), (640.0, 360.0));
         let least_of_all = resized(was, Vector::new(-900.0, -900.0), least, true, MONITOR);
@@ -155,6 +216,38 @@ mod tests {
         assert!((most.width / most.height - 16.0 / 9.0).abs() < 0.01);
         let free = resized(was, Vector::new(10.0, 40.0), least, false, MONITOR);
         assert_eq!((free.width, free.height), (490.0, 310.0));
+    }
+
+    #[test]
+    fn the_corner_opposite_the_one_dragged_stays_put() {
+        // A stream as it opens: at the bottom right, with no room beyond it.
+        let was = at(1424.0, 794.0, 480.0, 270.0);
+        let least = Size::new(192.0, 108.0);
+        assert_eq!(Corner::inner(was, MONITOR), Corner::new(true, true));
+        for corner in Corner::ALL {
+            let out = Vector::new(
+                if corner.left { -9000.0 } else { 9000.0 },
+                if corner.top { -9000.0 } else { 9000.0 },
+            );
+            for by in [out, out * -1.0] {
+                let place = resized(was, by, corner, least, true, MONITOR);
+                assert!((place.width / place.height - 16.0 / 9.0).abs() < 0.01);
+                assert!(place.x >= -0.01 && place.y >= HEADER - 0.01);
+                assert!(place.x + place.width <= MONITOR.width + 0.01);
+                assert!(place.y + place.height <= MONITOR.height + 0.01);
+                let kept = |r: Rectangle| {
+                    (
+                        if corner.left { r.x + r.width } else { r.x },
+                        if corner.top { r.y + r.height } else { r.y },
+                    )
+                };
+                let (now, then) = (kept(place), kept(was));
+                assert!((now.0 - then.0).abs() < 0.01 && (now.1 - then.1).abs() < 0.01);
+            }
+        }
+        let by = Vector::new(-480.0, -270.0);
+        let twice = resized(was, by, Corner::new(true, true), least, true, MONITOR);
+        assert_eq!((twice.width, twice.height), (960.0, 540.0));
     }
 
     #[test]
