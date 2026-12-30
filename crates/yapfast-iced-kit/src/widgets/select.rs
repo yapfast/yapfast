@@ -514,7 +514,7 @@ mod tests {
             modified_key: key,
             physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
             location: keyboard::Location::Standard,
-            modifiers: keyboard::Modifiers::CTRL,
+            modifiers: keyboard::Modifiers::COMMAND,
             repeat: false,
             text: None,
         })])[0]

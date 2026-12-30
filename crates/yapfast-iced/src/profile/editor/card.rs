@@ -141,7 +141,7 @@ pub(super) fn editor_middle<'a>(
                 saving: core.saving,
                 may_reset: ready,
                 may_save,
-                shake: form::Shake::default(),
+                shake: editor.shake,
                 undo: message(Event::Undo),
                 save: message(Event::Save),
             }

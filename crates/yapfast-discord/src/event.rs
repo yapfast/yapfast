@@ -113,6 +113,8 @@ events! {
     ThreadMemberUpdate = "THREAD_MEMBER_UPDATE",
     /// Someone joined or left a thread, this account among them.
     ThreadMembersUpdate = "THREAD_MEMBERS_UPDATE",
+    /// The participants of a subscribed thread.
+    ThreadMemberListUpdate = "THREAD_MEMBER_LIST_UPDATE",
     ChannelRecipientAdd = "CHANNEL_RECIPIENT_ADD",
     ChannelRecipientRemove = "CHANNEL_RECIPIENT_REMOVE",
     /// Discord Activities in a channel, by instance: who takes part.
@@ -239,6 +241,7 @@ mod tests {
             ("THREAD_LIST_SYNC", Event::ThreadListSync),
             ("THREAD_MEMBER_UPDATE", Event::ThreadMemberUpdate),
             ("THREAD_MEMBERS_UPDATE", Event::ThreadMembersUpdate),
+            ("THREAD_MEMBER_LIST_UPDATE", Event::ThreadMemberListUpdate),
             ("CHANNEL_RECIPIENT_ADD", Event::ChannelRecipientAdd),
             ("CHANNEL_RECIPIENT_REMOVE", Event::ChannelRecipientRemove),
             (

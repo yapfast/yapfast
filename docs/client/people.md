@@ -255,8 +255,9 @@ glyph cache. The card shows if the restore fails.
   hands each step to the core, and the screen shows the QR code (drawn once
   per code, whole pixels per module), who scanned it, the captcha's notice
   with "Open it again", or the error with "Try again". "Use a token"
-  opens a masked field. Both steps recommend QR sign-in because reusing a
-  token can sign the original app out. A failed link leaves the current
+  opens a masked field with instructions for finding the token in the
+  browser's Network developer tools. Both steps recommend QR sign-in because
+  reusing a token can sign the original app out. A failed link leaves the current
   account in place. The token stays available to correct until linking
   succeeds, the person switches to QR, or they leave the form. After
   unlinking a pasted login, the panel explains that Yapfast forgot it

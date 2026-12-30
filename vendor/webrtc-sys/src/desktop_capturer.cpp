@@ -24,6 +24,10 @@
 #include "modules/desktop_capture/desktop_and_cursor_composer.h"
 #endif
 
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+#include <CoreGraphics/CoreGraphics.h>
+#endif
+
 using SourceList = webrtc::DesktopCapturer::SourceList;
 
 namespace livekit_ffi {
@@ -111,7 +115,13 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
         std::move(capturer), webrtc_options);
   }
 #endif
-  return std::make_unique<DesktopCapturer>(std::move(capturer));
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+  const bool lists_displays = options.source_type == SourceType::Screen &&
+                              !options.allow_sck_system_picker;
+#else
+  const bool lists_displays = false;
+#endif
+  return std::make_unique<DesktopCapturer>(std::move(capturer), lists_displays);
 }
 
 void DesktopCapturer::start(
@@ -144,6 +154,21 @@ void DesktopCapturer::OnCaptureResult(
 }
 
 rust::Vec<Source> DesktopCapturer::get_source_list() const {
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+  if (lists_displays) {
+    rust::Vec<Source> displays{};
+    CGDirectDisplayID ids[16];
+    uint32_t count = 0;
+    if (CGGetActiveDisplayList(16, ids, &count) == kCGErrorSuccess) {
+      for (uint32_t index = 0; index < count; index++) {
+        displays.push_back(Source{static_cast<uint64_t>(ids[index]),
+                                  std::string(),
+                                  static_cast<int64_t>(ids[index])});
+      }
+    }
+    return displays;
+  }
+#endif
   SourceList list{};
   bool res = capturer->GetSourceList(&list);
   rust::Vec<Source> source_list{};

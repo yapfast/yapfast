@@ -171,7 +171,13 @@ the member list's `updateSubscription`, 50 ms after scrolling stops): the
 rows in view and half a view's rows over and under them, in whole ranges,
 and always `[0, 99]`. A row Discord hasn't sent shows a placeholder until it
 comes; rows of a range Discord stops sending (INVALIDATE) go back to
-placeholders. Discord keeps one list for all channels with the same readers, and
+placeholders. Forum posts subscribe to their own participants with
+`thread_member_lists` in op 37. `THREAD_MEMBER_LIST_UPDATE` sends the whole
+list, and `THREAD_MEMBERS_UPDATE` changes its membership. Yapfast holds that
+list while the post is open and groups it itself, as the client's
+ThreadMemberListStore does: those online under their highest hoisted role,
+else Online, then Offline, each group by name. Discord keeps one list for all other channels
+with the same readers, and
 its id says who they are: `everyone` when @everyone sees the channel and no
 overwrite hides it, else a MurmurHash3 of the overwrites that allow or deny
 seeing it, as Discord's client computes it. Yapfast keys its lists by that id, so

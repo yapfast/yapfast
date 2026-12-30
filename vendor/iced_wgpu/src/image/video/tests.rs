@@ -212,3 +212,33 @@ fn compare_video_atlas_and_texture_uploads() {
         }
     }
 }
+
+#[cfg(feature = "web-colors")]
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn yuv_and_rgba_can_alternate_at_one_size() {
+    let mut renderer = renderer();
+    let viewport = Viewport::with_physical_size(Size::new(16, 16), 1.0);
+    let bounds = Rectangle::new(Point::ORIGIN, Size::new(16.0, 16.0));
+    let mut planes = vec![82u8; 16 * 16];
+    for _ in 0..8 {
+        planes.extend([90; 8]);
+        planes.extend([240; 8]);
+    }
+    let red = Image::new(image::Handle::from_rgba(16, 16, planes));
+    for (image, expected) in [
+        (red.clone(), [255u8, 0, 0]),
+        (frame(16, 16, [0, 255, 0, 255]), [0, 255, 0]),
+        (red, [255, 0, 0]),
+    ] {
+        renderer.reset(bounds);
+        renderer.draw_video(1, image, bounds, bounds);
+        let pixels = renderer.screenshot(&viewport, Color::BLACK);
+        for pixel in pixels.chunks_exact(4) {
+            assert!(
+                (0..3).all(|i| pixel[i].abs_diff(expected[i]) <= 3),
+                "{pixel:?}"
+            );
+        }
+    }
+}
