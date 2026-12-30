@@ -470,7 +470,8 @@ libwebrtc's lacks, and writes RGBA at up to 1080p into the shared frames,
 scaled first to the size the window draws the stream at, which the window
 writes into the frames file's header (`Frames::want`): the picture is scaled
 before it's made RGBA, which costs less than the window scaling RGBA each
-time it draws. While the stream isn't on screen the worker still decodes each
+time it draws. For a window drawn on the GPU it writes packed YUV instead,
+which the shader makes RGB. While the stream isn't on screen the worker still decodes each
 frame, which the ones after it need, but doesn't make it a picture.
 When a mobile sender signals its orientation in RTP, the viewer keeps the
 last signaled orientation for that video source and applies it before display.
@@ -517,6 +518,28 @@ quantization is off: it was the one setting that helped both screens and games
 against x264's defaults. The bitrate peaks at the target over half a second's
 buffer; a second's buffer let a second reach twice the cap, and a two-frame
 buffer starved keyframes. Capped CRF ran past Discord's cap.
+
+## Decoding on the GPU
+
+With "Decode streams with the GPU" in Settings, Voice & Video, on unless
+turned off, a watched H264, H265 or AV1 stream decodes on the graphics card
+on Linux where VA-API has a driver Yapfast knows for it (`native/hwdec.c`): AMD,
+Intel, virtio-gpu and Apple silicon, not NVIDIA. The picture is copied back
+as NV12, then scaled and converted as any other. The setting lives in
+`layout.json` and reaches the worker with each `Job::Watch`, so it applies to
+the next stream watched.
+
+Software takes over (`Decoder::decode`) at once when the card can't take the
+stream, such as a 10-bit one or a profile it lacks, after 15 failed frames in
+a row, or after 180 when it never showed a picture, which leaves time for the
+first keyframe. Taking over between keyframes, the software decoder fails
+each frame until one comes, so the worker asks for it. The call's Stream tab
+says which decodes.
+
+Call cameras always decode in software (`Decoder::with_threads`). They decode
+in Yapfast's own process, where each decoder on the card would keep the
+driver's memory and a crash in the driver would end Yapfast, and a tile's
+picture is small enough to cost little.
 
 ## Encoding on the GPU
 
