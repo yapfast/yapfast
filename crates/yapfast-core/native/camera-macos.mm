@@ -29,7 +29,10 @@ using Device = void (*)(void*, const char*, const char*);
     (void)output;
     (void)connection;
     CMTime time = CMSampleBufferGetPresentationTimeStamp(sample);
-    if (CMTIME_IS_NUMERIC(last) && CMTimeCompare(CMTimeSubtract(time, last), CMTimeMake(1, fps)) < 0)
+    // A camera filming at `fps` gives some frames a little early. Three
+    // quarters of a frame's time keeps those, and still drops every other
+    // frame of a camera at twice the rate.
+    if (CMTIME_IS_NUMERIC(last) && CMTimeCompare(CMTimeSubtract(time, last), CMTimeMake(3, 4 * fps)) < 0)
         return;
     CVPixelBufferRef pixel = CMSampleBufferGetImageBuffer(sample);
     if (!pixel || CVPixelBufferGetPlaneCount(pixel) != 2 ||
