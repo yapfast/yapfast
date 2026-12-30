@@ -105,6 +105,7 @@ pub fn chat<'a>(app: &'a App, current: Element<'a, Message>) -> Element<'a, Mess
         timeline: &active.timeline,
         aside: None,
         keyed: None,
+        width: None,
     };
     ctx.in_server = active.in_server;
     let old = crate::timeline::view::timeline(ctx);

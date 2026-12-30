@@ -82,12 +82,21 @@ A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
 
 - Voice: each person's picture, ringed while they speak, with their name, server
   tag and marks on a chip beside it, or only those speaking. In a call it's as
-  tall as they are, whatever height it's resized to. Open, a right click has the call's menu for them, and the
-  buttons at a row's end put their stream or camera on the overlay. Out of a
-  call it lists the voice channels with people in them, to join.
-- Streams and cameras: the call's own frames, so one shown here and in the
+  tall as they are, whatever height it's resized to. The marks only tell:
+  muted, deafened, filming, live, or an eye for who watches this account's
+  stream. Open, a right click has the call's menu for them, which also puts
+  their camera on the overlay. Out of a call it lists the voice channels with
+  people in them, to join.
+- Streams: each one in the call has a card up from the bottom right corner
+  while the overlay is open, with its preview, blurred, and Watch stream, which
+  plays it in the card's place. Closed, the overlay shows a stream only when
+  it's watched and pinned. A right click has its volume and Stop watching.
+- Cameras and streams show the call's own frames, so one shown here and in the
   window is decoded once (`stage::place_videos`).
-- Messages: the conversation open in Yapfast, plainly, with a field to answer
+- Messages: the conversation open in Yapfast, its rows drawn as the window's
+  timeline draws them (`timeline_row`), so Compact and the other display
+  settings hold. What a row would open in the window, such as a profile, it
+  doesn't open here (`widgets::answered`). It has a field to answer
   in and a list to choose another from. Down its side is a strip of the
   conversations opened last and the DMs and channels that pinged, the latest
   first and one for each server (`overlay/recent.rs`). Ctrl+Tab goes to the
@@ -104,6 +113,14 @@ A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
 - The bar: mute, deafen and the camera, each with its devices in a menu beside
   it, sharing, disconnect, the widgets, Yapfast's window. The menus are the
   call's own, which the window leaves to the overlay while it's open.
+
+## Previews of streams
+
+A streamer's client sends Discord a small picture every few minutes. The card
+asks where the last one is (`GET /streams/{key}/preview`) when the stream
+starts and when the overlay opens, a minute apart at the least. It's blurred as
+it's decoded (`chat::BLURRED`) and never kept on disk. Until there's one, the
+card has the streamer's picture, blurred as well.
 
 ## Going live
 

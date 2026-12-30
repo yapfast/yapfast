@@ -6697,6 +6697,13 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     return new Response(null, { status: 204 });
   }
 
+  // Where the preview of a live stream is, for whoever may see it.
+  if (method === "GET" && (m = path.match(/^\/streams\/([^/]+)\/preview$/))) {
+    const stream = decodeURIComponent(m[1]!);
+    if (!streams.has(stream)) return json({ message: "Unknown Stream", code: 10049 }, 404);
+    return json({ url: `${origin}/streams/${stream}/preview.png` });
+  }
+
   if (method === "GET" && path === "/soundboard-default-sounds") return json(DEFAULT_SOUNDS);
 
   if (method === "GET" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds$/))) {
@@ -9732,6 +9739,13 @@ const server = Bun.serve<SocketData>({
         ? png(460, 110, (x, y) => (y > 70 && y < 90) || Math.hypot(x - 230, y - 60) < 40 ? brass : [0, 0, 0, 0])
         : png(460, 200, (x) => x < 14 || x >= 446 ? brass : [0, 0, 0, 0]);
       return new Response(picture, { headers: { "content-type": "image/png" } });
+    }
+    // Streams' previews: a window with a list beside it, on a desktop.
+    if (req.method === "GET" && /^\/streams\/[^/]+\/preview\.png$/.test(decodeURIComponent(path))) {
+      const screen = png(512, 288, (x, y) =>
+        x < 60 || x > 450 || y < 40 || y > 250 ? [70, 90 + Math.floor(y / 4), 170, 255]
+          : x < 160 ? [40, 44, 60, 255] : y < 60 ? [220, 120, 60, 255] : [235, 235, 225, 255]);
+      return new Response(screen, { headers: { "content-type": "image/png" } });
     }
     const movingProfileImage = req.method === "GET"
       && /^\/(banners\/\d+|icons\/\d+|avatars\/\d+|guilds\/\d+\/users\/\d+\/(avatars|banners))\/a_[a-z0-9]+\.gif$/.test(path);

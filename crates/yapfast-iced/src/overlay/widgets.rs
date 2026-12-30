@@ -8,10 +8,14 @@ use iced::{
         text, tooltip,
     },
 };
-use yapfast_core::{i18n::tr, voice};
+use yapfast_core::{
+    i18n::{self, tr},
+    voice,
+};
 
 use super::{
-    Event, FIELD, Part, Toast, over_game, parts, pinned, place, place_of, recent, recent::Recent,
+    Event, FIELD, Part, Toast, offers, over_game, parts, pinned, place, place_of, recent,
+    recent::Recent,
 };
 use crate::{
     app::{App, Message},
@@ -23,7 +27,7 @@ use crate::{
     privacy::Detail,
     style::{self, faded},
     theme::rgb,
-    widgets::RightPress,
+    widgets::{Pic, RightPress},
 };
 use place::Hold;
 
@@ -35,7 +39,7 @@ const DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 /// The most conversations to choose from.
 const CONVERSATIONS: usize = 60;
 /// The most messages the conversation shows.
-const MESSAGES: usize = 40;
+pub const MESSAGES: usize = 40;
 /// The chat's strip of conversations, and an icon on it.
 const STRIP: f32 = 60.0;
 const TILE: f32 = 40.0;
@@ -90,12 +94,15 @@ fn board(app: &App, monitor: Size, origin: Point) -> Element<'_, Message> {
         let place = place_of(app, part, monitor);
         layers = layers.push(put(place, widget(app, part, place.size())));
         if open {
-            let bar = Rectangle {
-                y: place.y - place::HEADER,
-                height: place::HEADER,
-                ..place
-            };
-            layers = layers.push(put(bar, header(app, part)));
+            // A stream's card says whose it is itself.
+            if !offers(app, part) {
+                let bar = Rectangle {
+                    y: place.y - place::HEADER,
+                    height: place::HEADER,
+                    ..place
+                };
+                layers = layers.push(put(bar, header(app, part)));
+            }
             let grip = Rectangle {
                 x: place.x + place.width - 18.0,
                 y: place.y + place.height - 18.0,
@@ -282,7 +289,14 @@ fn header(app: &App, part: Part) -> Element<'_, Message> {
         };
         bar = bar.push(round(icon, label, Event::Pin(part), pinned));
     }
-    bar = bar.push(round(Icon::X, tr("Close"), Event::Show(part), false));
+    let streams = app.overlay.tile(part);
+    let streams = streams.is_some_and(|tile| matches!(tile.shows, Focus::Stream(_)));
+    let close = if streams {
+        tr("Stop watching")
+    } else {
+        tr("Close")
+    };
+    bar = bar.push(round(Icon::X, close, Event::Show(part), false));
     mouse_area(
         container(bar)
             .width(Length::Fill)
@@ -321,7 +335,7 @@ fn widget(app: &App, part: Part, size: Size) -> Element<'_, Message> {
     let filled = match part {
         Part::Voice if app.client.state().voice.active() => return people(app, size.width),
         Part::Voice => channels(app),
-        Part::Chat => chat(app),
+        Part::Chat => chat(app, size.width),
         Part::Friends => super::friends::view(app, size),
         Part::Sounds => crate::call::soundboard(app.ctx()),
         Part::Notices => return notices(app),
@@ -442,13 +456,25 @@ pub fn people_height(people: &[voice::Participant]) -> f32 {
     people.len().max(1) as f32 * PERSON + FRAME * 2.0
 }
 
-/// The pictures of server tags beside names in the call, by address.
+/// The pictures of server tags beside names in the call and on the cards of
+/// streams, by address.
 pub fn wanted(app: &App) -> Vec<String> {
     let state = app.client.state();
     let people = &state.voice.participants;
     let tags = people.iter().filter_map(|person| tag(app, person));
-    tags.filter_map(|tag| tag.badge.as_deref().map(str::to_owned))
-        .collect()
+    let tags = tags.filter_map(|tag| tag.badge.as_deref().map(str::to_owned));
+    let tiles = &app.overlay.tiles;
+    let cards = tiles
+        .iter()
+        .filter(|tile| offers(app, Part::Tile(tile.number)))
+        .flat_map(|tile| {
+            let streamer = match &tile.shows {
+                Focus::Stream(user) => person(app, user),
+                _ => None,
+            };
+            [super::preview(app, tile), streamer.and_then(blurred_avatar)]
+        });
+    tags.chain(cards.flatten()).collect()
 }
 
 /// The server tag someone in the call wears.
@@ -604,9 +630,9 @@ pub fn note<'a>(theme: &crate::theme::Theme, said: &'static str) -> Element<'a, 
 }
 
 /// Someone in the call: their picture, ringed while they speak, their name
-/// and marks on a ground of their own beside it, and, with the overlay open,
-/// their stream and camera to put on it. A right click
-/// opens their volume, Mute and the rest of their menu.
+/// and marks on a ground of their own beside it: muted, deafened, filming,
+/// live or watching this account's stream. A right click opens their volume,
+/// Mute and the rest of their menu.
 fn person_row<'a>(
     app: &'a App,
     voice: &'a voice::State,
@@ -694,35 +720,16 @@ fn person_row<'a>(
         };
         marks = mark(marks, Icon::HeadphoneOff, ink);
     }
-    let films = stage::camera_shown(app, person);
-    if films {
+    if stage::camera_shown(app, person) {
         marks = mark(marks, Icon::Video, theme.muted);
+    }
+    let sharing = voice.sharing.as_ref();
+    if sharing.is_some_and(|sharing| sharing.viewers.contains(&person.person)) {
+        marks = mark(marks, Icon::Eye, theme.muted);
     }
     if person.streaming {
         left -= 44.0;
         marks = marks.push(controls::live_pill(theme, None));
-    }
-    let on = |shows: &Focus| app.overlay.tiles.iter().any(|tile| &tile.shows == shows);
-    let put = |icon, label: &'static str, shows: Focus| {
-        let ink = if on(&shows) {
-            theme.accent
-        } else {
-            theme.secondary
-        };
-        look.icon_button(icon, label, send(Event::Tile(shows)))
-            .size(26.0, 17)
-            .ink(ink)
-    };
-    let mut buttons = row![].align_y(Alignment::Center);
-    if open && films {
-        left -= 26.0;
-        let shows = Focus::Person(person.id.clone());
-        buttons = buttons.push(put(Icon::Video, tr("Pin camera over game"), shows));
-    }
-    if open && person.streaming && !person.local {
-        left -= 26.0;
-        let shows = Focus::Stream(person.id.clone());
-        buttons = buttons.push(put(Icon::ScreenShare, tr("Pin stream over game"), shows));
     }
     let (ground, edge) = (
         faded(theme.panel, solid(app)),
@@ -745,13 +752,9 @@ fn person_row<'a>(
         },
         ..Default::default()
     });
-    let line = container(
-        row![avatar, words, buttons]
-            .spacing(4)
-            .align_y(Alignment::Center),
-    )
-    .height(PERSON)
-    .align_y(Alignment::Center);
+    let line = container(row![avatar, words].spacing(4).align_y(Alignment::Center))
+        .height(PERSON)
+        .align_y(Alignment::Center);
     if !open {
         return line.into();
     }
@@ -762,6 +765,78 @@ fn person_row<'a>(
         send(Event::Person(room.clone(), user.clone(), None, at))
     })
     .into()
+}
+
+/// A stream not watched yet: its preview, blurred, or its streamer's picture
+/// until there's one, with whose it is and a button to watch it.
+fn card<'a>(
+    app: &'a App,
+    tile: &'a super::Tile,
+    user: &'a str,
+    size: Size,
+) -> Element<'a, Message> {
+    const ROUND: f32 = 12.0;
+    let look = app.look();
+    let someone = person(app, user);
+    let name = someone.map_or("", |person| shown_name(app, person));
+    let ctx = app.ctx();
+    let (width, height) = (size.width.round() as u32, size.height.round() as u32);
+    let blurred = |url: &str| ctx.picture(url, width.max(1), height.max(1), true);
+    let picture = super::preview(app, tile)
+        .and_then(|url| blurred(&url))
+        .or_else(|| blurred(&blurred_avatar(someone?)?));
+    let ground = container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_| style::rounded(Color::from_rgb8(0x1e, 0x1f, 0x22), ROUND));
+    let mut layers = stack![ground].width(Length::Fill).height(Length::Fill);
+    if let Some(picture) = picture {
+        layers = layers.push(Pic::new(picture, size).radius(ROUND));
+        layers = layers.push(
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| style::rounded(Color::from_rgba(0.0, 0.0, 0.0, 0.35), ROUND)),
+        );
+    }
+    let watch = button(
+        row![
+            look.glyph(Icon::Eye, 18, Color::WHITE),
+            text(tr("Watch stream"))
+                .size(14)
+                .font(SEMIBOLD)
+                .color(Color::WHITE)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .padding([8, 14])
+    .on_press(send(Event::Watch(user.to_owned())))
+    .style(|_, status| button::Style {
+        background: Some(faded(Color::BLACK, if lights(status) { 0.85 } else { 0.65 }).into()),
+        border: style::round(18.0),
+        ..Default::default()
+    });
+    let chip = ctx.cover(
+        Detail::DisplayNames,
+        crate::tile::chip(look, Vec::new(), name, true, None),
+    );
+    layers
+        .push(container(watch).center(Length::Fill))
+        .push(
+            container(chip)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(Alignment::End)
+                .padding(10),
+        )
+        .into()
+}
+
+/// Someone's picture as their stream's card shows it.
+fn blurred_avatar(person: &voice::Participant) -> Option<String> {
+    let avatar = person.avatar.as_deref()?;
+    Some(format!("{avatar}{}", yapfast_core::chat::BLURRED))
 }
 
 /// A stream or camera, or how it's coming.
@@ -804,6 +879,10 @@ fn tile(app: &App, part: Part, size: Size) -> Element<'_, Message> {
     } else {
         Color::TRANSPARENT
     };
+    let offered = match &tile.shows {
+        Focus::Stream(user) if offers(app, part) => Some(card(app, tile, user, size)),
+        _ => None,
+    };
     let face = container(filled)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -817,6 +896,7 @@ fn tile(app: &App, part: Part, size: Size) -> Element<'_, Message> {
             },
             ..Default::default()
         });
+    let face = offered.unwrap_or_else(|| face.into());
     // A stream's sound and its viewer's own controls are in the menu a
     // right click opens, as on the call's stage.
     match (voice.room.clone(), user.cloned()) {
@@ -837,7 +917,7 @@ fn tile(app: &App, part: Part, size: Size) -> Element<'_, Message> {
             )
             .into()
         }
-        _ => face.into(),
+        _ => face,
     }
 }
 
@@ -849,9 +929,9 @@ fn room(app: &App) -> Option<&yapfast_core::chat::ChatRoom> {
 }
 
 /// The chat, beside the strip of conversations while the overlay is open.
-fn chat(app: &App) -> Element<'_, Message> {
+fn chat(app: &App, width: f32) -> Element<'_, Message> {
     if !app.overlay.open {
-        return conversation(app);
+        return conversation(app, width);
     }
     let line = app.theme.line;
     row![
@@ -860,7 +940,7 @@ fn chat(app: &App) -> Element<'_, Message> {
             .width(1)
             .height(Length::Fill)
             .style(move |_| style::fill(line)),
-        container(conversation(app)).width(Length::Fill),
+        container(conversation(app, width - STRIP - 1.0)).width(Length::Fill),
     ]
     .into()
 }
@@ -1003,7 +1083,7 @@ fn strip_tile<'a>(
 
 /// The conversation open in Yapfast: its last messages, and with the
 /// overlay open a field to answer in.
-fn conversation(app: &App) -> Element<'_, Message> {
+fn conversation(app: &App, width: f32) -> Element<'_, Message> {
     let theme = &app.theme;
     let state = app.client.state();
     if app.overlay.open && app.overlay.choosing {
@@ -1015,55 +1095,20 @@ fn conversation(app: &App) -> Element<'_, Message> {
         }
         return note(theme, tr("No conversation is open."));
     };
-    let shown: Vec<_> = state
-        .messages
-        .iter()
-        .filter(|message| !message.deleted && !message.blocked && !message.ignored)
-        .collect();
-    let mut list = column![].spacing(8).width(Length::Fill).padding(10);
-    let mut before = None;
-    for message in &shown[shown.len().saturating_sub(MESSAGES)..] {
-        // As the timeline laid it out, its Markdown read.
-        let laid = app
-            .timeline
-            .looks
-            .iter()
-            .rfind(|look| *look.item == *message.item);
-        let body = if !message.body.is_empty() {
-            laid.map_or_else(|| message.body.clone(), |look| plain(&look.body.body))
-        } else if !message.attachments.is_empty() {
-            tr("Attachment").to_owned()
-        } else if !message.embeds.is_empty() {
-            tr("Embed").to_owned()
-        } else {
-            continue;
-        };
-        let mut lines = column![].spacing(2);
-        if before != Some(&message.author) {
-            let ink = message.color.map_or(theme.text, style::hex);
-            lines = lines.push(
-                app.ctx().cover(
-                    Detail::DisplayNames,
-                    text(message.author.as_str())
-                        .size(13)
-                        .font(SEMIBOLD)
-                        .color(ink)
-                        .shaping(text::Shaping::Advanced),
-                ),
-            );
-        }
-        before = Some(&message.author);
-        lines = lines.push(
-            text(body)
-                .size(14)
-                .color(theme.secondary)
-                .shaping(text::Shaping::Advanced),
-        );
-        list = list.push(lines);
-    }
-    let messages: Element<'_, Message> = if shown.is_empty() {
+    // As the window's timeline draws them, by its display settings, at the
+    // width there is here.
+    let rows = super::rows(app);
+    let mut ctx = app.ctx();
+    ctx.lanes = crate::timeline::Lanes {
+        keyed: None,
+        width: Some(width),
+        ..ctx.lanes
+    };
+    let messages: Element<'_, Message> = if rows.is_empty() {
         note(theme, tr("No messages yet."))
     } else {
+        let rows = rows.map(|row| crate::timeline::view::timeline_row(ctx, row));
+        let list = Element::from(column(rows).width(Length::Fill)).map(answered);
         crate::widgets::scroll_view(list)
             .anchor_bottom()
             .height(Length::Fill)
@@ -1072,19 +1117,19 @@ fn conversation(app: &App) -> Element<'_, Message> {
     let mut filled = column![messages];
     if app.overlay.open {
         let writes = state.can_write_in(&room.id);
-        let mut field = controls::field(
-            theme,
-            FIELD,
-            if writes {
-                tr("Message")
-            } else {
-                tr("You can't write here")
-            },
-            &app.overlay.draft,
-            false,
-            writes,
-        )
-        .size(14);
+        // As the window's field says it.
+        let hidden = room.direct && ctx.privacy.covers(Detail::DisplayNames);
+        let said = if !writes {
+            tr("You can't write here").to_owned()
+        } else if hidden {
+            tr("Message").to_owned()
+        } else if room.direct {
+            i18n::fill(tr("Message {}"), &[&room.name])
+        } else {
+            i18n::fill(tr("Message #{}"), &[&room.name])
+        };
+        let mut field =
+            controls::field(theme, FIELD, &said, &app.overlay.draft, false, writes).size(14);
         if writes {
             field = field
                 .on_input(|text| send(Event::Draft(text)))
@@ -1095,23 +1140,21 @@ fn conversation(app: &App) -> Element<'_, Message> {
     filled.into()
 }
 
-/// A message's words without their looks: a spoiler stays covered, and a
-/// custom emoji goes by its name.
-fn plain(body: &crate::markdown::Body) -> String {
-    let mut words = String::new();
-    for part in &body.parts {
-        if !words.is_empty() {
-            words.push('\n');
+/// What a message's parts do on the overlay: what shows in the message
+/// itself. The rest opens in Yapfast's window, which is under the game.
+fn answered(message: Message) -> Message {
+    use crate::timeline::Event as Row;
+    match message {
+        Message::Timeline(
+            Row::Reveal(..) | Row::RevealCard(..) | Row::Unfold(_) | Row::ShowBlocked(_),
+        )
+        | Message::Menu(crate::menus::Event::React(..))
+        | Message::Poll(_) => message,
+        Message::Link(link, at) if yapfast_core::spoiler::target(&link).is_some() => {
+            Message::Link(link, at)
         }
-        for run in &part.runs {
-            match &run.emoji {
-                _ if run.hidden => words.extend(run.text.chars().map(|_| '█')),
-                Some((_, name)) => words.push_str(name),
-                None => words.push_str(&run.text),
-            }
-        }
+        _ => Message::Nothing,
     }
-    words
 }
 
 /// New messages, from the top, the last under the others. A click opens its conversation.

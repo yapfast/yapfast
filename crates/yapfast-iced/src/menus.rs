@@ -359,6 +359,8 @@ pub enum MenuAct {
     /// A call tile popped out into a window of its own, the tile by its
     /// row's `key` (`call::popout::key`).
     PopOut,
+    /// Someone's camera on the Game Overlay, by their id in the row's `key`.
+    OverlayCamera,
 }
 
 #[derive(Clone)]
@@ -1307,6 +1309,10 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             app,
             yapfast_core::voice::Command::StreamFps(fps),
         ),
+        MenuAct::OverlayCamera => {
+            let shows = crate::call::Focus::Person(row.key.clone());
+            crate::overlay::update(app, crate::overlay::Event::Tile(shows))
+        }
         MenuAct::PopOut => match crate::call::popout::tile_of_key(&row.key) {
             Some(tile) => Task::batch([
                 focus,
@@ -1595,6 +1601,7 @@ pub fn act(
         | MenuAct::ChangeStream
         | MenuAct::StreamAudio
         | MenuAct::PopOut
+        | MenuAct::OverlayCamera
         | MenuAct::Notify(_)
         | MenuAct::MuteDm(_)
         | MenuAct::ShowAll

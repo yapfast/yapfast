@@ -189,6 +189,18 @@ pub(crate) fn open_voice_menu(
             }
         }
     }
+    let overlaid = window.is_some_and(|(id, _)| crate::overlay::is(app, id));
+    if let Some(filming) = in_call.filter(|p| overlaid && !stream && p.video.is_some()) {
+        let shows = Focus::Person(filming.id.clone());
+        let mut tiles = app.overlay.tiles.iter();
+        rows.push(
+            MenuRow {
+                check: Check::Box(tiles.any(|tile| tile.shows == shows)),
+                ..MenuRow::plain(MenuAct::OverlayCamera, tr("Show camera over game"))
+            }
+            .key(&filming.id),
+        );
+    }
     if let Some(tile) = &tile {
         rows.push(
             MenuRow::new(

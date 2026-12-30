@@ -354,6 +354,9 @@ pub struct Lanes<'a> {
     pub aside: Option<&'a crate::thread::Aside>,
     /// The message the keys are stepping on, by its item (`keys.rs`).
     pub keyed: Option<&'a str>,
+    /// How wide the channel's rows are drawn, where they show outside its
+    /// timeline: on the Game Overlay.
+    pub width: Option<f32>,
 }
 
 impl<'a> Lanes<'a> {
@@ -421,6 +424,7 @@ pub fn lanes(app: &App) -> Lanes<'_> {
         timeline: &app.timeline,
         aside: app.aside.as_deref(),
         keyed: app.keyed.as_deref(),
+        width: None,
     }
 }
 
@@ -791,7 +795,7 @@ impl<'a> crate::ctx::Ctx<'a> {
                             || crate::conversation::navigation_left_ctx(self),
                             |place| place.x,
                         ),
-                        width: self.lanes.timeline.width,
+                        width: self.lanes.width.unwrap_or(self.lanes.timeline.width),
                         top: place.map_or(crate::header::HEIGHT + 1.0, |place| place.y),
                     },
                     self.lanes.timeline.tops.get(row).copied().unwrap_or(0.0)

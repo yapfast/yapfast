@@ -1331,7 +1331,8 @@ impl App {
             }
         }
         let (first, last) = self.timeline.in_view(MARGIN);
-        let main = (first..last).map(|index| {
+        let overlaid = crate::overlay::rows(self).filter(|row| !(first..last).contains(row));
+        let main = (first..last).chain(overlaid).map(|index| {
             (
                 index,
                 &self.timeline.messages[index],

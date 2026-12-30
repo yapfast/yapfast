@@ -270,6 +270,116 @@ fn the_chat_offers_conversations_and_sends_what_is_written() {
     assert!(has(&mut app, "on my way"));
 }
 
+/// Where a text on the overlay is drawn.
+fn drawn(app: &mut App, text: &str) -> iced::Rectangle {
+    let id = overlay::laid_out(app, MONITOR);
+    let view = overlay::view(app, id);
+    let mut ui = Simulator::with_size(Settings::default(), MONITOR, view);
+    ui.find(text)
+        .expect("it shows")
+        .visible_bounds()
+        .expect("it is in view")
+}
+
+#[test]
+fn the_chat_draws_messages_by_the_display_setting() {
+    let (mut app, _folder) = playing();
+    let room = direct(&app)[0].clone();
+    open(&mut app, &room);
+    send(&mut app, Event::Toggle);
+    send(&mut app, Event::Draft("on my way".into()));
+    send(&mut app, Event::Send);
+    // The only message, so its author's name shows once.
+    super::change(&mut app, |state| {
+        let messages = std::sync::Arc::make_mut(&mut state.messages);
+        let mut sent = messages.pop().expect("it was sent");
+        std::sync::Arc::make_mut(&mut sent).author = "Somebody here".into();
+        *messages = vec![sent];
+    });
+    let _ = app.sync();
+    let apart = |app: &mut App| {
+        let (name, body) = (drawn(app, "Somebody here"), drawn(app, "on my way"));
+        (body.y - name.y).abs()
+    };
+    assert!(apart(&mut app) > 10.0, "the name is over the words");
+    app.layout.prefs.message_display_compact = true;
+    let _ = app.sync();
+    assert!(apart(&mut app) < 10.0, "the name is beside the words");
+}
+
+/// Someone in the call who's live.
+fn streamer(app: &mut App) -> String {
+    super::change(app, |state| {
+        let mut other = state.voice.participants[0].clone();
+        (other.id, other.person) = ("other".into(), "other".into());
+        (other.user, other.local) = ("Someone else".into(), false);
+        other.streaming = true;
+        state.voice.participants.push(other);
+    });
+    overlay::call_changed(app);
+    "other".to_owned()
+}
+
+fn watched(app: &mut App, watching: bool) {
+    super::change(app, |state| {
+        state.voice.watching.clear();
+        if watching {
+            state.voice.watching.push(yapfast_core::voice::Watching {
+                user: "other".into(),
+                name: "Someone else".into(),
+                opening: false,
+                frames: None,
+                viewers: vec![],
+            });
+        }
+    });
+    overlay::call_changed(app);
+}
+
+#[test]
+fn a_stream_is_watched_from_its_card_and_stays_only_when_pinned() {
+    let (mut app, _folder) = playing();
+    let user = streamer(&mut app);
+    let tile = Part::Tile(0);
+    let shows = |app: &App| overlay::parts(app).contains(&tile);
+    assert!(!shows(&app), "no card over the game");
+    send(&mut app, Event::Toggle);
+    assert!(shows(&app) && has(&mut app, "Watch stream"));
+    send(&mut app, Event::Watch(user));
+    watched(&mut app, true);
+    assert!(shows(&app) && !has(&mut app, "Watch stream"));
+    send(&mut app, Event::Toggle);
+    assert!(!shows(&app), "not over the game unless pinned");
+    send(&mut app, Event::Toggle);
+    send(&mut app, Event::Pin(tile));
+    send(&mut app, Event::Toggle);
+    assert!(shows(&app), "pinned");
+    // Not watched any more, it's a card again, even pinned.
+    watched(&mut app, false);
+    assert!(!shows(&app));
+    send(&mut app, Event::Toggle);
+    assert!(has(&mut app, "Watch stream"));
+    super::change(&mut app, |state| {
+        state.voice.participants.retain(|person| person.local);
+    });
+    overlay::call_changed(&mut app);
+    assert!(app.overlay.tiles.is_empty(), "it ended");
+}
+
+#[test]
+fn the_first_streams_are_under_the_friends_and_apart() {
+    let kept = overlay::Kept::default();
+    for monitor in [MONITOR, Size::new(2560.0, 1440.0), Size::new(1366.0, 768.0)] {
+        let friends = kept.place(Part::Friends, monitor);
+        let tiles = [0, 1, 2, 3].map(|number| kept.place(Part::Tile(number), monitor));
+        for (at, tile) in tiles.iter().enumerate() {
+            assert!(!tile.intersects(&friends), "{monitor:?} {at}");
+            assert!(tiles[..at].iter().all(|other| !other.intersects(tile)));
+        }
+        assert!(tiles[0].y + tiles[0].height > monitor.height - 20.0);
+    }
+}
+
 fn open(app: &mut App, room: &str) {
     let open = yapfast_core::application::Action::OpenChat(room.to_owned());
     app.client.dispatch(open);

@@ -67,9 +67,14 @@ const TOASTS: usize = 3;
 /// overlay makes way for its dialog, and how long when it's sure to ask.
 const REMEMBERED: Duration = Duration::from_millis(2500);
 const ASKED: Duration = Duration::from_millis(150);
+/// How long a stream's preview is shown before the overlay, opened again,
+/// asks for a newer one, in seconds.
+const PREVIEW_LASTS: u64 = 60;
 /// The games settings list, the last played first kept.
 const GAMES: usize = 40;
 
+/// The friends' height until it's resized.
+const FRIENDS: f32 = 480.0;
 /// The voice list's width until it's resized.
 const VOICE: f32 = 300.0;
 
@@ -135,13 +140,10 @@ impl Part {
                 ),
                 Size::new(460.0, 420.0),
             ),
-            // At the right, under the first streams and cameras.
+            // At the right, over the first streams and cameras.
             Self::Friends => (
-                Point::new(
-                    monitor.width - 340.0 - margin,
-                    monitor.height - 480.0 - margin,
-                ),
-                Size::new(340.0, 480.0),
+                Point::new(monitor.width - 340.0 - margin, under),
+                Size::new(340.0, FRIENDS),
             ),
             Self::Notices => (Point::new(margin, under), widgets::TOASTS_ROOM),
             Self::Sounds => (
@@ -152,14 +154,17 @@ impl Part {
                 Size::new(crate::call::SOUNDBOARD_WIDTH, 440.0),
             ),
             Self::Tile(number) => {
-                let width = (monitor.width * 0.22).clamp(320.0, 640.0).round();
+                // Up from the bottom right corner to the friends, then on in
+                // the next column.
+                let width = (monitor.width * 0.17).clamp(320.0, 560.0).round();
                 let height = (width * 9.0 / 16.0).round();
                 let step = height + place::HEADER + margin;
-                let rows = (((monitor.height - under) / step) as usize).max(1);
+                let room = monitor.height - under - FRIENDS - margin;
+                let rows = ((room / step) as usize).max(1);
                 (
                     Point::new(
                         monitor.width - (width + margin) * (number / rows + 1) as f32,
-                        under + step * (number % rows) as f32,
+                        monitor.height - step * (number % rows + 1) as f32 + place::HEADER,
                     ),
                     Size::new(width, height),
                 )
@@ -289,14 +294,15 @@ fn size_key(monitor: Size) -> String {
     format!("{}x{}", monitor.width.round(), monitor.height.round())
 }
 
-/// A stream or camera on the overlay, until its call ends.
+/// A stream or camera on the overlay, until it ends. Every stream of the
+/// call's has one: a card to watch it from until it's watched.
 #[derive(Clone, Debug)]
 pub struct Tile {
     pub number: usize,
     pub shows: Focus,
     pub pinned: bool,
-    /// The overlay asked for the stream, so closing the tile stops it.
-    asked: bool,
+    /// When Discord was last asked for the stream's preview, in seconds.
+    pub asked: u64,
 }
 
 /// A new message shown for a while.
@@ -374,8 +380,10 @@ pub enum Event {
     /// A widget opened or closed from the bar or its header.
     Show(Part),
     Pin(Part),
-    /// A stream or camera put on the overlay, or taken off.
+    /// Someone's camera put on the overlay, or taken off.
     Tile(Focus),
+    /// Watches someone's stream where its card is, by their id.
+    Watch(String),
     Grab(Part, Hold),
     Drag(Point),
     Drop,
@@ -575,11 +583,13 @@ pub(crate) fn parts(app: &App) -> Vec<Part> {
     parts
 }
 
-/// Whether a tile has a picture: over a game, someone's camera turned off
-/// would only be in the way.
+/// Whether a tile has a picture: over a game, someone's camera turned off or
+/// a stream not watched would only be in the way.
 fn films(app: &App, shows: &Focus) -> bool {
-    let Focus::Person(user) = shows else {
-        return true;
+    let user = match shows {
+        Focus::Person(user) => user,
+        Focus::Stream(user) => return watches(app, user),
+        Focus::OwnScreen => return true,
     };
     let people = &app.client.state().voice.participants;
     let person = people.iter().find(|person| &person.id == user);
@@ -634,6 +644,7 @@ pub(crate) fn pictures(app: &App) -> Vec<(&Focus, (u32, u32))> {
     };
     parts(app)
         .into_iter()
+        .filter(|part| !offers(app, *part))
         .filter_map(|part| Some((part, app.overlay.tile(part)?)))
         .map(|(part, tile)| {
             let place = place_of(app, part, monitor);
@@ -734,7 +745,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             {
                 return close_tile(app, number);
             }
-            return open_tile(app, shows);
+            open_tile(app, shows, true);
+            stage::place_videos(app);
+        }
+        Event::Watch(user) => {
+            let tiles = &app.overlay.tiles;
+            if let Some(tile) = tiles.iter().find(|tile| streams(tile, &user)) {
+                raise(app, Part::Tile(tile.number));
+            }
+            app.client.dispatch(Action::WatchAlongside(user));
+            return app.sync();
         }
         Event::Grab(part, hold) => {
             raise(app, part);
@@ -868,6 +888,12 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
     recent::settle(app);
     stage::place_videos(app);
     if open {
+        let now = now();
+        for tile in &mut app.overlay.tiles {
+            if now.saturating_sub(tile.asked) >= PREVIEW_LASTS {
+                tile.asked = now;
+            }
+        }
         if app.layout.overlay.left(Part::Sounds).shown {
             crate::call::load_sound_pictures(app);
         }
@@ -997,64 +1023,94 @@ fn drag(app: &mut App, at: Point) {
     };
 }
 
-fn open_tile(app: &mut App, shows: Focus) -> Task<Message> {
+fn open_tile(app: &mut App, shows: Focus, pinned: bool) {
     let number = (0..)
         .find(|number| app.overlay.tiles.iter().all(|tile| tile.number != *number))
         .unwrap_or_default();
-    let watch = match &shows {
-        Focus::Stream(user) => {
-            let watching = &app.client.state().voice.watching;
-            (!watching.iter().any(|watching| &watching.user == user)).then(|| user.clone())
-        }
-        _ => None,
-    };
     app.overlay.tiles.push(Tile {
         number,
         shows,
-        // Put there to be seen while playing.
-        pinned: true,
-        asked: watch.is_some(),
+        pinned,
+        asked: now(),
     });
-    raise(app, Part::Tile(number));
-    stage::place_videos(app);
-    if let Some(user) = watch {
-        app.client.dispatch(Action::WatchAlongside(user));
-        return app.sync();
-    }
-    Task::none()
 }
 
+/// A camera's tile goes; a stream is no longer watched, and its card is back.
 fn close_tile(app: &mut App, number: usize) -> Task<Message> {
-    let Some(at) = app
-        .overlay
-        .tiles
-        .iter()
-        .position(|tile| tile.number == number)
-    else {
+    let tiles = &mut app.overlay.tiles;
+    let Some(at) = tiles.iter().position(|tile| tile.number == number) else {
         return Task::none();
     };
-    let tile = app.overlay.tiles.remove(at);
-    stage::place_videos(app);
-    if let (true, Focus::Stream(user)) = (tile.asked, tile.shows) {
+    if let Focus::Stream(user) = &tiles[at].shows {
+        let user = user.clone();
         return crate::call::update(app, crate::call::Event::StopWatching(user));
     }
+    tiles.remove(at);
+    stage::place_videos(app);
     Task::none()
 }
 
-/// The call changed: the tiles of those who left or stopped go.
+/// The call changed: the tiles of those who left or stopped go, and each new
+/// stream gets one.
 pub fn call_changed(app: &mut App) {
-    let gone: Vec<usize> = app
-        .overlay
-        .tiles
+    let mut tiles = std::mem::take(&mut app.overlay.tiles);
+    tiles.retain(|tile| popout::shows(app, &tile.shows));
+    app.overlay.tiles = tiles;
+    let people = &app.client.state().voice.participants;
+    let new: Vec<_> = people
         .iter()
-        .filter(|tile| !popout::shows(app, &tile.shows))
-        .map(|tile| tile.number)
+        .filter(|person| person.streaming && !person.local)
+        .filter(|person| {
+            let mut tiles = app.overlay.tiles.iter();
+            !tiles.any(|tile| streams(tile, &person.id))
+        })
+        .map(|person| Focus::Stream(person.id.clone()))
+        .filter(|shows| popout::shows(app, shows))
         .collect();
-    if !gone.is_empty() {
-        app.overlay
-            .tiles
-            .retain(|tile| !gone.contains(&tile.number));
+    for shows in new {
+        open_tile(app, shows, false);
     }
+}
+
+/// Whether a tile is of `user`'s stream.
+fn streams(tile: &Tile, user: &str) -> bool {
+    matches!(&tile.shows, Focus::Stream(streamer) if streamer == user)
+}
+
+/// Whether `user`'s stream is watched, here or in the window.
+fn watches(app: &App, user: &str) -> bool {
+    let watching = &app.client.state().voice.watching;
+    watching.iter().any(|watching| watching.user == user)
+}
+
+/// A tile of a stream that isn't watched: its card.
+fn offers(app: &App, part: Part) -> bool {
+    app.overlay
+        .tile(part)
+        .is_some_and(|tile| matches!(&tile.shows, Focus::Stream(user) if !watches(app, user)))
+}
+
+/// Where the picture on the card of `tile`'s stream comes from.
+fn preview(app: &App, tile: &Tile) -> Option<String> {
+    let Focus::Stream(user) = &tile.shows else {
+        return None;
+    };
+    let room = app.client.state().voice.room.as_deref()?;
+    yapfast_core::discord::stream_preview(room, user, tile.asked)
+}
+
+fn now() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs())
+}
+
+/// The rows of the timeline the chat shows: its last.
+pub(crate) fn rows(app: &App) -> std::ops::Range<usize> {
+    let last = app.timeline.messages.len();
+    if app.overlay.window.is_none() || !parts(app).contains(&Part::Chat) {
+        return last..last;
+    }
+    last.saturating_sub(widgets::MESSAGES)..last
 }
 
 /// A message the desktop would be notified of: over a game, or while the
