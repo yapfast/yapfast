@@ -159,15 +159,17 @@ repository root and report their results, including any findings and how you
 addressed them:
 
 ```sh
-cargo audit --deny warnings
+cargo audit
 cargo machete
 ```
 
 Neither tool comes with the Nix dev shell; install both with
-`cargo install --locked cargo-audit cargo-machete`. `cargo audit` skips the
-advisories listed in `.cargo/audit.toml`, as CI's does; an advisory that stays
-needs an entry there with the reason. Run Cargo commands inside the Nix dev
-shell on Linux and natively on Windows.
+`cargo install --locked cargo-audit cargo-machete`. `cargo audit` fails on
+vulnerabilities scored high or critical and on ones without a score, as CI's
+does. It skips lower-scored ones and only warns about unmaintained, unsound or
+yanked crates. It also skips the advisories listed in `.cargo/audit.toml`; one
+that would fail but has to stay needs an entry there with the reason. Run Cargo
+commands inside the Nix dev shell on Linux and natively on Windows.
 
 ## Memory and CPU
 
@@ -206,8 +208,8 @@ share the work, each with its own compiler cache.
   `cargo nextest` and runs `scripts/test-fake-discord`. It then builds the
   default workspace binaries and runs `yapfast --smoke-test`.
 
-The other jobs run prek (including rustfmt), `cargo audit --deny warnings`
-with the exceptions in `.cargo/audit.toml`, and `cargo machete`. Use
+The other jobs run prek (including rustfmt), `cargo audit` with the settings
+in `.cargo/audit.toml`, and `cargo machete`. Use
 **Actions → Matrix and plugin DNS → Run workflow** for the extended checks.
 That workflow needs network access for the live DNS test.
 
