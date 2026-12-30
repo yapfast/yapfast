@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from release_package import ROOT, dependency_notices
 
 ARCHITECTURES = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
-CARGO_OPTIONS = ("--locked", "--no-default-features", "--features", "desktop,plugins")
+CARGO_OPTIONS = ("--locked", "--no-default-features", "--features", "desktop,discord,plugins,deep-filter")
 
 
 def write_bundle_icon(staging: Path, destination: Path) -> None:
