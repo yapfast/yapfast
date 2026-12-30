@@ -161,6 +161,8 @@ fn main() {
                 .std("c17")
                 .warnings(true)
                 .compile("yapfast_nvdec");
+        } else if target_os == "windows" {
+            println!("cargo:rustc-link-lib=dxguid");
         }
         println!("cargo:rustc-cfg=hwdec");
         println!("cargo:rustc-cfg=hevcdec");

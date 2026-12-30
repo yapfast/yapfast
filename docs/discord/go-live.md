@@ -532,8 +532,12 @@ graphics and leaves the NVIDIA card asleep. The worker runs with
 `CUDA_DISABLE_PERF_BOOST=1`: without it the driver holds the card at its
 compute clocks (P2) for as long as a stream is watched.
 
-On both systems the picture is copied back as NV12, then scaled and
-converted as any other. The setting lives in
+On Windows the worker copies the decoded NV12 surface to a reusable
+read-only staging texture. It waits for a D3D11 completion event, then
+reads the mapped planes directly for scaling or conversion. The mapping
+lasts until the next decode or teardown. A failed readback or a wait
+over 100 ms switches the stream to software. Linux uses the planes
+returned by VA-API or NVDEC. The setting lives in
 `layout.json` and reaches the worker with each `Job::Watch`, so it applies to
 the next stream watched.
 

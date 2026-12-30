@@ -611,18 +611,41 @@ mod tests {
             // Exercise D3D11VA directly. The fallback test disables H264
             // for the process, and software must not satisfy this check.
             let slot = hwdec_slot(codec).unwrap() as c_int;
-            let mut picture = RawPicture::zeroed();
-            // SAFETY: unit and picture live through the call. Only the copied
-            // dimensions are used after freeing the decoder.
-            let result = unsafe {
-                let raw = yapfast_hwdec_new(slot);
-                assert!(!raw.is_null(), "{codec:?}");
-                let result = yapfast_hwdec_decode(raw, unit.as_ptr(), unit.len(), &mut picture);
-                yapfast_hwdec_free(raw);
-                result
+            // SAFETY: the codec slot is valid. Decoder owns the result and
+            // calls the matching free function, even on assertion failure.
+            let raw = unsafe { yapfast_hwdec_new(slot) };
+            assert!(!raw.is_null(), "{codec:?}");
+            let mut hw = Decoder {
+                raw,
+                codec,
+                threads: 1,
+                gpu: Some("D3D11VA"),
+                decoded_any: false,
+                consecutive_failures: 0,
+                restarting: false,
+                decode: yapfast_hwdec_decode,
+                free: yapfast_hwdec_free,
             };
-            assert_eq!(result, 1, "{codec:?}");
-            assert_eq!((picture.width, picture.height), (320, 180));
+            let mut sw = Decoder::new(codec).unwrap();
+            let mut expected = vec![0; 320 * 180 * 3 / 2];
+            let mut actual = vec![0; expected.len()];
+            let mut scratch = Vec::new();
+            sw.decode(unit).unwrap().unwrap().i420().pack_yuv(
+                &mut scratch,
+                &mut expected,
+                320,
+                180,
+            );
+            // Reuse the staging texture. The 180 visible rows end before
+            // the padded luma plane, so a wrong UV offset changes the pixels.
+            for _ in 0..2 {
+                let frame = hw.decode(unit).unwrap().unwrap();
+                assert_eq!((frame.width, frame.height), (320, 180));
+                assert!(frame.i420().is_nv12());
+                frame.i420().pack_yuv(&mut scratch, &mut actual, 320, 180);
+                assert_eq!(hw.engine(), "D3D11VA");
+                assert!(actual == expected, "{codec:?} YUV differs from software");
+            }
         }
     }
 
