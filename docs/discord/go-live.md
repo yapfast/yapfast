@@ -523,7 +523,8 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 With "Decode streams with the GPU" in Settings, Voice & Video, on unless
 turned off, a watched H264, H265 or AV1 stream decodes on the graphics card
-on Linux. VA-API comes first (`native/hwdec.c`), where it has a driver
+on Windows x86-64 through D3D11VA on the default adapter. On Linux,
+VA-API comes first (`native/hwdec.c`), where it has a driver
 Yapfast knows: AMD, Intel, virtio-gpu and Apple silicon. Then NVIDIA's NVDEC
 (`native/nvdec.c`), straight through the driver's `libcuda` and `libnvcuvid`,
 which load as it opens. A laptop with both decodes on its AMD or Intel
@@ -531,8 +532,8 @@ graphics and leaves the NVIDIA card asleep. The worker runs with
 `CUDA_DISABLE_PERF_BOOST=1`: without it the driver holds the card at its
 compute clocks (P2) for as long as a stream is watched.
 
-The picture is copied back
-as NV12, then scaled and converted as any other. The setting lives in
+On both systems the picture is copied back as NV12, then scaled and
+converted as any other. The setting lives in
 `layout.json` and reaches the worker with each `Job::Watch`, so it applies to
 the next stream watched.
 

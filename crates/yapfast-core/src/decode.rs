@@ -1,6 +1,6 @@
 //! Decoding a watched Go Live stream: VP8 with libvpx, AV1 with dav1d,
-//! and H264 and H265 with FFmpeg or macOS VideoToolbox; on Linux, on the
-//! graphics card through VA-API or NVIDIA's NVDEC where it can.
+//! and H264 and H265 with FFmpeg or macOS VideoToolbox. Watched streams can use
+//! D3D11VA on Windows or VA-API and NVDEC on Linux.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 #[cfg(hwdec)]
@@ -107,6 +107,10 @@ unsafe extern "C" {
         picture: *mut RawPicture,
     ) -> c_int;
     fn yapfast_hwdec_free(decoder: *mut Raw);
+}
+
+#[cfg(all(hwdec, target_os = "linux"))]
+unsafe extern "C" {
     fn yapfast_nvdec_new(codec: c_int) -> *mut Raw;
     fn yapfast_nvdec_decode(
         decoder: *mut Raw,
@@ -222,7 +226,7 @@ fn threads_for_a_large_stream() -> u32 {
     std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4) as u32)
 }
 
-/// The graphics card's decoder for `codec`, with its name. VA-API comes first:
+/// The graphics card's decoder for `codec`, with its name. On Linux VA-API comes first:
 /// in a laptop with an NVIDIA card beside AMD or Intel graphics, that card
 /// stays asleep.
 #[cfg(hwdec)]
@@ -235,11 +239,17 @@ fn open_hardware(codec: Codec) -> Option<(&'static str, *mut Raw, DecodeFn, Free
     // its driver or a card that decodes the codec.
     let raw = unsafe { yapfast_hwdec_new(slot as c_int) };
     if !raw.is_null() {
-        return Some(("VA-API", raw, yapfast_hwdec_decode, yapfast_hwdec_free));
+        let engine = if cfg!(windows) { "D3D11VA" } else { "VA-API" };
+        return Some((engine, raw, yapfast_hwdec_decode, yapfast_hwdec_free));
     }
-    // SAFETY: as above.
-    let raw = unsafe { yapfast_nvdec_new(slot as c_int) };
-    (!raw.is_null()).then_some(("NVDEC", raw, yapfast_nvdec_decode, yapfast_nvdec_free))
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: as above.
+        let raw = unsafe { yapfast_nvdec_new(slot as c_int) };
+        (!raw.is_null()).then_some(("NVDEC", raw, yapfast_nvdec_decode, yapfast_nvdec_free))
+    }
+    #[cfg(windows)]
+    None
 }
 
 impl Decoder {
@@ -583,6 +593,36 @@ mod tests {
                 return file[..at].to_vec();
             }
             at = next;
+        }
+    }
+
+    #[cfg(all(windows, hwdec))]
+    #[test]
+    #[ignore = "requires a D3D11 adapter with H264, HEVC and AV1 decoding"]
+    fn d3d11va_decodes_without_software_fallback() {
+        let h264 = fixture("stream-h264.h264");
+        let hevc = fixture("stream-h265.h265");
+        let av1 = first_temporal_unit(&fixture("stream-av1.obu"));
+        for (codec, unit) in [
+            (Codec::H264, first_unit(&h264, 9)),
+            (Codec::H265, first_unit(&hevc, 35 << 1)),
+            (Codec::Av1, av1.as_slice()),
+        ] {
+            // Exercise D3D11VA directly. The fallback test disables H264
+            // for the process, and software must not satisfy this check.
+            let slot = hwdec_slot(codec).unwrap() as c_int;
+            let mut picture = RawPicture::zeroed();
+            // SAFETY: unit and picture live through the call. Only the copied
+            // dimensions are used after freeing the decoder.
+            let result = unsafe {
+                let raw = yapfast_hwdec_new(slot);
+                assert!(!raw.is_null(), "{codec:?}");
+                let result = yapfast_hwdec_decode(raw, unit.as_ptr(), unit.len(), &mut picture);
+                yapfast_hwdec_free(raw);
+                result
+            };
+            assert_eq!(result, 1, "{codec:?}");
+            assert_eq!((picture.width, picture.height), (320, 180));
         }
     }
 

@@ -1944,6 +1944,9 @@ pub fn set_hardware_encoding(on: bool) {
     HARDWARE.store(on, Ordering::Relaxed);
 }
 
+/// Whether the worker includes a selectable hardware decoder.
+pub const HAS_HARDWARE_DECODING: bool = cfg!(hwdec);
+
 /// Decodes streams watched from now on on the graphics card, or not.
 pub fn set_hardware_decoding(on: bool) {
     HARDWARE_DECODING.store(on, Ordering::Relaxed);
