@@ -91,6 +91,7 @@ pub fn encoder(engine: &str) -> String {
     match name.rsplit_once('_') {
         Some((_, "nvenc")) => "NVENC on the GPU".to_owned(),
         Some((_, "amf")) => "AMF on the GPU".to_owned(),
+        Some((_, "qsv")) => "Quick Sync on the GPU".to_owned(),
         Some((_, "vaapi")) => match driver {
             Some(driver) => format!("VA-API on the GPU ({driver})"),
             None => "VA-API on the GPU".to_owned(),
@@ -273,6 +274,7 @@ mod tests {
     fn says_where_the_stream_is_encoded() {
         assert_eq!(encoder("h264_nvenc"), "NVENC on the GPU");
         assert_eq!(encoder("av1_amf"), "AMF on the GPU");
+        assert_eq!(encoder("hevc_qsv"), "Quick Sync on the GPU");
         assert_eq!(
             encoder("hevc_vaapi (renderD128, radeonsi)"),
             "VA-API on the GPU (radeonsi)"

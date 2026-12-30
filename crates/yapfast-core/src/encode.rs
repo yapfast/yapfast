@@ -611,6 +611,22 @@ mod tests {
         sync::atomic::{AtomicUsize, Ordering as AtomicOrdering},
     };
 
+    // Exercise the vendored codec list even on machines where NVENC wins.
+    #[cfg(all(hwenc, target_arch = "x86_64", any(windows, target_os = "linux")))]
+    #[test]
+    fn quick_sync_encoders_are_registered() {
+        unsafe extern "C" {
+            fn yf_avcodec_find_encoder_by_name(
+                name: *const std::ffi::c_char,
+            ) -> *const std::ffi::c_void;
+        }
+        for name in [c"h264_qsv", c"hevc_qsv", c"av1_qsv"] {
+            // SAFETY: each name is a static, nul-terminated C string.
+            let codec = unsafe { yf_avcodec_find_encoder_by_name(name.as_ptr()) };
+            assert!(!codec.is_null(), "missing {name:?}");
+        }
+    }
+
     fn test_encoder(
         codec: Codec,
         effort: Effort,

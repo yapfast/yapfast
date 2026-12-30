@@ -45,6 +45,10 @@ fn main() {
     // inside it, such as Windows' compat/stdbit.
     let mut folders = vec![generated.clone(), root.clone(), include.clone()];
     folders.extend(lines("includes.txt").iter().map(|folder| root.join(folder)));
+    let qsv = os == "windows" || (os == "linux" && arch == "x86_64");
+    if qsv {
+        folders.extend([manifest.join("vpl/api"), manifest.join("vpl/api/vpl")]);
+    }
     let joined = env::join_paths(&folders).expect("include folders");
     println!("cargo:include={}", joined.to_string_lossy());
     println!("cargo:rename={}", rename.display());
@@ -111,6 +115,43 @@ fn main() {
             cc::Build::new().objects(objects).compile("yapfast_ffmpeg");
         },
     );
+    if qsv {
+        println!("cargo:rerun-if-changed=vpl");
+        println!("cargo:rerun-if-changed=vpl-sources.txt");
+        let vpl = manifest.join("vpl");
+        let mut dispatcher = cc::Build::new();
+        if os == "windows" {
+            dispatcher
+                .flag("/EHsc")
+                .flag("/utf-8")
+                .define("UNICODE", None)
+                .define("_UNICODE", None);
+        } else {
+            dispatcher
+                .define("MFX_MODULES_DIR", Some(r#""/usr/lib""#))
+                .file(vpl.join("src/linux/mfxloader.cpp"));
+        }
+        dispatcher
+            .cpp(true)
+            .std("c++17")
+            .define("MFX_DEPRECATED_OFF", None)
+            .include(&vpl)
+            .include(vpl.join("api"))
+            .include(vpl.join("api/vpl"))
+            .files(
+                include_str!("vpl-sources.txt")
+                    .lines()
+                    .filter(|file| os == "windows" || !file.starts_with("src/windows/"))
+                    .map(|file| vpl.join(file)),
+            )
+            .warnings(false)
+            .compile("vpl");
+        if os == "windows" {
+            for library in ["advapi32", "ole32", "cfgmgr32"] {
+                println!("cargo:rustc-link-lib={library}");
+            }
+        }
+    }
 }
 
 // FFmpeg's configured MSVC build uses GNU inline assembly in x86 code, which

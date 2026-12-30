@@ -1,5 +1,5 @@
 /* Hardware encoding for Go Live, through FFmpeg's encoders in
- * vendor/ffmpeg-src: NVIDIA's NVENC, then AMD's AMF on Windows and VA-API
+ * vendor/ffmpeg-src: NVIDIA's NVENC, then AMF on Windows, Intel Quick Sync and VA-API
  * (AMD and Intel) on Linux.
  * The same interface as h264.c, so Rust drives both alike: I420 frames in,
  * Annex B access units out, each NAL unit after a start code. Opening tries
@@ -90,7 +90,8 @@ void yapfast_hwenc_error(int code, char* report, size_t size) {
 }
 
 static void set_rate(AVCodecContext* codec, unsigned kbps) {
-    codec->bit_rate = (int64_t)kbps * 1000;
+    /* Leave headroom under the peak so QSV uses VBR, including after a reset. */
+    codec->bit_rate = (int64_t)kbps * (strstr(codec->codec->name, "_qsv") ? 900 : 1000);
     codec->rc_max_rate = (int64_t)kbps * 1000;
     codec->rc_buffer_size = (int)(kbps * 500);
 }
@@ -153,7 +154,8 @@ static int open_encoder(struct yapfast_hwenc* h, const AVCodec* found, struct va
     /* A new viewer waits at most this long for a picture. */
     codec->gop_size = (int)fps * 3;
     codec->max_b_frames = 0;
-    codec->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : amf ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+    int qsv = strstr(found->name, "_qsv") != NULL;
+    codec->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : (amf || qsv) ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
     /* libyuv converts captured pixels with BT.601's limited range. */
     codec->color_primaries = AVCOL_PRI_SMPTE170M;
     codec->color_trc = AVCOL_TRC_SMPTE170M;
@@ -172,6 +174,15 @@ static int open_encoder(struct yapfast_hwenc* h, const AVCodec* found, struct va
         ret = open_vaapi(h, codec, device);
         if (ret < 0)
             return ret;
+    } else if (qsv) {
+        /* FFmpeg selects an Intel D3D11 device on Windows or iHD on Linux. */
+        ret = av_hwdevice_ctx_create(&codec->hw_device_ctx, AV_HWDEVICE_TYPE_QSV, NULL, NULL, 0);
+        if (ret < 0)
+            return ret;
+        codec->compression_level = high_quality ? 4 : 6;
+        av_opt_set_int(options, "async_depth", 1, 0);
+        av_opt_set_int(options, "look_ahead", 0, 0);
+        av_opt_set_int(options, "forced_idr", 1, 0);
     } else if (amf) {
         /* Or FFmpeg holds each frame's packet back until the next frame. */
         codec->flags |= AV_CODEC_FLAG_LOW_DELAY;
@@ -216,7 +227,7 @@ static int open_encoder(struct yapfast_hwenc* h, const AVCodec* found, struct va
     h->held = av_packet_alloc();
     if (!h->frame || !h->packet || !h->held)
         return AVERROR(ENOMEM);
-    h->frame->format = vaapi || amf ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+    h->frame->format = vaapi ? AV_PIX_FMT_NV12 : codec->pix_fmt;
     h->frame->width = (int)width;
     h->frame->height = (int)height;
     return av_frame_get_buffer(h->frame, 0);
@@ -224,10 +235,10 @@ static int open_encoder(struct yapfast_hwenc* h, const AVCodec* found, struct va
 
 /* The encoders to try for each codec, best first; each system builds in
  * those it has. */
-static const char* const ENCODERS[][4] = {
-    [CODEC_H264] = {"h264_nvenc", "h264_amf", "h264_vaapi", NULL},
-    [CODEC_HEVC] = {"hevc_nvenc", "hevc_amf", "hevc_vaapi", NULL},
-    [CODEC_AV1] = {"av1_nvenc", "av1_amf", "av1_vaapi", NULL},
+static const char* const ENCODERS[][5] = {
+    [CODEC_H264] = {"h264_nvenc", "h264_amf", "h264_qsv", "h264_vaapi", NULL},
+    [CODEC_HEVC] = {"hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_vaapi", NULL},
+    [CODEC_AV1] = {"av1_nvenc", "av1_amf", "av1_qsv", "av1_vaapi", NULL},
 };
 
 /* The libva drivers for each kernel driver whose GPUs encode, best first.
@@ -348,7 +359,7 @@ struct yapfast_hwenc* yapfast_hwenc_new(unsigned codec_id, unsigned width, unsig
 }
 
 /* Copies an I420 picture into the frame the encoder reads: as it is for
- * NVENC, with its chroma planes interleaved for VA-API's and AMF's NV12. */
+ * NVENC, with its chroma planes interleaved for VA-API, AMF and QSV. */
 static int fill(struct yapfast_hwenc* h, const uint8_t* y, int y_stride, const uint8_t* u, int u_stride,
                 const uint8_t* v, int v_stride) {
     AVFrame* frame = h->frame;

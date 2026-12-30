@@ -552,21 +552,23 @@ picture is small enough to cost little.
 
 With "Encode streams with the GPU" in Settings, Voice & Video, on unless turned off,
 a stream's H264 goes to the graphics card's encoder where it has one:
-`native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
-(AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
+`native/hwenc.c` tries NVENC first, then AMF on Windows, then Intel Quick
+Sync on x86-64 Windows and Linux, then VA-API on Linux. Quick Sync opens
+a D3D11 device on Windows or an iHD VA-API device on Linux. Each H264,
+H265 and AV1 encoder must open for the requested stream configuration.
+If no hardware H264 encoder opens, x264 takes over.
 On macOS `native/hwenc-macos.c` uses VideoToolbox for hardware H.264 and
 HEVC encoding, with x264 as the software H.264 fallback.
 With GPU encoding enabled, macOS offers hardware HEVC first when available,
 then H.264. It doesn't offer AV1, which only WebRTC's libaom encodes there,
 on the processor. With GPU encoding disabled, Go Live offers software H.264.
 It's on by default because it takes almost no processor time and looks better
-than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
+than x264 at low bitrates.
 The setting lives in `layout.json` and reaches the worker with each
 `Job::Share`; the camera stays on x264. When the GPU's H264 encoder fails
 during a stream, x264 takes over from that frame with a keyframe. When a
 stream that had a GPU encoder goes on with x264, the voice panel shows a
-warning while it does; one on x264 from the start, as on Intel graphics on
-Windows, shows none. The worker
+warning while it does; one on x264 from the start shows none. The worker
 logs which encoder each stream got ("encoding the stream", `engine` and
 `codec`), and for each codec none opened for, why each GPU encoder failed
 ("no GPU encoder opened"). The call's Stream tab shows the encoder and the
@@ -574,7 +576,7 @@ codec Discord chose ([Voice](voice.md)).
 
 FFmpeg is built from `vendor/ffmpeg-src` into the one binary, with only its
 hardware encoders and every symbol prefixed so it can't meet the FFmpeg
-inside libwebrtc. NVIDIA's driver, AMD's AMF runtime and libva load only
+inside libwebrtc. NVIDIA's driver, AMD's AMF runtime, Intel’s VPL runtime and libva load only
 when an encoder opens: the binary starts without any of them, and needs
 NVIDIA's driver 520 or newer for NVENC, and for AMF an AMD driver with AMF
 1.5.2 or newer, from about May 2026 on; an older one fails to open, and x264
@@ -598,8 +600,10 @@ asked, and variable bitrate capped at the target over half a second, which
 leaves a calm screen below the cap rather than padding it. NVENC, AMF and
 VA-API change their bitrate as they run, without the IDR frame FFmpeg would
 insert, with a patch to FFmpeg for each (AMF's sets the target, peak and buffer
-on the running encoder). "Higher quality" asks NVENC for p5, AMF for its
-quality preset and VA-API for compression level 1, and opens the usual preset
+on the running encoder). Quick Sync uses FFmpeg's QSV bitrate reset and
+processes one frame at a time, with lookahead off. "Higher quality" asks
+NVENC for p5, AMF for its quality preset, QSV for target usage 4 instead of
+6, and VA-API for compression level 1, and opens the usual preset
 where that fails. NVENC's slowest preset looked no better than p4; p5 hasn't
 been compared.
 
@@ -633,7 +637,7 @@ checked yet.
 AV1 encodes on NVIDIA's RTX 40 series and newer (`av1_nvenc`), on AMD's
 RX 7000 series and newer and the Radeon 700M graphics, through AMF on
 Windows (`av1_amf`) and through Mesa's radeonsi on Linux (`av1_vaapi`), and
-on Intel's Arc and Core Ultra graphics through VA-API (iHD) on Linux. GPUs
+on Intel's Arc and Core Ultra graphics through Quick Sync or Linux VA-API (iHD). GPUs
 before those have no AV1 encoder, so the stream offers H265 and H264. On an
 RX 7900 XTX with AMD's driver 32.0.31041.1004 on Windows, `native/hwenc.c`,
 built on its own with FFmpeg's Windows build, encoded with `av1_amf`,
