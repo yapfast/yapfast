@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     app::{App, Message},
-    call::{Focus, Popup, stage},
+    call::{Focus, Popup, previews, stage},
     controls::{self, lights},
     elide::elide,
     fonts::{BOLD, MEDIUM, SEMIBOLD},
@@ -27,7 +27,7 @@ use crate::{
     privacy::Detail,
     style::{self, faded},
     theme::rgb,
-    widgets::{Pic, RightPress},
+    widgets::RightPress,
 };
 use place::Hold;
 
@@ -467,14 +467,11 @@ pub fn wanted(app: &App) -> Vec<String> {
     let cards = tiles
         .iter()
         .filter(|tile| offers(app, Part::Tile(tile.number)))
-        .flat_map(|tile| {
-            let streamer = match &tile.shows {
-                Focus::Stream(user) => person(app, user),
-                _ => None,
-            };
-            [super::preview(app, tile), streamer.and_then(blurred_avatar)]
+        .filter_map(|tile| match &tile.shows {
+            Focus::Stream(user) => previews::blurred_avatar(person(app, user)?),
+            _ => None,
         });
-    tags.chain(cards.flatten()).collect()
+    tags.chain(cards).collect()
 }
 
 /// The server tag someone in the call wears.
@@ -769,35 +766,21 @@ fn person_row<'a>(
 
 /// A stream not watched yet: its preview, blurred, or its streamer's picture
 /// until there's one, with whose it is and a button to watch it.
-fn card<'a>(
-    app: &'a App,
-    tile: &'a super::Tile,
-    user: &'a str,
-    size: Size,
-) -> Element<'a, Message> {
+fn card<'a>(app: &'a App, user: &'a str, size: Size) -> Element<'a, Message> {
     const ROUND: f32 = 12.0;
     let look = app.look();
     let someone = person(app, user);
     let name = someone.map_or("", |person| shown_name(app, person));
     let ctx = app.ctx();
-    let (width, height) = (size.width.round() as u32, size.height.round() as u32);
-    let blurred = |url: &str| ctx.picture(url, width.max(1), height.max(1), true);
-    let picture = super::preview(app, tile)
-        .and_then(|url| blurred(&url))
-        .or_else(|| blurred(&blurred_avatar(someone?)?));
+    let picture = previews::picture(app, user, size)
+        .or_else(|| previews::cover(app, &previews::blurred_avatar(someone?)?, size));
     let ground = container(Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
         .style(|_| style::rounded(Color::from_rgb8(0x1e, 0x1f, 0x22), ROUND));
     let mut layers = stack![ground].width(Length::Fill).height(Length::Fill);
     if let Some(picture) = picture {
-        layers = layers.push(Pic::new(picture, size).radius(ROUND));
-        layers = layers.push(
-            container(Space::new())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| style::rounded(Color::from_rgba(0.0, 0.0, 0.0, 0.35), ROUND)),
-        );
+        layers = layers.push(previews::ground(picture, size, ROUND));
     }
     let watch = button(
         row![
@@ -831,12 +814,6 @@ fn card<'a>(
                 .padding(10),
         )
         .into()
-}
-
-/// Someone's picture as their stream's card shows it.
-fn blurred_avatar(person: &voice::Participant) -> Option<String> {
-    let avatar = person.avatar.as_deref()?;
-    Some(format!("{avatar}{}", yapfast_core::chat::BLURRED))
 }
 
 /// A stream or camera, or how it's coming.
@@ -880,7 +857,7 @@ fn tile(app: &App, part: Part, size: Size) -> Element<'_, Message> {
         Color::TRANSPARENT
     };
     let offered = match &tile.shows {
-        Focus::Stream(user) if offers(app, part) => Some(card(app, tile, user, size)),
+        Focus::Stream(user) if offers(app, part) => Some(card(app, user, size)),
         _ => None,
     };
     let face = container(filled)

@@ -219,6 +219,13 @@ impl App {
                     .map(|_| Message::Call(crate::call::Event::Second)),
             );
         }
+        // A stream not watched has its preview asked for again.
+        if (shown || self.overlay.open) && crate::call::previews::waits(self) {
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(30))
+                    .map(|_| Message::Call(crate::call::Event::Previews)),
+            );
+        }
         // The recording bar's clock goes on while a plugin records.
         #[cfg(feature = "plugins")]
         if self.client.state().plugin_recording.is_some() {

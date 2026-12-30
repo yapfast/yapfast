@@ -23,6 +23,7 @@ pub mod dm;
 pub mod dock;
 pub mod popout;
 pub(crate) mod popups;
+pub mod previews;
 pub mod stage;
 
 use std::{
@@ -198,6 +199,8 @@ pub struct Call {
     pub popouts: Vec<popout::Popout>,
     /// The stream whose volume the pointer is over, or holds.
     pub stream_volume: Option<StreamVolume>,
+    /// The previews of the streams not watched, by whose they are.
+    pub previews: std::collections::HashMap<String, previews::Preview>,
 }
 
 /// A stream's volume on its tile, while the pointer is over it or its Mute
@@ -350,6 +353,8 @@ pub enum Event {
     ResetDmPanel,
     /// A second of the call's clock.
     Second,
+    /// The previews of streams not watched may have had their time.
+    Previews,
     /// In the connection's details, or on the signal.
     Link(details::LinkEvent),
     DismissError,
@@ -749,6 +754,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.call.detail_lit = lit;
             return Task::none();
         }
+        // What follows an event asks for those whose time is up.
+        Event::Previews => return app.sync(),
         Event::Second => {
             crate::call::details::read_link(app);
             return Task::none();

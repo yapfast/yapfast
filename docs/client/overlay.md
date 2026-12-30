@@ -117,10 +117,9 @@ A desktop without the portal can run `yapfast --overlay toggle` (or `open`,
 ## Previews of streams
 
 A streamer's client sends Discord a small picture every few minutes. The card
-asks where the last one is (`GET /streams/{key}/preview`) when the stream
-starts and when the overlay opens, a minute apart at the least. It's blurred as
-it's decoded (`chat::BLURRED`) and never kept on disk. Until there's one, the
-card has the streamer's picture, blurred as well.
+shows the last one, blurred, as the call's tiles do
+([Calls](calls.md), `call/previews.rs`). Until there's one, the card has the
+streamer's picture, blurred as well.
 
 ## Going live
 

@@ -297,6 +297,7 @@ impl App {
         // Streamer mode follows what turns it on by itself (a share ended
         // lets go of a hand's off) and tells plugins of a change.
         crate::privacy::settle(self);
+        crate::call::previews::refresh(self);
         // Discord's Mentions inbox fills the inbox's tab as it first shows
         // (`window_bar.rs`), again after Discord went away and came back,
         // and while only one server's list, once another room opened, as
@@ -1473,6 +1474,9 @@ impl App {
         }
         for url in self.status.activity_pictures() {
             want(Some(url));
+        }
+        for url in crate::call::previews::wanted(self) {
+            want(Some(&url));
         }
         for url in crate::overlay::wanted(self) {
             want(Some(&url));

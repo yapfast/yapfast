@@ -67,9 +67,6 @@ const TOASTS: usize = 3;
 /// overlay makes way for its dialog, and how long when it's sure to ask.
 const REMEMBERED: Duration = Duration::from_millis(2500);
 const ASKED: Duration = Duration::from_millis(150);
-/// How long a stream's preview is shown before the overlay, opened again,
-/// asks for a newer one, in seconds.
-const PREVIEW_LASTS: u64 = 60;
 /// The games settings list, the last played first kept.
 const GAMES: usize = 40;
 
@@ -301,8 +298,6 @@ pub struct Tile {
     pub number: usize,
     pub shows: Focus,
     pub pinned: bool,
-    /// When Discord was last asked for the stream's preview, in seconds.
-    pub asked: u64,
 }
 
 /// A new message shown for a while.
@@ -888,12 +883,6 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
     recent::settle(app);
     stage::place_videos(app);
     if open {
-        let now = now();
-        for tile in &mut app.overlay.tiles {
-            if now.saturating_sub(tile.asked) >= PREVIEW_LASTS {
-                tile.asked = now;
-            }
-        }
         if app.layout.overlay.left(Part::Sounds).shown {
             crate::call::load_sound_pictures(app);
         }
@@ -1031,7 +1020,6 @@ fn open_tile(app: &mut App, shows: Focus, pinned: bool) {
         number,
         shows,
         pinned,
-        asked: now(),
     });
 }
 
@@ -1088,20 +1076,6 @@ fn offers(app: &App, part: Part) -> bool {
     app.overlay
         .tile(part)
         .is_some_and(|tile| matches!(&tile.shows, Focus::Stream(user) if !watches(app, user)))
-}
-
-/// Where the picture on the card of `tile`'s stream comes from.
-fn preview(app: &App, tile: &Tile) -> Option<String> {
-    let Focus::Stream(user) = &tile.shows else {
-        return None;
-    };
-    let room = app.client.state().voice.room.as_deref()?;
-    yapfast_core::discord::stream_preview(room, user, tile.asked)
-}
-
-fn now() -> u64 {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    since.map_or(0, |since| since.as_secs())
 }
 
 /// The rows of the timeline the chat shows: its last.

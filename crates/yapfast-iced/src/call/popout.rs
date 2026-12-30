@@ -21,7 +21,7 @@ use yapfast_core::{
 use crate::{
     app::{App, Message},
     call::{
-        Event, Focus,
+        Event, Focus, previews,
         stage::{self, OWN_SCREEN},
     },
     media_zoom::StreamZoom,
@@ -360,7 +360,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 // Discord's pop-out does.
                 None => {
                     on_press = Some(Message::Call(Event::WatchAlongside(user.clone())));
-                    container(
+                    let offer = container(
                         column![
                             look.glyph(Icon::ScreenShare, 30, NOTE),
                             tile::pill(tr("Watch Stream"), theme.danger, theme.on_danger),
@@ -368,8 +368,11 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                         .spacing(10)
                         .align_x(Alignment::Center),
                     )
-                    .center(Length::Fill)
-                    .into()
+                    .center(Length::Fill);
+                    match previews::picture(app, user, size) {
+                        Some(picture) => stack![previews::ground(picture, size, 0.0), offer].into(),
+                        None => offer.into(),
+                    }
                 }
             };
             (

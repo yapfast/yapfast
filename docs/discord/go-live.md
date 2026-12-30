@@ -292,8 +292,8 @@ later, up to three times; a newer still replaces an upload not done yet, and
 stopping the share cancels it.
 
 `GET /streams/{stream key}/preview` answers `{"url": …}`, the last still's
-address on the CDN, or 404 before there's one. Only the
-[Game Overlay](../client/overlay.md) asks for it.
+address on the CDN, or 404 before there's one. Yapfast shows it, blurred, for
+a stream that isn't watched ([Calls](../client/calls.md)).
 
 The share menu's Audio choices apply before Go Live and immediately
 while sharing, independently of the video source: No audio, All applications,

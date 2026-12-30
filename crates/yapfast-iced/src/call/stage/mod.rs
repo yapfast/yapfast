@@ -12,7 +12,7 @@ use iced::{
 };
 use yapfast_core::voice::{self, SharePhase};
 
-use super::{Event, Popup, voice_ready};
+use super::{Event, Popup, previews, voice_ready};
 use crate::{
     app::{App, Message},
     controls::{self, ROUND, ROUND_GLYPH, bar},
@@ -959,6 +959,7 @@ fn stage_tile(
     let size = bounds.size();
     let pointed = app.call.pointed == Some(place);
     let corners = (!full).then(|| (tile::RADIUS as u32, rgb(theme.stage)));
+    let round = if full { 0.0 } else { tile::RADIUS };
     let watched = |id: &str| voice.watching.iter().find(|watching| watching.user == id);
     let watch_viewers = |watching: &'_ voice::Watching| {
         stream_viewers(app, &watching.viewers, Some(&watching.user))
@@ -1014,7 +1015,11 @@ fn stage_tile(
                 ]
                 .spacing(10)
                 .align_x(Alignment::Center);
-                container(column).center(Length::Fill).into()
+                let offer = container(column).center(Length::Fill);
+                match previews::picture(app, &person.id, size) {
+                    Some(picture) => stack![previews::ground(picture, size, round), offer].into(),
+                    None => offer.into(),
+                }
             };
             Tile::new(size, content, Some(Color::BLACK)).chip(
                 app.ctx().cover(
@@ -1057,6 +1062,11 @@ fn stage_tile(
                 let content = framed
                     .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)));
                 (content, Color::BLACK)
+            } else if let Some(picture) = streams_here
+                .then(|| previews::picture(app, &person.id, size))
+                .flatten()
+            {
+                (previews::ground(picture, size, round), Color::BLACK)
             } else {
                 // Their picture until their camera's first frame, as
                 // without one; a camera whose frames stop keeps its
