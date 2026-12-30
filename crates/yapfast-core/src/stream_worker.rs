@@ -1155,7 +1155,7 @@ fn show_stream_picture(
         && writer.accepts_yuv()
     {
         writer.write_yuv(size.0, size.1, |pixels| {
-            picture.pack_yuv(pixels, size.0, size.1);
+            picture.pack_yuv(scratch, pixels, size.0, size.1);
         });
     } else {
         writer.write(size.0, size.1, |pixels| {

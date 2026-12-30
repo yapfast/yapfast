@@ -29,6 +29,14 @@ pub(crate) struct RawPicture {
 unsafe extern "C" {
     #[cfg(feature = "discord")]
     fn yapfast_pack_yuv(picture: *const RawPicture, out: *mut u8, width: c_int, height: c_int);
+    #[cfg(feature = "discord")]
+    fn yapfast_pack_nv12(
+        picture: *const RawPicture,
+        scratch: *mut u8,
+        out: *mut u8,
+        width: c_int,
+        height: c_int,
+    );
     fn yapfast_i420_to_rgba(
         picture: *const RawPicture,
         scratch: *mut c_uchar,
@@ -81,11 +89,30 @@ impl<'a> I420<'a> {
         }
     }
 
+    /// Writes the picture scaled to `width` by `height` as packed YUV into
+    /// `out`; NV12's chroma scales through `scratch`.
     #[cfg(feature = "discord")]
-    pub(crate) fn pack_yuv(&self, out: &mut [u8], width: u32, height: u32) {
+    pub(crate) fn pack_yuv(&self, scratch: &mut Vec<u8>, out: &mut [u8], width: u32, height: u32) {
         self.check_planes();
         assert!(width.is_multiple_of(2) && height.is_multiple_of(2));
         assert_eq!(out.len(), width as usize * height as usize * 3 / 2);
+        if self.is_nv12() {
+            if (width, height) != (self.width, self.height) {
+                scratch.resize(width as usize * height as usize / 2, 0);
+            }
+            // SAFETY: as below; `scratch` holds the scaled chroma when it's
+            // needed.
+            unsafe {
+                yapfast_pack_nv12(
+                    &self.raw(),
+                    scratch.as_mut_ptr(),
+                    out.as_mut_ptr(),
+                    width as c_int,
+                    height as c_int,
+                );
+            }
+            return;
+        }
         // SAFETY: each source plane covers its stride and the packed
         // destination has one full and two quarter planes.
         unsafe {
@@ -717,6 +744,21 @@ mod tests {
                 "NV12 vs I420 mismatch at {w}x{h} (tol {tol}): {rgba_nv12:?} vs {rgba_i420:?}"
             );
             assert!(rgba_nv12.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+            // Packed for the GPU renderer, both come out the same as well.
+            #[cfg(feature = "discord")]
+            {
+                let mut packed_i420 = vec![0; (w * h * 3 / 2) as usize];
+                let mut packed_nv12 = packed_i420.clone();
+                i420.pack_yuv(&mut s1, &mut packed_i420, w, h);
+                nv12.pack_yuv(&mut s2, &mut packed_nv12, w, h);
+                assert!(
+                    packed_nv12
+                        .iter()
+                        .zip(&packed_i420)
+                        .all(|(a, b)| a.abs_diff(*b) <= tol),
+                    "packed at {w}x{h}: {packed_nv12:?} vs {packed_i420:?}"
+                );
+            }
         }
     }
 
