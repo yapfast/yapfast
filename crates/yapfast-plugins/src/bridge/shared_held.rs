@@ -84,6 +84,7 @@ impl Shared {
         let permissions = self
             .registry()
             .entry(plugin)
+            .filter(|entry| entry.runs())
             .map(|entry| entry.manifest.permissions.clone());
         match permissions {
             Some(permissions) => gate.declare(plugin, permissions),
@@ -99,7 +100,7 @@ impl Shared {
     /// person turned it on, and the page has to say why it isn't running instead
     /// of pretending nothing was asked for.
     pub(super) fn give_up(&self, reason: String) {
-        tracing::warn!(%reason, "plugins are off");
+        tracing::warn!("plugins are off");
         // Nothing is left to answer a question a plugin asked about a site.
         self.release_held(&reason);
         *self.off.lock().unwrap_or_else(PoisonError::into_inner) = Some(reason.clone());

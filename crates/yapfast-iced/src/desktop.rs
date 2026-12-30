@@ -58,6 +58,10 @@ pub enum Heard {
         token: Option<String>,
         link: Option<String>,
     },
+    /// The system finished changing the default handler for Discord links.
+    DiscordLinksChanged,
+    /// A desktop accessibility setting changed.
+    SystemMotion(bool),
     /// The look at the releases, or the update, went a step further.
     Updates,
     /// Files dragged over the window, where winit doesn't follow them.
@@ -88,12 +92,23 @@ pub trait PointerAt: Send + Sync {
 /// shows About.
 pub const ABOUT: &str = "yapfast:about";
 
+/// Local call status in the system tray.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayVoice {
+    #[default]
+    Disconnected,
+    Idle,
+    Speaking,
+    Muted,
+    Deafened,
+}
+
 /// The tray's icon while it's there.
 pub trait Tray {
     /// A tray shows the icon now, so the window can close into it.
     fn available(&self) -> bool;
-    /// The unread dot, and Disconnect in its menu during a call.
-    fn show(&self, unread: bool, call: bool);
+    /// The unread indicator, microphone state and Disconnect during a call.
+    fn show(&self, unread: u8, call: bool, voice: TrayVoice);
     fn set_icon(&self, _root: &Path, _source: IconTarget, _choice: &IconChoice) {}
 }
 
@@ -264,6 +279,8 @@ pub trait Desktop: Send + Sync {
     fn window_icon(&self, _root: &Path, _choice: &IconChoice) -> Option<(Vec<u8>, u32, u32)> {
         None
     }
+    /// Sets a process-wide application icon where the desktop uses one.
+    fn set_application_icon(&self, _root: &Path, _choice: &IconChoice) {}
     /// Windows has separate native icons for the title bar and taskbar.
     fn set_window_icon(
         &self,

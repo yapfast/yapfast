@@ -4,7 +4,7 @@ An MCP server inside Yapfast, so a local MCP client — Claude Desktop, Claude
 Code, or anything else that speaks the Model Context Protocol — can read the
 conversations you can see and, if you allow it, send messages for you. This
 folder holds the manifest the plugin would ship with and the design; the module
-itself is the next step, written against the Rust PDK in `pdk/rust`.
+itself is the next step, written against the [TypeScript SDK](../../docs/plugins/sdk.md).
 
 ## What it is made of
 
@@ -17,7 +17,7 @@ itself is the next step, written against the Rust PDK in `pdk/rust`.
 
 Every one of those is a capability the install review lists; `net.listen` and
 `messages.send.agent` are powerful, so they are said in red, need *Allow
-powerful plugins* in Advanced, and each asks once more the first time it is
+powerful plugins* in Options, and each asks once more the first time it is
 used ([permissions](../../docs/plugins/permissions.md#the-powerful-tier)).
 
 ## The protocol

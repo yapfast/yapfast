@@ -10,6 +10,7 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{column, container, row, text},
 };
+use yapfast_core::i18n::tr;
 use yapfast_core::{
     application::{Action, AppState},
     chat::DiscordAccount,
@@ -40,19 +41,24 @@ pub enum Event {
     LogOut(String),
     /// Open Add Account's step, and leave it for the accounts again.
     Add,
-    /// Discord refused the active account's saved login: open the dialog
-    /// on Add Account's step, where linking the same account again gives
-    /// it the new login.
+    /// Open the linking steps for a login Discord rejected.
     Relink,
     Back,
     Close,
 }
 
-/// What the window keeps of the dialog: whether Add Account's step shows
-/// and how many accounts were linked as it began, to tell another came.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Step {
+    #[default]
+    List,
+    Add,
+    Relink,
+}
+
 #[derive(Debug, Default)]
 pub struct Accounts {
-    adding: bool,
+    step: Step,
+    /// How many accounts were linked when the linking steps opened.
     linked: usize,
     /// The dialog was open at the last sync.
     shown: bool,
@@ -62,7 +68,7 @@ impl Accounts {
     /// Whether the linking steps show in place of the accounts: Add
     /// Account was pressed, or linking is under way.
     fn linking(&self, state: &AppState) -> bool {
-        self.adding || state.discord_link.is_some()
+        self.step != Step::List || state.discord_link.is_some()
     }
 }
 
@@ -71,31 +77,34 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Switch(id) => app.client.dispatch(Action::SwitchDiscordAccount(id)),
         Event::Menu(id) => app.client.dispatch(Action::OpenAccountMenu(id)),
         Event::LogOut(id) => app.client.dispatch(Action::LogOutDiscordAccount(id)),
-        Event::Add => {
-            app.client.dispatch(Action::OpenAccountMenu(String::new()));
-            app.accounts.adding = true;
-            app.accounts.linked = app.client.state().discord_accounts.len();
-        }
-        Event::Relink => {
-            app.client.dispatch(Action::OpenManageAccounts);
-            let open = app.client.state().manage_accounts.is_some();
-            let linked = app.client.state().discord_accounts.len();
-            let accounts = &mut app.accounts;
-            // Opened here, so the sync after leaves the step showing.
-            if open && !accounts.shown {
+        Event::Add | Event::Relink => {
+            let opening = app.client.state().manage_accounts.is_none();
+            if opening {
+                app.client.dispatch(Action::OpenManageAccounts);
+            } else {
+                app.client.dispatch(Action::OpenAccountMenu(String::new()));
+            }
+            if app.client.state().manage_accounts.is_some() {
+                let accounts = &mut app.accounts;
                 accounts.shown = true;
-                accounts.adding = true;
-                accounts.linked = linked;
-                return Task::batch([
-                    app.sync(),
-                    iced::widget::operation::focus(crate::app::NOBODY),
-                ]);
+                accounts.step = if matches!(event, Event::Relink) {
+                    Step::Relink
+                } else {
+                    Step::Add
+                };
+                accounts.linked = app.client.state().discord_accounts.len();
+                if opening {
+                    return Task::batch([
+                        app.sync(),
+                        iced::widget::operation::focus(crate::app::NOBODY),
+                    ]);
+                }
             }
         }
         Event::Back => back(app),
         Event::Close => {
             // Closing stops the linking, too.
-            app.accounts.adding = false;
+            app.accounts.step = Step::List;
             app.sign_in.drop_token();
             app.client.dispatch(Action::CloseManageAccounts);
             return Task::batch([app.sync(), crate::composer::refocus(app)]);
@@ -104,9 +113,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     app.sync()
 }
 
-/// Leaves Add Account's step: linking stops, and a token pasted goes.
+/// Leaves Add Account's step: linking stops.
 fn back(app: &mut App) {
-    app.accounts.adding = false;
+    app.accounts.step = Step::List;
     app.sign_in.drop_token();
     app.client.dispatch(Action::CancelDiscordLink);
 }
@@ -139,15 +148,15 @@ pub fn sync(app: &mut App) -> Task<Message> {
     let accounts = &mut app.accounts;
     if open != accounts.shown {
         accounts.shown = open;
-        accounts.adding = false;
+        accounts.step = Step::List;
         return if open {
             iced::widget::operation::focus(crate::app::NOBODY)
         } else {
             Task::none()
         };
     }
-    if accounts.adding && linked > accounts.linked {
-        accounts.adding = false;
+    if accounts.step != Step::List && linked > accounts.linked {
+        accounts.step = Step::List;
         app.sign_in.drop_token();
     }
     Task::none()
@@ -160,14 +169,18 @@ pub fn view<'a>(accounts: &'a Accounts, cx: Ctx<'a>) -> Option<Element<'a, Messa
     let linking = accounts.linking(cx.state);
     let mut parts: Vec<Element<'a, Message>> = vec![
         cx.look.dialog_head(
-            if linking {
+            if accounts.step == Step::Relink {
+                tr("Link again")
+            } else if linking {
                 "Add Account"
             } else {
                 "Manage Accounts"
             },
             Message::Accounts(Event::Close),
         ),
-        text(if linking {
+        text(if accounts.step == Step::Relink {
+            tr("Link your Discord account with your phone.")
+        } else if linking {
             "Logging in to another account will let you easily switch between accounts on this device."
         } else {
             "Switch accounts, sign in, sign out, go wild."
@@ -198,7 +211,7 @@ pub fn view<'a>(accounts: &'a Accounts, cx: Ctx<'a>) -> Option<Element<'a, Messa
         parts.push(
             action(
                 theme,
-                "Add an account",
+                tr("Add an account"),
                 Kind::Plain,
                 Some(Message::Accounts(Event::Add)),
             )
@@ -220,15 +233,21 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
     let theme = cx.look.theme;
     let active = account.id == cx.state.discord_active;
     let mut names = column![
-        crate::elide::elide(account.label())
-            .size(16)
-            .font(BOLD)
-            .color(theme.text)
+        cx.cover_any(
+            &[
+                crate::privacy::Detail::Usernames,
+                crate::privacy::Detail::Account
+            ],
+            crate::elide::elide(account.label())
+                .size(16)
+                .font(BOLD)
+                .color(theme.text)
+        )
     ]
     .width(Length::Fill);
-    if active {
+    if active && !account.needs_login {
         names = names.push(
-            text("Active account")
+            text(tr("Active account"))
                 .size(13)
                 .font(SEMIBOLD)
                 .color(theme.live),
@@ -238,7 +257,13 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
         .look
         .icon_button(
             Icon::Ellipsis,
-            format!("More options for {}", account.label()),
+            if cx.privacy.covers(crate::privacy::Detail::Usernames)
+                || cx.privacy.covers(crate::privacy::Detail::Account)
+            {
+                "More options".to_owned()
+            } else {
+                format!("More options for {}", account.label())
+            },
             Message::Accounts(Event::Menu(account.id.clone())),
         )
         .size(32.0, 20);
@@ -248,7 +273,17 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    if !active {
+    if account.needs_login {
+        parts = parts.push(
+            action(
+                theme,
+                tr("Link again"),
+                Kind::Primary,
+                Some(Message::Accounts(Event::Relink)),
+            )
+            .small(),
+        );
+    } else if !active {
         parts = parts.push(
             action(
                 theme,

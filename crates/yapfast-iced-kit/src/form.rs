@@ -173,7 +173,7 @@ pub struct Switch<'a, M> {
 pub fn new_tag<'a, M: Clone + 'a>(theme: &crate::theme::Theme) -> Element<'a, M> {
     let accent = theme.accent;
     container(
-        text("NEW")
+        text(crate::words::say("NEW"))
             .size(10)
             .font(theme.font("small", crate::fonts::BOLD))
             .color(theme.on_accent),
@@ -393,21 +393,18 @@ pub fn toggle<'a, M: Clone + 'a>(theme: &Theme, on: bool, message: Option<M>) ->
         .width(KNOB)
         .height(KNOB)
         .style(move |_| rounded(knob_ink, KNOB / 2.0));
-    let (field, active, accent, accent_hover, line) = (
-        theme.field,
-        theme.active,
-        theme.accent,
-        theme.accent_hover,
-        theme.line,
-    );
+    let (field, active, accent, accent_hover) =
+        (theme.field, theme.active, theme.accent, theme.accent_hover);
     let border = theme.surface_border(
         "toggle",
         TOGGLE_HEIGHT / 2.0,
         1.0,
         if on && enabled {
             Color::TRANSPARENT
+        } else if enabled {
+            theme.raised_control_outline
         } else {
-            line
+            theme.line
         },
     );
     let shadow = theme.surface_shadow("toggle", iced::Shadow::default());
@@ -850,9 +847,11 @@ pub fn capture<'a, M: Clone + 'a>(
     width: f32,
 ) -> Element<'a, M> {
     let box_ = match recorded {
-        Some(recorded) if recorded.is_empty() => readout(theme, "", "Press a key...", true),
+        Some(recorded) if recorded.is_empty() => {
+            readout(theme, "", crate::words::say("Press a key..."), true)
+        }
         Some(recorded) => readout(theme, "", recorded, true),
-        None => readout(theme, keys, "No keybind set", false),
+        None => readout(theme, keys, crate::words::say("No keybind set"), false),
     };
     box_.width(width).into()
 }
@@ -875,7 +874,16 @@ pub fn entry<'a, M: Clone + 'a>(
     placeholder: &'a str,
     value: &'a str,
 ) -> text_input::TextInput<'a, M> {
-    controls::field(theme, id, placeholder, value, false, true).padding([9.6, 12.0])
+    text_input(placeholder, value)
+        .id(id)
+        .size(16)
+        .padding([9.6, 12.0])
+        .style(controls::field_style_with_border(
+            theme,
+            theme.sunken,
+            true,
+            Some(theme.form_outline),
+        ))
 }
 
 /// A colour's pad over its code's field, on a raised card 240 px wide, as
@@ -1006,7 +1014,11 @@ impl<'a, M: Clone + 'a> ColourRow<'a, M> {
                 .wrapping(text::Wrapping::None)
         ];
         if self.wrong {
-            words = words.push(text("Not a colour").size(12).color(theme.danger));
+            words = words.push(
+                text(crate::words::say("Not a colour"))
+                    .size(12)
+                    .color(theme.danger),
+            );
         }
         let ground = if self.wrong {
             Color {
@@ -1183,7 +1195,7 @@ impl<'a, M: Clone + 'a> Section<'a, M> {
         if !open {
             return Some(head.into());
         }
-        let line = theme.line;
+        let line = theme.raised_line;
         let mut rows = column![];
         for (index, part) in self.rows.into_iter().enumerate() {
             if index > 0 {
@@ -1378,7 +1390,14 @@ impl<'a, M: Clone + 'a> Row<'a, M> {
                     .padding(0)
                     .on_press(toggle)
                     .style(|_, _| button::Style::default()),
-                controls::tip(theme, if open { "Show less" } else { "Show more" }),
+                controls::tip(
+                    theme,
+                    if open {
+                        crate::words::say("Show less")
+                    } else {
+                        crate::words::say("Show more")
+                    },
+                ),
                 iced::widget::tooltip::Position::Top,
             ));
             long = open.then_some(words);
@@ -1451,22 +1470,31 @@ impl<M: Clone> Unsaved<M> {
         } = self;
         let red = shake.red;
         let (raised, edge, danger) = (theme.raised, theme.edge, theme.danger);
-        let offset = shake.offset();
+        // With Reduce motion it only goes red.
+        let offset = if theme.reduced_motion {
+            0.0
+        } else {
+            shake.offset()
+        };
         let bar = row![
-            text("Careful — you have unsaved changes!")
+            text(crate::words::say("Careful — you have unsaved changes!"))
                 .size(14)
                 .font(SEMIBOLD)
                 .color(if red { theme.on_danger } else { theme.text })
                 .width(Length::Fill),
             controls::action(
                 theme,
-                "Reset",
+                crate::words::say("Reset"),
                 controls::Kind::Ghost,
                 (may_reset && !saving).then_some(undo),
             ),
             controls::action(
                 theme,
-                if saving { "Saving..." } else { "Save Changes" },
+                if saving {
+                    crate::words::say("Saving...")
+                } else {
+                    crate::words::say("Save Changes")
+                },
                 controls::Kind::Primary,
                 (may_save && !saving).then_some(save),
             ),
@@ -1591,6 +1619,7 @@ pub fn area<'a, M: Clone + 'a>(
         placeholder: theme.token_colour("placeholder", theme.muted),
         selection: theme.token_colour("selection", theme.selection),
     };
+    let border = theme.surface_border("field", AREA_RADIUS, 1.0, theme.form_outline);
     let field = crate::field::Field::new(
         draft,
         iced::widget::Id::new(id),
@@ -1603,7 +1632,11 @@ pub fn area<'a, M: Clone + 'a>(
     .font(theme.font("body", REGULAR))
     .line_height(AREA_LINE)
     .lines(AREA_LINES)
-    .padding(iced::Padding::from([8.0, 10.0]))
+    // The outline shares the padding so all four lines still fit.
+    .padding(iced::Padding::from([
+        8.0 - border.width,
+        10.0 - border.width,
+    ]))
     .radius(AREA_RADIUS)
     .ring(crate::style::faded(
         theme.token_colour("focus-ring", theme.accent),
@@ -1611,18 +1644,25 @@ pub fn area<'a, M: Clone + 'a>(
     ));
     let sunken = theme.sunken;
     let count = if left < 0 {
-        text(format!("Too long by {}", -left))
+        text(crate::words::say_with("Too long by {}", -left))
             .size(12)
             .color(theme.danger)
     } else {
-        text(format!("{left} left")).size(12).color(theme.muted)
+        text(crate::words::say_with("{} left", left))
+            .size(12)
+            .color(theme.muted)
     };
     column![
         container(field)
             .height(AREA_HEIGHT)
             .width(Length::Fill)
+            .padding(border.width)
             .clip(true)
-            .style(move |_| rounded(sunken, AREA_RADIUS)),
+            .style(move |_| container::Style {
+                background: Some(sunken.into()),
+                border,
+                ..Default::default()
+            }),
         container(count).align_right(Length::Fill)
     ]
     .spacing(4)

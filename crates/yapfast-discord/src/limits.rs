@@ -108,9 +108,9 @@ impl Window {
 /// Discord blocks an address for an hour or more once 10,000 of its
 /// requests in 10 minutes were refused as unauthorized, forbidden or too
 /// many. Yapfast stops asking long before: at a tenth of that, something is
-/// going wrong, and after a refused login nothing more can work.
+/// going wrong. The API tracks login rejection separately for each credential.
 pub struct Refusals {
-    inner: Mutex<(Window, bool)>,
+    inner: Mutex<Window>,
 }
 
 /// How many refusals in [`REFUSAL_SPAN`] stop Yapfast's requests until fewer
@@ -121,31 +121,15 @@ const REFUSAL_SPAN: Duration = Duration::from_secs(10 * 60);
 impl Default for Refusals {
     fn default() -> Self {
         Self {
-            inner: Mutex::new((Window::new(REFUSAL_LIMIT, REFUSAL_SPAN), false)),
+            inner: Mutex::new(Window::new(REFUSAL_LIMIT, REFUSAL_SPAN)),
         }
     }
 }
 
-/// Why Yapfast didn't send a request.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Stopped {
-    /// Discord refused the login.
-    Unauthorized,
-    /// Too many requests were refused lately; another may go after this.
-    Refused(Duration),
-}
-
 impl Refusals {
-    /// Whether a request may go.
-    pub fn check(&self) -> Result<(), Stopped> {
-        let mut inner = self.lock();
-        if inner.1 {
-            return Err(Stopped::Unauthorized);
-        }
-        match inner.0.full(Instant::now()) {
-            Some(wait) => Err(Stopped::Refused(wait)),
-            None => Ok(()),
-        }
+    /// How long to wait if too many requests were refused recently.
+    pub fn wait(&self) -> Option<Duration> {
+        self.lock().full(Instant::now())
     }
 
     /// Counts the answer to a request, if Discord refused it.
@@ -154,16 +138,11 @@ impl Refusals {
             status,
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
         ) {
-            self.lock().0.push(Instant::now());
+            self.lock().push(Instant::now());
         }
     }
 
-    /// Discord refused the login itself; nothing more goes.
-    pub fn unauthorized(&self) {
-        self.lock().1 = true;
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, (Window, bool)> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Window> {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -593,20 +572,8 @@ mod tests {
             refusals.answered(StatusCode::OK);
             refusals.answered(StatusCode::NOT_FOUND);
         }
-        assert_eq!(refusals.check(), Ok(()));
+        assert_eq!(refusals.wait(), None);
         refusals.answered(StatusCode::TOO_MANY_REQUESTS);
-        assert!(
-            matches!(refusals.check(), Err(Stopped::Refused(wait)) if wait > Duration::from_secs(9 * 60))
-        );
-
-        let refusals = Refusals::default();
-        refusals.answered(StatusCode::UNAUTHORIZED);
-        assert_eq!(
-            refusals.check(),
-            Ok(()),
-            "one refused request isn't a refused login"
-        );
-        refusals.unauthorized();
-        assert_eq!(refusals.check(), Err(Stopped::Unauthorized));
+        assert!(refusals.wait().unwrap() > Duration::from_secs(9 * 60));
     }
 }

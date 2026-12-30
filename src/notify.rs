@@ -1,16 +1,20 @@
 //! Desktop notifications. On Linux they go to the freedesktop notification service,
-//! which GNOME, KDE and the other desktops run; on Windows they're toasts, which stay
-//! in the notification center. Clicking one opens its conversation.
+//! which GNOME, KDE and the other desktops run. Windows uses toasts and macOS uses
+//! UserNotifications. Clicking one opens its conversation.
 
 use std::path::Path;
 
 use yapfast_core::chat::Alert;
+use yapfast_core::i18n::tr;
 
 /// How a notification shows.
 #[derive(Clone, Copy)]
 pub struct Style {
     /// Say what the message says, rather than only who wrote.
-    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos", windows)),
+        allow(dead_code)
+    )]
     pub text: bool,
 }
 
@@ -23,6 +27,8 @@ pub type Opened = std::sync::Arc<dyn Fn(String) + Send + Sync>;
 pub struct Notifier {
     #[cfg(any(target_os = "linux", windows))]
     requests: std::sync::mpsc::Sender<(Alert, Style)>,
+    #[cfg(target_os = "macos")]
+    enabled: bool,
 }
 
 impl Notifier {
@@ -50,7 +56,11 @@ impl Notifier {
             }
             Self { requests }
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
+        return Self {
+            enabled: macos::start(opened, root),
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             let _ = (opened, root);
             Self {}
@@ -60,21 +70,32 @@ impl Notifier {
     pub fn show(&self, alert: Alert, style: Style) {
         #[cfg(any(target_os = "linux", windows))]
         let _ = self.requests.send((alert, style));
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
+        if self.enabled {
+            macos::show(&alert, style);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         let _ = (alert, style);
     }
 }
 
 /// The body of a notification: the message, or for privacy only that there is one.
 /// A call's says only that it's ringing.
-#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
-fn body(alert: &Alert, style: Style) -> String {
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", windows)),
+    allow(dead_code)
+)]
+fn body(alert: &Alert, style: Style) -> &str {
     if style.text || alert.call {
-        alert.body.clone()
+        &alert.body
     } else {
-        "New message".into()
+        tr("New message")
     }
 }
+
+#[cfg(target_os = "macos")]
+#[path = "notify/macos.rs"]
+mod macos;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -83,7 +104,7 @@ mod linux {
         sync::{Arc, Mutex, mpsc::Receiver},
     };
 
-    use yapfast_core::chat::Alert;
+    use yapfast_core::{chat::Alert, i18n::tr};
     use zbus::{
         blocking::{Connection, MessageIterator},
         zvariant::{StructureBuilder, Value},
@@ -122,10 +143,14 @@ mod linux {
             tracing::warn!(%error, "notifications can't open their conversations");
         }
         for (alert, style) in alerts {
-            let mut body = super::body(&alert, style);
-            if markup {
-                body = escape(&body);
-            }
+            let body = super::body(&alert, style);
+            let escaped;
+            let body = if markup {
+                escaped = escape(body);
+                &escaped
+            } else {
+                body
+            };
             let mut hints = HashMap::<&str, Value<'_>>::new();
             hints.insert("category", Value::from("im.received"));
             // Yapfast plays its own sounds, and rings for a call itself.
@@ -138,7 +163,7 @@ mod linux {
                 hints.insert("image-data", image);
             }
             // A plugin's buttons after Open, each `plugin:<id>`.
-            let mut actions: Vec<String> = vec!["default".into(), "Open".into()];
+            let mut actions: Vec<String> = vec!["default".into(), tr("Open").into()];
             if let Some(from) = &alert.plugin {
                 for (id, label) in &from.buttons {
                     actions.push(format!("plugin:{id}"));
@@ -151,7 +176,7 @@ mod linux {
                 0u32,
                 "",
                 alert.title.as_str(),
-                body.as_str(),
+                body,
                 &actions[..],
                 hints,
                 -1i32,
@@ -401,7 +426,7 @@ mod windows {
         let xml = format!(
             r#"<toast><visual><binding template="ToastGeneric">{picture}<text>{}</text><text>{}</text></binding></visual><audio silent="true"/></toast>"#,
             super::xml_text(&alert.title),
-            super::xml_text(&super::body(alert, style)),
+            super::xml_text(super::body(alert, style)),
         );
         let document = XmlDocument::new()?;
         document.LoadXml(&HSTRING::from(xml))?;
@@ -429,6 +454,35 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn notifications_can_hide_message_text_without_hiding_that_a_call_is_ringing() {
+        let mut alert = super::Alert {
+            room: "room".into(),
+            title: "Member".into(),
+            body: "Message text".into(),
+            picture: None,
+            call: false,
+            mention: false,
+            quiet: false,
+            volume: None,
+            plugin: None,
+        };
+        assert_eq!(
+            super::body(&alert, super::Style { text: false }),
+            "New message"
+        );
+        assert_eq!(
+            super::body(&alert, super::Style { text: true }),
+            "Message text"
+        );
+        alert.call = true;
+        alert.body = "Incoming call".into();
+        assert_eq!(
+            super::body(&alert, super::Style { text: false }),
+            "Incoming call"
+        );
+    }
+
     #[test]
     fn the_icon_has_a_png_picture() {
         let png = super::icon_png().unwrap();

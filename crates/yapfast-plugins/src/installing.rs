@@ -61,7 +61,7 @@ enum Report {
         reference: String,
         rev: String,
         manifest: String,
-        wasm: Option<String>,
+        script: Option<String>,
         icon: Option<String>,
         /// Each asset the manifest names, and where the helper wrote it.
         #[serde(default)]
@@ -240,17 +240,17 @@ fn dependencies(manifest: Option<&PluginManifest>) -> Vec<Dependency> {
         .unwrap_or_default()
 }
 
-/// Reads a plugin from a file on this computer: a `.wasm`, or the
+/// Reads a plugin from a file on this computer: a `.js`, or the
 /// `yapfast-plugin.json` beside it, for trying one without a repository.
 ///
 /// The manifest is what the plugin is — its id, its commands, its settings,
 /// what it may reach, and when it runs — so it is what decides what gets
 /// installed. It may be beside the file, which is how a plugin's folder is laid
 /// out, or in a folder above it: a built module usually sits in
-/// `target/wasm32-unknown-unknown/release`, two folders under its own. A module
+/// `target/dist`, two folders under its own. A module
 /// with no manifest anywhere is refused rather than installed as something
 /// nothing can call.
-pub fn from_wasm(path: &Path) -> Result<Fetched, String> {
+pub fn from_script(path: &Path) -> Result<Fetched, String> {
     read_plugin(path)
 }
 
@@ -276,21 +276,22 @@ fn read_plugin(path: &Path) -> Result<Fetched, String> {
         .map_err(|error| format!("could not read {}: {error}", manifest_path.display()))?;
     let manifest = PluginManifest::parse(&text)
         .map_err(|error| format!("{} can't be used: {error}", manifest_path.display()))?;
-    // The manifest decides which module runs. A plugin that names none is one
-    // that only changes settings or the interface, and then the file the person
-    // picked is the module they meant.
-    let module_path = match &manifest.wasm {
-        Some(wasm) => folder.join(wasm),
-        None => path.to_path_buf(),
+    let module = if let Some(script) = &manifest.script {
+        use std::io::Read;
+        let path = folder.join(script);
+        let mut bytes = Vec::new();
+        std::fs::File::open(&path)
+            .and_then(|file| {
+                file.take(yapfast_plugin_api::limits::MAX_SCRIPT_BYTES + 1)
+                    .read_to_end(&mut bytes)
+            })
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+        yapfast_plugin_api::guest::source(&bytes)
+            .map_err(|why| format!("{} isn't a JavaScript module: {why}", path.display()))?;
+        Some(bytes)
+    } else {
+        None
     };
-    let module = std::fs::read(&module_path)
-        .map_err(|error| format!("could not read {}: {error}", module_path.display()))?;
-    if !module.starts_with(b"\0asm") {
-        return Err(format!(
-            "{} isn't a WebAssembly module: it doesn't start with the `\\0asm` magic",
-            module_path.display()
-        ));
-    }
     let mut assets = Vec::with_capacity(manifest.assets.len());
     for (name, named) in &manifest.assets {
         let relative = manifest.resolve(named).ok_or_else(|| {
@@ -326,7 +327,7 @@ fn read_plugin(path: &Path) -> Result<Fetched, String> {
         reference: String::new(),
         rev: String::new(),
         manifest: text,
-        module: Some(module),
+        module,
         icon: None,
         assets,
     })
@@ -361,7 +362,7 @@ fn missing_manifest(picked: &Path) -> String {
         "There's no yapfast-plugin.json for {} — not in its folder, and not in the folders above it. \
          The manifest is what says what a plugin is called, which commands it answers and what it may \
          reach, so a module on its own can't be one. Build the plugin the way its README says, or \
-         choose the plugin.wasm in the folder that holds its yapfast-plugin.json.",
+         choose the plugin.js in the folder that holds its yapfast-plugin.json.",
         picked.display()
     )
 }
@@ -393,17 +394,17 @@ pub fn fetch(url: &str) -> Result<Outcome, String> {
             reference,
             rev,
             manifest,
-            wasm,
+            script,
             icon,
             assets,
         } => {
             // The scratch directory held the module, the icon and the assets;
             // nothing else needs it once they are here, whoever named the files.
-            let scratch = wasm
+            let scratch = script
                 .clone()
                 .or_else(|| icon.clone())
                 .or_else(|| assets.first().map(|asset| asset.path.clone()));
-            let module = match &wasm {
+            let module = match &script {
                 Some(file) => Some(read_and_remove(file)?),
                 None => None,
             };
@@ -453,7 +454,7 @@ fn remove_scratch(file: &str) {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.starts_with(".yapfast-plugin-"))
-        || directory.join("plugin.wasm").exists()
+        || directory.join("plugin.js").exists()
         || directory.join("yapfast-plugin.json").exists()
     {
         let _ = std::fs::remove_dir_all(directory);
@@ -473,11 +474,11 @@ mod tests {
             reference: "main".to_owned(),
             rev: "0".repeat(40),
             manifest: r#"{
-                "api": 1,
+                "api": 2,
                 "id": "dev.local.echo",
                 "name": "Echo",
                 "version": "0.1.0",
-                "wasm": "plugin.wasm",
+                "script": "plugin.js",
                 "limits": { "memory_pages": 64 },
                 "permissions": { "capabilities": ["messages.read"], "network": ["api.example.com"] }
             }"#

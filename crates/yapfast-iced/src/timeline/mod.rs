@@ -462,6 +462,8 @@ pub enum Event {
     /// A spoiler's cover over a message's attachment was clicked: the
     /// message by its item, the attachment's index.
     Reveal(Arc<str>, usize),
+    /// A spoiler over a component preview, by message and card index.
+    RevealCard(Arc<str>, usize),
     /// A long message's Show more or Show less, by its item.
     Unfold(Arc<str>),
     /// A blocked person's message, shown when asked for, by its item.
@@ -562,6 +564,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::Reveal(item, attachment) => reveal(app, &item, attachment),
+        Event::RevealCard(item, place) => {
+            app.timeline
+                .revealed
+                .insert(crate::message::card_key(&item, place));
+            Task::none()
+        }
         Event::Unfold(item) => unfold(app, &item),
         Event::ShowBlocked(item) => {
             app.timeline

@@ -9,6 +9,8 @@ use iced::{
     widget::{column, row, text},
 };
 
+use yapfast_core::i18n::tr;
+
 use super::{Drop, Event, Key, Page, Settings};
 use crate::{
     app::Message,
@@ -100,8 +102,8 @@ fn choose_files() -> Task<Message> {
     Task::perform(
         async {
             rfd::AsyncFileDialog::new()
-                .set_title("Choose font files")
-                .add_filter("Fonts", &["ttf", "otf", "ttc", "woff"])
+                .set_title(tr("Choose font files"))
+                .add_filter(tr("Fonts"), &["ttf", "otf", "ttc", "woff"])
                 .pick_files()
                 .await
                 .map(|files| {
@@ -145,7 +147,7 @@ impl<'a> Page<'a> {
         let note = self.s.font_note.clone().unwrap_or_else(custom_font::note);
         let choose = action(
             theme,
-            "Choose font files",
+            tr("Choose font files"),
             Kind::Plain,
             Some(font_message(FontEvent::Choose)),
         )
@@ -163,7 +165,7 @@ impl<'a> Page<'a> {
                             .wrapping(text::Wrapping::None),
                         action(
                             theme,
-                            "Remove",
+                            tr("Remove"),
                             Kind::Plain,
                             Some(font_message(FontEvent::Remove(index)))
                         )
@@ -188,7 +190,7 @@ impl<'a> Page<'a> {
             files.push(
                 action(
                     theme,
-                    "Reset to default",
+                    tr("Reset to default"),
                     Kind::Plain,
                     Some(font_message(FontEvent::Reset)),
                 )
@@ -197,9 +199,9 @@ impl<'a> Page<'a> {
         }
         let mut font = self
             .row(Key::Font)
-            .hint("Draw all of Yapfast in your own font. Code and emoji keep their fonts.")
+            .hint(tr("Draw all of Yapfast in your own font. Code and emoji keep their fonts."))
             .more(
-                "Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have. WOFF2 isn't supported.",
+                tr("Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have. WOFF2 isn't supported."),
                 self.s.more == Some(Key::Font),
                 crate::app::settings(Event::More(Key::Font)),
             )
@@ -217,7 +219,7 @@ impl<'a> Page<'a> {
         ];
         let mut smooth = self.row(Key::FontSmoothing).end(self.end_dropdown(
             Drop::FontSmoothing,
-            &["None", "Grayscale", "Subpixel"],
+            &[tr("None"), tr("Grayscale"), tr("Subpixel")],
             smoothing as usize,
             |index| font_message(FontEvent::Smoothing(SMOOTHINGS[index])),
         ));
@@ -228,12 +230,14 @@ impl<'a> Page<'a> {
         {
             let ink = crate::theme::rgb(theme.text);
             smooth = smooth.below(form::beside(
-                text("Font smoothing changes when Yapfast restarts. Restarting leaves any call.")
-                    .size(14)
-                    .color(theme.text),
+                text(tr(
+                    "Font smoothing changes when Yapfast restarts. Restarting leaves any call.",
+                ))
+                .size(14)
+                .color(theme.text),
                 action(
                     theme,
-                    "Restart Yapfast",
+                    tr("Restart Yapfast"),
                     Kind::Plain,
                     Some(crate::app::settings(Event::Restart)),
                 )

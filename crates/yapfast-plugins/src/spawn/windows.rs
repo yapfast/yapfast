@@ -10,7 +10,7 @@
 //!   reaches only objects whose ACL names its SID or `ALL APPLICATION
 //!   PACKAGES`: the parent grants the store (read) and the helper's own folder
 //!   (read, execute, so the image and any DLL beside it load) to ALL
-//!   APPLICATION PACKAGES, the container's own compile cache (read, write,
+//!   APPLICATION PACKAGES, the container's own sandbox scratch folder (read, write,
 //!   delete) to its package alone, and nothing else ([`Who`] says why). The user's profile, the
 //!   Discord token on disk, the other data of Yapfast's: unreadable. The token
 //!   is Low integrity, so the cache is also labelled Low to stay writable. The
@@ -252,8 +252,7 @@ pub struct Grant {
 /// Low helper outside the container must also read (the store, the helper's
 /// folder) is granted to ALL APPLICATION PACKAGES, as Program Files is, and
 /// only the container's own cache, which nothing else uses and which must not
-/// be writable by every AppContainer app (it holds compiled code the helper
-/// runs), names the helper's package.
+/// be writable by every AppContainer app, names the helper's package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
     /// `S-1-15-2-1`, ALL APPLICATION PACKAGES.
@@ -460,8 +459,7 @@ pub enum LowFolder {
     Created,
     /// It existed and was labelled in place.
     Labelled,
-    /// It existed, couldn't be labelled, and was replaced by a labelled one;
-    /// its compiled modules are compiled again once.
+    /// It existed, couldn't be labelled, and was replaced by a labelled one.
     Replaced,
 }
 
@@ -472,7 +470,7 @@ impl LowFolder {
             LowFolder::Created => "labelled Low (made with the label by Yapfast)",
             LowFolder::Labelled => "labelled Low (labelled in place by Yapfast)",
             LowFolder::Replaced => {
-                "labelled Low (the old cache could not be relabelled, so Yapfast made a new one with the label; plugins compile once again)"
+                "labelled Low (the old cache could not be relabelled, so Yapfast made a new one with the label)"
             }
         }
     }
@@ -486,7 +484,7 @@ impl LowFolder {
 /// providers); images from the system only (no remote, no Low-labelled,
 /// System32 first); no fonts. Not here: win32k lockdown and Microsoft-signed
 /// images only, which the helper sets on itself once its own startup is past
-/// (`sandbox/windows.rs`), and dynamic code, which wasmtime's JIT needs.
+/// (`sandbox/windows.rs`), along with the dynamic code restriction.
 pub const CREATION_MITIGATIONS: u64 = DEP_ENABLE
     | SEHOP_ENABLE
     | HEAP_TERMINATE_ALWAYS_ON
@@ -1354,7 +1352,7 @@ mod live {
         }
     }
 
-    /// Makes sure `path`, the helper's compile cache, is a folder labelled Low
+    /// Makes sure `path`, the helper's sandbox scratch folder, is a folder labelled Low
     /// (inherited by what it holds), so a Low-integrity helper, an
     /// AppContainer's included, may write it. Run by Yapfast at Medium before
     /// the helper starts: a Low process can relabel nothing.
@@ -1365,7 +1363,7 @@ mod live {
     /// (a profile folder, where the person has Full control); elsewhere (a
     /// folder under `C:\`, where the person has Modify) it is moved aside, a
     /// labelled one is made in its place, and the old one is deleted: it holds
-    /// compiled modules only, which are compiled again.
+    /// only scratch files.
     pub fn prepare_low_folder(path: &Path) -> std::result::Result<super::LowFolder, String> {
         use super::LowFolder;
         if let Some(parent) = path.parent() {
@@ -1523,6 +1521,7 @@ mod live {
         match stderr {
             Stderr::Null => null_device(),
             Stderr::File(file) => inheritable_copy(file.as_raw_handle()),
+            Stderr::Pipe { writer, .. } => inheritable_copy(writer.as_raw_handle()),
             Stderr::Inherit => {
                 // SAFETY: a query for the process's own standard handle.
                 let own = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
@@ -1866,9 +1865,9 @@ mod tests {
         assert_eq!(
             command_line(
                 Path::new(r"C:\Program Files\Yapfast\yapfast-plugins.exe"),
-                &args(&["--cache", r"C:\Users\a b\plugins\cache\"])
+                &args(&["--store", r"C:\Users\a b\plugins\store\"])
             ),
-            r#""C:\Program Files\Yapfast\yapfast-plugins.exe" --cache "C:\Users\a b\plugins\cache\\""#,
+            r#""C:\Program Files\Yapfast\yapfast-plugins.exe" --store "C:\Users\a b\plugins\store\\""#,
             "a trailing backslash inside quotes is doubled"
         );
         assert_eq!(
@@ -1969,7 +1968,7 @@ mod tests {
     }
 
     #[test]
-    fn the_creation_mitigations_leave_the_jit_and_startup_alone() {
+    fn the_creation_mitigations_defer_the_runtime_policies_until_startup() {
         let on = CREATION_MITIGATIONS;
         for bit in [
             DEP_ENABLE,
@@ -1989,7 +1988,7 @@ mod tests {
         assert_eq!(
             on & PROHIBIT_DYNAMIC_CODE_ALWAYS_ON,
             0,
-            "Cranelift writes code"
+            "the helper disables dynamic code after startup"
         );
         assert_eq!(
             on & WIN32K_SYSTEM_CALL_DISABLE_ALWAYS_ON,
@@ -2124,10 +2123,6 @@ mod tests {
                 "{outcome:?}"
             );
         }
-        assert!(
-            LowFolder::Replaced
-                .describe()
-                .contains("compile once again")
-        );
+        assert!(LowFolder::Replaced.describe().contains("made a new one"));
     }
 }

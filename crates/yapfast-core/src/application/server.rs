@@ -64,6 +64,8 @@ fn bits(permission: Permission) -> u64 {
         Permission::CreateExpressions => permission::CREATE_GUILD_EXPRESSIONS,
         Permission::UseExternalEmojis => permission::USE_EXTERNAL_EMOJIS,
         Permission::UseExternalStickers => permission::USE_EXTERNAL_STICKERS,
+        Permission::EmbedLinks => permission::EMBED_LINKS,
+        Permission::AttachFiles => permission::ATTACH_FILES,
         Permission::CreateEvents => permission::CREATE_EVENTS,
         Permission::Administrator => permission::ADMINISTRATOR,
         Permission::ManageWebhooks => permission::MANAGE_WEBHOOKS,
@@ -229,6 +231,29 @@ impl Application {
             let server_level = settings.level.unwrap_or(server.default_level);
             return Some(match channel {
                 Some(channel) => {
+                    if let Some(known) = server.server.channel(channel)
+                        && let Some(thread) = known.thread.as_ref()
+                    {
+                        let inherited = server.parent(known).map_or(server_level, |parent| {
+                            settings
+                                .of(&parent.id)
+                                .level
+                                .or_else(|| {
+                                    parent
+                                        .parent
+                                        .as_deref()
+                                        .and_then(|category| settings.of(category).level)
+                                })
+                                .unwrap_or(server_level)
+                        });
+                        let muted = thread.mute.active(now);
+                        return Some(Notifications {
+                            muted,
+                            muted_until: thread.mute.until.filter(|_| muted),
+                            level: thread.level.map(level),
+                            inherited: level(inherited),
+                        });
+                    }
                     let own = settings.of(channel);
                     let category = server
                         .text_channels
@@ -324,6 +349,18 @@ impl Application {
                 | NotificationChange::SuppressEveryone(_)
                 | NotificationChange::SuppressRoles(_)
         );
+        if let Some((joined, _)) = self.thread_state(&place) {
+            return if !server_only && self.state.discord_online && joined {
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ThreadNotifications {
+                        room: place,
+                        change,
+                    },
+                ))]
+            } else {
+                vec![]
+            };
+        }
         let known = discord::parse_room(&place)
             .filter(|(guild, _)| *guild != discord::DM_GUILD)
             .map(|_| false)

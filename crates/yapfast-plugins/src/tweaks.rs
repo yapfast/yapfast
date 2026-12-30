@@ -1,6 +1,6 @@
 //! Setting points: behaviours of Yapfast a plugin switches by naming them in
 //! its manifest's `tweaks`, with no code of its own, so it needs no
-//! WebAssembly. Each point is an ordinary field of [`Tweaks`], with a type,
+//! JavaScript. Each point is an ordinary field of [`Tweaks`], with a type,
 //! a default and a doc line, read where the behaviour applies.
 //!
 //! [`derive`] lays the enabled plugins' points over the defaults, in order.
@@ -242,14 +242,14 @@ mod tests {
 
     fn plugin(id: &str, tweaks: &str) -> Checked {
         let manifest = Manifest::parse(&format!(
-            r#"{{ "api": 1, "id": "com.example.{id}", "name": "{id}", "tweaks": {tweaks} }}"#
+            r#"{{ "api": 2, "id": "com.example.{id}", "name": "{id}", "tweaks": {tweaks} }}"#
         ))
         .unwrap();
         check::<Sample>(&manifest)
     }
 
     #[test]
-    fn a_manifest_without_wasm_sets_points_by_name() {
+    fn a_manifest_without_script_sets_points_by_name() {
         assert_eq!(Sample::POINTS[1].doc, "How many messages a group holds.");
         let checked = plugin(
             "a",
@@ -289,7 +289,7 @@ mod tests {
         );
         // Yapfast lists no points yet, so a manifest's are refused.
         let manifest = Manifest::parse(
-            r#"{ "api": 1, "id": "com.example.a", "name": "A", "tweaks": { "messages.attachments.mosaic": false } }"#,
+            r#"{ "api": 2, "id": "com.example.a", "name": "A", "tweaks": { "messages.attachments.mosaic": false } }"#,
         )
         .unwrap();
         let checked = check::<Tweaks>(&manifest);

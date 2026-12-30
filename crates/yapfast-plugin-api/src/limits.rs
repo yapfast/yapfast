@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// A `.wasm` file larger than this is refused before it is compiled.
-pub const MAX_WASM_BYTES: u64 = 8 << 20;
+/// A `.js` file larger than this is refused before it is compiled.
+pub const MAX_SCRIPT_BYTES: u64 = 8 << 20;
 
 /// The most one event or hook payload carries. An event's payload over it is
 /// truncated and flagged rather than refused, so a plugin still sees the event;
@@ -26,7 +26,7 @@ pub const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
 
 /// Pages of guest memory an instance gets when its manifest doesn't say: 16 MiB.
 pub const DEFAULT_MEMORY_PAGES: u32 = 256;
-/// Fewer pages than this can't hold a Rust PDK plugin and its input.
+/// Minimum QuickJS heap budget, in 64 KiB units.
 pub const MIN_MEMORY_PAGES: u32 = 32;
 /// The most a manifest may ask for, with visible consent: 64 MiB.
 pub const MAX_MEMORY_PAGES: u32 = 1024;
@@ -99,6 +99,12 @@ pub const MAX_SOCKETS: usize = 64;
 /// `net.socket`: the most one `net.send`, or one piece handed to the plugin,
 /// carries, so a piece always fits a frame on the pipe with room to spare.
 pub const MAX_SOCKET_CHUNK_BYTES: usize = 48 << 10;
+/// `net.socket`: how many `net.send`s wait on one connection that hasn't
+/// written them yet, while it opens or while the far end reads slower than the
+/// plugin sends. The next one is answered with an error until one is written,
+/// so a plugin can't fill Yapfast's memory with what it queued; `net.close`
+/// always gets through.
+pub const MAX_SOCKET_QUEUED_SENDS: usize = 64;
 /// `net.socket`: how long a connection (and its TLS and WebSocket handshakes)
 /// may take to open before its task is let go.
 pub const SOCKET_CONNECT_SECONDS: u64 = 30;

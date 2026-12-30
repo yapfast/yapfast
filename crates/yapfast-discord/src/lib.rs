@@ -34,6 +34,7 @@ pub mod limits;
 pub mod link;
 pub mod marked;
 pub mod member_list;
+pub mod mention_kind;
 pub mod message;
 pub mod mfa;
 pub mod net;
@@ -50,7 +51,7 @@ pub mod profile;
 pub mod profile_effect;
 pub mod ready;
 pub mod remote_auth;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod rpc;
 pub mod rtp;
 pub mod scheduled_event;

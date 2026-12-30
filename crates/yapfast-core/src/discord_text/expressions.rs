@@ -217,7 +217,7 @@ async fn emoji(discord: &Discord, guild: &str, action: EmojiAction) -> Result<()
         }
     };
     result.map_err(|error| {
-        tracing::info!(error = format!("{error:#}"), "Discord refused an emoji");
+        tracing::info!(failure = ?yapfast_discord::api::request_failure(&error), "Discord refused an emoji");
         match api::code(&error) {
             Some(code) if TOO_MANY_EMOJI.contains(&code) => {
                 "This server does not have any open emoji slots!".to_owned()
@@ -261,7 +261,7 @@ async fn sticker(discord: &Discord, guild: &str, action: StickerAction) -> Resul
     };
     // Discord's client shows Discord's words.
     result.map_err(|error| {
-        tracing::info!(error = format!("{error:#}"), "Discord refused a sticker");
+        tracing::info!(failure = ?yapfast_discord::api::request_failure(&error), "Discord refused a sticker");
         error.to_string()
     })
 }
@@ -325,7 +325,7 @@ async fn soundboard_admin(
     };
     result.map_err(|error| {
         tracing::info!(
-            error = format!("{error:#}"),
+            failure = ?yapfast_discord::api::request_failure(&error),
             "Discord refused a soundboard change"
         );
         error.to_string()
@@ -508,8 +508,8 @@ pub(crate) fn read_sticker(path: &Path) -> Result<PickedPicture, String> {
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
-    let decoded = reader.decode().map_err(|error| {
-        tracing::info!(%error, "could not decode a sticker");
+    let decoded = reader.decode().map_err(|_| {
+        tracing::debug!(?format, bytes = data.len(), "could not decode a sticker");
         "Invalid sticker file".to_owned()
     })?;
     let small = decoded

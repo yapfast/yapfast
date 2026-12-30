@@ -10,10 +10,20 @@ use std::collections::HashMap;
 
 use std::sync::Arc;
 
+#[cfg(feature = "image")]
+const MAX_SYNC_SIZE: usize = 3840 * 2160 * 4 + 1;
+
+#[cfg(all(feature = "image", not(target_arch = "wasm32")))]
+fn large_rgba(handle: &core::image::Handle) -> bool {
+    matches!(handle, core::image::Handle::Rgba { pixels, .. } if pixels.len() >= MAX_SYNC_SIZE)
+}
+
 pub struct Cache {
     atlas: Atlas,
     #[cfg(feature = "image")]
     raster: Raster,
+    #[cfg(feature = "image")]
+    video: super::video::Cache,
     #[cfg(feature = "svg")]
     vector: crate::image::vector::Cache,
     #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
@@ -22,7 +32,7 @@ pub struct Cache {
 
 impl Cache {
     pub fn new(
-        device: &wgpu::Device,
+        _device: &wgpu::Device,
         _queue: &wgpu::Queue,
         backend: wgpu::Backend,
         layout: wgpu::BindGroupLayout,
@@ -30,15 +40,17 @@ impl Cache {
     ) -> Self {
         #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
         let worker =
-            Worker::new(device, _queue, backend, layout.clone(), _shell);
+            Worker::new(_device, _queue, backend, layout.clone(), _shell);
 
         Self {
-            atlas: Atlas::new(device, backend, layout),
+            #[cfg(feature = "image")]
+            video: super::video::Cache::new(backend, layout.clone()),
+            atlas: Atlas::new(backend, layout),
             #[cfg(feature = "image")]
             raster: Raster {
                 cache: crate::image::raster::Cache::default(),
                 pending: HashMap::new(),
-                belt: wgpu::util::StagingBelt::new(2 * 1024 * 1024),
+                belt: crate::staging::Belt::new(2 * 1024 * 1024),
             },
             #[cfg(feature = "svg")]
             vector: crate::image::vector::Cache::default(),
@@ -57,10 +69,11 @@ impl Cache {
     ) {
         use crate::image::raster::Memory;
 
+        self.receive();
         let callback = Box::new(callback);
 
-        if let Some(callbacks) = self.raster.pending.get_mut(&handle.id()) {
-            callbacks.push(callback);
+        if let Some(pending) = self.raster.pending.get_mut(&handle.id()) {
+            pending.callbacks.push(callback);
             return;
         }
 
@@ -84,14 +97,40 @@ impl Cache {
             return;
         }
 
-        let _ = self.raster.pending.insert(handle.id(), vec![callback]);
-
         #[cfg(not(target_arch = "wasm32"))]
-        self.worker.load(handle);
+        if let Some(ticket) = self.worker.load(handle) {
+            let mut pending = Pending::new(ticket, false);
+            pending.callbacks.push(callback);
+            let _ = self.raster.pending.insert(handle.id(), pending);
+            return;
+        }
+        callback(Err(core::image::Error::OutOfMemory));
     }
 
     #[cfg(feature = "image")]
     pub fn load_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        handle: &core::image::Handle,
+    ) -> Result<core::image::Allocation, core::image::Error> {
+        let pending = self.raster.pending.remove(&handle.id());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(pending) = &pending {
+            worker::cancel(&pending.ticket);
+            self.worker.prune();
+        }
+        let result = self.load_image_now(device, queue, handle);
+        if let Some(pending) = pending {
+            for callback in pending.callbacks {
+                callback(result.clone());
+            }
+        }
+        result
+    }
+
+    #[cfg(feature = "image")]
+    fn load_image_now(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -181,13 +220,26 @@ impl Cache {
     ) -> Option<Size<u32>> {
         self.receive();
 
+        // The pixels already belong to the handle. Large raw images go
+        // straight to the worker, so measuring one must not pin its data
+        // in the raster cache while admission is deferred.
+        #[cfg(not(target_arch = "wasm32"))]
+        if large_rgba(handle) && !self.raster.cache.contains(handle) {
+            if let Some(pending) = self.raster.pending.get_mut(&handle.id()) {
+                pending.observe(false);
+            }
+            return Some(
+                crate::image::raster::Memory::load(handle).dimensions(),
+            );
+        }
+
         let image = load_image(
             &mut self.raster.cache,
             &mut self.raster.pending,
             #[cfg(not(target_arch = "wasm32"))]
             &self.worker,
             handle,
-            None,
+            false,
         )?;
 
         Some(image.dimensions())
@@ -204,12 +256,35 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         handle: &core::image::Handle,
     ) -> Option<(&atlas::Entry, &Arc<wgpu::BindGroup>)> {
         use crate::image::raster::Memory;
 
         self.receive();
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if large_rgba(handle) && !self.raster.cache.contains(handle) {
+            if let Some(pending) = self.raster.pending.get_mut(&handle.id()) {
+                pending.observe(true);
+            } else {
+                match crate::graphics::image::load(handle) {
+                    Ok(image) => {
+                        if let Some(ticket) = self.worker.upload(handle, image)
+                        {
+                            let _ = self.raster.pending.insert(
+                                handle.id(),
+                                Pending::new(ticket, true),
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        self.raster.cache.insert(handle, Memory::Error(error))
+                    }
+                }
+            }
+            return None;
+        }
 
         let memory = load_image(
             &mut self.raster.cache,
@@ -217,7 +292,7 @@ impl Cache {
             #[cfg(not(target_arch = "wasm32"))]
             &self.worker,
             handle,
-            None,
+            true,
         )?;
 
         if let Memory::Device {
@@ -226,18 +301,20 @@ impl Cache {
         {
             return Some((
                 entry,
-                bind_group.as_ref().unwrap_or(self.atlas.bind_group()),
+                bind_group.as_ref().unwrap_or_else(|| self.atlas.bind_group()),
             ));
+        }
+
+        // A pending explicit allocation or large upload owns the next
+        // result. Do not upload the same handle into a second texture.
+        if self.raster.pending.contains_key(&handle.id()) {
+            return None;
         }
 
         let image = memory.host()?;
 
-        // Yapfast port: a 1080p video frame (8 MiB) comes as a new handle
-        // every frame. Uploaded on the worker, it is never ready before the
-        // next one replaces it, and the stream never shows; upload frames up
-        // to 4K in the frame itself.
-        const MAX_SYNC_SIZE: usize = 3840 * 2160 * 4 + 1;
-
+        // Yapfast port: images above this size go to the upload worker;
+        // smaller ones upload in the frame that draws them.
         // TODO: Concurrent Wasm support
         if image.len() < MAX_SYNC_SIZE || cfg!(target_arch = "wasm32") {
             let entry = self.atlas.upload(
@@ -260,14 +337,35 @@ impl Cache {
             }
         }
 
-        if !self.raster.pending.contains_key(&handle.id()) {
-            let _ = self.raster.pending.insert(handle.id(), Vec::new());
-
-            #[cfg(not(target_arch = "wasm32"))]
-            self.worker.upload(handle, image);
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.raster.pending.contains_key(&handle.id())
+            && let Some(ticket) = self.worker.upload(handle, image)
+        {
+            let _ = self
+                .raster
+                .pending
+                .insert(handle.id(), Pending::new(ticket, true));
         }
 
         None
+    }
+
+    #[cfg(feature = "image")]
+    pub fn upload_video(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        belt: &mut crate::staging::Belt,
+        source: usize,
+        frame: &core::image::Handle,
+    ) -> Option<(&atlas::Entry, &Arc<wgpu::BindGroup>)> {
+        if let core::image::Handle::Rgba { width, height, .. } = frame {
+            let limit = device.limits().max_texture_dimension_2d;
+            if *width > limit || *height > limit {
+                return self.upload_raster(device, encoder, belt, frame);
+            }
+        }
+        self.video.upload(device, encoder, belt, source, frame)
     }
 
     #[cfg(feature = "svg")]
@@ -275,7 +373,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         handle: &core::svg::Handle,
         color: Option<core::Color>,
         size: Size,
@@ -296,35 +394,69 @@ impl Cache {
             .map(|entry| (entry, self.atlas.bind_group()))
     }
 
-    pub fn trim(&mut self) {
+    pub fn trim(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        _frame_belt: &mut crate::staging::Belt,
+    ) {
         #[cfg(feature = "image")]
         {
+            if let Some(deadline) = self.raster.belt.trim_idle() {
+                _frame_belt.request_trim(deadline);
+            }
+            self.video.trim();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let mut cancelled = false;
+                self.raster.pending.retain(|id, pending| {
+                    if pending.obsolete() {
+                        worker::cancel(&pending.ticket);
+                        self.raster.cache.forget_host(id);
+                        cancelled = true;
+                        false
+                    } else {
+                        true
+                    }
+                });
+                if cancelled {
+                    self.worker.prune();
+                }
+            }
             self.receive();
-            self.raster.cache.trim(&mut self.atlas, |_bind_group| {
-                #[cfg(not(target_arch = "wasm32"))]
-                self.worker.drop(_bind_group);
-            });
+            self.raster.cache.trim(&mut self.atlas, drop);
         }
 
         #[cfg(feature = "svg")]
         self.vector.trim(&mut self.atlas); // TODO: Concurrency
+
+        self.atlas.trim(device, encoder);
     }
 
     #[cfg(feature = "image")]
     fn receive(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        while let Ok(work) = self.worker.try_recv() {
+        while let Some(work) = self.worker.try_recv() {
             use crate::image::raster::Memory;
-
-            match work {
-                worker::Work::Upload {
-                    handle,
-                    entry,
-                    bind_group,
-                } => {
-                    let callbacks = self.raster.pending.remove(&handle.id());
-
-                    let allocation = if let Some(callbacks) = callbacks {
+            let worker::Work {
+                handle,
+                ticket,
+                result,
+            } = work;
+            let id = handle.id();
+            if !self
+                .raster
+                .pending
+                .get(&id)
+                .is_some_and(|pending| Arc::ptr_eq(&pending.ticket, &ticket))
+            {
+                continue;
+            }
+            let pending =
+                self.raster.pending.remove(&id).expect("pending image");
+            match result {
+                Ok((entry, bind_group)) => {
+                    let allocation = if !pending.callbacks.is_empty() {
                         #[allow(unsafe_code)]
                         let allocation = unsafe {
                             core::image::allocate(&handle, entry.size())
@@ -332,7 +464,7 @@ impl Cache {
 
                         let reference = allocation.downgrade();
 
-                        for callback in callbacks {
+                        for callback in pending.callbacks {
                             callback(Ok(allocation.clone()));
                         }
 
@@ -350,13 +482,9 @@ impl Cache {
                         },
                     );
                 }
-                worker::Work::Error { handle, error } => {
-                    let callbacks = self.raster.pending.remove(&handle.id());
-
-                    if let Some(callbacks) = callbacks {
-                        for callback in callbacks {
-                            callback(Err(error.clone()));
-                        }
+                Err(error) => {
+                    for callback in pending.callbacks {
+                        callback(Err(error.clone()));
                     }
 
                     self.raster.cache.insert(&handle, Memory::Error(error));
@@ -369,15 +497,23 @@ impl Cache {
 #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
 impl Drop for Cache {
     fn drop(&mut self) {
+        for pending in self.raster.pending.values() {
+            worker::cancel(&pending.ticket);
+        }
         self.worker.quit();
+        for (_, pending) in self.raster.pending.drain() {
+            for callback in pending.callbacks {
+                callback(Err(core::image::Error::Unsupported));
+            }
+        }
     }
 }
 
 #[cfg(feature = "image")]
 struct Raster {
     cache: crate::image::raster::Cache,
-    pending: HashMap<core::image::Id, Vec<Callback>>,
-    belt: wgpu::util::StagingBelt,
+    pending: HashMap<core::image::Id, Pending>,
+    belt: crate::staging::Belt,
 }
 
 #[cfg(feature = "image")]
@@ -385,27 +521,65 @@ type Callback =
     Box<dyn FnOnce(Result<core::image::Allocation, core::image::Error>) + Send>;
 
 #[cfg(feature = "image")]
+struct Pending {
+    #[cfg(not(target_arch = "wasm32"))]
+    ticket: worker::Ticket,
+    callbacks: Vec<Callback>,
+    visible: bool,
+    seen: bool,
+}
+
+#[cfg(feature = "image")]
+impl Pending {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn new(ticket: worker::Ticket, visible: bool) -> Self {
+        Self {
+            ticket,
+            callbacks: Vec::new(),
+            visible,
+            seen: true,
+        }
+    }
+
+    fn observe(&mut self, visible: bool) {
+        self.visible |= visible;
+        self.seen = true;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn obsolete(&mut self) -> bool {
+        let seen = std::mem::take(&mut self.seen);
+        // A layout-only request may have no drawable bounds until its
+        // measurement arrives. Explicit allocation callbacks must finish.
+        self.visible && !seen && self.callbacks.is_empty()
+    }
+}
+
+#[cfg(feature = "image")]
 fn load_image<'a>(
     cache: &'a mut crate::image::raster::Cache,
-    pending: &mut HashMap<core::image::Id, Vec<Callback>>,
+    pending: &mut HashMap<core::image::Id, Pending>,
     #[cfg(not(target_arch = "wasm32"))] worker: &Worker,
     handle: &core::image::Handle,
-    callback: Option<Callback>,
+    visible: bool,
 ) -> Option<&'a mut crate::image::raster::Memory> {
     use crate::image::raster::Memory;
 
-    if !cache.contains(handle) {
+    if let Some(pending) = pending.get_mut(&handle.id()) {
+        pending.observe(visible);
+    } else if !cache.contains(handle) {
         if cfg!(target_arch = "wasm32") {
             // TODO: Concurrent support for Wasm
             cache.insert(handle, Memory::load(handle));
         } else if let core::image::Handle::Rgba { .. } = handle {
             // Load RGBA handles synchronously, since it's very cheap
             cache.insert(handle, Memory::load(handle));
-        } else if !pending.contains_key(&handle.id()) {
-            let _ = pending.insert(handle.id(), Vec::from_iter(callback));
-
+        } else {
             #[cfg(not(target_arch = "wasm32"))]
-            worker.load(handle);
+            if let Some(ticket) = worker.load(handle) {
+                let _ =
+                    pending.insert(handle.id(), Pending::new(ticket, visible));
+            }
         }
     }
 
@@ -413,228 +587,28 @@ fn load_image<'a>(
 }
 
 #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
-mod worker {
-    use crate::core::Bytes;
-    use crate::core::image;
-    use crate::graphics::Shell;
-    use crate::image::atlas::{self, Atlas};
-    use crate::image::raster;
+mod worker;
 
-    use std::sync::Arc;
-    use std::sync::mpsc;
-    use std::thread;
+#[cfg(all(test, feature = "image", not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
 
-    pub struct Worker {
-        jobs: mpsc::SyncSender<Job>,
-        quit: mpsc::SyncSender<()>,
-        work: mpsc::Receiver<Work>,
-        handle: Option<std::thread::JoinHandle<()>>,
-    }
+    #[test]
+    fn only_unseen_draw_requests_without_callbacks_are_cancelled() {
+        let ticket = || Arc::new(AtomicBool::new(false));
+        let mut layout = Pending::new(ticket(), false);
+        assert!(!layout.obsolete());
+        assert!(!layout.obsolete());
+        layout.observe(true);
+        assert!(!layout.obsolete());
+        assert!(layout.obsolete());
 
-    impl Worker {
-        pub fn new(
-            device: &wgpu::Device,
-            queue: &wgpu::Queue,
-            backend: wgpu::Backend,
-            texture_layout: wgpu::BindGroupLayout,
-            shell: &Shell,
-        ) -> Self {
-            let (jobs_sender, jobs_receiver) = mpsc::sync_channel(1_000);
-            let (quit_sender, quit_receiver) = mpsc::sync_channel(1);
-            let (work_sender, work_receiver) = mpsc::sync_channel(1_000);
-
-            let instance = Instance {
-                device: device.clone(),
-                queue: queue.clone(),
-                backend,
-                texture_layout,
-                shell: shell.clone(),
-                belt: wgpu::util::StagingBelt::new(4 * 1024 * 1024),
-                jobs: jobs_receiver,
-                output: work_sender,
-                quit: quit_receiver,
-            };
-
-            let handle = thread::spawn(move || instance.run());
-
-            Self {
-                jobs: jobs_sender,
-                quit: quit_sender,
-                work: work_receiver,
-                handle: Some(handle),
-            }
-        }
-
-        pub fn load(&self, handle: &image::Handle) {
-            let _ = self.jobs.send(Job::Load(handle.clone()));
-        }
-
-        pub fn upload(&self, handle: &image::Handle, image: raster::Image) {
-            let _ = self.jobs.send(Job::Upload {
-                handle: handle.clone(),
-                width: image.width(),
-                height: image.height(),
-                rgba: image.into_raw(),
-            });
-        }
-
-        pub fn drop(&self, bind_group: Arc<wgpu::BindGroup>) {
-            let _ = self.jobs.send(Job::Drop(bind_group));
-        }
-
-        pub fn try_recv(&self) -> Result<Work, mpsc::TryRecvError> {
-            self.work.try_recv()
-        }
-
-        pub fn quit(&mut self) {
-            let _ = self.quit.try_send(());
-            let _ = self.jobs.send(Job::Quit);
-            let _ = self.handle.take().map(thread::JoinHandle::join);
-        }
-    }
-
-    pub struct Instance {
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        backend: wgpu::Backend,
-        texture_layout: wgpu::BindGroupLayout,
-        shell: Shell,
-        belt: wgpu::util::StagingBelt,
-        jobs: mpsc::Receiver<Job>,
-        output: mpsc::SyncSender<Work>,
-        quit: mpsc::Receiver<()>,
-    }
-
-    #[derive(Debug)]
-    enum Job {
-        Load(image::Handle),
-        Upload {
-            handle: image::Handle,
-            rgba: Bytes,
-            width: u32,
-            height: u32,
-        },
-        Drop(Arc<wgpu::BindGroup>),
-        Quit,
-    }
-
-    pub enum Work {
-        Upload {
-            handle: image::Handle,
-            entry: atlas::Entry,
-            bind_group: Arc<wgpu::BindGroup>,
-        },
-        Error {
-            handle: image::Handle,
-            error: image::Error,
-        },
-    }
-
-    impl Instance {
-        fn run(mut self) {
-            loop {
-                if self.quit.try_recv().is_ok() {
-                    return;
-                }
-
-                let Ok(job) = self.jobs.recv() else {
-                    return;
-                };
-
-                match job {
-                    Job::Load(handle) => {
-                        match crate::graphics::image::load(&handle) {
-                            Ok(image) => self.upload(
-                                handle,
-                                image.width(),
-                                image.height(),
-                                image.into_raw(),
-                                Shell::invalidate_layout,
-                            ),
-                            Err(error) => {
-                                let _ = self
-                                    .output
-                                    .send(Work::Error { handle, error });
-                            }
-                        }
-                    }
-                    Job::Upload {
-                        handle,
-                        rgba,
-                        width,
-                        height,
-                    } => {
-                        self.upload(
-                            handle,
-                            width,
-                            height,
-                            rgba,
-                            Shell::request_redraw,
-                        );
-                    }
-                    Job::Drop(bind_group) => {
-                        drop(bind_group);
-                    }
-                    Job::Quit => return,
-                }
-            }
-        }
-
-        fn upload(
-            &mut self,
-            handle: image::Handle,
-            width: u32,
-            height: u32,
-            rgba: Bytes,
-            callback: fn(&Shell),
-        ) {
-            let mut encoder = self.device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("raster image upload"),
-                },
-            );
-
-            let mut atlas = Atlas::with_size(
-                &self.device,
-                self.backend,
-                self.texture_layout.clone(),
-                width.max(height),
-            );
-
-            let Some(entry) = atlas.upload(
-                &self.device,
-                &mut encoder,
-                &mut self.belt,
-                width,
-                height,
-                &rgba,
-            ) else {
-                return;
-            };
-
-            let output = self.output.clone();
-            let shell = self.shell.clone();
-
-            self.belt.finish();
-            let submission = self.queue.submit([encoder.finish()]);
-            self.belt.recall();
-
-            let bind_group = atlas.bind_group().clone();
-
-            self.queue.on_submitted_work_done(move || {
-                let _ = output.send(Work::Upload {
-                    handle,
-                    entry,
-                    bind_group,
-                });
-
-                callback(&shell);
-            });
-
-            let _ = self.device.poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
-                timeout: None,
-            });
-        }
+        let mut explicit = Pending::new(ticket(), true);
+        explicit.callbacks.push(Box::new(|_| {}));
+        assert!(!explicit.obsolete());
+        assert!(!explicit.obsolete());
+        explicit.callbacks.clear();
+        assert!(explicit.obsolete());
     }
 }

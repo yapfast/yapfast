@@ -57,6 +57,7 @@ pub struct Pipeline {
 pub struct State {
     layers: Vec<Layer>,
     prepare_layer: usize,
+    shrink: crate::staging::Grace,
 }
 
 impl State {
@@ -64,11 +65,19 @@ impl State {
         Self::default()
     }
 
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> u64 {
+        self.layers
+            .iter()
+            .map(|layer| layer.solid.capacity() + layer.gradient.capacity())
+            .sum()
+    }
+
     pub fn prepare(
         &mut self,
         pipeline: &Pipeline,
         device: &wgpu::Device,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         encoder: &mut wgpu::CommandEncoder,
         quads: &Batch,
         transformation: Transformation,
@@ -131,7 +140,14 @@ impl State {
         }
     }
 
-    pub fn trim(&mut self) {
+    pub fn trim(&mut self, belt: &mut crate::staging::Belt) {
+        crate::buffer::trim_layers(
+            &mut self.layers,
+            self.prepare_layer,
+            &mut self.shrink,
+            belt,
+            |layer| layer.solid.capacity() + layer.gradient.capacity(),
+        );
         self.prepare_layer = 0;
     }
 }
@@ -204,28 +220,23 @@ impl Layer {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         quads: &Batch,
         transformation: Transformation,
         scale: f32,
     ) {
         self.update(device, encoder, belt, transformation, scale);
 
-        if !quads.solids.is_empty() {
-            self.solid.prepare(device, encoder, belt, &quads.solids);
-        }
-
-        if !quads.gradients.is_empty() {
-            self.gradient
-                .prepare(device, encoder, belt, &quads.gradients);
-        }
+        self.solid.prepare(device, encoder, belt, &quads.solids);
+        self.gradient
+            .prepare(device, encoder, belt, &quads.gradients);
     }
 
     pub fn update(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         transformation: Transformation,
         scale: f32,
     ) {

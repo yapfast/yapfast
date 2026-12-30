@@ -9,7 +9,7 @@ pub struct EndpointView {
 }
 
 impl Bridge {
-    /// Whether the switch in Advanced lets any plugin use a powerful
+    /// Whether the switch in Options lets any plugin use a powerful
     /// capability.
     pub fn powerful_enabled(&self) -> bool {
         self.shared.powerful.enabled()
@@ -117,6 +117,18 @@ impl Bridge {
             .registry()
             .entry(plugin)
             .map(|entry| entry.manifest.permissions.clone())
+    }
+
+    /// An update needs review if it expands access or we can't verify prior consent.
+    pub fn expands_access(
+        &self,
+        plugin: &PluginId,
+        next: &yapfast_plugin_api::capability::Permissions,
+    ) -> bool {
+        self.shared
+            .registry()
+            .accepted_permissions(plugin)
+            .is_none_or(|old| crate::powerful::expands(old, next))
     }
 
     /// What the person allowed one plugin of the powerful tier.

@@ -22,6 +22,7 @@ use crate::{
     pictures::Icon,
     theme::Theme,
 };
+use yapfast_core::i18n::tr;
 
 /// Which keybind records: push to talk's (Voice's), or a row's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,23 +254,23 @@ impl<'a> Page<'a> {
             if plugins {
                 "Keybinds mute, deafen, talk or run a plugin's action from any app. Add one, choose what it does, and record its keys.".to_owned()
             } else {
-                "Keybinds mute, deafen or talk from any app. Add one, choose what it does, and record its keys.".to_owned()
+                tr("Keybinds mute, deafen or talk from any app. Add one, choose what it does, and record its keys.").to_owned()
             }
         });
         let add = action(
             theme,
-            "Add a Keybind",
+            tr("Add a Keybind"),
             Kind::Plain,
             Some(keybind_message(Event::Add)),
         )
         .small();
-        let mut custom = form::section("Custom keybinds")
+        let mut custom = form::section(tr("Custom keybinds"))
             .action(Some(add))
             .push(form::padded(form::note(theme, note)));
         if self.cx.layout.keybinds.is_empty() {
             custom = custom.push(form::padded(form::note(
                 theme,
-                "You haven't added any custom keybinds yet.",
+                tr("You haven't added any custom keybinds yet."),
             )));
         }
         for (row, binding) in self.cx.layout.keybinds.iter().enumerate() {
@@ -286,7 +287,7 @@ impl<'a> Page<'a> {
         let help = &defaults.help;
         let mut parts: Vec<Element<'a, Message>> = custom.view(look).into_iter().collect();
         parts.extend(
-            form::section("Default keybinds")
+            form::section(tr("Default keybinds"))
                 .push(shortcut(None, 0, help.0.as_str(), help.1.as_str()))
                 .view(look),
         );
@@ -339,9 +340,9 @@ impl<'a> Page<'a> {
             .map(Shortcut::name)
             .unwrap_or_default();
         let shown = match recorded {
-            Some(keys) if keys.is_empty() => "Press a key...".to_owned(),
+            Some(keys) if keys.is_empty() => tr("Press a key...").to_owned(),
             Some(keys) => keys,
-            None if keys.is_empty() => "No Keybind Set".to_owned(),
+            None if keys.is_empty() => tr("No Keybind Set").to_owned(),
             None => keys,
         };
         let (ground, edge, ink) = (
@@ -364,7 +365,7 @@ impl<'a> Page<'a> {
         };
         let record = button(
             container(
-                text(if recording { "Stop" } else { "Record" })
+                text(if recording { tr("Stop") } else { tr("Record") })
                     .size(13)
                     .font(crate::fonts::MEDIUM),
             )
@@ -430,7 +431,7 @@ impl<'a> Page<'a> {
             .look
             .icon_button(
                 Icon::Trash,
-                "Remove Keybind",
+                tr("Remove Keybind"),
                 keybind_message(Event::Remove(row)),
             )
             .size(32.0, 16);
@@ -502,18 +503,10 @@ pub(super) fn shortcuts_found(query: &str) -> Vec<FoundShortcut> {
 /// A shortcut's keys as keycaps, an alternative chord on a line of its
 /// own.
 pub(super) fn chords<'a>(theme: &Theme, keys: &str) -> Element<'a, Message> {
-    let mut chords = column![keycaps(theme, keys.split(" / ").next().unwrap_or(keys))]
+    column(keys.split(" or ").map(|chord| keycaps(theme, chord)))
         .spacing(5)
-        .align_x(Alignment::End);
-    if let Some((first, second)) = keys.split_once(" / ") {
-        // "Ctrl + Alt + Up / Down" shows the modifiers on both lines.
-        let alternative = first.rsplit_once(" + ").map_or_else(
-            || second.to_owned(),
-            |(prefix, _)| format!("{prefix} + {second}"),
-        );
-        chords = chords.push(keycaps(theme, &alternative));
-    }
-    chords.into()
+        .align_x(Alignment::End)
+        .into()
 }
 
 fn keycaps<'a>(theme: &Theme, chord: &str) -> Element<'a, Message> {
@@ -555,11 +548,11 @@ pub(super) fn record_button<'a>(
     action(
         theme,
         if recording {
-            "Stop recording"
+            tr("Stop recording")
         } else if empty {
-            "Record keybind"
+            tr("Record keybind")
         } else {
-            "Edit keybind"
+            tr("Edit keybind")
         },
         if recording { Kind::Danger } else { Kind::Plain },
         Some(crate::app::settings(SettingsEvent::Record(
@@ -598,7 +591,7 @@ fn heard(
 }
 
 /// While a keybind is recorded, every key goes to it, whatever has the
-/// keys, and on Windows Mouse 4 and 5; and the focus going.
+/// keys, including supported side buttons, and the focus going.
 pub fn record_keys() -> iced::Subscription<Message> {
     iced::event::listen_with(|event, _, _| match event {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -614,7 +607,7 @@ pub fn record_keys() -> iced::Subscription<Message> {
             location,
             ..
         }) => heard(&key, physical_key, location, false),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         iced::Event::Mouse(
             iced::mouse::Event::ButtonPressed(button) | iced::mouse::Event::ButtonReleased(button),
         ) => mouse(
@@ -631,8 +624,8 @@ pub fn record_keys() -> iced::Subscription<Message> {
     })
 }
 
-/// Mouse 4 (Back) or 5 (Forward) on Windows, which keybinds may hold too.
-#[cfg(windows)]
+/// Mouse 4 (Back) or 5 (Forward), which keybinds may hold too.
+#[cfg(any(windows, target_os = "macos"))]
 fn mouse(button: iced::mouse::Button, pressed: bool) -> Option<Message> {
     let (scancode, name) = match button {
         iced::mouse::Button::Back => (yapfast_core::keybinds::MOUSE_4, "Mouse 4"),
@@ -677,7 +670,7 @@ fn key_name(key: &Pressed, physical: key::Physical, location: Location) -> Strin
         }
         Pressed::Unidentified => match physical {
             key::Physical::Code(code) => format!("{code:?}"),
-            key::Physical::Unidentified(_) => "Unknown key".to_owned(),
+            key::Physical::Unidentified(_) => tr("Unknown key").to_owned(),
         },
     }
 }
@@ -732,4 +725,17 @@ fn trigger(key: &Pressed, location: Location) -> Option<String> {
         },
         Pressed::Unidentified => None,
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn page_down_keeps_its_keysym_in_german() {
+    use yapfast_core::i18n::{Language, pin_language};
+
+    pin_language(Some(Language::from_code("de").unwrap()));
+    assert_eq!(
+        trigger(&Pressed::Named(key::Named::PageDown), Location::Standard).as_deref(),
+        Some("Next")
+    );
+    pin_language(None);
 }

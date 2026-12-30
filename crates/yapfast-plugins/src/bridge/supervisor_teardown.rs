@@ -63,16 +63,19 @@ impl Bridge {
     /// `false` means there is nobody to run it: no plugin is enabled, or the
     /// helper was given up on, and the caller has to answer for itself.
     pub(super) fn send(&mut self, command: Request) -> bool {
+        self.send_or_recover(command).is_none()
+    }
+
+    /// Return the original request on failure so a send needn't copy its
+    /// chain and draft just in case the supervisor isn't listening.
+    pub(super) fn send_or_recover(&mut self, command: Request) -> Option<Request> {
         let Some(supervisor) = self.supervisor() else {
-            return false;
+            return Some(command);
         };
-        if supervisor.commands.send(command).is_err() {
-            // The task has ended, which it does only when it gave up or was
-            // asked to stop; either way it has already said why.
+        supervisor.commands.send(command).err().map(|error| {
             tracing::debug!("the plugin supervisor is no longer listening");
-            return false;
-        }
-        true
+            error.0
+        })
     }
 
     /// The supervisor, started on first use: nothing about plugins runs until a

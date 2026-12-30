@@ -6,7 +6,7 @@
 //! `PATH`: they fail with git's own words rather than quietly testing nothing
 //! when it isn't there.
 //!
-//! The modules are `testing/plugins/echo.wasm`, the fixture the rest of the
+//! The modules are `testing/plugins/echo.js`, the fixture the rest of the
 //! plugin tests use, so what is fetched is a module this build would load.
 
 use std::path::{Path, PathBuf};
@@ -16,18 +16,18 @@ use yapfast_plugin_host::fetch::{self, Report};
 
 /// The module a fixture plugin carries.
 fn echo() -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"))
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.js"))
         .expect("the echo fixture is in the repository")
 }
 
 /// A manifest for a plugin of one module, and an icon when it names one.
-fn manifest(wasm: &str, icon: Option<&str>) -> String {
+fn manifest(script: &str, icon: Option<&str>) -> String {
     let icon = match icon {
         Some(icon) => format!(r#","icon":"{icon}""#),
         None => String::new(),
     };
     format!(
-        r#"{{"api":1,"id":"com.example.echo","name":"Echo","version":"1.0.0","wasm":"{wasm}"{icon}}}"#
+        r#"{{"api":2,"id":"com.example.echo","name":"Echo","version":"1.0.0","script":"{script}"{icon}}}"#
     )
 }
 
@@ -107,7 +107,7 @@ fn plugin(report: &Report) -> (&str, &str, &str, &str, &str, Option<&str>, Optio
             reference,
             rev,
             manifest,
-            wasm,
+            script,
             icon,
             ..
         } => (
@@ -116,7 +116,7 @@ fn plugin(report: &Report) -> (&str, &str, &str, &str, &str, Option<&str>, Optio
             reference,
             rev,
             manifest,
-            wasm.as_deref(),
+            script.as_deref(),
             icon.as_deref(),
         ),
         other => panic!("expected a plugin, got {other:?}"),
@@ -126,17 +126,17 @@ fn plugin(report: &Report) -> (&str, &str, &str, &str, &str, Option<&str>, Optio
 #[test]
 fn a_plugin_in_a_folder_of_a_repository() {
     let repository = Repository::new();
-    let text = manifest("plugin.wasm", None);
+    let text = manifest("plugin.js", None);
     let commit = repository.commit(
         &[
             ("plugins/foo/yapfast-plugin.json", text.as_bytes()),
-            ("plugins/foo/plugin.wasm", &echo()),
+            ("plugins/foo/plugin.js", &echo()),
         ],
         "a plugin in a folder",
     );
 
     let fetched = fetch::fetch(&repository.url("#path=plugins/foo")).expect("the plugin is read");
-    let (source, path, reference, rev, read, wasm, icon) = plugin(&fetched.report);
+    let (source, path, reference, rev, read, script, icon) = plugin(&fetched.report);
     assert_eq!(
         source,
         &repository.url(""),
@@ -148,13 +148,16 @@ fn a_plugin_in_a_folder_of_a_repository() {
     assert_eq!(read, text);
     assert!(icon.is_none(), "this plugin brings no icon");
 
-    let wasm = PathBuf::from(wasm.expect("a module"));
+    let script = PathBuf::from(script.expect("a module"));
     assert_eq!(
-        std::fs::read(&wasm).expect("the module was written"),
+        std::fs::read(&script).expect("the module was written"),
         echo(),
         "the bytes are the ones the repository holds"
     );
-    let directory = wasm.parent().expect("a directory of its own").to_path_buf();
+    let directory = script
+        .parent()
+        .expect("a directory of its own")
+        .to_path_buf();
     drop(fetched);
     assert!(
         !directory.exists(),
@@ -165,31 +168,31 @@ fn a_plugin_in_a_folder_of_a_repository() {
 #[test]
 fn a_plugin_at_the_root_of_a_repository() {
     let repository = Repository::new();
-    let text = manifest("echo.wasm", None);
+    let text = manifest("echo.js", None);
     repository.commit(
         &[
             ("yapfast-plugin.json", text.as_bytes()),
-            ("echo.wasm", &echo()),
+            ("echo.js", &echo()),
         ],
         "a plugin at the root",
     );
 
     let fetched = fetch::fetch(&repository.url("")).expect("the plugin is read");
-    let (_, path, _, _, read, wasm, _) = plugin(&fetched.report);
+    let (_, path, _, _, read, script, _) = plugin(&fetched.report);
     assert_eq!(path, "", "a plugin at the root has an empty folder");
     assert_eq!(read, text);
-    assert!(wasm.is_some());
+    assert!(script.is_some());
 }
 
 #[test]
 fn an_icon_is_written_beside_the_module() {
     let repository = Repository::new();
-    let text = manifest("plugin.wasm", Some("icons/icon.png"));
+    let text = manifest("plugin.js", Some("icons/icon.png"));
     let picture = b"\x89PNG\r\n\x1a\nnot really a picture".to_vec();
     repository.commit(
         &[
             ("yapfast-plugin.json", text.as_bytes()),
-            ("plugin.wasm", &echo()),
+            ("plugin.js", &echo()),
             ("icons/icon.png", &picture),
         ],
         "a plugin with an icon",
@@ -213,12 +216,12 @@ fn an_icon_is_written_beside_the_module() {
 #[test]
 fn an_icon_over_64_kib_is_refused() {
     let repository = Repository::new();
-    let text = manifest("plugin.wasm", Some("icon.png"));
+    let text = manifest("plugin.js", Some("icon.png"));
     let picture = vec![0x89u8; (64 << 10) + 1];
     repository.commit(
         &[
             ("yapfast-plugin.json", text.as_bytes()),
-            ("plugin.wasm", &echo()),
+            ("plugin.js", &echo()),
             ("icon.png", &picture),
         ],
         "an icon over the cap",
@@ -234,15 +237,15 @@ fn an_icon_over_64_kib_is_refused() {
 #[test]
 fn the_index_of_a_repository_that_holds_several_plugins() {
     let repository = Repository::new();
-    let index = br#"{"api":1,"plugins":["plugins/one","plugins/two"]}"#;
-    let text = manifest("plugin.wasm", None);
+    let index = br#"{"api":2,"plugins":["plugins/one","plugins/two"]}"#;
+    let text = manifest("plugin.js", None);
     repository.commit(
         &[
             ("yapfast-plugins.json", index),
             ("plugins/one/yapfast-plugin.json", text.as_bytes()),
-            ("plugins/one/plugin.wasm", &echo()),
+            ("plugins/one/plugin.js", &echo()),
             ("plugins/two/yapfast-plugin.json", text.as_bytes()),
-            ("plugins/two/plugin.wasm", &echo()),
+            ("plugins/two/plugin.js", &echo()),
         ],
         "a repository of several plugins",
     );
@@ -275,10 +278,10 @@ fn a_folder_that_has_no_manifest_says_so() {
         &[
             (
                 "plugins/one/yapfast-plugin.json",
-                manifest("plugin.wasm", None).as_bytes(),
+                manifest("plugin.js", None).as_bytes(),
             ),
-            ("plugins/one/plugin.wasm", &echo()),
-            ("plugins/two/plugin.wasm", &echo()),
+            ("plugins/one/plugin.js", &echo()),
+            ("plugins/two/plugin.js", &echo()),
         ],
         "one folder without a manifest",
     );
@@ -297,9 +300,9 @@ fn a_module_that_is_a_git_lfs_pointer_says_to_check_it_in() {
         &[
             (
                 "yapfast-plugin.json",
-                manifest("plugin.wasm", None).as_bytes(),
+                manifest("plugin.js", None).as_bytes(),
             ),
-            ("plugin.wasm", pointer),
+            ("plugin.js", pointer),
         ],
         "a pointer instead of the module",
     );
@@ -317,10 +320,10 @@ fn a_module_named_outside_the_plugin_is_refused() {
         &[
             (
                 "yapfast-plugin.json",
-                manifest("../outside.wasm", None).as_bytes(),
+                manifest("../outside.js", None).as_bytes(),
             ),
-            ("outside.wasm", &echo()),
-            ("plugins/foo/plugin.wasm", &echo()),
+            ("outside.js", &echo()),
+            ("plugins/foo/plugin.js", &echo()),
         ],
         "a module above the folder",
     );
@@ -329,7 +332,7 @@ fn a_module_named_outside_the_plugin_is_refused() {
     let text = error.to_string();
     assert!(text.contains("can't be used"), "{text}");
     assert!(
-        text.contains("`wasm` must be a path inside the plugin's directory"),
+        text.contains("`script` must be a path inside the plugin's directory"),
         "{text}"
     );
 }
@@ -341,9 +344,9 @@ fn the_helper_prints_one_json_object() {
         &[
             (
                 "yapfast-plugin.json",
-                manifest("plugin.wasm", None).as_bytes(),
+                manifest("plugin.js", None).as_bytes(),
             ),
-            ("plugin.wasm", &echo()),
+            ("plugin.js", &echo()),
         ],
         "a plugin the helper can print",
     );
@@ -369,13 +372,13 @@ fn the_helper_prints_one_json_object() {
     assert_eq!(json["path"], "");
     assert_eq!(json["reference"], "HEAD");
     assert_eq!(json["icon"], serde_json::Value::Null);
-    assert_eq!(json["manifest"], manifest("plugin.wasm", None));
+    assert_eq!(json["manifest"], manifest("plugin.js", None));
 
     // The parent copies the module and deletes the directory; this test is the
     // parent, so it does the same.
-    let wasm = PathBuf::from(json["wasm"].as_str().expect("a path to the module"));
-    assert_eq!(std::fs::read(&wasm).expect("the module is there"), echo());
-    let directory = wasm
+    let script = PathBuf::from(json["script"].as_str().expect("a path to the module"));
+    assert_eq!(std::fs::read(&script).expect("the module is there"), echo());
+    let directory = script
         .parent()
         .expect("the directory the helper left")
         .to_path_buf();
@@ -403,4 +406,83 @@ fn a_failure_is_one_json_object_and_a_non_zero_status() {
             .contains("has no `yapfast-plugin.json`"),
         "{json}"
     );
+}
+
+#[test]
+fn fetching_checks_source_format_but_leaves_parsing_to_the_worker() {
+    for (source, valid) in [
+        ("throw Error('must never run while fetching');", true),
+        ("yapfast.register({", true),
+        ("import fs from 'node:fs';", true),
+        ("\0asm", false),
+        ("   ", false),
+    ] {
+        let repository = Repository::new();
+        let text = manifest("plugin.js", None);
+        repository.commit(
+            &[
+                ("yapfast-plugin.json", text.as_bytes()),
+                ("plugin.js", source.as_bytes()),
+            ],
+            "a script",
+        );
+        assert_eq!(fetch::fetch(&repository.url("")).is_ok(), valid, "{source}");
+    }
+}
+
+#[test]
+fn verify_entry_checks_the_pinned_bundle_digest_and_syntax() {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+
+    let digest = |bytes: &[u8]| {
+        let mut text = String::with_capacity(64);
+        for byte in Sha256::digest(bytes) {
+            write!(text, "{byte:02x}").unwrap();
+        }
+        serde_json::Value::String(text)
+    };
+
+    let repository = Repository::new();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/signature");
+    let text = std::fs::read(folder.join("yapfast-plugin.json")).unwrap();
+    let bundle = std::fs::read(folder.join("plugin.js")).unwrap();
+    let mut listing: serde_json::Value = serde_json::from_slice(&text).unwrap();
+    let file = repository
+        ._scratch
+        .path()
+        .join(format!("{}.json", listing["id"].as_str().unwrap()));
+    listing["repo"] = repository.url("").into();
+    listing["source"] = repository.url("").into();
+    let verify = |listing: &serde_json::Value, valid: bool| {
+        std::fs::write(&file, listing.to_string()).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_yapfast-plugins"))
+            .arg("verify-entry")
+            .arg(&file)
+            .output()
+            .unwrap();
+        let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(output.status.success(), valid, "{answer}");
+        assert_eq!(answer["kind"], if valid { "verified" } else { "error" });
+        if valid {
+            assert_eq!(answer["sha256"], listing["sha256"]);
+        }
+    };
+    listing["rev"] = repository
+        .commit(
+            &[("yapfast-plugin.json", &text), ("plugin.js", &bundle)],
+            "Signature",
+        )
+        .into();
+    listing["sha256"] = digest(&bundle);
+    verify(&listing, true);
+    listing["sha256"] = "0".repeat(64).into();
+    verify(&listing, false);
+
+    let invalid = b"yapfast.register({";
+    listing["rev"] = repository
+        .commit(&[("plugin.js", invalid)], "invalid syntax")
+        .into();
+    listing["sha256"] = digest(invalid);
+    verify(&listing, false);
 }

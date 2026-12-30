@@ -14,15 +14,16 @@ use iced::{
 
 use crate::{
     app::{Message, key},
-    controls::{ROW_COUNT, count_pill},
+    controls::ROW_COUNT,
     fonts::BOLD,
+    mention_badge,
     pane_fold::{Area, Event as Fold, Pane, PaneFold},
     pictures::{Face, Icon},
     style::{faded, rounded},
-    widgets::{Pic, Rows, scroll_view},
+    widgets::{Pic, Rows},
 };
 
-use super::{END, Event, GAP, MARGIN, PERSON, Room, SideRow, View, scrolled};
+use super::{END, Event, GAP, MARGIN, PERSON, Room, SideRow, View};
 
 /// How large a DM's picture and a voice face are in the sliver.
 const FACE: f32 = 24.0;
@@ -50,7 +51,7 @@ impl<'a> View<'a> {
             .sum::<f32>()
             + END
             - gap;
-        let viewport = self.s.scroll;
+        let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
         let mut top = 0.0;
         for row in &self.s.rows {
@@ -66,8 +67,9 @@ impl<'a> View<'a> {
                 rows.push(key(&row.key()), at, height, self.sliver_room(room, fold));
             }
         }
-        let list = scroll_view(rows)
-            .on_vertical_viewport(scrolled)
+        let list = self
+            .s
+            .scroll_list("sidebar-sliver", rows)
             .height(Length::Fill)
             .style(crate::style::scrollbar(theme));
         let head = container(self.sliver_head(fold))
@@ -102,6 +104,9 @@ impl<'a> View<'a> {
             .as_ref()
             .and_then(|id| self.cx.state.servers.iter().find(|server| server.id == *id));
         match server {
+            Some(_) if self.cx.privacy.covers(crate::privacy::Detail::Servers) => {
+                Space::new().into()
+            }
             Some(server) => match server
                 .icon
                 .as_deref()
@@ -165,11 +170,17 @@ impl<'a> View<'a> {
         let mut face = stack![container(icon).center(FACE + 8.0)];
         if fold.unread && !room.badge.is_empty() {
             face = face.push(
-                container(count_pill(theme, &room.badge, ROW_COUNT, None))
-                    .width(FACE + 8.0)
-                    .height(FACE + 8.0)
-                    .align_x(Alignment::End)
-                    .align_y(Alignment::Start),
+                container(mention_badge::pill(
+                    &self.cx,
+                    &room.badge,
+                    room.badge_kind,
+                    ROW_COUNT,
+                    None,
+                ))
+                .width(FACE + 8.0)
+                .height(FACE + 8.0)
+                .align_x(Alignment::End)
+                .align_y(Alignment::Start),
             );
         }
         let ground = if room.selected {

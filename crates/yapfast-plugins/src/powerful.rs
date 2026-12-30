@@ -5,7 +5,7 @@
 //!
 //! A powerful capability is three gates deep. The manifest declares it, and the
 //! install dialog shows it in red with a box the person ticks. The switch in
-//! Settings → Plugins → Advanced, off until they turn it on, lets any plugin use
+//! Settings → Plugins → Options, off until they turn it on, lets any plugin use
 //! one. And the first time a plugin uses each one, the person is asked again,
 //! in a dialog of its own, and their answer is kept here, in `powerful.json`
 //! beside the lock file. Revoking it on the plugin's page takes it out of the
@@ -73,15 +73,19 @@ impl Scope {
 
 /// Whether an update needs review beyond the separate host and memory checks.
 pub fn expands(previous: &Permissions, next: &Permissions) -> bool {
+    let adds_scheme = || next.schemes.iter().any(|s| !previous.schemes.contains(s));
     next.capabilities.iter().copied().any(|cap| {
         !previous.allows(cap)
             || match cap {
                 Capability::NetworkLocal => next.local_port != previous.local_port,
-                Capability::OpenApp => next.schemes.iter().any(|s| !previous.schemes.contains(s)),
-                Capability::LinksOffer => next
-                    .link_hosts
-                    .iter()
-                    .any(|h| !previous.link_hosts.contains(h)),
+                Capability::OpenApp => adds_scheme(),
+                Capability::LinksOffer => {
+                    adds_scheme()
+                        || next
+                            .link_hosts
+                            .iter()
+                            .any(|h| !previous.link_hosts.contains(h))
+                }
                 _ => !Scope::requested(cap, previous).covers(Scope::requested(cap, next)),
             }
     })
@@ -121,7 +125,7 @@ impl Granted {
 #[serde(deny_unknown_fields)]
 struct Stored {
     version: u32,
-    /// The switch in Advanced: no plugin uses a powerful capability while it
+    /// The switch in Options: no plugin uses a powerful capability while it
     /// is off.
     #[serde(default)]
     enabled: bool,
@@ -142,7 +146,7 @@ impl Default for Stored {
 /// Why a powerful call can't go ahead now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gate {
-    /// The switch in Advanced is off.
+    /// The switch in Options is off.
     Off,
     /// The person hasn't answered for this capability yet: ask them.
     Ask,
@@ -154,7 +158,7 @@ impl Gate {
         match self {
             Gate::Off => format!(
                 "{plugin} needs `{capability}`, a powerful permission, and powerful plugins are \
-                 off: the person turns them on in Settings → Plugins → Advanced"
+                 off: the person turns them on in Settings → Plugins → Options"
             ),
             Gate::Ask => format!(
                 "{plugin} asked to use `{capability}` for the first time, and the person is being \
@@ -203,7 +207,7 @@ impl Powerful {
         self.save(&stored)
     }
 
-    /// Whether the switch in Advanced is on.
+    /// Whether the switch in Options is on.
     pub fn enabled(&self) -> bool {
         self.stored
             .read()

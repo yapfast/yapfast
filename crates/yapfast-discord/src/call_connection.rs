@@ -172,11 +172,20 @@ async fn run(
     stats: Arc<CallStats>,
     connected: Arc<Connected>,
     mut orders: mpsc::UnboundedReceiver<Order>,
-    ready: oneshot::Sender<Result<()>>,
+    mut ready: oneshot::Sender<Result<()>>,
 ) {
-    let mut connection = match Connection::open(&identity, codecs(), &[], true).await {
+    // A cancelled join drops its receiver. Do not keep its handshake or
+    // its media thread alive until the transport deadline.
+    let opened = tokio::select! {
+        biased;
+        _ = ready.closed() => return,
+        opened = Connection::open(&identity, codecs(), &[], true) => opened,
+    };
+    let mut connection = match opened {
         Ok(connection) => {
-            let _ = ready.send(Ok(()));
+            if ready.send(Ok(())).is_err() {
+                return;
+            }
             connection
         }
         Err(error) => {
@@ -221,12 +230,18 @@ async fn run(
         }
         match ended {
             Ended::Left => {
-                let _ = connection.ws.close(None).await;
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(1), connection.ws.close(None)).await;
                 return;
             }
-            Ended::Moved(to, reply) => {
-                let _ = connection.ws.close(None).await;
-                match Connection::open(&to, codecs(), &[], true).await {
+            Ended::Moved(to, mut reply) => {
+                drop(connection);
+                let opened = tokio::select! {
+                    biased;
+                    _ = reply.closed() => return,
+                    opened = Connection::open(&to, codecs(), &[], true) => opened,
+                };
+                match opened {
                     Ok(moved) => {
                         connection = moved;
                         identity = to;
@@ -246,14 +261,20 @@ async fn run(
                 if up.elapsed() >= STEADY {
                     attempts = 0;
                 }
-                if closed(&error) == Some(4006) || stops_recovery(&error) || attempts >= RETRIES {
+                if crate::voice::invalid_session(&error) {
+                    listener.invalidated();
+                    return;
+                }
+                if stops_recovery(&error) || attempts >= RETRIES {
                     listener.disconnected(&format!("{error:#}"));
                     return;
                 }
                 attempts += 1;
                 tracing::info!(
-                    error = format!("{error:#}"),
-                    "the call's voice connection dropped"
+                    close_code = closed(&error),
+                    failure = crate::websocket::failure(&error),
+                    attempt = attempts,
+                    "recovering the Discord call connection"
                 );
                 let video = connection.video;
                 let recover = async {
@@ -263,11 +284,11 @@ async fn run(
                         Ok(()) => return Ok(None),
                         Err(resume) => resume,
                     };
-                    if stops_recovery(&resume) {
+                    if crate::voice::invalid_session(&resume) || stops_recovery(&resume) {
                         return Err(resume);
                     }
                     tracing::info!(
-                        error = format!("{resume:#}"),
+                        close_code = closed(&resume),
                         "couldn't resume the call; connecting again"
                     );
                     loop {
@@ -296,6 +317,10 @@ async fn run(
                     Ok(Some(again)) => {
                         connection = again;
                         media.reset();
+                    }
+                    Err(again) if crate::voice::invalid_session(&again) => {
+                        listener.invalidated();
+                        return;
                     }
                     Err(again) if closed(&again) == Some(4014) => {
                         interrupted = Some(Ended::Dropped(again));
@@ -339,11 +364,13 @@ pub(crate) fn closed(error: &anyhow::Error) -> Option<u16> {
 
 /// A kick, a terminal close or a rate limit ends recovery on this assignment.
 pub(crate) fn stops_recovery(error: &anyhow::Error) -> bool {
-    matches!(closed(error), Some(4004 | 4014 | 4021 | 4022))
-        || matches!(websocket_error(error), Some(WebSocketError::Http(response)) if response.status().as_u16() == 429)
+    matches!(
+        closed(error),
+        Some(4004 | 4011 | 4012 | 4014 | 4016 | 4017 | 4020 | 4021 | 4022)
+    ) || matches!(websocket_error(error), Some(WebSocketError::Http(response)) if response.status().as_u16() == 429)
 }
 
-fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
+pub(crate) fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
     error
         .downcast_ref()
         .or_else(|| error.downcast_ref::<Box<WebSocketError>>().map(Box::as_ref))
@@ -353,6 +380,11 @@ fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
 pub(crate) fn retryable_open(error: &anyhow::Error) -> bool {
     fn network(error: &io::Error) -> bool {
         use io::ErrorKind::*;
+        // Winsock does not map WSAHOST_NOT_FOUND to an ErrorKind we retry.
+        // DNS can briefly fail while the network comes back.
+        if cfg!(windows) && error.raw_os_error() == Some(11001) {
+            return true;
+        }
         matches!(
             error.kind(),
             ConnectionRefused
@@ -428,7 +460,7 @@ struct Media {
     /// Why each SSRC's audio is being dropped and how many packets have
     /// gone, and whether the microphone was last sent end-to-end encrypted,
     /// as logged.
-    dropped: HashMap<u32, (String, u32)>,
+    dropped: HashMap<u32, (&'static str, u32)>,
     encrypting: Option<bool>,
     /// This account's camera, while it films, and everyone else's.
     filming: Option<call_video::Sending>,
@@ -707,7 +739,7 @@ impl Media {
                     _ = keepalive.tick() => {
                         let mut packet = [0u8; 8];
                         packet[..4].copy_from_slice(&connection.ssrc.to_be_bytes());
-                        connection.udp.send(&packet).await?;
+                        connection.send_call_packet(&packet).await?;
                     }
                     message = receive(&mut connection.ws, &mut connection.seq) => {
                         let handled = connection.handle(message?).await?;
@@ -804,10 +836,10 @@ impl Media {
     /// Logs why a speaker's audio is dropped when the reason changes, and
     /// every 10 s while it lasts, since it otherwise vanishes unheard. The
     /// first dropped frame's size and Opus TOC byte tell silence from speech.
-    fn report_drop(&mut self, ssrc: u32, reason: &str, dave: &Dave, frame: &[u8]) {
+    fn report_drop(&mut self, ssrc: u32, reason: &'static str, dave: &Dave, frame: &[u8]) {
         let full = self.dropped.len() >= MAX_DROPPED;
         match self.dropped.get_mut(&ssrc) {
-            Some((last, count)) if last == reason => {
+            Some((last, count)) if *last == reason => {
                 *count += 1;
                 if *count % STILL_DROPPING == 0 {
                     tracing::info!(
@@ -831,7 +863,7 @@ impl Media {
                     dave = dave.status(),
                     "dropping a speaker's audio in a call"
                 );
-                self.dropped.insert(ssrc, (reason.to_owned(), 1));
+                self.dropped.insert(ssrc, (reason, 1));
             }
         }
     }
@@ -971,7 +1003,7 @@ impl Media {
         *sequence = sequence.wrapping_add(1);
         let clear = rtp::rtp_clear_len(out).unwrap_or(out.len());
         connection.transport.seal(out, clear)?;
-        connection.udp.send(out).await?;
+        connection.send_call_packet(out).await?;
         Ok(())
     }
 
@@ -1018,7 +1050,7 @@ impl Media {
         let Some(opus) = connection.dave.decrypt_opus(user, packet.payload) else {
             self.diagnostics.dave_dropped += 1;
             let reason = connection.dave.unreadable.take().unwrap_or_default();
-            self.report_drop(packet.ssrc, &reason, &connection.dave, packet.payload);
+            self.report_drop(packet.ssrc, reason, &connection.dave, packet.payload);
             // Its sequence number carried nothing to play, as Discord's
             // client, which plays by timestamp, takes a frame its decryptor
             // drops, rather than a frame lost to conceal.
@@ -1407,6 +1439,32 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn expired_credentials_are_not_resumed_or_reidentified() {
+        for code in [4006, 4009, 4014, 4015] {
+            let error = anyhow::Error::new(Closed {
+                code: Some(code),
+                reason: String::new(),
+            })
+            .context("voice resume");
+            assert_eq!(
+                crate::voice::invalid_session(&error),
+                matches!(code, 4006 | 4009)
+            );
+            assert_eq!(retryable_open(&error), code == 4015);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn voice_recovery_retries_after_a_winsock_dns_error() {
+        let dns_error = io::Error::from_raw_os_error(11001);
+        let error = anyhow::Error::new(Box::new(WebSocketError::Io(dns_error)))
+            .context("couldn't reach the voice server");
+
+        assert!(retryable_open(&error));
+    }
 
     #[test]
     fn a_tick_takes_only_a_whole_frame_of_the_microphone() {

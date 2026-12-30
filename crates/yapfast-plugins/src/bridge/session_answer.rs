@@ -365,22 +365,40 @@ impl Session {
                 Err(error) => wrong_payload(method, error),
             },
             call::method::UI_PICKER_OPTIONS => {
-                if let Err(denial) = crate::permissions::check(permissions, Capability::UiModify) {
+                let request = match call.parse::<call::PickerOptions>() {
+                    Ok(request) => request,
+                    Err(error) => return wrong_payload(method, error),
+                };
+                // How the picker behaves is `ui.modify`'s; offering emoji and
+                // stickers this account can't use, for a send hook to turn
+                // into links, is `messages.intercept`'s, the grant to change
+                // what is sent. `{}` takes back what the plugin asked under
+                // either.
+                let holds = |capability| crate::permissions::check(permissions, capability);
+                let denied = if request == call::PickerOptions::default() {
+                    holds(Capability::UiModify)
+                        .err()
+                        .filter(|_| holds(Capability::MessagesIntercept).is_err())
+                } else {
+                    [
+                        (request.modifies_ui(), Capability::UiModify),
+                        (request.unlocks(), Capability::MessagesIntercept),
+                    ]
+                    .into_iter()
+                    .filter(|(asked, _)| *asked)
+                    .find_map(|(_, capability)| holds(capability).err())
+                };
+                if let Some(denial) = denied {
                     return HostReturn::Denied {
                         reason: denial.reason().to_owned(),
                     };
                 }
-                match call.parse::<call::PickerOptions>() {
-                    Ok(request) if request == call::PickerOptions::default() => {
-                        self.ask_pref(plugin, crate::prefs::Pref::Picker(None))
-                    }
-                    Ok(request) => match super::session_more::picker_options(request) {
-                        Ok(options) => {
-                            self.ask_pref(plugin, crate::prefs::Pref::Picker(Some(options)))
-                        }
-                        Err(message) => HostReturn::Error { message },
-                    },
-                    Err(error) => wrong_payload(method, error),
+                if request == call::PickerOptions::default() {
+                    return self.ask_pref(plugin, crate::prefs::Pref::Picker(None));
+                }
+                match super::session_more::picker_options(request) {
+                    Ok(options) => self.ask_pref(plugin, crate::prefs::Pref::Picker(Some(options))),
+                    Err(message) => HostReturn::Error { message },
                 }
             }
             call::method::UI_MEDIA_OPTIONS => {

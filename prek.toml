@@ -23,7 +23,7 @@ repo = "local"
 # name = "ruff lint"
 # entry = "ruff check --force-exclude --fix"
 # language = "python"
-# additional_dependencies = ["ruff==0.17.6"]
+# additional_dependencies = ["ruff==0.17.8"]
 # types = ["python"]
 # require_serial = true
 
@@ -32,7 +32,7 @@ repo = "local"
 # name = "ruff format"
 # entry = "ruff format --force-exclude"
 # language = "python"
-# additional_dependencies = ["ruff==0.17.6"]
+# additional_dependencies = ["ruff==0.17.8"]
 # types = ["python"]
 # require_serial = true
 
@@ -41,8 +41,17 @@ repo = "local"
 # name = "clang format"
 # entry = "clang-format -i --style=file --fallback-style=none"
 # language = "python"
-# additional_dependencies = ["clang-format==23.1.6"]
+# additional_dependencies = ["clang-format==23.1.8"]
 # types_or = ["c", "c++", "objective-c", "objective-c++"]
+
+# [[repos.hooks]]
+# id = "prettier-js-ts"
+# name = "Prettier (JavaScript and TypeScript)"
+# entry = "prettier --write --tab-width 2 --end-of-line lf"
+# language = "node"
+# additional_dependencies = ["prettier@3.10.3"]
+# files = '\.(?:[cm]?[jt]s|[jt]sx)$'
+# exclude = '^(?:sdk/src/generated\.ts$|plugins/(?:copy-user-mention|signature)/plugin\.js$|crates/yapfast-plugins/src/bring/fixtures/)'
 
 [[repos.hooks]]
 id = "rustfmt"

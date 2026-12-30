@@ -145,7 +145,8 @@ pub enum Request {
     OpenSettings(crate::settings::Section),
     /// The menu open, if any, closes.
     CloseMenus,
-    /// The call's popups close, and the signal's pointer is let go.
+    /// The call's popups and the volume sliders opened by hover close, and
+    /// the signal's pointer is let go.
     ClosePopups,
     /// Where the keys go next; the last asked wins.
     Focus(Focus),
@@ -223,6 +224,8 @@ pub enum Screen {
 pub enum Pref {
     /// Message times read on another clock.
     Clock,
+    /// Another language: every text is drawn again.
+    Language,
     /// The timeline's rows look otherwise: text size, link previews,
     /// collapsing long messages.
     Rows,

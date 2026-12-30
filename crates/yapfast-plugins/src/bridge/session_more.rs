@@ -251,6 +251,8 @@ pub(super) fn picker_options(
         suggest,
         favourites_first: request.favourites_first,
         gifs_favourites,
+        locked_emoji: request.locked_emoji,
+        locked_stickers: request.locked_stickers,
     })
 }
 

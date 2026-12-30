@@ -19,10 +19,6 @@ impl Bridge {
         }
         self.shared.clear_off();
         self.refresh(&plugin);
-        // On, so its manifest's hosts are the gate's to check, as turning a plugin
-        // on declares them: without this every request it made was refused as
-        // coming from a plugin that isn't enabled, until it was turned off and on.
-        self.shared.declare(&plugin);
         self.send(Request::Watch {
             plugin: plugin.clone(),
             folder: folder.to_owned(),
@@ -93,17 +89,36 @@ impl Bridge {
     pub(super) fn refresh(&mut self, plugin: &PluginId) {
         let stop: Vec<PluginId> = self.shared.registry().dependents(plugin);
         let registry = Registry::load(&self.shared.store());
+        let runs = registry.entry(plugin).is_some_and(|entry| entry.runs());
+        let was_running = self
+            .shared
+            .registry()
+            .entry(plugin)
+            .is_some_and(|entry| entry.runs());
         // A dependent whose requirement the new version no longer satisfies
         // can't be started against it: it stays off, and the page says so.
         let start: Vec<PluginId> = stop.iter().rev().cloned().collect();
         *self.shared.registry_mut() = registry;
         self.shared.publish();
-        if self.supervisor.is_some() && self.enabled() {
+        self.shared.declare(plugin);
+        if was_running && !runs {
+            self.shared
+                .release_plugin(plugin, "plugin disabled by replacement");
+            self.shared.stop_serving(plugin);
+            self.shared.announce(Notice::SlotsGone(plugin.clone()));
+        }
+        if !self.enabled() {
+            self.close_soon();
+        } else if self.supervisor.is_some() {
             self.send(Request::Swap {
                 plugin: plugin.clone(),
                 stop,
                 start,
             });
+        } else if runs {
+            // An incompatible installation had no supervisor. Start only
+            // startup plugins and hooks, keeping event-only packages lazy.
+            self.start();
         }
         for (plugin, status) in self.shared.statuses() {
             self.shared.announce(Notice::Status { plugin, status });

@@ -132,7 +132,9 @@ pub fn to_native(pixels: &mut [u8]) {
 /// An SVG `size` square in its own colours, premultiplied BGRA.
 pub fn svg_drawn(svg: &str, size: u32) -> Canvas {
     let mut canvas = Canvas::new(size, size);
-    let Ok(tree) = usvg::Tree::from_str(svg, &usvg::Options::default()) else {
+    let Ok(tree) =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+    else {
         return canvas;
     };
     let Some(mut pixmap) = tiny_skia::Pixmap::new(size, size) else {
@@ -159,7 +161,9 @@ pub fn svg_icon(svg: &str, size: u32, rgb: u32) -> Canvas {
     let mut canvas = Canvas::new(size, size);
     let color = format!("#{rgb:06x}");
     let svg = svg.replace("currentColor", &color);
-    let Ok(tree) = usvg::Tree::from_str(&svg, &usvg::Options::default()) else {
+    let Ok(tree) =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+    else {
         return canvas;
     };
     let Some(mut pixmap) = tiny_skia::Pixmap::new(size, size) else {

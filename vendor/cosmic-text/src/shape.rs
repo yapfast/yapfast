@@ -123,6 +123,13 @@ fn shape_fallback(
     start_run: usize,
     end_run: usize,
     span_rtl: bool,
+    // Yapfast port: clusters that ask to be drawn as emoji, whose glyphs stay
+    // upright and light, and whether to draw the rest as a synthetic oblique
+    // (FAKE_ITALIC) or synthetic bold (FAKE_BOLD) when the text fell back to
+    // a face with no italic style or bold weight of its own.
+    emoji: &[(usize, usize)],
+    fake_italic: bool,
+    fake_bold: bool,
 ) -> Vec<usize> {
     let run = &line[start_run..end_run];
 
@@ -203,6 +210,8 @@ fn shape_fallback(
     let glyph_infos = glyph_buffer.glyph_infos();
     let glyph_positions = glyph_buffer.glyph_positions();
 
+    let fake_italic = fake_italic && attrs.style == crate::Style::Italic;
+    let fake_bold = fake_bold && attrs.weight.0 >= 600;
     let mut missing = Vec::new();
     glyphs.reserve(glyph_infos.len());
     let glyph_start = glyphs.len();
@@ -236,7 +245,17 @@ fn shape_fallback(
             //TODO: color should not be related to shaping
             color_opt: attrs.color_opt,
             metadata: attrs.metadata,
-            cache_key_flags: attrs.cache_key_flags,
+            cache_key_flags: attrs.cache_key_flags
+                | if fake_italic {
+                    CacheKeyFlags::FAKE_ITALIC
+                } else {
+                    CacheKeyFlags::empty()
+                }
+                | if fake_bold {
+                    CacheKeyFlags::FAKE_BOLD
+                } else {
+                    CacheKeyFlags::empty()
+                },
             metrics_opt: attrs.metrics_opt.map(Into::into),
         });
     }
@@ -262,6 +281,23 @@ fn shape_fallback(
                 prev.end = next_end;
             } else {
                 prev.end = next_start;
+            }
+        }
+    }
+
+    // Yapfast port: emoji clusters stay upright and light in italic or
+    // bold text.
+    if !emoji.is_empty() && (fake_italic || fake_bold) {
+        for glyph in &mut glyphs[glyph_start..] {
+            // The graphemes are sorted and disjoint, even in RTL runs.
+            let i = emoji.partition_point(|&(_, end)| end <= glyph.start);
+            if emoji
+                .get(i)
+                .is_some_and(|&(start, end)| glyph.start >= start && glyph.end <= end)
+            {
+                glyph
+                    .cache_key_flags
+                    .remove(CacheKeyFlags::FAKE_ITALIC | CacheKeyFlags::FAKE_BOLD);
             }
         }
     }
@@ -301,6 +337,9 @@ fn shape_run(
     log::trace!("      Run {:?}: '{}'", &scripts, &line[start_run..end_run],);
 
     let attrs = attrs_list.get_span(start_run);
+    // Yapfast port: italic text in a face without an italic style of its own
+    // is drawn as a synthetic oblique (see `FAKE_ITALIC`).
+    let italic = attrs.style == crate::Style::Italic;
 
     let fonts = font_system.get_font_matches(&attrs);
 
@@ -319,11 +358,33 @@ fn shape_run(
 
     let font = font_iter.next().expect("no default font found");
 
+    // Yapfast port: clusters the application says ask to be drawn as emoji,
+    // which synthetic italics and bolds leave upright and light.
+    let run = &line[start_run..end_run];
+    let emoji: Vec<(usize, usize)> = if (italic || attrs.weight.0 >= 600) && !run.is_ascii() {
+        run.grapheme_indices(true)
+            .filter(|(_, cluster)| font_iter.is_emoji(cluster))
+            .map(|(at, cluster)| (start_run + at, start_run + at + cluster.len()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     let glyph_start = glyphs.len();
     let mut missing = {
         let scratch = font_iter.shape_caches();
         shape_fallback(
-            scratch, glyphs, &font, line, attrs_list, start_run, end_run, span_rtl,
+            scratch,
+            glyphs,
+            &font,
+            line,
+            attrs_list,
+            start_run,
+            end_run,
+            span_rtl,
+            &emoji,
+            italic && !font.is_italic(),
+            font.fakes_bold(attrs.weight.0),
         )
     };
 
@@ -355,6 +416,9 @@ fn shape_run(
                 start_run,
                 end_run,
                 span_rtl,
+                &emoji,
+                false,
+                false,
             );
             let mut fb_i = 0;
             while fb_i < fb_glyphs.len() {
@@ -414,6 +478,8 @@ fn shape_run(
             font_iter.face_name(font.id())
         );
         let mut fb_glyphs = Vec::new();
+        let fake_italic = italic && !font.is_italic();
+        let fake_bold = font.fakes_bold(attrs.weight.0);
         let scratch = font_iter.shape_caches();
         let fb_missing = shape_fallback(
             scratch,
@@ -424,6 +490,9 @@ fn shape_run(
             start_run,
             end_run,
             span_rtl,
+            &emoji,
+            fake_italic,
+            fake_bold,
         );
 
         // Insert all matching glyphs

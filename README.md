@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/yapfast/yapfast/releases/latest"><img src="https://img.shields.io/github/v/release/yapfast/yapfast?label=beta&color=f0b232" alt="The latest release, a beta"></a>
-  <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
+  <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-0078D4" alt="Windows, Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yapfast/yapfast?color=blue" alt="License: GPL 3.0"></a>
   <a href="https://yapfast.com/discord-invite"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Yapfast Discord server"></a>
   <a href="https://github.com/sponsors/yapfast"><img src="https://img.shields.io/badge/Sponsor-db61a2?logo=githubsponsors&logoColor=white" alt="Sponsor Yapfast on GitHub"></a>
@@ -25,6 +25,8 @@
   <a href="#windows-10-and-11"><b>Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="#linux"><b>Download for Linux</b></a>
+  &nbsp;·&nbsp;
+  <a href="#macos"><b>Download for macOS</b></a>
   &nbsp;·&nbsp;
   <a href="https://yapfast.com">yapfast.com</a>
 </p>
@@ -144,9 +146,9 @@ each color.
 
 ### Games on your profile
 
-The game you play, found among your running programs on Linux, Windows and
-macOS, Steam's and Wine's included, and on Linux and Windows the Rich Presence
-games send, with details, elapsed time, images and buttons.
+On Linux, Windows and macOS, Yapfast detects running games and shows the Rich
+Presence that games and other apps send, with details, elapsed time, images
+and buttons. Game detection includes Steam and Wine.
 
 **Settings → Game activity** turns sharing on and off as Discord's own setting
 does, names games Yapfast doesn't know, and lists programs it never shows as a
@@ -177,7 +179,9 @@ to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
 link in chat: the invite opens in Discord in your browser for now, and Yapfast
 takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord.
+interested. Folders show up as they do in Discord: drag a server onto another
+to make one, and rename, recolour or delete a folder from Folder settings in
+its menu.
 
 <p align="center">
   <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
@@ -220,7 +224,6 @@ interested. Folders show up as they do in Discord.
 ### Not there yet
 
 - Activities.
-- Making and changing server folders.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..
@@ -238,7 +241,7 @@ and tell me there.
 ### Not for you?
 
 - [Vesktop](https://vesktop.dev) if you want Vencord's plugin set as it is.
-  Yapfast's plugins are its own: WebAssembly modules installed from a git URL,
+  Yapfast's plugins are its own: JavaScript bundles installed from a git URL,
   each with a permission list you agree to at install. See
   [plugins](docs/plugins/README.md).
 - [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
@@ -268,7 +271,9 @@ servers just to snoop on your DMs, and no thanks :D).
   Yapfast never sees your password.
 - The login token stays in your system's credential store, and only ever goes
   to Discord. Unlinking deletes it, and signs out the session the QR code
-  made. A pasted token's session stays, as it's the app you copied it from.
+  made. You can also paste a token. QR sign-in is safer because reusing a
+  token can sign you out of the original app. Unlinking a pasted login
+  only forgets it locally.
 - It sends no analytics or crash reports. It looks for updates only if you
   turn on **Check for updates** in **Settings → About**, with one request to
   GitHub that says nothing about you.
@@ -314,6 +319,18 @@ Every release has two packages, on the
 
 Then link your account with the QR code, as on Windows.
 
+On Arch Linux, you can also install a community-maintained package from the AUR:
+
+| Package | Install | Maintainer |
+| --- | --- | --- |
+| [yapfast](https://aur.archlinux.org/packages/yapfast) (builds from source) | `yay -S yapfast` | `lapsus` |
+| [yapfast-bin](https://aur.archlinux.org/packages/yapfast-bin) (stable binary) | `yay -S yapfast-bin` | `land_lmao` |
+| [yapfast-nightly-bin](https://aur.archlinux.org/packages/yapfast-nightly-bin) (nightly binary) | `yay -S yapfast-nightly-bin` | `land_lmao` |
+
+The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/489033)
+is under review. Follow the [package distribution issue](https://github.com/yapfast/yapfast/issues/427)
+for WinGet and Flathub availability.
+
 <details>
 <summary><b>With Nix</b></summary>
 
@@ -334,15 +351,37 @@ Then [build it yourself](#build-it-yourself).
 ### Updates
 
 Turn on **Check for updates** in **Settings → About**, and Yapfast tells you
-when a new release is out. The Windows installer's copy and the AppImage can
-then update themselves with **Update and restart**; they install only a
-release signed with Yapfast's key. Update the portable ZIP and the Arch
-package the way you installed them.
+when a new release is out. The Windows installer's copy, the AppImage and
+a macOS app bundle in a writable folder can update themselves with
+**Update and restart**. They install only releases verified with Yapfast's
+key. Update the Windows portable ZIP and the Arch package the way you
+installed them.
 
 ### macOS
 
-Not yet, sorry :( I'd love to make one, but I don't own an Apple machine to
-test it on.
+macOS support is new and has had less testing than Windows and Linux. It
+needs macOS 15 Sequoia or later, on an Intel or Apple Silicon Mac.
+
+If your chosen release includes macOS packages, download `macos-arm64` for Apple Silicon (M-series) or
+`macos-x86_64` for Intel. Extract the ZIP, move `Yapfast.app` to
+Applications and open it. [GitHub Releases](https://github.com/yapfast/yapfast/releases)
+
+The app uses ad-hoc signing. If Gatekeeper blocks the first launch, verify
+the download against the release's signed checksums. If you trust the
+download, you can use **Open Anyway** in **System Settings → Privacy &
+Security**. [Apple's instructions](https://support.apple.com/guide/mac-help/mh40617/mac)
+
+Allow Microphone and Camera access for calls, Screen & System Audio
+Recording for Go Live, and Input Monitoring for global keybinds. The
+packaged app asks for notification permission when it has an alert to show.
+
+Yapfast isn't signed with an Apple developer certificate, so after an update
+macOS can ask for your Keychain password and these permissions again. If Go
+Live or global keybinds stop working, remove Yapfast from their lists in
+**Privacy & Security** and add it again.
+
+See [the macOS build and test guide](docs/building.md#macos),
+[keybinds](docs/keybinds.md) and [the tray and links](docs/tray.md).
 
 <details>
 <summary><b>Nightly builds</b></summary>
@@ -357,6 +396,7 @@ marked **Pre-release**, newest first, each with a list of what changed:
 - **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
   the ZIP and double-click `yapfast.exe`.
 - **Linux:** the AppImage for x86_64 or aarch64. `chmod +x` it and run it.
+- **macOS:** the Apple Silicon or Intel ZIP. Extract it and open `Yapfast.app`.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
 
@@ -409,7 +449,7 @@ that.
 <br>
 
 Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast's own plugins are WebAssembly modules installed from a
+what they expect. Yapfast's own plugins are JavaScript bundles installed from a
 git URL, with a small JSON API and a permission list shown at install; see
 [plugins](docs/plugins/README.md). An open source Vencord plugin could be ported
 to one.
@@ -425,7 +465,7 @@ Serein draws with wgpu, which costs more memory before you've opened a single
 channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
 the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
 noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like activities and making server folders.
+It's still missing a few things, like activities.
 
 </details>
 
@@ -443,6 +483,9 @@ UX to my muscle memory, so switching over hurts as little as it can.
 </details>
 
 ## Build it yourself
+
+On macOS, develop and run locally with native Cargo, Xcode and Homebrew.
+See [Building on macOS](docs/building.md#macos).
 
 On Windows, develop, build and test directly with Cargo. Install Visual
 Studio Build Tools with C++ and a Windows SDK, LLVM/Clang (including
@@ -498,6 +541,7 @@ the same libwebrtc archive the Nix shell pins.
 | [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |
 | [Discord](docs/discord/README.md) | What's done, what's next, and the fake server the tests use |
 | [Voice](docs/voice.md) | Calls, devices and audio processing |
+| [Languages](docs/i18n.md) | How texts are translated, adding a language, what stays English |
 | [Windows](docs/windows-beta.md) | Packaging, the installer and Windows checks |
 | [Measurements](docs/measurements/README.md) | How memory and CPU are measured |
 

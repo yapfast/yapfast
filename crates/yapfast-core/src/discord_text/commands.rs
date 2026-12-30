@@ -54,7 +54,7 @@ pub fn command(
     }) = &command
     {
         if let (Ok(discord), Some((_, channel))) = (discord, discord::parse_room(room)) {
-            discord.mark_unread(channel, *last, *mentions, *sync);
+            discord.mark_unread(channel, *last, (*mentions).into(), *sync);
         }
         return;
     }
@@ -75,7 +75,7 @@ pub fn command(
             let (discord, channel) = (discord.clone(), channel.to_owned());
             tokio::spawn(async move {
                 if let Err(error) = discord.typing(&channel).await {
-                    tracing::debug!(%error, "could not say this account is typing");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "typing notice failed");
                 }
             });
         }
@@ -310,7 +310,7 @@ pub fn command(
             options,
             files,
         } => {
-            let result = channel.send(discord, done, body.clone(), reply, options, files);
+            let result = channel.send(discord, done, &body, reply, options, files);
             publish(channel, discord, done, events);
             let _ = events.send(Event::SendResult { room, body, result });
         }
@@ -626,6 +626,8 @@ pub fn finished(
                     room,
                     message: error,
                 });
+            } else if let Some(discord) = discord {
+                channel.advance_send(discord, done, &nonce);
             }
             changed = true;
         }
@@ -722,7 +724,7 @@ pub fn live(
     super::plugins_observed(&event, discord, channels, events);
     // An app's answer to a command is its own event, and the interaction layer
     // takes it before the rest of the gateway's do.
-    let event = match event.map(|live| super::interactions::live(live, events)) {
+    let mut event = match event.map(|live| super::interactions::live(live, events)) {
         Ok(Some(live)) => Ok(live),
         Ok(None) => return,
         Err(missed) => Err(missed),
@@ -806,6 +808,10 @@ pub fn live(
         let _ = events.send(Event::Captcha(page.clone()));
         return;
     }
+    if let Ok(Live::ActivityStarted { channel }) = &event {
+        let _ = events.send(Event::DiscordActivityStarted(channel.clone()));
+        return;
+    }
     if let Ok(Live::Notify { guild, message }) = &event {
         let _ = events.send(Event::Notify(notification(
             discord,
@@ -832,8 +838,26 @@ pub fn live(
         channels.started_typing(&room, user, name, Instant::now() + TYPING, events);
         return;
     }
-    // A message ends its author's typing.
-    if let Ok(Live::Created(message)) = &event {
+    if let Ok(Live::Created(message)) = &mut event {
+        // Only our own echo confirms a send. A different author's nonce
+        // must neither release the pending row nor start the next part.
+        if let Some(nonce) = &message.nonce {
+            if discord.snapshots().borrow().user_id.as_ref() != Some(&message.author_id) {
+                message.nonce = None;
+            } else if let Some(channel) = channels
+                .open
+                .iter_mut()
+                .chain(&mut channels.aside)
+                .chain(&mut channels.recent)
+                .find(|channel| channel.channel == message.channel_id)
+                && channel.send_failed(nonce)
+            {
+                // A late echo can lack a guild ID. Match it by channel,
+                // just as OpenChannel::live does when removing the row.
+                channel.advance_send(discord, done, nonce);
+            }
+        }
+        // A message ends its author's typing.
         let room = channels
             .typing
             .keys()
@@ -1016,7 +1040,7 @@ fn forward(
             .forward((guild, channel, id), (target_guild, target), silent)
             .await
             .map_err(|error| {
-                tracing::warn!(error = format!("{error:#}"), "could not forward a message");
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not forward a message");
                 ForwardFailure::Forward(error.to_string())
             });
         if let (Ok(()), Some(note)) = (&result, note) {
@@ -1025,7 +1049,7 @@ fn forward(
                 .await
                 .map_err(|error| {
                     tracing::warn!(
-                        error = format!("{error:#}"),
+                        failure = ?yapfast_discord::api::request_failure(&error),
                         "could not send a forward's note"
                     );
                     ForwardFailure::Note(error.to_string())
@@ -1075,7 +1099,7 @@ fn peek(
         {
             Ok(messages) => Ok(peeked(&discord, &room, &messages, &previews)),
             Err(error) => {
-                tracing::debug!(error = format!("{error:#}"), "could not peek at a channel");
+                tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "channel preview failed");
                 Err(error.to_string())
             }
         };
@@ -1125,7 +1149,7 @@ fn unreads(
             }),
             Err(error) => {
                 tracing::debug!(
-                    error = format!("{error:#}"),
+                    failure = ?yapfast_discord::api::request_failure(&error),
                     "could not load a room's unreads"
                 );
                 Err(error.to_string())

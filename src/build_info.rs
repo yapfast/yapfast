@@ -10,6 +10,8 @@
 //! the Arch PKGBUILD) sets `YAPFAST_RELEASE`, and `build.rs` passes that on;
 //! every other build is a development build. A nightly's version names it.
 
+use yapfast_core::i18n::later;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: Option<&str> = option_env!("YAPFAST_BUILD_COMMIT");
 const DATE: Option<&str> = option_env!("YAPFAST_BUILD_DATE");
@@ -92,10 +94,10 @@ pub enum Channel {
 impl Channel {
     pub fn label(self) -> &'static str {
         match self {
-            Channel::Stable => "Stable",
-            Channel::Nightly => "Nightly",
-            Channel::Prerelease => "Pre-release",
-            Channel::Development => "Development build",
+            Channel::Stable => later("Stable"),
+            Channel::Nightly => later("Nightly"),
+            Channel::Prerelease => later("Pre-release"),
+            Channel::Development => later("Development build"),
         }
     }
 

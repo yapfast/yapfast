@@ -1,6 +1,6 @@
 //! The dialogs over Settings → Plugins, drawn in the kit's frame over the
-//! dimmed settings (as the themes marketplace's review is): an install's
-//! review, the review of everything ticked, the progress and summary of the
+//! dimmed settings (as the themes marketplace's review is): installing from
+//! a link, the question before an uninstall, an install's review, the review of everything ticked, the progress and summary of the
 //! installs it started, and the question before uninstalling the ticked.
 //!
 //! A click on the dimmed window or Escape closes the one on top
@@ -9,7 +9,12 @@
 use iced::widget::{column, row};
 use yapfast_core::plugins::page::{Bulk, BulkState, Review};
 
+use super::detail::access_rows;
 use super::*;
+
+/// The field of the dialog that installs from a link, which opens with the
+/// keys in it.
+pub(in crate::settings) const URL_FIELD: &str = "plugin-url";
 
 /// The widest a plugin dialog is, and what it leaves of the window.
 const WIDTH: f32 = 520.0;
@@ -20,6 +25,20 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let view = self.s.plugins.view(self.cx.app);
         let mut layers = Vec::new();
+        if self.s.plugins.adding_link
+            && !matches!(view.find, Find::Review(_) | Find::Installing { .. })
+        {
+            layers.push(self.link_modal(theme, &view.find));
+        }
+        if let Some(plugin) = self
+            .s
+            .plugins
+            .uninstalling
+            .as_deref()
+            .and_then(|id| view.plugin(id))
+        {
+            layers.push(self.uninstall_modal(theme, plugin));
+        }
         if let Find::Review(review) = &view.find {
             layers.push(self.review_modal(theme, review));
         }
@@ -47,22 +66,115 @@ impl<'a> Page<'a> {
     ) -> Element<'a, Message> {
         let window = self.cx.look.window;
         let room = (window.height - 220.0).max(160.0);
-        let list = column(body).spacing(12).padding(iced::Padding {
-            right: 12.0,
-            ..iced::Padding::ZERO
-        });
+        // Let the scrollbar sit in the right margin. The panel and buttons
+        // then share an edge whether or not the review needs to scroll.
+        let gutter = iced::Padding::ZERO.right(12);
+        let list = column(body).spacing(12).padding(gutter);
         let scroll = container(
             crate::widgets::scroll_view(list)
                 .style(crate::style::scrollbar(theme))
                 .height(Length::Shrink),
         )
         .max_height(room);
-        let card = column![head, scroll, foot].spacing(14).padding(20);
+        let card = column![
+            container(head).padding(gutter),
+            scroll,
+            container(foot).padding(gutter)
+        ]
+        .spacing(14)
+        .padding(iced::Padding::new(20.0).right(8));
         crate::theme_art::dialog(
             self.cx,
             card,
             (window.width - 32.0).min(WIDTH),
             plugin_message(outside),
+        )
+    }
+
+    /// Installing from a link: the link, and what reading it came to.
+    fn link_modal(self, theme: &Theme, find: &Find) -> Element<'a, Message> {
+        let url = self.s.plugins.url.as_str();
+        let reading = matches!(find, Find::Fetching { .. });
+        let find_it =
+            (!reading && !url.trim().is_empty()).then(|| plugin_message(PluginEvent::Find));
+        let mut body: Vec<Element<'a, Message>> = vec![
+            form::note(
+                theme,
+                "The address of a plugin's git repository. You see what it asks for before it's \
+                 installed.",
+            ),
+            form::field(theme, URL_FIELD, "https://\u{2026}", url)
+                .on_input(|text| plugin_message(PluginEvent::Url(text)))
+                .on_submit_maybe(find_it.clone())
+                .into(),
+        ];
+        match find {
+            Find::Fetching { step, .. } => body.push(form::note(theme, step.text())),
+            Find::Failed { error, .. } => body.push(form::error(theme, error.text()).into()),
+            _ => {}
+        }
+        let foot = crate::dialog::buttons([
+            controls::action(
+                theme,
+                "Cancel",
+                ActionKind::Ghost,
+                Some(plugin_message(PluginEvent::AddLink(false))),
+            )
+            .into(),
+            controls::action(theme, "Continue", ActionKind::Primary, find_it).into(),
+        ]);
+        self.modal(
+            theme,
+            text("Add a plugin from a link")
+                .size(20)
+                .font(BOLD)
+                .color(theme.text)
+                .into(),
+            body,
+            foot,
+            PluginEvent::AddLink(false),
+        )
+    }
+
+    /// The question before uninstalling a plugin: whether its data goes too.
+    fn uninstall_modal(self, theme: &Theme, plugin: &Installed) -> Element<'a, Message> {
+        let uninstall = |label, kind, delete_data| {
+            controls::action(
+                theme,
+                label,
+                kind,
+                Some(plugin_message(PluginEvent::Uninstall {
+                    id: plugin.id.clone(),
+                    delete_data,
+                })),
+            )
+            .into()
+        };
+        let foot = crate::dialog::buttons([
+            controls::action(
+                theme,
+                "Cancel",
+                ActionKind::Ghost,
+                Some(plugin_message(PluginEvent::AskUninstall(None))),
+            )
+            .into(),
+            uninstall("Uninstall and delete its data", ActionKind::Plain, true),
+            uninstall("Uninstall", ActionKind::Danger, false),
+        ]);
+        self.modal(
+            theme,
+            text(format!("Uninstall {}?", plugin.name))
+                .size(20)
+                .font(BOLD)
+                .color(theme.text)
+                .into(),
+            vec![form::note(
+                theme,
+                "Its settings and data are kept for if you install it again, unless you delete \
+                 them too.",
+            )],
+            foot,
+            PluginEvent::AskUninstall(None),
         )
     }
 
@@ -77,19 +189,21 @@ impl<'a> Page<'a> {
             .icon
             .as_deref()
             .and_then(|url| self.cx.picture(url, 48, 48, true));
-        let mut name = row![
+        let name = row![
             text(review.name.clone())
                 .size(20)
                 .font(BOLD)
-                .color(theme.text)
+                .color(theme.text),
+            theme_kit::tag(
+                look,
+                format!("v{}", review.version),
+                theme.secondary,
+                false,
+                None
+            ),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        name = name.push(
-            text(format!("v{}", review.version))
-                .size(13)
-                .color(theme.muted),
-        );
         let mut who = column![name].spacing(2).width(Length::Fill);
         if !review.authors.is_empty() {
             who = who.push(
@@ -103,6 +217,9 @@ impl<'a> Page<'a> {
             .align_y(Alignment::Center)
             .into();
         let mut body: Vec<Element<'a, Message>> = Vec::new();
+        if !review.reviewed {
+            body.push(review_source(look, review));
+        }
         if let Some(replaces) = &review.replaces {
             body.push(
                 text(format!("Update from {replaces} to {}", review.version))
@@ -130,14 +247,29 @@ impl<'a> Page<'a> {
                     .into(),
             );
         }
-        body.push(form::heading(theme, "WHAT IT CAN DO"));
-        body.extend(permission_rows(look, &review.capabilities, &review.network));
-        // How much memory it may hold, and that it holds messages back when it
-        // can't check them: the review's old lines, small under the rest.
         let (memory, tone) = page::memory(review.memory_pages);
-        let mut notes = vec![(memory, tone)];
+        let mut title = row![text("Permissions").size(15).font(BOLD).color(theme.text)]
+            .align_y(Alignment::Center);
+        let mut notes = Vec::new();
+        if tone == Tone::Normal {
+            title = title
+                .push(Space::new().width(Length::Fill))
+                .push(text(memory).size(12).color(theme.muted));
+        } else {
+            notes.push((memory, tone));
+        }
+        let mut access = column![title].spacing(8);
+        if let Some(warning) = review.message_risk() {
+            access = access.push(
+                text(warning)
+                    .size(13)
+                    .color(tone_colour(theme, Tone::Warning))
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            );
+        }
+        body.push(access.push(permission_panel(look, review)).into());
         if let Some(assets) = &review.assets {
-            notes.push((assets.clone(), Tone::Normal));
+            notes.push((assets.clone(), Tone::Muted));
         }
         if review.blocks {
             notes.push((page::HOLDS_MESSAGES.to_owned(), Tone::Warning));
@@ -169,47 +301,13 @@ impl<'a> Page<'a> {
             body.push(powerful_warning(
                 theme,
                 &[(review.name.clone(), review.powerful.clone())],
-                "This plugin asks for powerful permissions",
-                "I understand what this plugin will be able to do",
+                "I understand what this plugin can do",
                 confirmed,
             ));
         }
-        // Where it comes from, small and muted at the end of what is said.
-        let mut about = vec![format!("Version {}", review.version)];
-        if let Some(replaces) = &review.replaces {
-            about.push(format!("replacing {replaces}"));
+        if review.reviewed {
+            body.push(review_source(look, review));
         }
-        if !review.commit.is_empty() {
-            let short: String = review.commit.chars().take(12).collect();
-            about.push(format!("commit {short}"));
-        }
-        if !review.path.is_empty() {
-            about.push(format!("folder {}", review.path));
-        }
-        let from = if review.reviewed {
-            format!(
-                "From {}, reviewed by its maintainers. {}.",
-                review.source,
-                about.join(", ")
-            )
-        } else {
-            format!(
-                "From {}, an unreviewed source. {}.",
-                review.source,
-                about.join(", ")
-            )
-        };
-        body.push(
-            text(from)
-                .size(12)
-                .color(if review.reviewed {
-                    theme.muted
-                } else {
-                    theme.loud
-                })
-                .width(Length::Fill)
-                .into(),
-        );
         let verb = if review.replaces.is_some() {
             "Update"
         } else {
@@ -248,7 +346,7 @@ impl<'a> Page<'a> {
             return self.modal(
                 theme,
                 text("Install plugins").size(20).font(BOLD).into(),
-                vec![form::note(theme, "The marketplace isn't read.")],
+                vec![form::note(theme, "The marketplace hasn't loaded.")],
                 crate::dialog::buttons([controls::action(
                     theme,
                     "Close",
@@ -259,12 +357,11 @@ impl<'a> Page<'a> {
                 PluginEvent::BulkReview(false),
             );
         };
-        let picked: Vec<&Listing> =
-            matching_listings(listings, &BTreeSet::new(), "", MarketSort::Name)
-                .into_iter()
-                .filter(|listing| self.s.plugins.picked.contains(&listing.id))
-                .filter(|listing| pickable(view, &listing.id))
-                .collect();
+        let picked: Vec<&Listing> = matching_listings(listings, None, "", MarketSort::Name)
+            .into_iter()
+            .filter(|listing| self.s.plugins.picked.contains(&listing.id))
+            .filter(|listing| pickable(view, &listing.id))
+            .collect();
         let tiles = self.tiles(&picked, view);
         let count = tiles.len();
         let head = column![
@@ -278,7 +375,7 @@ impl<'a> Page<'a> {
             .color(theme.text),
             form::note(
                 theme,
-                "Read what each one asks for. Nothing is installed until you press Install all.",
+                "Hover over the icons to review each plugin's permissions.",
             ),
         ]
         .spacing(4)
@@ -318,12 +415,7 @@ impl<'a> Page<'a> {
             body.push(powerful_warning(
                 theme,
                 &asking,
-                if asking.len() == 1 {
-                    "1 of these asks for powerful permissions"
-                } else {
-                    "Some of these ask for powerful permissions"
-                },
-                "I understand what these plugins will be able to do",
+                "I understand what these plugins can do",
                 confirmed,
             ));
         }
@@ -530,7 +622,7 @@ impl<'a> Page<'a> {
         let mut buttons: Vec<Element<'a, Message>> = Vec::new();
         let counted = format!("{count} selected");
         match plugins.tab {
-            Tab::Marketplace => {
+            Tab::Browse => {
                 buttons.push(
                     controls::action(
                         theme,
@@ -644,101 +736,97 @@ impl<'a> Page<'a> {
     }
 }
 
-/// What a plugin can do, a row each kind: its icon (its words again in a
-/// tooltip), what it is called and each permission in the review's own
-/// sentence; then what is left, which no icon is for.
-fn permission_rows<'a>(
-    look: crate::look::Look<'a>,
-    capabilities: &[String],
-    network: &[String],
-) -> Vec<Element<'a, Message>> {
+/// Keep the specific grants visible, including each host and any warnings.
+fn permission_panel<'a>(look: crate::look::Look<'a>, review: &Review) -> Element<'a, Message> {
     let theme = look.theme;
-    let mut rows: Vec<Element<'a, Message>> = Vec::new();
-    for kind in page::permission_groups(capabilities, network) {
-        let ink = if kind.danger() {
-            theme.danger
-        } else {
-            theme.secondary
-        };
-        let mut words = column![
-            text(reach_title(kind.reach))
-                .size(13)
-                .font(BOLD)
-                .color(theme.text)
-        ]
-        .spacing(1)
-        .width(Length::Fill);
-        // A line in the danger tone is red and heavier, as it is on the
-        // plugin's page: the camera, the screen, the microphone, the
-        // powerful tier.
-        for (line, tone) in &kind.lines {
-            let danger = *tone == Tone::Danger;
-            words = words.push(
-                text(line.clone())
-                    .size(13)
-                    .font(if danger {
-                        crate::fonts::MEDIUM
-                    } else {
-                        iced::Font::DEFAULT
-                    })
-                    .color(if danger {
-                        theme.danger
-                    } else {
-                        theme.secondary
-                    }),
-            );
+    let mut rows = column![].spacing(10);
+    for (index, kind) in access_rows(look, &review.capabilities, &review.network)
+        .into_iter()
+        .enumerate()
+    {
+        if index != 0 {
+            rows = rows.push(form::rule(theme));
         }
-        rows.push(
-            row![
-                with_tip(
-                    theme,
-                    container(look.glyph(reach_icon(kind.reach), 18, ink)),
-                    reach_title(kind.reach),
-                    kind.lines.into_iter().map(|(text, _)| text),
-                ),
-                words,
-            ]
-            .spacing(12)
-            .into(),
-        );
+        rows = rows.push(kind);
     }
-    if rows.is_empty() {
-        rows.push(
-            text("Nothing that reaches your messages, the network or your files.")
-                .size(13)
-                .color(theme.muted)
-                .into(),
-        );
-    }
-    rows
+    let background = theme.chat;
+    let edge = crate::style::edge(theme.line, theme.radius(10.0));
+    container(rows)
+        .padding([12, 14])
+        .width(Length::Fill)
+        .style(move |_| {
+            container::Style::default()
+                .background(background)
+                .border(edge)
+        })
+        .into()
 }
+
+/// A marketplace review says who reviewed the source. It doesn't certify the plugin.
+fn review_source<'a>(look: crate::look::Look<'a>, review: &Review) -> Element<'a, Message> {
+    use crate::pictures::Icon;
+    let theme = look.theme;
+    let (icon, label, ink) = if review.reviewed {
+        (
+            Icon::Shield,
+            "Reviewed by marketplace maintainers",
+            theme.secondary,
+        )
+    } else {
+        (Icon::TriangleAlert, "Unreviewed source", theme.loud)
+    };
+    let mut origin = review.source.clone();
+    if !review.path.is_empty() {
+        origin.push_str(" · ");
+        origin.push_str(&review.path);
+    }
+    if !review.commit.is_empty() {
+        origin.push_str(" · ");
+        origin.extend(review.commit.chars().take(12));
+    }
+    column![
+        row![
+            look.glyph(icon, 14, ink),
+            text(label).size(13).font(crate::fonts::MEDIUM).color(ink)
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        text(origin)
+            .size(12)
+            .color(theme.muted)
+            .width(Length::Fill)
+            .wrapping(text::Wrapping::WordOrGlyph),
+    ]
+    .spacing(3)
+    .into()
+}
+
+pub(super) const POWERFUL_NOTICE: &str = "Only install plugins you trust. These permissions go beyond the sandbox. \
+     They require “Allow powerful plugins” in Options. Yapfast asks before the first use of each permission.";
 
 /// The red box a powerful permission is said in: for each plugin that asks,
 /// its name and a sentence for each, and the box to tick that you understand.
 fn powerful_warning<'a>(
     theme: &Theme,
     asking: &[(String, Vec<String>)],
-    title: &'a str,
     tick: &'a str,
     confirmed: bool,
 ) -> Element<'a, Message> {
     let danger = theme.danger;
-    let mut warning = column![text(title).size(15).font(BOLD).color(danger)].spacing(6);
+    let mut warning = column![
+        text("Powerful permissions")
+            .size(15)
+            .font(BOLD)
+            .color(danger)
+    ]
+    .spacing(6);
     for (name, sentences) in asking {
         warning = warning.push(text(name.clone()).size(13).font(BOLD).color(theme.text));
         for sentence in sentences {
             warning = warning.push(text(sentence.clone()).size(13).color(theme.text));
         }
     }
-    warning = warning.push(
-        text(
-            "They reach past the sandbox every other plugin runs in. They work only while \
-             powerful plugins are on in Advanced, and each asks you again the first time it \
-             is used. Install only what you trust whoever wrote.",
-        )
-        .size(12)
-        .color(theme.secondary),
-    );
+    warning = warning.push(text(POWERFUL_NOTICE).size(12).color(theme.secondary));
     warning = warning.push(
         row![
             form::toggle(

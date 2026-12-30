@@ -1,14 +1,14 @@
 use super::*;
 
 /// A plugin that keeps the open room from `room_selected`.
-const ROOM_KEEPER: &str = r#"{"api":1,"id":"com.example.rooms","name":"Rooms",
-    "version":"1.0.0","wasm":"plugin.wasm",
+const ROOM_KEEPER: &str = r#"{"api":2,"id":"com.example.rooms","name":"Rooms",
+    "version":"1.0.0","script":"plugin.js",
     "permissions":{"capabilities":["servers.read","people.read"]},
     "activation":{"on":["event:room_selected"]}}"#;
 
 /// The same, without `servers.read`, which may not hear of rooms.
-const ROOM_BLIND: &str = r#"{"api":1,"id":"com.example.blind","name":"Blind",
-    "version":"1.0.0","wasm":"plugin.wasm",
+const ROOM_BLIND: &str = r#"{"api":2,"id":"com.example.blind","name":"Blind",
+    "version":"1.0.0","script":"plugin.js",
     "permissions":{"capabilities":["people.read"]},
     "activation":{"on":["event:room_selected"]}}"#;
 

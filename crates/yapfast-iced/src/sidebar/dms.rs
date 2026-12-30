@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::{CHAT_BUTTON, Event, ROW_RADIUS, Room};
+use yapfast_core::i18n::tr;
 
 impl<'a> super::View<'a> {
     /// A DM's row: the person's face with its decoration and presence, the
@@ -54,10 +55,13 @@ impl<'a> super::View<'a> {
                 room.typing
                     .then(|| (crate::theme::rgb(row_ground), Point::new(20.0, 20.0))),
             );
+        let display_name = room.person.as_deref().map_or(room.name.as_str(), |user| {
+            self.cx.layout.display_name(self.cx.state, user, &room.name)
+        });
         let marked = self.cx.themes.marked(
             &theme.id,
             yapfast_core::themes::chrome::Place::Channel,
-            &room.name,
+            display_name,
         );
         let mut name = row![
             self.cx.person_name(
@@ -123,7 +127,7 @@ impl<'a> super::View<'a> {
             ));
         } else if room.official && spot.is_none() {
             line = line.push(
-                text("Official Discord Message")
+                text(tr("Official Discord Message"))
                     .size(theme.type_size("small", 12.0))
                     .font(theme.font("small", crate::fonts::REGULAR))
                     .color(theme.muted)
@@ -148,7 +152,11 @@ impl<'a> super::View<'a> {
                 face = face.push(button);
             }
         }
-        if let Some(user) = room.wave.as_ref().filter(|_| pointed || room.selected) {
+        if let Some(user) = room
+            .person
+            .as_ref()
+            .filter(|_| room.wave && (pointed || room.selected))
+        {
             face = face.push(self.wave_button(user));
         }
         if let Some(label) = room.close.filter(|_| pointed || room.selected) {
@@ -257,7 +265,7 @@ impl<'a> super::View<'a> {
         container(
             row![
                 self.cx.look.glyph(Icon::Check, 12, theme.on_accent),
-                text("OFFICIAL")
+                text(tr("OFFICIAL"))
                     .size(10.0)
                     .font(BOLD)
                     .color(theme.on_accent),
@@ -281,7 +289,7 @@ impl<'a> super::View<'a> {
             container(
                 row![
                     self.cx.look.glyph(Icon::Hand, 14, on),
-                    text("Wave")
+                    text(tr("Wave"))
                         .size(theme.type_size("body", 12.0))
                         .font(theme.font("body", MEDIUM))
                         .color(on),

@@ -200,6 +200,9 @@ impl Application {
             item,
             author: message.author.clone(),
             body,
+            has_image: message.attachments.iter().any(|file| {
+                file.image && file.placement == chat::Placement::Message && !file.from_embed
+            }),
             emoji,
             ping: self.state.reply_ping,
         };
@@ -358,12 +361,17 @@ impl Application {
         candidates.extend(kept);
         let wired = mention::wire(&text, &candidates);
         if Network::of(room) == Network::Discord && wired.contains(':') {
-            let usable: Vec<chat::CustomEmoji> = self
-                .emoji_sets_for(Some(room))
+            let unlock = self.unlocks_emoji();
+            let mut usable: Vec<chat::CustomEmoji> = self
+                .emoji_sets_as(Some(room), unlock)
                 .into_iter()
                 .flat_map(|set| set.emoji)
-                .filter(|emoji| emoji.usable)
+                .filter(|emoji| unlock || emoji.usable)
                 .collect();
+            // The first match wins. Keep the picker's order within each group.
+            if unlock {
+                usable.sort_by_key(|emoji| !emoji.usable);
+            }
             chat::wire_emoji(&wired, &usable)
         } else {
             wired
@@ -429,16 +437,25 @@ impl Application {
     /// A message of this account's went in `room`: where it waits out a
     /// slowmode, the wait starts, as Discord's client starts it.
     pub(super) fn slowmode_starts(&mut self, room: &str) {
+        let delay = self.slowmode_ms(room);
+        if delay > 0 {
+            self.state
+                .slowmode_until
+                .insert(room.to_owned(), crate::clock::now_ms() + delay);
+        }
+    }
+
+    fn slowmode_ms(&self, room: &str) -> u64 {
         let slowmode = self
             .state
             .rooms
             .iter()
             .find(|listed| listed.id == room && listed.slowed)
             .map_or(0, |listed| listed.slowmode);
-        if slowmode > 0 {
-            let until =
-                crate::clock::now_ms() + u64::from(slowmode) * 1000 + super::SLOWMODE_MARGIN_MS;
-            self.state.slowmode_until.insert(room.to_owned(), until);
+        if slowmode == 0 {
+            0
+        } else {
+            u64::from(slowmode) * 1000 + super::SLOWMODE_MARGIN_MS
         }
     }
 
@@ -555,6 +572,7 @@ impl Application {
                         item,
                         author,
                         body,
+                        has_image,
                         emoji,
                         ..
                     }) => Some(Reply {
@@ -572,6 +590,7 @@ impl Application {
                             .message(&item)
                             .and_then(|original| original.tag.clone()),
                         body,
+                        has_image,
                         emoji,
                         item: Some(item),
                     }),
@@ -608,12 +627,15 @@ impl Application {
         } else {
             vec![]
         };
+        let split_delay = (self.state.split_long_messages && Network::of(&id) == Network::Discord)
+            .then(|| std::time::Duration::from_millis(self.slowmode_ms(&id)));
         effects.push(Effect::Backend(Command::Send {
             room: id,
             body,
             options: chat::SendOptions {
                 quiet_reply: matches!(compose, Some(Compose::Reply { ping: false, .. })),
                 silent,
+                split_delay,
             },
             reply: match compose {
                 Some(Compose::Reply { item, .. }) => Some(item),

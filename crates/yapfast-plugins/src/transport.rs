@@ -352,7 +352,10 @@ pwmqnE4oTEVRnVO6XmSOAmeSOfoxy4KeWg7z8dQWhUALv1MTatMEvu8o
         ];
         let key = rustls::pki_types::PrivateKeyDer::from_pem_slice(TEST_KEY.as_bytes())
             .expect("the test key");
-        let config = rustls::ServerConfig::builder()
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("the default TLS versions")
             .with_no_client_auth()
             .with_single_cert(certs, key)
             .expect("a server config");

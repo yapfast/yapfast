@@ -46,7 +46,7 @@ impl<'a> Page<'a> {
                 Some(set(Change::WhileCapturing(!prefs.while_capturing))),
             )
             .description(
-                "As Discord finds OBS and XSplit: Yapfast looks every few seconds for the programs listed below, by their process names.",
+                "Yapfast checks for the listed process names before showing the window and every three seconds after that.",
             )
             .view(self.cx.look),
         ]));
@@ -56,7 +56,7 @@ impl<'a> Page<'a> {
                     theme,
                     "streamer-capture-apps",
                     "Program names, separated by commas",
-                    &prefs.capture_apps.join(", "),
+                    &self.s.capture_names,
                 )
                 .on_input(|typed| set(Change::CaptureApps(typed)))
                 .into(),

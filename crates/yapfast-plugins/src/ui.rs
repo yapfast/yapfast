@@ -500,7 +500,7 @@ pub const DANGER_ROWS: [&str; 12] = [
 
 /// The colours a plugin can set, as `ui/theme.slint` names them;
 /// `src/ui/theme.rs` checks this list against its own.
-pub const COLOURS: [&str; 37] = [
+pub const COLOURS: [&str; 42] = [
     "rail",
     "sidebar",
     "panel",
@@ -528,6 +528,11 @@ pub const COLOURS: [&str; 37] = [
     "danger",
     "danger-hover",
     "on-danger",
+    "mention-direct",
+    "mention-everyone",
+    "mention-role",
+    "mention-low",
+    "on-mention",
     "live",
     "loud",
     "link",
@@ -1037,8 +1042,11 @@ pub fn check(manifest: &Manifest) -> Checked {
                 refuse(what, "this part can't be replaced");
                 continue;
             }
-            if manifest.wasm.is_none() {
-                refuse(what, "replacing a part needs the plugin's wasm to draw it");
+            if manifest.script.is_none() {
+                refuse(
+                    what,
+                    "replacing a part needs the plugin's script to draw it",
+                );
                 continue;
             }
             Change::ReplacePart(part)
@@ -2285,7 +2293,7 @@ mod tests {
     /// A manifest-only plugin that declares `ui.modify`, with this `ui`.
     fn with_ui(ui: &str) -> Manifest {
         manifest(&format!(
-            r#"{{ "api": 1, "id": "com.example.t", "name": "T",
+            r#"{{ "api": 2, "id": "com.example.t", "name": "T",
                 "permissions": {{ "capabilities": ["ui.modify"] }}, "ui": {ui} }}"#
         ))
     }
@@ -2301,7 +2309,7 @@ mod tests {
     #[test]
     fn a_tree_is_the_part_its_manifest_names_for_its_slot() {
         let named = manifest(
-            r#"{ "api": 1, "id": "com.example.player", "name": "Player", "wasm": "p.wasm",
+            r#"{ "api": 2, "id": "com.example.player", "name": "Player", "script": "p.js",
                 "parts": [{ "name": "now-playing", "slot": "banner" },
                           { "name": "lyrics", "slot": "dialog" },
                           { "name": "confirm", "slot": "dialog" }] }"#,
@@ -2335,7 +2343,7 @@ mod tests {
         // A slot this build doesn't have is refused on the plugin's page, and a
         // name a theme couldn't address refuses the manifest.
         let elsewhere = manifest(
-            r#"{ "api": 1, "id": "a.b", "name": "x", "wasm": "p.wasm",
+            r#"{ "api": 2, "id": "a.b", "name": "x", "script": "p.js",
                 "parts": [{ "name": "side", "slot": "panel" }] }"#,
         );
         assert_eq!(
@@ -2344,14 +2352,14 @@ mod tests {
         );
         assert!(
             Manifest::parse(
-                r#"{ "api": 1, "id": "a.b", "name": "x",
+                r#"{ "api": 2, "id": "a.b", "name": "x",
                     "parts": [{ "name": "Side", "slot": "banner" }] }"#
             )
             .is_err()
         );
         assert!(
             Manifest::parse(
-                r#"{ "api": 1, "id": "a.b", "name": "x",
+                r#"{ "api": 2, "id": "a.b", "name": "x",
                     "parts": [{ "name": "a", "slot": "banner" }, { "name": "a", "slot": "toast" }] }"#
             )
             .is_err()
@@ -2364,12 +2372,12 @@ mod tests {
 
     #[test]
     fn the_ui_section_takes_no_field_it_doesnt_know() {
-        let text = r#"{ "api": 1, "id": "a.b", "name": "x", "ui": { "colours": {} } }"#;
+        let text = r#"{ "api": 2, "id": "a.b", "name": "x", "ui": { "colours": {} } }"#;
         assert!(Manifest::parse(text).is_err());
-        let text = r#"{ "api": 1, "id": "a.b", "name": "x",
+        let text = r#"{ "api": 2, "id": "a.b", "name": "x",
             "ui": { "menu": [{ "target": "user", "row": "pin", "hide": true, "when": { "ever": true } }] } }"#;
         assert!(Manifest::parse(text).is_err());
-        let text = r#"{ "api": 1, "id": "a.b", "name": "x",
+        let text = r#"{ "api": 2, "id": "a.b", "name": "x",
             "ui": { "menu": [{ "target": "inbox", "row": "pin", "hide": true }] } }"#;
         assert!(Manifest::parse(text).is_err(), "targets are a closed list");
     }
@@ -2377,7 +2385,7 @@ mod tests {
     #[test]
     fn changes_need_ui_modify() {
         let checked = check(&manifest(
-            r#"{ "api": 1, "id": "a.b", "name": "x", "ui": { "parts": { "hide": ["timeline.typing"] } } }"#,
+            r#"{ "api": 2, "id": "a.b", "name": "x", "ui": { "parts": { "hide": ["timeline.typing"] } } }"#,
         ));
         assert!(checked.changes.is_empty());
         assert_eq!(
@@ -2386,7 +2394,7 @@ mod tests {
         );
         // Rows added to menus need no capability.
         let checked = check(&manifest(
-            r#"{ "api": 1, "id": "a.b", "name": "x",
+            r#"{ "api": 2, "id": "a.b", "name": "x",
                 "menus": [{ "target": "user", "label": "Wave", "action": "wave" }] }"#,
         ));
         assert_eq!(checked.rows.len(), 1);
@@ -2408,7 +2416,7 @@ mod tests {
         assert_eq!(checked.changes.len(), 1, "64 characters fit, in any script");
         assert_eq!(checked.refused.len(), 3);
         let added = check(&manifest(&format!(
-            r#"{{ "api": 1, "id": "a.b", "name": "x",
+            r#"{{ "api": 2, "id": "a.b", "name": "x",
                 "menus": [{{ "target": "user", "label": "{long}", "action": "a" }},
                           {{ "target": "user", "label": "Ok", "action": "a/b" }}] }}"#
         )));
@@ -2469,15 +2477,15 @@ mod tests {
                 "this part no longer exists",
                 "this part can't be hidden",
                 "the plugin changes it twice",
-                "replacing a part needs the plugin's wasm to draw it",
+                "replacing a part needs the plugin's script to draw it",
             ]
         );
-        let with_wasm = manifest(
-            r#"{ "api": 1, "id": "a.b", "name": "x", "wasm": "plugin.wasm",
+        let with_script = manifest(
+            r#"{ "api": 2, "id": "a.b", "name": "x", "script": "plugin.js",
                 "permissions": { "capabilities": ["ui.modify"] },
                 "ui": { "parts": { "replace": ["account.identity", "timeline.typing"] } } }"#,
         );
-        let checked = check(&with_wasm);
+        let checked = check(&with_script);
         assert_eq!(
             checked.changes,
             [Change::ReplacePart(Part::AccountIdentity)]
@@ -2626,7 +2634,7 @@ mod tests {
 
     #[test]
     fn nothing_to_change_derives_no_overrides() {
-        let quiet = check(&manifest(r#"{ "api": 1, "id": "a.b", "name": "x" }"#));
+        let quiet = check(&manifest(r#"{ "api": 2, "id": "a.b", "name": "x" }"#));
         assert_eq!(derive(&[quiet], &BTreeMap::new()), (None, vec![]));
         assert_eq!(derive(&[], &BTreeMap::new()), (None, vec![]));
     }
@@ -2677,7 +2685,7 @@ mod tests {
     #[test]
     fn added_rows_name_their_plugin() {
         let checked = check(&manifest(
-            r#"{ "api": 1, "id": "a.b", "name": "Waver",
+            r#"{ "api": 2, "id": "a.b", "name": "Waver",
                 "menus": [{ "target": "user", "label": "Wave", "action": "wave" }] }"#,
         ));
         let (overrides, _) = derive(&[Checked::default(), checked], &BTreeMap::new());
@@ -2693,7 +2701,7 @@ mod tests {
     #[test]
     fn rail_items_and_header_buttons_are_checked_and_reach_their_plugin() {
         let manifest = manifest(
-            r#"{ "api": 1, "id": "com.example.t", "name": "T",
+            r#"{ "api": 2, "id": "com.example.t", "name": "T",
                 "rail_items": [{ "label": "Wave", "action": "wave" }],
                 "header_buttons": [
                     { "label": "Keep", "action": "keep" },

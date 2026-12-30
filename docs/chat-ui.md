@@ -40,10 +40,10 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
 - Flatten channels in joined subspaces, deduplicate shared links, and tolerate
   cyclic Space relationships. A shared channel can appear in multiple servers.
   Removed child links update the channel list during sync.
-- Ctrl+K opens the quick switcher, "Where would you like to go?", as in
-  Discord, wherever the focus is, but not over the settings or a dialog;
-  Ctrl+K again, Escape or a click outside closes it, and the composer has
-  the focus again. A keyboard layout without Latin letters uses the key in
+- Ctrl+K (⌘ on macOS) opens the quick switcher, "Where would you like to
+  go?", as in Discord, wherever the focus is, but not over the settings or a
+  dialog; Ctrl+K again, Escape or a click outside closes it, and the composer
+  has the focus again. A keyboard layout without Latin letters uses the key in
   K's place. Before a search it lists the last eight conversations opened
   this session, of either network, then the Discord places this account
   uses most, fifteen at most and not the one open, headed "Previous
@@ -60,13 +60,13 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   The arrow keys or Tab choose, and Enter or a click goes there: a server
   opens on its channel shown last. Unread places show bold, and mentions as
   a count.
-- Ctrl+F goes to the conversation's search box in the header, as in
-  Discord, wherever the focus is, but not over the settings, a dialog or a
+- Ctrl+F (⌘ on macOS) goes to the conversation's search box in the header, as
+  in Discord, wherever the focus is, but not over the settings, a dialog or a
   menu. In a server's text channel it fills the box with `in:#channel `
-  first, in place of what it held; Ctrl+Shift+F, or Ctrl+F in a DM, keeps
-  what's typed. Escape in the box clears it and ends the search, keeping the
-  focus there; in an empty box it lets go. A keyboard layout without Latin
-  letters uses the key in F's place.
+  first, in place of what it held; Ctrl+Shift+F (⌘Shift+F on macOS), or Ctrl+F
+  in a DM, keeps what's typed. Escape in the box clears it and ends the
+  search, keeping the focus there; in an empty box it lets go. A keyboard
+  layout without Latin letters uses the key in F's place.
 - Peek at a channel or DM without opening it, a Yapfast addition that
   Discord doesn't have. With "Peek at channels" on in Settings > Messages
   (`peek_channels` in `layout.json`, off by default), holding Alt alone over
@@ -158,7 +158,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   already have with them, or starts an encrypted one and opens it once sync
   lists it.
 - Use the keyboard for messages: Up in an empty composer edits your last
-  message; Alt+Up moves into the messages, where arrows step (the message
+  message; Ctrl+Up moves into the messages, where arrows step (the message
   the keys are on has a marigold edge down its left), Enter opens the
   menu, A or + reacts, R replies, E edits, Delete deletes, C copies, L copies
   its link, F forwards, T opens or starts its thread, U or Alt+Enter marks a
@@ -269,9 +269,10 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   (`assets/twemoji`, CC-BY 4.0), taken once from the Twemoji font's PNG at
   its own 72px and shrunk by area to the pixels a cell draws
   (`paint::emoji`), in the renderer's own pixel format, so a frame copies it
-  without scaling. It lists only the emoji Twemoji has a picture for. A
-  screen of rows either side of those shown is drawn with them, and
-  the custom emoji's pictures of three screens either side are asked for,
+  without scaling. It lists only the emoji Twemoji has a picture for. Two
+  rows either side of those shown are drawn with them, and
+  the custom emoji's pictures of three screens ahead of the scroll and one
+  behind it are asked for,
   nearest first, the ones this account may not use too. A cold cache or a
   scroll beyond that margin can still show placeholders until downloads finish. A
   picture asked for again moves ahead of those asked for since, so what shows
@@ -280,7 +281,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   asking changes nothing on screen, so a scroll lays nothing out either. A
   section's rail button and heading are a quiet square until its server's
   icon, or for a server without one its first emoji, comes, which every
-  section asks for as the picker opens. A row further than those three
+  section asks for as the picker opens. A row further than those
   screens lets go of its custom emoji's pictures and the application's copies
   and pending requests at the same time, even when none has arrived yet, so
   scrolling through every server's emoji holds a few screens of them however far it goes; a
@@ -302,8 +303,8 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   actually finishes. A picture Discord says isn't there, or that doesn't
   decode, isn't asked for again that session; one that failed only while
   Discord or the network was down is tried again when next asked for. Once
-  cached, emoji load from disk rather than waiting for the CDN. A row a
-  screen past
+  cached, emoji load from disk rather than waiting for the CDN. A row
+  more than two past
   those shown lets go of its Twemoji pictures, and a picker that closes lets
   go of its grid and of every custom emoji's picture but those the messages
   on screen, the topic, the hover bar's reactions and the rest of the window
@@ -344,8 +345,9 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   as Discord's client has them. Its pictures are
   kept on disk and fetched ahead, so the tab shows them at once. The left edge
   drags it wider as it does for the GIFs and the emoji, and the grid takes
-  another 96px column for every 104px. Its tiles are those in sight and a
-  screen either side, and a scroll that brings one in hands it the element of
+  another 96px column for every 104px. Its tiles are those in sight and half a
+  row either side, their pictures asked for a little further ahead of the
+  scroll, and a scroll that brings one in hands it the element of
   one that went out. See
   [Discord](discord/messages.md#stickers).
 - GIFs, animated emoji, stickers and the picker's tiles play only while
@@ -520,13 +522,14 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
 Yapfast starts with the window as large as it was left, maximized if it
 was.
 
-Ctrl with + or -, or with the scroll wheel, zooms the whole window, text and
-layout together, from 50% to 200%: 5% a step up to 150%, then 10%. Ctrl+0
-returns to 100%. The level shows
-for a moment at the top and is kept in `layout.json`. Yapfast multiplies the
-display's scale factor by it, so the window lays out in fewer logical pixels,
-and zooming in stops before those would fall below the window's 800×560
-minimum, which would make it grow. On Windows that scale is the one of the
+Ctrl with + or - (⌘ on macOS), or with the scroll wheel, zooms the whole
+window, text and layout together, from 50% to 200%: 5% a step up to 150%,
+then 10%. Ctrl+0 (⌘0 on macOS) returns to 100%. The wheel with Control still
+zooms on macOS. The level shows for a moment at the top and is kept in
+`layout.json`. Yapfast multiplies the display's scale factor by it, so the
+window lays out in fewer logical pixels, and zooming in stops before those
+would fall below the window's 800×560 minimum, which would make it grow. On
+Windows that scale is the one of the
 monitor the window is on, taken again when a move or resize settles: the
 HIGHDPIAWARE compatibility setting holds the window's own scale to the
 primary display's and sends no change on the others. Elsewhere it is the
@@ -556,16 +559,18 @@ Mentions tab lists the messages themselves. A row opens its conversation, and
 clicking outside or Escape closes it. Its rows exist only while it shows.
 Pressing on it and
 moving moves the window, a double click maximizes it, and close does what
-the desktop's close button did. Without the desktop's frame, the window's
-outer 5px resize it, its 8px corners both ways, except while maximized. The
+the desktop's close button did. On Linux and Windows without the desktop's
+frame, the window's outer 5px resize it, its 8px corners both ways, except
+while maximized. On macOS, AppKit handles edge resizing. The Linux
 desktop doesn't say whether it would draw a title bar: KWin and Hyprland
 both answer xdg-decoration with server-side, and only KWin draws one. So
 `XDG_CURRENT_DESKTOP` decides (`frame.rs`): KDE, GNOME, Cinnamon, XFCE, MATE,
 LXQt, LXDE,
 Budgie, Pantheon, Deepin, COSMIC, Unity and Enlightenment get Yapfast's bar,
 and a tiling compositor such as Hyprland, sway or niri, or any desktop not
-listed, keeps whatever the desktop draws, which may be nothing. There, and
-under any desktop's title bar, Discord's bar stays without the window's
+listed, keeps whatever the desktop draws, which may be nothing. On macOS,
+Yapfast draws its own bar by default. Under the system title bar, or on a
+desktop that draws no frame, Discord's bar stays without the window's
 buttons, as Discord's client always shows it: where you are, back and
 forward, Inbox and Help; it neither moves nor resizes the window. Settings → Window's
 "Show Discord's bar under it", shown while the system title bar is used and
@@ -829,7 +834,17 @@ text. Without a selector those stay text, as Unicode has them.
 
 A character DM Sans and Twemoji lack, such as the styled letters of Unicode's
 mathematical alphabets that Discord names use (𝓯𝓪𝓷𝓬𝔂), takes the system's
-font for it, loaded the first time the shaper can't draw it (`char_fonts` in
+font for it. On macOS the shaper uses the fonts shipped in
+`/System/Library/Fonts`, with script-specific preferences, leaving out faces
+with no table the renderer draws (on macOS 27.3, only the bitmap-only
+`Supplemental/NISC18030.ttf`). macOS's own script fallbacks name PingFang,
+which isn't loaded (PingFangUI lives in a private framework, not
+`/System/Library/Fonts`), so Han ideographs, kana, hangul and the vertical
+bars Discord channel names put between an emoji and the name (︱) fall back to
+a macOS face the renderer can draw: Hiragino Sans or Hiragino Sans GB, Apple
+SD Gothic Neo, STHeiti's Heiti SC and Heiti TC, or Arial Unicode MS. Thai is
+drawn in Thonburi, as macOS itself falls back to. On Linux and
+Windows the font is loaded the first time the shaper can't draw it (`char_fonts` in
 `fonts.rs`): fontconfig's best match on Linux, or, when that lacks one of a
 cluster's characters, the first of its ranked list that has them all; on
 Windows, which has no fontconfig, the first of Segoe UI, Segoe UI Symbol,

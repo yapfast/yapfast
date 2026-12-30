@@ -36,6 +36,90 @@ fn in_call() -> (App, tempfile::TempDir, String) {
     (app, folder, room)
 }
 
+#[test]
+fn dm_call_panel_resizes_within_limits_and_remembers_height() {
+    let (mut app, folder, _) = in_call();
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .unwrap();
+        std::sync::Arc::make_mut(riley).capabilities.dm_calls = true;
+        state.voice.room = Some("riley".into());
+    });
+    app.client.dispatch(Action::Open("riley".into()));
+    let _ = app.sync();
+    app.window.height = 1920.0;
+    app.shell.frame = app.window;
+    let height = |app: &App| {
+        crate::call::dm::dm_panel_height(app, app.window.height - crate::header::HEIGHT - 1.0)
+    };
+    let automatic = height(&app);
+    // Exercise the actual bottom edge of the panel with a mouse drag.
+    let messages: Vec<_> = {
+        use iced::{Event as Input, mouse};
+        let panel = crate::call::dm::dm_call_view(&app).expect("the active call panel");
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.window, panel);
+        let from = Point::new(app.window.width / 2.0, automatic - 1.0);
+        let to = Point::new(from.x, from.y - 50.0);
+        ui.point_at(from);
+        ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(to);
+        ui.simulate([
+            Input::Mouse(mouse::Event::CursorMoved { position: to }),
+            Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(height(&app), automatic - 50.0);
+    let _ = crate::call::update(&mut app, Event::ResetDmPanel);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-50.0));
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-100.0));
+    assert_eq!(height(&app), automatic - 100.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-10000.0));
+    assert_eq!(height(&app), 180.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(10000.0));
+    assert!(height(&app) <= crate::composer::composer_top(&app) - crate::header::HEIGHT - 120.0);
+    let _ = crate::call::update(&mut app, Event::ResizeDmPanel(-100.0));
+    let _ = crate::call::update(&mut app, Event::DmPanelResized);
+    assert_eq!(
+        crate::layout::Layout::read(folder.path()).dm_call_height,
+        Some(automatic - 100.0)
+    );
+    app.window.height = 480.0;
+    app.shell.frame = app.window;
+    assert!(height(&app) < automatic - 100.0);
+    app.window.height = 1920.0;
+    app.shell.frame = app.window;
+    assert_eq!(height(&app), automatic - 100.0);
+    let _ = crate::call::update(&mut app, Event::ResetDmPanel);
+    assert_eq!(height(&app), automatic);
+    assert_eq!(
+        crate::layout::Layout::read(folder.path()).dm_call_height,
+        None
+    );
+}
+
+#[test]
+fn switching_to_video_says_the_camera_will_come_on() {
+    let (mut app, _folder, _) = in_call();
+    app.client
+        .dispatch(Action::StartVideoCall("party-voice".into()));
+    let _ = app.sync();
+    assert!(shows(&app, "Switch with your camera on?"));
+    app.client.dispatch(Action::CancelVoiceSwitch);
+    app.client
+        .dispatch(Action::RequestJoinVoice("party-voice".into()));
+    let _ = app.sync();
+    assert!(shows(&app, "Switch voice channel?"));
+}
+
 /// Discord's client keeps the user's own mute apart from deafening: a
 /// call joined deafened undeafens to the microphone its other preference
 /// asks for, and deafening in a call leaves the mute as it was.
@@ -68,6 +152,22 @@ fn undeafening_leaves_the_mute_as_it_was() {
     }
 }
 
+/// The preference to join unmuted is for joining: a call that lost Discord
+/// and came back must not open a microphone its user had muted.
+#[test]
+fn a_call_that_reconnects_stays_muted() {
+    let (mut app, _folder, _room) = in_call();
+    app.layout.unmute_on_join = Some(true);
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(true)));
+    let _ = app.sync();
+    for phase in [voice::Phase::Reconnecting, voice::Phase::Connected] {
+        super::change(&mut app, |state| state.voice.phase = phase);
+        let _ = app.sync();
+        assert!(app.client.state().voice.muted, "{phase:?}");
+    }
+}
+
 #[test]
 fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() {
     let (mut app, _folder, _room) = in_call();
@@ -79,23 +179,35 @@ fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() 
     let _ = app.sync();
     assert!(!app.client.state().voice.muted);
 
+    use yapfast_core::push_to_talk::Key;
+    let talk = |held| crate::app::Message::TalkKey(Key::Talk(held));
+    let mute = |held| crate::app::Message::TalkKey(Key::Mute(held));
+
     // Voice activity mode: pressing PTT does not trigger PTT sound state.
     app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
+
+    // Push-to-mute sounds there, and not in push-to-talk.
+    let _ = app.update(mute(true));
+    assert!(app.call.mute_sounded);
+    let _ = app.update(mute(false));
+    assert!(!app.call.mute_sounded);
 
     // Push-to-talk mode: pressing activates, releasing deactivates.
     app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(mute(true));
+    assert!(!app.call.mute_sounded);
+    let _ = app.update(talk(true));
     assert!(app.call.ptt_sounded);
-    let _ = app.update(crate::app::Message::PushToTalk(false));
+    let _ = app.update(talk(false));
     assert!(!app.call.ptt_sounded);
 
     // While muted, pressing PTT does not activate.
     app.client
         .dispatch(Action::Voice(voice::Command::Mute(true)));
     let _ = app.sync();
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
 }
 
@@ -198,7 +310,10 @@ fn listed(count: u64) -> Event {
     }];
     Event::Share(ShareEvent::Listed(
         count,
-        std::sync::Arc::new(Listing(listed)),
+        std::sync::Arc::new(Listing {
+            sources: listed,
+            ..Default::default()
+        }),
     ))
 }
 
@@ -278,7 +393,10 @@ fn the_share_menu_fits_a_short_window_and_keeps_its_button() {
         &mut app,
         Event::Share(ShareEvent::Listed(
             count,
-            std::sync::Arc::new(Listing(listed)),
+            std::sync::Arc::new(Listing {
+                sources: listed,
+                ..Default::default()
+            }),
         )),
     );
     assert_eq!(app.call.popup, Some(Popup::Share));
@@ -350,7 +468,10 @@ fn open_share_menu(
     let _ = crate::call::update(app, Event::Close);
     let _ = crate::call::update(app, Event::Open(Popup::Share));
     let count = app.call.share_listing.expect("listing");
-    let listing = crate::call::Listing(listed);
+    let listing = crate::call::Listing {
+        sources: listed,
+        ..Default::default()
+    };
     let _ = crate::call::popups::share::list(app, count, &listing, applications);
     assert_eq!(app.call.popup, Some(Popup::Share));
 }
@@ -441,7 +562,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
         assert!(shows(&app, shown), "{shown}");
     }
     for hidden in [
-        "No audio", "480p", "720p", "1440p", "Source", "15 fps", "60 fps",
+        "No audio", "480p", "720p", "1440p", "Source", "5 fps", "15 fps", "60 fps",
     ] {
         assert!(!super::present(&app, hidden), "{hidden}");
     }
@@ -470,7 +591,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     assert_eq!(side(&app), Some(Setting::FrameRate));
     assert!(!super::present(&app, "720p"));
     assert_eq!(places(&app, &parts), closed);
-    let choices = places(&app, &["15 fps", "Frame rate"]);
+    let choices = places(&app, &["5 fps", "Frame rate"]);
     assert!(choices[0].x > right && (choices[0].y - choices[1].y).abs() < 3.0);
     // A choice is taken and its list closes; the row names it.
     interact(&mut app, |ui| {
@@ -491,8 +612,22 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     let share = app.call.share.as_ref().expect("the menu stays");
     assert_eq!(share.quality.resolution, voice::Resolution::Source);
     assert_eq!(share.side, None);
+    // A low frame rate keeps the chosen source resolution for sharing text.
+    point_at(&mut app, "Frame rate");
+    interact(&mut app, |ui| {
+        ui.click("5 fps").expect("the slowest frame rate");
+    });
+    let quality = app.call.share.as_ref().unwrap().quality;
+    assert_eq!(
+        (quality.resolution, quality.fps),
+        (voice::Resolution::Source, 5)
+    );
     // The audio's choices: here, without an application's.
     point_at(&mut app, "Audio");
+    assert_eq!(side(&app), None);
+    interact(&mut app, |ui| {
+        ui.click("Audio").expect("the audio row");
+    });
     assert_eq!(side(&app), Some(Setting::Audio));
     assert!(shows(&app, "No audio") && shows(&app, "Excludes Yapfast's own audio"));
     assert!(!super::present(&app, "Changes apply immediately"));
@@ -529,7 +664,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     point_at(&mut app, "Frame rate");
     assert_eq!(places(&app, &parts), closed);
     let left = 1200.0 - 8.0 - 496.0;
-    let choices = places(&app, &["15 fps", "Frame rate"]);
+    let choices = places(&app, &["5 fps", "Frame rate"]);
     assert!(
         choices[0].x < left,
         "left of the menu: {choices:?} {closed:?}"
@@ -556,7 +691,7 @@ fn the_share_menus_choices_open_beside_their_row_under_a_themes_outline() {
         &mut app,
         Event::Share(ShareEvent::Side(Some(Setting::FrameRate))),
     );
-    let choices = places(&app, &["15 fps", "Frame rate"]);
+    let choices = places(&app, &["5 fps", "Frame rate"]);
     assert!(choices[0].x > spot.x - 6.0 + 496.0, "{choices:?}");
     assert!((choices[0].y - choices[1].y).abs() < 3.0, "{choices:?}");
 }
@@ -569,7 +704,9 @@ fn the_share_menus_audio_is_an_application_picked_beside_its_row() {
     // Where the audio can be one application's, its windows follow the
     // two choices there always are.
     let (mut app, _folder) = share_menu(size, spot, sources(3), true);
-    point_at(&mut app, "Audio");
+    interact(&mut app, |ui| {
+        ui.click("Audio").expect("the audio row");
+    });
     click_last(&mut app, "Window 1");
     assert_eq!(
         app.call.share.as_ref().and_then(|share| share.pick),
@@ -598,6 +735,41 @@ fn the_share_menus_audio_is_an_application_picked_beside_its_row() {
 }
 
 #[test]
+fn the_share_menu_can_pick_playback_without_a_window() {
+    use crate::call::{Listing, ShareEvent};
+    use std::sync::Arc;
+    let size = Size::new(1200.0, 720.0);
+    let spot = Point::new(300.0, 640.0);
+    let (mut app, _folder) = share_menu(size, spot, sources(0), false);
+    let _ = crate::call::update(&mut app, Event::Close);
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Share));
+    let count = app.call.share_listing.unwrap();
+    let music = Arc::new(voice::PlaybackApp {
+        name: "Music".into(),
+        program: Some("player".into()),
+    });
+    let listing = Listing {
+        sources: sources(0),
+        playback: vec![music.clone()],
+    };
+    let _ = crate::call::update(
+        &mut app,
+        Event::Share(ShareEvent::Listed(count, Arc::new(listing))),
+    );
+    interact(&mut app, |ui| {
+        ui.click("Audio").unwrap();
+    });
+    interact(&mut app, |ui| {
+        ui.click("Music").unwrap();
+    });
+    let audio = voice::StreamAudio::Playback(music);
+    assert_eq!(app.client.state().voice.stream_audio, audio);
+    open_share_menu(&mut app, size, spot, sources(0), false);
+    assert!(shows(&app, "Unavailable application"));
+    assert_eq!(app.client.state().voice.stream_audio, audio);
+}
+
+#[test]
 fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() {
     let size = Size::new(1200.0, 720.0);
     let spot = Point::new(300.0, 640.0);
@@ -607,7 +779,7 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
             state.voice.stream_app = Some("app2.exe".into());
         });
     };
-    let audio = |app: &App| app.client.state().voice.stream_audio;
+    let audio = |app: &App| app.client.state().voice.stream_audio.clone();
     let named = |app: &App, title: &str| {
         let named = places(app, &["Audio", title]);
         (named[0].y - named[1].y).abs() < 3.0
@@ -660,6 +832,9 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
             gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -684,6 +859,93 @@ fn the_input_menu_measures_the_microphone_only_while_it_shows() {
         "the speakers' menu has no level"
     );
     assert!(shows(&app, "Output Volume"));
+}
+
+#[test]
+fn the_soundboard_plays_for_the_call_unless_the_speaker_is_clicked() {
+    use crate::app::Message;
+
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.soundboard = Some(
+            [voice::SoundGroup {
+                name: "Default".into(),
+                sounds: vec![voice::SoundChoice {
+                    id: "1".into(),
+                    name: "Quack".into(),
+                    emoji: "🦆".into(),
+                    picture: None,
+                    favorite: false,
+                    guild: None,
+                }],
+            }]
+            .into(),
+        );
+    });
+    let _ = app.update(Message::Call(Event::Open(Popup::Soundboard)));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let label = ui.click("Quack").expect("the sound's name").bounds();
+    // The emoji sits 8 px before the label. The two 26 px buttons start
+    // 4 px after it, with a 2 px gap between them.
+    let end = label.x + label.width;
+    for x in [label.x - 17.0, end + 17.0, end + 45.0] {
+        ui.point_at(Point::new(x, label.center_y()));
+        ui.simulate(iced_test::simulator::click());
+    }
+    let actions: Vec<_> = ui
+        .into_messages()
+        .filter_map(|message| match message {
+            Message::Call(action) => Some(action),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [
+                Event::Play(_),
+                Event::Play(_),
+                Event::Preview(_),
+                Event::Favorite(_, true)
+            ]
+        ),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn the_camera_menu_lists_the_cameras_and_choosing_one_films_with_it() {
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.cameras = vec![
+            voice::Device {
+                id: "camera-a".into(),
+                name: "Integrated camera".into(),
+            },
+            voice::Device {
+                id: "camera-b".into(),
+                name: "USB camera".into(),
+            },
+        ];
+    });
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Camera));
+    assert_eq!(app.call.popup, Some(Popup::Camera));
+    assert!(shows(&app, "CAMERA"));
+    assert!(shows(&app, "Integrated camera"));
+    assert!(shows(&app, "USB camera"));
+    let _ = crate::call::update(&mut app, Event::CameraDevice(1));
+    let _ = app.sync();
+    assert_eq!(app.call.popup, None, "choosing closes the menu");
+    assert_eq!(
+        app.client.state().voice.camera.as_deref(),
+        Some("camera-b"),
+        "the call films with the camera chosen"
+    );
+    // A row past the cameras chooses nothing.
+    let _ = crate::call::update(&mut app, Event::CameraDevice(9));
+    let _ = app.sync();
+    assert_eq!(app.client.state().voice.camera.as_deref(), Some("camera-b"));
 }
 
 #[test]
@@ -717,6 +979,65 @@ fn right_clicking_the_soundboard_opens_its_volume_alone() {
     assert!(shows(&app, "45%"));
     let _ = app.update(crate::app::Message::Call(Event::Close));
     assert_eq!(app.call.soundboard_volume, None);
+}
+
+/// In a narrow sidebar the dock's status gives way to its clock: the clock
+/// stays whole in the dock, with the status ending before it.
+#[test]
+fn the_docks_clock_stays_whole_in_a_narrow_sidebar() {
+    use iced::Settings;
+    use iced_test::{Simulator, selector::Candidate};
+
+    let (mut app, _folder, _room) = in_call();
+    app.layout.sidebar_width = Some(180.0);
+    // A longer status than "Preview voice", which already fits beside it.
+    super::change(&mut app, |state| {
+        state.voice.phase = voice::Phase::Reconnecting;
+    });
+    // The clock reads "0:00" as the call starts.
+    let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
+    let mut clock = None;
+    let mut status = None;
+    let _ = ui.find(|candidate: Candidate<'_>| {
+        if let Candidate::Text {
+            content,
+            bounds,
+            visible_bounds,
+            ..
+        } = candidate
+        {
+            if content.len() <= 5
+                && content.contains(':')
+                && content.chars().all(|c| c.is_ascii_digit() || c == ':')
+            {
+                clock = Some((bounds, visible_bounds));
+            }
+            // Elide may cut the first word short, depending on the font.
+            if content.starts_with("Reco") {
+                status = Some(bounds);
+            }
+        }
+        None::<()>
+    });
+    let (bounds, visible) = clock.expect("the dock's clock");
+    let visible = visible.expect("in view");
+    assert!(
+        (visible.width - bounds.width).abs() < 0.5,
+        "the clock is cut: {visible:?} of {bounds:?}"
+    );
+    // The words' room ends where the leave button and the dock's padding
+    // begin (the preview's call has no noise button).
+    let room = crate::rail::WIDTH + 180.0 - 8.0 - 32.0;
+    assert!(
+        bounds.x + bounds.width <= room,
+        "the clock reaches {} in a room to {room}",
+        bounds.x + bounds.width
+    );
+    let status = status.expect("the dock's status");
+    assert!(
+        status.x + status.width <= bounds.x,
+        "the status {status:?} runs under the clock {bounds:?}"
+    );
 }
 
 #[test]
@@ -802,11 +1123,9 @@ fn the_dock_lists_whos_in_the_call_once_turned_on_and_opens_their_menu() {
     app.layout.dock_people = true;
     assert!(shows(&app, "Bobbington"));
     interact(&mut app, |ui| super::right_click(ui, "Bobbington"));
-    let volumes = app.win.menu.as_ref().and_then(|menu| menu.volumes.as_ref());
-    assert_eq!(
-        volumes.map(|volumes| volumes.name.as_str()),
-        Some("Bobbington")
-    );
+    let menu = app.win.menu.as_ref().expect("Bob's menu");
+    assert_eq!(menu.voice.as_ref(), Some(&(room, "bob".to_owned())));
+    assert!(shows(&app, "User volume"));
     // Nine others: the first eight, and how many more (this account
     // isn't counted).
     super::change(&mut app, |state| {
@@ -842,6 +1161,7 @@ fn a_voice_channel_this_account_isnt_in_offers_to_join() {
 
 #[test]
 fn someones_tile_right_clicked_sets_their_volume_and_keeps_it() {
+    use yapfast_core::volume::Kind;
     let (mut app, folder, room) = in_call();
     super::change(&mut app, |state| {
         let mut bob = state.voice.participants[0].clone();
@@ -862,23 +1182,125 @@ fn someones_tile_right_clicked_sets_their_volume_and_keeps_it() {
         &mut app,
         Event::Person(room, "bob".into(), Point::new(400.0, 300.0)),
     );
-    let volumes = app.win.menu.as_ref().and_then(|menu| menu.volumes.as_ref());
-    assert_eq!(volumes.map(|volumes| volumes.name.as_str()), Some("Bob"));
     assert!(shows(&app, "User volume"));
     assert!(!shows(&app, "Stream volume"), "Bob isn't streaming");
     let gain = || yapfast_core::volume::get(yapfast_core::volume::Kind::Voice, "bob");
-    let _ = crate::call::update(&mut app, Event::Volume(false, 50, false));
+    let _ = crate::call::update(&mut app, Event::Volume(Kind::Voice, 50, false));
     let halved = gain();
     assert!(halved < 1.0, "plays quieter while dragged: {halved}");
     let stored = || crate::layout::Layout::read(folder.path()).voice.volumes;
     assert!(stored().is_empty(), "a drag's steps aren't saved");
-    let _ = crate::call::update(&mut app, Event::Volume(false, 400, true));
+    let _ = crate::call::update(&mut app, Event::Volume(Kind::Voice, 400, true));
     assert!((gain() - 7.943).abs() < 1e-3);
     assert_eq!(stored().get("bob"), Some(&gain()));
     // Back at its default it's forgotten.
     let default = yapfast_core::volume::to_slider(yapfast_core::volume::Kind::Voice.default_gain());
-    let _ = crate::call::update(&mut app, Event::Volume(false, default.round() as u32, true));
+    let _ = crate::call::update(
+        &mut app,
+        Event::Volume(Kind::Voice, default.round() as u32, true),
+    );
     assert!(stored().is_empty());
+}
+
+#[test]
+fn a_watched_streams_menu_mutes_its_audio_and_remembers_it() {
+    use crate::{call::stage::Focus, controls::Check};
+    use yapfast_core::volume::{self, Kind};
+
+    let (mut app, folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut guest = state.voice.participants[0].clone();
+        guest.id = "preview-guest".into();
+        guest.person = "stream-guest".into();
+        guest.user = "Guest".into();
+        guest.local = false;
+        guest.streaming = true;
+        state.voice.participants.push(guest);
+    });
+    let open = |app: &mut App| {
+        let _ = crate::call::update(
+            app,
+            Event::TileMenu(
+                room.clone(),
+                "preview-guest".into(),
+                Focus::Stream("preview-guest".into()),
+                Point::new(400.0, 300.0),
+            ),
+        );
+    };
+    open(&mut app);
+    assert!(shows(&app, "Stream volume"));
+    assert!(shows(&app, "Watch stream"));
+    assert!(!shows(&app, "Mute Stream"), "not watching yet");
+    app.win.menu = None;
+    super::change(&mut app, |state| {
+        state.voice.watching.push(voice::Watching {
+            user: "preview-guest".into(),
+            name: "Guest".into(),
+            opening: false,
+            frames: None,
+            viewers: vec![],
+        });
+    });
+    let click = |app: &mut App| {
+        interact(app, |ui| {
+            ui.click("Mute Stream").expect("stream mute");
+        });
+    };
+    let saved = || {
+        crate::layout::Layout::read(folder.path())
+            .voice
+            .muted_streams
+    };
+    open(&mut app);
+    let rows = &app.win.menu.as_ref().unwrap().rows;
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.label.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            "Stop watching",
+            "Pop Out Stream",
+            "Stream volume",
+            "Mute Stream",
+            "User volume",
+            "Mute Voice"
+        ]
+    );
+    assert!(rows[2].separated && rows[4].separated);
+    // The stream slider takes the arrow keys without closing the menu.
+    use iced::keyboard::{Key, key::Named};
+    for key in [
+        Named::Home,
+        Named::ArrowDown,
+        Named::ArrowDown,
+        Named::ArrowRight,
+    ] {
+        let _ = app.update(crate::app::Message::Key(
+            Key::Named(key),
+            Default::default(),
+        ));
+    }
+    assert_eq!(
+        volume::get(Kind::Stream, "stream-guest"),
+        volume::from_slider(59.0)
+    );
+    assert_eq!(volume::get(Kind::Voice, "stream-guest"), 1.0);
+    click(&mut app);
+    assert!(volume::muted(Kind::Stream, "stream-guest"));
+    assert!(!volume::muted(Kind::Voice, "stream-guest"));
+    assert!(saved().contains("stream-guest"));
+    open(&mut app);
+    let menu = app.win.menu.as_ref().unwrap();
+    let row = menu
+        .rows
+        .iter()
+        .find(|row| row.label == "Mute Stream")
+        .unwrap();
+    assert_eq!(row.check, Check::Box(true));
+    click(&mut app);
+    assert!(!volume::muted(Kind::Stream, "stream-guest"));
+    assert!(saved().is_empty());
 }
 
 #[test]
@@ -1020,7 +1442,7 @@ fn a_dm_calls_region_is_available_from_call_options() {
     let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
     assert!(shows(&app, "c-otp01-cc88ee98"));
     assert!(!shows(&app, "Region:"));
-    let _ = crate::call::update(&mut app, Event::Open(Popup::DmOptions));
+    let _ = crate::call::update(&mut app, Event::Open(Popup::MoreOptions));
     assert!(shows(&app, "Region:"));
     assert!(shows(&app, "Automatic"));
     super::change(&mut app, |state| {
@@ -1222,6 +1644,9 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
             gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1262,6 +1687,22 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     };
     let messages = press(&app, button);
     assert!(stops(&messages), "the button's middle stops the share");
+    let quality = Point::new(button.x - 38.0, button.y);
+    let messages = press(&app, quality);
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::StreamQuality)))
+    );
+    assert!(!stops(&messages) && !grabs(&messages));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(
+        shows(&app, "60 FPS"),
+        "the preview opens the live quality menu"
+    );
+    app.win.menu = None;
     let messages = press(&app, overlap);
     assert!(
         grabs(&messages) && !stops(&messages),
@@ -1275,10 +1716,8 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     assert!(app.client.state().voice.sharing.is_some());
 }
 
-#[test]
-fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
-    let (mut app, _folder, room) = in_call();
-    let person = |id: &str, name: &str| yapfast_core::chat::VoicePerson {
+fn voice_person(id: &str, name: &str) -> yapfast_core::chat::VoicePerson {
+    yapfast_core::chat::VoicePerson {
         id: id.into(),
         name: name.into(),
         avatar: None,
@@ -1293,7 +1732,70 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
         joined: None,
         style: None,
         tag: None,
+    }
+}
+
+#[test]
+fn a_streamer_click_follows_the_person_even_if_the_sidebar_changes() {
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let lounge = state.rooms.iter_mut().find(|r| r.id == room).unwrap();
+        std::sync::Arc::make_mut(lounge).people = ["Bob Listed", "Ann Listed"]
+            .map(|name| {
+                let mut person = voice_person(name, name);
+                person.streaming = true;
+                person
+            })
+            .into();
+    });
+    let click = |app: &mut App, name: &str| {
+        interact(app, |ui| {
+            let at = last(ui, name);
+            ui.point_at(at);
+            ui.simulate(iced_test::simulator::click());
+        });
     };
+    click(&mut app, "Bob Listed");
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    assert!(app.profiles.card.is_none());
+    super::change(&mut app, |state| {
+        let lounge = state.rooms.iter_mut().find(|r| r.id == room).unwrap();
+        std::sync::Arc::make_mut(lounge).people.swap(0, 1);
+    });
+    click(&mut app, "Ann Listed");
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert!(app.profiles.card.is_none());
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert_eq!(app.profiles.card.as_ref().unwrap().user, "Ann Listed");
+}
+
+#[test]
+fn double_clicking_a_streamer_focuses_the_stream_without_opening_a_profile() {
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "bob".into();
+        bob.person = "bob".into();
+        bob.local = false;
+        bob.streaming = true;
+        state.voice.participants.push(bob);
+    });
+    let click = Event::ClickStreamer(room, "bob".into());
+    let _ = crate::call::update(&mut app, click.clone());
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    let _ = crate::call::update(&mut app, click);
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert_eq!(
+        app.call.focus,
+        Some(crate::call::Focus::Stream("bob".into()))
+    );
+    assert!(app.profiles.card.is_none());
+}
+
+#[test]
+fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
+    let (mut app, _folder, room) = in_call();
     // Discord lists a channel's people by name; this account is among them.
     let you = app.client.state().voice.participants[0].person.clone();
     super::change(&mut app, |state| {
@@ -1308,9 +1810,9 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
             .find(|listed| listed.id == room)
             .expect("Lounge");
         std::sync::Arc::make_mut(lounge).people = vec![
-            person("ann", "Ann Listed"),
-            person("bob", "Bob Listed"),
-            person(&you, "Zed Listed"),
+            voice_person("ann", "Ann Listed"),
+            voice_person("bob", "Bob Listed"),
+            voice_person(&you, "Zed Listed"),
         ];
     });
     let mut at = Vec::new();
@@ -1396,6 +1898,33 @@ fn the_large_tile_full_screen_puts_the_window_full_screen() {
 }
 
 #[test]
+fn f11_with_the_large_tile_full_screen_leaves_full_screen() {
+    use crate::{app::Message, shortcuts::Shortcut};
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Physical},
+    };
+    let (mut app, _folder, _) = in_call();
+    let id = app.shell.window.expect("a window");
+    let _ = app.update(Message::Call(Event::Focus(Some(0))));
+    // From a window, and from one already full screen.
+    for already in [false, true] {
+        app.shell.full_screen = already;
+        let _ = app.update(Message::Call(Event::Full(true)));
+        assert_eq!(app.call.screen, Some((id, already)));
+        let _ = app.update(Message::Shortcut(
+            Shortcut::Fullscreen,
+            Physical::Code(Code::F11),
+            Modifiers::empty(),
+            id,
+        ));
+        assert!(!app.call.full, "the tile is back in the call");
+        assert_eq!(app.call.screen, None);
+        assert!(app.call.focus.is_some(), "and still the large one");
+    }
+}
+
+#[test]
 fn a_window_closed_with_the_large_tile_full_screen_opens_again_as_a_window() {
     use crate::app::Message;
     let (mut app, _folder, _) = in_call();
@@ -1412,12 +1941,113 @@ fn a_window_closed_with_the_large_tile_full_screen_opens_again_as_a_window() {
 }
 
 #[test]
-fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
-    let (mut app, _folder, _) = in_call();
+fn both_live_stream_quality_menus_mark_the_current_format_and_filter_presets() {
+    use crate::{call::stage::Focus, controls::Check, menus::MenuAct};
+    let (mut app, _folder, room) = in_call();
     super::change(&mut app, |state| {
+        state.voice.quality.fps = 60;
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
             gpu_encoding_fallback: false,
+            resolution: voice::Resolution::P720,
+            source_size: Some((1280, 720)),
+            source_title: Some("Screen 2".into()),
+            frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
+            viewers: vec![],
+        });
+    });
+
+    let _ = crate::call::update(&mut app, Event::StreamQuality);
+    let format = |rows: &[crate::menus::MenuRow]| {
+        rows.iter()
+            .map(|row| (row.act.clone(), row.check))
+            .collect::<Vec<_>>()
+    };
+    let quick = format(&app.win.menu.as_ref().expect("quality dropdown").rows);
+    assert!(quick.contains(&(MenuAct::StreamFps(5), Check::Radio(false))));
+    assert!(quick.contains(&(MenuAct::StreamFps(60), Check::Radio(true))));
+    assert!(quick.contains(&(
+        MenuAct::StreamResolution(voice::Resolution::P720),
+        Check::Radio(true)
+    )));
+    assert!(quick.contains(&(
+        MenuAct::StreamResolution(voice::Resolution::Source),
+        Check::Radio(false)
+    )));
+    assert!(
+        !quick
+            .iter()
+            .any(|(act, _)| *act == MenuAct::StreamResolution(voice::Resolution::P1080))
+    );
+
+    let _ = crate::call::update(
+        &mut app,
+        Event::TileMenu(
+            room,
+            "preview-alice".into(),
+            Focus::OwnScreen,
+            Point::new(400.0, 300.0),
+        ),
+    );
+    let menu = app.win.menu.as_ref().expect("local stream tile menu");
+    let quality = menu
+        .rows
+        .iter()
+        .find(|row| row.label == "Stream Quality")
+        .expect("quality submenu");
+    assert_eq!(quick, format(&quality.submenu));
+
+    let _ = crate::call::update(&mut app, Event::StreamSettings);
+    let menu = app.win.menu.as_ref().expect("stream settings");
+    assert_eq!(
+        menu.rows
+            .iter()
+            .map(|row| row.label.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            "Stop Streaming",
+            "Change Stream",
+            "Stream Quality",
+            "Share Stream Audio"
+        ],
+    );
+    assert_eq!(quick, format(&menu.rows[2].submenu));
+    let _ = app.update(crate::app::Message::Menu(crate::menus::Event::Choose(3)));
+    assert_eq!(
+        app.client.state().voice.stream_audio,
+        voice::StreamAudio::Off
+    );
+    assert!(app.client.state().voice.sharing.is_some());
+
+    super::change(&mut app, |state| {
+        state.voice.sharing.as_mut().unwrap().source_size = Some((640, 360));
+        state.voice.quality.fps = 24;
+    });
+    let _ = crate::call::update(&mut app, Event::StreamQuality);
+    let menu = app.win.menu.as_ref().unwrap();
+    for label in ["720p", "24 FPS"] {
+        let current = menu.rows.iter().find(|row| row.label == label).unwrap();
+        assert_eq!(current.check, Check::Radio(true));
+        assert!(current.disabled);
+    }
+
+    app.win.menu = None;
+    let _ = crate::call::update(&mut app, Event::Open(Popup::MoreOptions));
+    assert!(shows(&app, "Grid View"));
+    assert!(shows(&app, "Voice & Video Settings"));
+}
+
+#[test]
+fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.stream_audio = voice::StreamAudio::Window(42);
+        state.voice.sharing = Some(voice::Sharing {
+            phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1436,7 +2066,19 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
         assert!(!super::present(&app, hidden), "{hidden}");
     }
     point_at(&mut app, "Audio");
+    assert_eq!(side(&app), None);
+    interact(&mut app, |ui| {
+        ui.click("Audio").expect("the audio row");
+    });
     assert!(shows(&app, "Changes apply immediately"));
+    interact(&mut app, |ui| {
+        ui.click("Audio").expect("close the audio list");
+    });
+    assert_eq!(side(&app), None);
+    assert_eq!(app.call.popup, Some(Popup::Share));
+    interact(&mut app, |ui| {
+        ui.click("Audio").expect("reopen the audio list");
+    });
     interact(&mut app, |ui| {
         ui.click("No audio").expect("a choice");
     });
@@ -1447,32 +2089,126 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     assert_eq!(app.call.popup, Some(Popup::Share));
     assert_eq!(side(&app), None);
     assert!(shows(&app, "No audio"), "the row names it");
+
+    let _ = crate::call::update(&mut app, Event::StreamSettings);
+    let _ = app.update(crate::app::Message::Menu(crate::menus::Event::Choose(3)));
+    assert_eq!(
+        app.client.state().voice.stream_audio,
+        voice::StreamAudio::Window(42),
+        "Share Stream Audio restores the application muted in Change Stream"
+    );
 }
 
 #[test]
-fn someones_voice_menu_keeps_the_cores_order_with_an_icon_on_each_row() {
-    use yapfast_core::application::{MenuChoice, member_server};
+fn the_voice_menu_keeps_moderation_in_reach_and_places_the_slider_by_mute() {
+    use yapfast_core::application::member_server;
     let (mut app, _folder) = preview();
     app.client.app = member_server(&["30"]);
     app.layout.developer_mode = true;
     let _ = app.sync();
     let lounge = "discord:10:12";
-    let choices = app.client.app.voice_person_choices(lounge, "4");
-    assert!(choices.contains(&MenuChoice::Profile) && choices.contains(&MenuChoice::CopyId));
     let _ = crate::call::update(
         &mut app,
         Event::Person(lounge.into(), "4".into(), Point::new(400.0, 300.0)),
     );
     let menu = app.win.menu.as_ref().expect("Dave's voice menu");
-    let shown: Vec<_> = menu.rows.iter().map(|row| row.label.as_ref()).collect();
-    let listed: Vec<_> = choices
-        .iter()
-        .map(|&choice| crate::place_menus::label(choice))
-        .collect();
-    assert_eq!(shown, listed, "the core's order");
-    for row in &menu.rows {
-        assert!(row.icon.is_some(), "{} has its icon", row.label);
-    }
+    assert_eq!(
+        menu.rows
+            .iter()
+            .map(|row| row.label.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            "Profile",
+            "Message",
+            "User volume",
+            "Mute",
+            "Mute Soundboard",
+            "Disable Video",
+            "Move to",
+            "Server mute",
+            "Server deafen",
+            "Disconnect",
+            "Copy ID"
+        ]
+    );
+    assert!(menu.rows[7].separated);
+    assert!(
+        menu.rows[7..10]
+            .iter()
+            .all(|row| row.danger && row.submenu.is_empty())
+    );
+    assert!(
+        menu.rows
+            .iter()
+            .all(|row| row.icon.is_some() || matches!(row.act, crate::menus::MenuAct::Volume(..)))
+    );
+}
+
+#[test]
+fn disabling_a_popped_out_camera_keeps_the_screen_share_and_remembers_the_choice() {
+    use crate::{
+        app::Message,
+        call::stage::{Focus, stream_key},
+        controls::Check,
+    };
+    let (mut app, folder, room) = in_call();
+    let feed = with_bob(&mut app);
+    let device = "preview-bob";
+    super::change(&mut app, move |state| {
+        state.voice.participants[1].streaming = true;
+        state.voice.watching.push(voice::Watching {
+            user: device.into(),
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(
+                yapfast_core::frames::Frames::create(16, 16).unwrap(),
+            )),
+            viewers: vec![],
+        });
+    });
+    let tile = Focus::Person(device.into());
+    let _ = crate::call::update(&mut app, Event::PopOut(tile.clone()));
+    let id = app.call.popouts[0].id;
+    let saved = || {
+        crate::layout::Layout::read(folder.path())
+            .voice
+            .video_disabled_people
+    };
+    let toggle = |app: &mut App, checked| {
+        let _ = crate::call::update(
+            app,
+            Event::PopoutMenu(id, room.clone(), device.into(), Point::new(40.0, 40.0)),
+        );
+        let menu = app.win.menu.as_ref().expect("Bob's menu");
+        let row = menu
+            .rows
+            .iter()
+            .position(|row| row.label == "Disable Video")
+            .expect("camera toggle");
+        assert_eq!(menu.rows[row].check, Check::Box(checked));
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(row)));
+    };
+    assert!(feed.shown_at().is_some() && feed.shown_large());
+    assert!(app.video.looks_at(&stream_key(device)));
+    toggle(&mut app, false);
+    assert!(
+        saved().contains("bob"),
+        "saved under the user id across devices"
+    );
+    assert_eq!(feed.shown_at(), None);
+    assert!(!feed.shown_large() && !app.video.looks_at(device));
+    assert_eq!(
+        crate::call::popout::pop_out_label(&app, &tile),
+        "Pop Out User"
+    );
+    assert!(
+        app.video.looks_at(&stream_key(device)),
+        "still watching Bob's stream"
+    );
+    toggle(&mut app, true);
+    assert!(saved().is_empty());
+    assert!(feed.shown_at().is_some() && feed.shown_large());
+    assert!(app.video.looks_at(device) && app.video.looks_at(&stream_key(device)));
 }
 
 #[test]
@@ -1667,6 +2403,7 @@ fn everyone_in_a_call_of_nine_shows_by_name_over_the_controls() {
 
 #[test]
 fn the_own_stream_preview_follows_its_tile_and_the_corner() {
+    use crate::app::Message;
     use crate::call::stage::{self, OWN_SCREEN};
     use std::sync::Arc;
     use yapfast_core::frames::Frames;
@@ -1676,6 +2413,9 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
             gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             frames: Arc::new(Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1694,6 +2434,46 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let _ = crate::call::update(&mut app, Event::Focus(None));
     assert!(app.video.looks_at(OWN_SCREEN));
+    let room = app.client.state().voice.room.clone().unwrap();
+    let user = app.client.state().voice.participants[0].id.clone();
+    for checked in [true, false] {
+        let _ = crate::call::update(
+            &mut app,
+            Event::TileMenu(
+                room.clone(),
+                user.clone(),
+                stage::Focus::OwnScreen,
+                Point::new(200.0, 100.0),
+            ),
+        );
+        let menu = app.win.menu.as_ref().unwrap();
+        let (index, row) = menu
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.label == "Show My Screen Share")
+            .unwrap();
+        assert_eq!(row.check, crate::controls::Check::Box(checked));
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(index)));
+        assert_eq!(app.video.looks_at(OWN_SCREEN), !checked);
+        assert!(app.client.state().voice.sharing.is_some());
+        if checked {
+            assert!(shows(&app, "This stream has been hidden."));
+        }
+    }
+    // Hidden while large, it goes back to the grid; a click on its tile shows it
+    // again, large.
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert_eq!(app.call.focus, Some(stage::Focus::OwnScreen));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert_eq!(app.call.focus, None);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert!(!app.call.hide_own_screen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(None));
+
+    app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let (_, _, tiles, content) = stage::stage(&app);
     let scroll = content - stage::stage_size(&app).height;
     assert!(scroll >= tiles[0].y + tiles[0].height);
@@ -1709,6 +2489,27 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     let _ = crate::call::update(&mut app, Event::Full(false));
     app.client.dispatch(Action::SelectRoom("general".into()));
     let _ = app.sync();
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    assert!(shows(&app, "This stream has been hidden."));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+
+    let _ = crate::call::update(&mut app, Event::PopOut(stage::Focus::OwnScreen));
+    let id = app.call.popouts[0].id;
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopoutMenu(id, room, user, Point::new(40.0, 40.0)),
+    );
+    let rows = &app.win.menu.as_ref().unwrap().rows;
+    assert_eq!(rows[0].label, "Show My Screen Share");
+    assert_eq!(rows[0].check, crate::controls::Check::Box(true));
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(0)));
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    assert_eq!(app.call.popouts[0].id, id);
+    assert!(app.client.state().voice.sharing.is_some());
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
     assert!(app.video.looks_at(OWN_SCREEN));
 }
 
@@ -1795,6 +2596,283 @@ fn several_streams_watched_share_the_stage_and_only_those_in_sight_decode() {
     assert_eq!(app.call.focus, None, "the grid, with Cy's in it");
 }
 
+/// The volume beside Mute Stream on a watched stream's tile: it shows with
+/// the pointer on the tile, the wheel over it changes and keeps it, a change
+/// unmutes the stream, and none of it is a click on the tile.
+#[test]
+fn a_streams_volume_changes_from_its_tile() {
+    use crate::call::stage::{STREAM_VOLUME, stream_volume, wheel_volume};
+    use iced::{Event as Input, mouse, widget::Id};
+    use yapfast_core::volume::{Kind, muted};
+    let (mut app, folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "volume-bob";
+    super::change(&mut app, |state| {
+        for (id, name) in [(bob, "Bob"), ("volume-cy", "Cy")] {
+            let mut person = state.voice.participants[0].clone();
+            (person.id, person.person, person.user) = (id.into(), id.into(), name.into());
+            (person.local, person.streaming, person.video) = (false, true, None);
+            state.voice.participants.push(person);
+            state.voice.watching.push(voice::Watching {
+                user: id.into(),
+                name: name.into(),
+                opening: false,
+                frames: None,
+                viewers: vec![],
+            });
+        }
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(&mut app);
+    let stored = || crate::layout::Layout::read(folder.path()).voice;
+    // At the group's right end, where the button is, open or not.
+    let over = |app: &mut App, input: Vec<Input>| {
+        interact(app, |ui| {
+            let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+            let bounds = group.visible_bounds().expect("in view");
+            let at = Point::new(bounds.x + bounds.width - 16.0, bounds.center_y());
+            ui.point_at(at);
+            let moved = Input::Mouse(mouse::Event::CursorMoved { position: at });
+            let _ = ui.simulate(std::iter::once(moved).chain(input));
+        });
+    };
+    let wheel = |y| {
+        Input::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y },
+        })
+    };
+
+    interact(&mut app, |ui| {
+        assert!(ui.find(Id::new(STREAM_VOLUME)).is_err(), "nothing pointed");
+    });
+    let _ = crate::call::update(&mut app, Event::Point(1, true));
+    assert_eq!(stream_volume(bob), 54, "Discord's default");
+    assert!(shows(&app, "54%"), "its slider shows");
+    over(&mut app, vec![wheel(-2.0)]);
+    assert_eq!(stream_volume(bob), 44);
+    assert!(shows(&app, "44%"));
+    let kept = stored().stream_volumes.get(bob).copied().expect("kept");
+    assert_eq!(stream_volume("volume-cy"), 54, "Cy's is Cy's");
+
+    // The button mutes, leaving the volume and the tiles as they are, and a
+    // change of volume is heard.
+    let focus = app.call.focus.clone();
+    over(&mut app, iced_test::simulator::click().collect());
+    assert!(muted(Kind::Stream, bob));
+    assert_eq!(stream_volume(bob), 44);
+    assert_eq!(app.call.focus, focus);
+    over(&mut app, vec![wheel(1.0)]);
+    assert!(!muted(Kind::Stream, bob) && stored().muted_streams.is_empty());
+    assert_eq!(stream_volume(bob), 49);
+
+    // A drag that leaves the slider holds it open until it's let go.
+    let kept_now = stored().stream_volumes.get(bob).copied();
+    assert_ne!(kept_now, Some(kept));
+    let person = || bob.to_owned();
+    let _ = crate::call::update(&mut app, Event::StreamVolume(person(), 150, false));
+    let _ = crate::call::update(&mut app, Event::Point(1, false));
+    assert!(app.call.stream_volume.is_some() && shows(&app, "150%"));
+    assert_eq!(stored().stream_volumes.get(bob).copied(), kept_now);
+    let _ = crate::call::update(&mut app, Event::StreamVolume(person(), 150, true));
+    assert!(app.call.stream_volume.is_none());
+    assert_eq!(stream_volume(bob), 150);
+    assert_ne!(stored().stream_volumes.get(bob).copied(), kept_now);
+
+    assert_eq!(wheel_volume(398.0, 1.0), 400.0);
+    assert_eq!(wheel_volume(3.0, -1.0), 0.0);
+}
+
+/// Bob, with this `id`, streaming to `viewers` people and this account,
+/// which has his stream's first picture.
+fn watch_bob(app: &mut App, id: &str, viewers: usize) {
+    use yapfast_core::frames::Frames;
+    let bob = id.to_owned();
+    super::change(app, move |state| {
+        let someone = |id: &str| {
+            let mut person = state.voice.participants[0].clone();
+            (person.id, person.person, person.user) = (id.into(), id.into(), "Bob".into());
+            (person.local, person.streaming, person.video) = (false, false, None);
+            person
+        };
+        let mut people = vec![voice::Participant {
+            streaming: true,
+            ..someone(&bob)
+        }];
+        people.extend((0..viewers).map(|viewer| someone(&format!("viewer-{viewer}"))));
+        state.voice.watching = vec![voice::Watching {
+            user: bob,
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(Frames::create(16, 16).unwrap())),
+            viewers: people[1..].iter().map(|person| person.id.clone()).collect(),
+        }];
+        state.voice.participants.truncate(1);
+        state.voice.participants.extend(people);
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(app);
+    app.video.show_blank(&crate::call::stage::stream_key(id));
+}
+
+/// A touchpad's few pixels at a time add up, also from the default volume,
+/// which a volume a percent off snaps back to.
+#[test]
+fn a_slow_scroll_changes_a_streams_volume() {
+    use crate::call::stage::stream_volume;
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "slow-bob";
+    let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+    let mut turn = |notches: f32| {
+        for _ in 0..100 {
+            let wheel = Event::StreamVolumeWheel(bob.into(), notches);
+            let _ = crate::call::update(&mut app, wheel);
+        }
+        stream_volume(bob)
+    };
+    assert_eq!(turn(0.02), 64);
+    assert_eq!(turn(-0.02), 54);
+    assert_eq!(turn(-0.02), 44);
+    assert_eq!(turn(-1.0), 0, "and it stops at the ends");
+    assert_eq!(turn(0.02), 10);
+}
+
+/// Turning a muted stream's volume to nothing leaves it muted, as in
+/// Discord's client.
+#[test]
+fn a_muted_streams_volume_at_nothing_stays_muted() {
+    use yapfast_core::volume::{Kind, muted};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = || "muted-bob".to_owned();
+    let _ = crate::call::update(&mut app, Event::ToggleStreamMute(bob()));
+    assert!(muted(Kind::Stream, &bob()));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob(), 0, false));
+    assert!(muted(Kind::Stream, &bob()));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob(), 1, false));
+    assert!(!muted(Kind::Stream, &bob()));
+}
+
+/// A quick click on the slider, pressed and let go before it's drawn again,
+/// keeps the volume it chose; the arrow keys leave it to what's typed in.
+#[test]
+fn a_streams_slider_keeps_a_quick_click_and_leaves_the_keys() {
+    use crate::call::stage::{STREAM_VOLUME, stream_volume};
+    use iced::{keyboard::key::Named, widget::Id};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "quick-bob";
+    watch_bob(&mut app, bob, 0);
+    let _ = crate::call::update(&mut app, Event::Point(1, true));
+    // Near the slider's end: the button, the gap and its padding are 50 px.
+    let at = |ui: &mut iced_test::Simulator<'_, crate::app::Message>| {
+        let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+        let bounds = group.visible_bounds().expect("in view");
+        let at = Point::new(bounds.x + bounds.width - 70.0, bounds.center_y());
+        ui.point_at(at);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+    };
+    interact(&mut app, |ui| {
+        at(ui);
+        let _ = ui.simulate(iced_test::simulator::click());
+    });
+    let chosen = stream_volume(bob);
+    assert!(chosen > 200, "where it was clicked: {chosen}");
+    assert!(
+        app.call
+            .stream_volume
+            .as_ref()
+            .is_some_and(|open| !open.held)
+    );
+    interact(&mut app, |ui| {
+        at(ui);
+        let _ = ui.tap_key(Named::ArrowDown);
+    });
+    assert_eq!(stream_volume(bob), chosen);
+    assert!(
+        app.call
+            .stream_volume
+            .as_ref()
+            .is_some_and(|open| !open.held)
+    );
+}
+
+/// A stream's volume leaves the buttons after it whole in a popped out
+/// window of any width, with its viewers and its zoom beside it.
+#[test]
+fn a_streams_volume_leaves_room_for_the_buttons_beside_it() {
+    use crate::call::stage::{Focus, STREAM_VOLUME};
+    use iced::{Settings, widget::Id};
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "roomy-bob";
+    watch_bob(&mut app, bob, 0);
+    let _ = crate::call::update(&mut app, Event::PopOut(Focus::Stream(bob.into())));
+    let id = app.call.popouts[0].id;
+    let _ = crate::call::update(&mut app, Event::PopoutPoint(id, true));
+    for (viewers, scale, over) in [0, 1, 3, 12].into_iter().flat_map(|viewers| {
+        [(1.0, false), (1.0, true), (2.0, false), (2.0, true)]
+            .map(|(scale, over)| (viewers, scale, over))
+    }) {
+        watch_bob(&mut app, bob, viewers);
+        let _ = crate::call::update(&mut app, Event::ZoomTo(Some(id), scale));
+        app.call.stream_volume = None;
+        if over {
+            let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+        }
+        // Zoomed, its other buttons alone fill the narrowest window.
+        let least = if over || viewers == 0 { 340 } else { 500 };
+        for width in (least..900).step_by(20) {
+            let size = Size::new(width as f32, 480.0);
+            let view = crate::call::popout::view(&app, id);
+            let mut ui = iced_test::Simulator::with_size(Settings::default(), size, view);
+            let group = ui.find(Id::new(STREAM_VOLUME)).expect("the volume");
+            let right = {
+                let bounds = group.visible_bounds().expect("in view");
+                bounds.x + bounds.width
+            };
+            // Stay On Top, Return and the zoom after it, and the padding.
+            let after = if scale > 1.0 { 188.0 } else { 40.0 } + 80.0 + 10.0;
+            assert!(
+                (right - (size.width - after)).abs() < 1.0,
+                "{width} wide, {viewers} viewers, zoom {scale}, over {over}: {right}"
+            );
+        }
+    }
+}
+
+/// A drag of the volume that leaves a large stream's tile keeps the zoom
+/// controls before it in the row: without them its slider would be another
+/// widget, and the drag over.
+#[test]
+fn a_drag_of_a_streams_volume_off_its_tile_goes_on() {
+    use crate::call::stage::Focus;
+    let (mut app, _folder, _) = in_call();
+    let _volumes = crate::layout::tests::hold_volumes();
+    let bob = "dragged-bob";
+    watch_bob(&mut app, bob, 7);
+    app.call.focus = Some(Focus::Stream(bob.into()));
+    // Its viewers are before the zoom controls, which move them left.
+    let viewers = |app: &mut App| {
+        let mut at = None;
+        interact(app, |ui| {
+            let count = ui.find("7").expect("the viewers");
+            at = Some(count.visible_bounds().expect("in view").x);
+        });
+        at
+    };
+    let _ = crate::call::update(&mut app, Event::Point(0, true));
+    let _ = crate::call::update(&mut app, Event::StreamVolumeOver(bob.into(), true));
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob.into(), 80, false));
+    let before = viewers(&mut app);
+    let _ = crate::call::update(&mut app, Event::Point(0, false));
+    assert_eq!(viewers(&mut app), before);
+    let _ = crate::call::update(&mut app, Event::StreamVolume(bob.into(), 80, true));
+    assert_ne!(viewers(&mut app), before, "let go, they go");
+}
+
 /// Someone with their camera on, Bob, beside this account in the
 /// preview's call, which shows on a 1400 by 760 window.
 fn with_bob(app: &mut App) -> yapfast_core::picture::Feed {
@@ -1816,6 +2894,79 @@ fn with_bob(app: &mut App) -> yapfast_core::picture::Feed {
     feed
 }
 
+#[test]
+fn self_preview_keeps_both_cameras_visible_when_the_other_is_focused() {
+    use crate::call::stage::{self, Slot};
+
+    let (mut app, _folder, _) = in_call();
+    let local = yapfast_core::picture::Feed::new();
+    let camera = local.clone();
+    super::change(&mut app, move |state| {
+        state.voice.participants[0].video = Some(camera);
+    });
+    let bob = with_bob(&mut app);
+    let _ = crate::call::update(&mut app, Event::Focus(Some(1)));
+    let _ = crate::call::update(&mut app, Event::ToggleMembers);
+
+    for full in [false, true] {
+        let _ = crate::call::update(&mut app, Event::Full(full));
+        let (slots, focused, tiles, _) = stage::stage(&app);
+        assert_eq!(slots, [Slot::Person(0), Slot::Person(1)]);
+        assert_eq!(focused, Some(1));
+        assert!(tiles[0].width > 0.0 && tiles[0].width < tiles[1].width);
+        assert!(local.shown_at().is_some() && !local.shown_large());
+        assert!(bob.shown_at().is_some() && bob.shown_large());
+    }
+
+    let _ = crate::call::update(&mut app, Event::ToggleOwnCamera);
+    assert_eq!(stage::stage(&app).0, [Slot::Person(1)]);
+    assert_eq!(local.shown_at(), None);
+    assert!(bob.shown_at().is_some());
+    let _ = crate::call::update(&mut app, Event::ToggleOwnCamera);
+    assert!(local.shown_at().is_some());
+    let local_id = app.client.state().voice.participants[0].id.clone();
+    super::change(&mut app, |state| {
+        state.voice.participants[0].video = None;
+    });
+    assert!(!app.video.looks_at(&local_id));
+}
+
+/// The pointer that leaves the self preview for the large tile under it is
+/// on the large tile again, which shows its controls.
+#[test]
+fn pointer_back_from_the_self_preview_is_on_the_large_tile() {
+    use crate::call::stage;
+    use iced::{Event as Input, mouse};
+
+    let (mut app, _folder, _) = in_call();
+    let camera = yapfast_core::picture::Feed::new();
+    super::change(&mut app, move |state| {
+        state.voice.participants[0].video = Some(camera);
+    });
+    let _bob = with_bob(&mut app);
+    let _ = crate::call::update(&mut app, Event::Focus(Some(1)));
+    let _ = crate::call::update(&mut app, Event::ToggleMembers);
+    let (_, _, tiles, _) = stage::stage(&app);
+    let (preview, large) = (
+        tiles[0].center(),
+        Point::new(tiles[1].x + 40.0, tiles[1].center_y()),
+    );
+    let messages: Vec<_> = {
+        let size = stage::stage_size(&app);
+        let view = stage::stage_view(&app);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, view);
+        for at in [large, preview, large] {
+            ui.point_at(at);
+            ui.simulate([Input::Mouse(mouse::Event::CursorMoved { position: at })]);
+        }
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.call.pointed, Some(1));
+}
+
 /// Discord's tile pop-out: Pop Out Video in a camera's tile menu opens a
 /// window showing that one tile, named for them, and the call stays in
 /// Yapfast's window without it; Return brings it back, and the window
@@ -1831,7 +2982,7 @@ fn a_tile_popped_out_shows_alone_in_its_window_and_returns_to_the_call() {
     assert!(slots(&app).contains(&Slot::Person(1)));
     app.call.focus = Some(bob.clone());
 
-    // His tile's menu has its Pop Out, in Discord's words, before Copy ID.
+    // His camera's menu offers Pop Out Video.
     let _ = crate::call::update(
         &mut app,
         Event::TileMenu(
@@ -1842,6 +2993,19 @@ fn a_tile_popped_out_shows_alone_in_its_window_and_returns_to_the_call() {
         ),
     );
     assert!(shows(&app, "Pop Out Video"));
+    let disable = app
+        .win
+        .menu
+        .as_ref()
+        .expect("his menu")
+        .rows
+        .iter()
+        .position(|row| row.label == "Disable Video")
+        .expect("camera toggle");
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(disable)));
+    assert!(shows(&app, "Pop Out User") && feed.shown_at().is_none());
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(disable)));
+    assert!(shows(&app, "Pop Out Video") && feed.shown_at().is_some());
     let rows = &app.win.menu.as_ref().expect("his menu").rows;
     let row = rows
         .iter()
@@ -1944,7 +3108,7 @@ fn a_stream_popped_out_takes_its_frames_and_zooms_on_its_own() {
     let _ = crate::call::update(
         &mut app,
         Event::TileMenu(
-            room,
+            room.clone(),
             "preview-ana".into(),
             stream.clone(),
             Point::new(400.0, 300.0),
@@ -1955,6 +3119,15 @@ fn a_stream_popped_out_takes_its_frames_and_zooms_on_its_own() {
     let _ = crate::call::update(&mut app, Event::PopOut(stream.clone()));
     let id = app.call.popouts[0].id;
     assert_eq!(crate::call::popout::title(&app, id), "Ana's Stream");
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopoutMenu(id, room, "preview-ana".into(), Point::new(40.0, 40.0)),
+    );
+    let rows = &app.win.menu.as_ref().expect("stream menu").rows;
+    assert_eq!(rows[0].label, "Stop watching");
+    assert_eq!(rows[1].label, "Stream volume");
+    assert_eq!(rows[2].label, "Mute Stream");
+    app.win.menu = None;
     assert_eq!(ana(&app), None, "no tile in the call shows it");
     assert!(
         crate::call::stage::stage(&app).0.contains(&Slot::Person(1)),
@@ -1980,4 +3153,189 @@ fn a_stream_popped_out_takes_its_frames_and_zooms_on_its_own() {
         state.voice.watching.clear();
     });
     assert!(app.call.popouts.is_empty());
+}
+
+#[test]
+fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
+    use std::sync::Arc;
+
+    let (mut app, _folder, _room) = in_call();
+
+    let me_still = "https://cdn.discordapp.com/avatars/1/a_me.png?size=128";
+    let me_gif = "https://cdn.discordapp.com/avatars/1/a_me.gif?size=128";
+    let bob_still = "https://cdn.discordapp.com/avatars/2/a_bob.png?size=128";
+    let bob_gif = "https://cdn.discordapp.com/avatars/2/a_bob.gif?size=128";
+    let me_party = super::animated_emoji();
+    let bob_party = super::animated_emoji();
+
+    super::change(&mut app, |state| {
+        state.account_avatar = Some(me_still.into());
+        state.voice.participants[0].avatar = Some(me_still.into());
+        state.voice.participants[0].speaking = false;
+        state.voice.participants[0].muted = false;
+        state.voice.participants[0].connected = true;
+
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "preview-bob".into();
+        bob.user = "Bob".into();
+        bob.person = "preview-bob".into();
+        bob.local = false;
+        bob.avatar = Some(bob_still.into());
+        bob.speaking = false;
+        bob.muted = false;
+        bob.connected = true;
+        state.voice.participants.push(bob);
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+
+    // Drawn twice: what the stage laid out goes with the second view after.
+    let plays = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        super::redraw(app);
+        super::redraw(app);
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .iter()
+            .any(|key| key.0 == at)
+    };
+    let index = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .into_iter()
+            .find(|key| key.0 == at)
+            .and_then(|key| app.win.pictures.players.index(&key))
+    };
+    let wanted = |app: &App, gif: &str| app.pictures_shown(false).iter().any(|url| url == gif);
+
+    // Silent in the call: no GIF is asked for.
+    assert!(!wanted(&app, me_gif) && !wanted(&app, bob_gif));
+
+    // Bob speaks on the call stage: his GIF is asked for and, once it has
+    // come, plays; mine isn't.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
+    assert!(wanted(&app, bob_gif) && !wanted(&app, me_gif));
+    super::change(&mut app, |state| {
+        state.pictures.insert(bob_gif.into(), bob_party.clone());
+    });
+    assert!(plays(&app, &bob_party));
+
+    // Quiet again, it's kept for the next time.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = false;
+    });
+    assert!(wanted(&app, bob_gif));
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
+
+    // Muted cancels speaking: Bob's player pauses (holds its frame index
+    // warm for smooth resumption without advancing) just like the green outline.
+    let paused_at = index(&app, &bob_party).expect("bob played");
+    super::change(&mut app, |state| {
+        state.voice.participants[1].muted = true;
+    });
+    super::redraw(&app);
+    assert_eq!(index(&app, &bob_party), Some(paused_at));
+
+    // Unmuted and speaking again, then Animate::Never holds it still and
+    // drops both the wanted URL and the player.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].muted = false;
+    });
+    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+
+    // Switch away to a text channel: the rows under the voice channel and
+    // this account's panel hold still, as in Discord's client. Bob plays
+    // while speaking once the call dock lists people.
+    let text_room = app
+        .client
+        .state()
+        .rooms
+        .iter()
+        .find(|room| !room.voice)
+        .expect("a text room")
+        .id
+        .clone();
+    app.client.dispatch(Action::SelectRoom(text_room));
+    let _ = app.sync();
+    assert!(!crate::call::stage::stage_shown(&app));
+
+    super::change(&mut app, |state| {
+        state.pictures.insert(me_gif.into(), me_party.clone());
+        state.voice.participants[0].speaking = true;
+        state.voice.participants[1].speaking = true;
+    });
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.dock_people = true;
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
+
+    // Leaving the call releases both the wanted URLs and the players.
+    let _ = crate::call::update(&mut app, Event::Leave);
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+}
+
+/// The stage lays its tiles out after the view is built: a picture playing
+/// on one goes on through the views that follow, rather than starting over
+/// at each.
+#[test]
+fn a_speaking_avatar_on_the_stage_plays_on_through_new_views() {
+    let (mut app, _folder, _room) = in_call();
+    let still = "https://cdn.discordapp.com/avatars/2/a_bob.png?size=128";
+    let gif = "https://cdn.discordapp.com/avatars/2/a_bob.gif?size=128";
+    let party = super::animated_emoji();
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    super::change(&mut app, |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "preview-bob".into();
+        bob.user = "Bob".into();
+        bob.person = "preview-bob".into();
+        bob.local = false;
+        bob.avatar = Some(still.into());
+        bob.speaking = true;
+        bob.muted = false;
+        bob.connected = true;
+        state.voice.participants.push(bob);
+        state.pictures.insert(gif.into(), party.clone());
+    });
+    assert!(crate::call::stage::stage_shown(&app));
+
+    // The stage's own player: the largest its picture is drawn at.
+    let on_stage = |app: &App| {
+        let at = std::sync::Arc::as_ptr(&party) as usize;
+        let players = &app.win.pictures.players;
+        players
+            .keys()
+            .into_iter()
+            .filter(|key| key.0 == at && key.1 >= 40)
+            .find_map(|key| players.index(&key))
+    };
+    super::redraw(&app);
+    let first = on_stage(&app).expect("it plays");
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        super::redraw(&app);
+    }
+    let later = on_stage(&app).expect("it still plays");
+    assert!(later > first, "from frame {first} on, not {later} again");
+
+    // Gone from the stage, it goes by the second view after.
+    super::change(&mut app, |state| {
+        state.voice.participants.pop();
+    });
+    super::redraw(&app);
+    super::redraw(&app);
+    assert_eq!(on_stage(&app), None);
 }

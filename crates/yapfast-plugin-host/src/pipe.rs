@@ -1,10 +1,7 @@
 //! The pipe to the parent: one reader thread, one writer.
 //!
 //! stdin carries frames from the parent and stdout frames to it, as
-//! `stream_worker` does in the app. The environment is cleared at spawn, so a
-//! guest can't write into the pipe through `EXTISM_ENABLE_WASI_OUTPUT` or any
-//! other `EXTISM_*` switch, and this side never mixes logs into stdout: they go
-//! to stderr, and a plugin's own log lines travel as frames.
+//! `stream_worker` does in the app. Helper logs go to stderr, and a plugin's own log lines travel as frames.
 //!
 //! Three threads, none of them polling. One reads stdin into a channel of
 //! [`Signal`]s, which is the run loop's only wakeup. One owns stdout and is the

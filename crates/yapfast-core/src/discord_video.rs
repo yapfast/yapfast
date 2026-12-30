@@ -403,4 +403,16 @@ mod tests {
             "the tile's pixels"
         );
     }
+
+    #[test]
+    fn a_hidden_camera_is_left_out_of_wants_until_shown_again() {
+        let feeds = HashMap::from([(7, Feed::new())]);
+        let feed = &feeds[&7];
+        feed.show_at(Some((640, 360)));
+        assert!(wants(&feeds, 1).contains_key(&7));
+        feed.show_at(None);
+        assert!(wants(&feeds, 1).is_empty());
+        feed.show_at(Some((640, 360)));
+        assert!(wants(&feeds, 1).contains_key(&7));
+    }
 }

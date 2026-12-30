@@ -25,8 +25,8 @@ pub fn asking(app: &App) -> bool {
 /// The question as a dialog over the dimmed window, while there is one: what
 /// happened and the plugin the evidence names, that plugins stay off until
 /// the person chooses, and the three answers (the first only when a plugin
-/// is named). Closing it, with its X, Escape or a click outside, answers
-/// nothing (`later`).
+/// is named). Closing it, with its X, Escape or a click outside, is
+/// `later`.
 pub fn view<'a>(later: bool, ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     let crash = ctx.state.plugin_crash.as_ref().filter(|_| !later)?;
     let theme = ctx.look.theme;
@@ -88,10 +88,17 @@ pub fn view<'a>(later: bool, ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     ))
 }
 
-/// The question closed without an answer: it stays down for this run, the
-/// plugins stay as they are (off, while one was named), and the next start
-/// asks again.
+/// The question closed without an answer. With no plugin named and none held
+/// off, nothing waits for one: it counts as "Keep them". Otherwise the
+/// question stays down for this run, the plugins stay off, and the next
+/// start asks again.
 pub fn later(app: &mut App) -> iced::Task<Message> {
+    if let Some(crash) = &app.client.state().plugin_crash
+        && crash.plugin.is_none()
+        && crash.paused.is_empty()
+    {
+        return act(app, CrashAnswer::Keep);
+    }
     app.crash_later = true;
     app.dirty = true;
     iced::Task::none()

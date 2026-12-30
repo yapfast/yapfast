@@ -78,7 +78,8 @@ fn discord_threads_open_once_listed() {
                     })),
                     ..Default::default()
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             ..Default::default()
         })],
         viewing: viewing.into_iter().map(Into::into).collect(),
@@ -203,7 +204,8 @@ fn discord_threads_show_beside_their_channel() {
                     })),
                     ..Default::default()
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             ..Default::default()
         })],
         viewing: viewing.iter().map(|id| (*id).into()).collect(),
@@ -333,8 +335,11 @@ fn discord_threads_show_beside_their_channel() {
     });
     assert!(app.state.aside_staged().is_empty(), "sent with the message");
 
-    // Expanding it shows it in place of its channel.
+    // Expanding it shows it in place of its channel. The check for new
+    // pictures mustn't hold on to the closed side panel's timeline.
+    let rows = Arc::downgrade(&app.state.aside.as_ref().unwrap().messages);
     let effects = app.dispatch(Action::ExpandAside);
+    assert!(rows.upgrade().is_none());
     assert!(app.state.aside.is_none());
     assert_eq!(app.state.selected.as_deref(), Some("discord:10:30"));
     assert!(matches!(
@@ -408,7 +413,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
     .unwrap();
     // READY lists only those she's in; the rest came with THREAD_LIST_SYNC.
     // As the service publishes them, a private one she isn't in is hidden.
-    for channel in &mut server.threads {
+    for channel in std::sync::Arc::make_mut(&mut server.threads) {
         channel.thread.as_mut().unwrap().joined = channel.id == "30";
     }
     let server = marked(
@@ -472,6 +477,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: None,
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((vec![listed("40", 250), listed("41", 150)], true)),
         starters: vec![],
@@ -499,6 +505,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: None,
         tags: vec![],
+        match_all: false,
         offset: 25,
         result: Ok((vec![listed("42", 100)], false)),
         starters: vec![],
@@ -519,6 +526,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: Some("book".into()),
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((vec![listed("31", 310)], false)),
         starters: vec![],
@@ -585,7 +593,7 @@ fn a_thread_starts_from_discords_new_thread_form() {
             "threads": threads,
         }))
         .unwrap();
-        for channel in &mut server.threads {
+        for channel in std::sync::Arc::make_mut(&mut server.threads) {
             channel.thread.as_mut().unwrap().joined = true;
         }
         Event::Discord(Arc::new(Snapshot {
@@ -798,6 +806,166 @@ fn a_thread_starts_from_discords_new_thread_form() {
 }
 
 #[test]
+#[cfg(feature = "discord")]
+fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
+    use chat::ThreadEdit;
+    use yapfast_discord::{
+        ready,
+        service::{Snapshot, Status},
+    };
+    const POST: &str = "discord:10:45";
+    let mut app = connected();
+    let snapshot = |user: &str, archived: bool| {
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some(user.into()),
+            servers: vec![MarkedServer::from(ready::server(&serde_json::json!({
+            "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions":
+                (ready::permission::VIEW_CHANNEL | ready::permission::SEND_MESSAGES).to_string()}],
+            "channels": [{"id": "15", "type": 15, "name": "ideas", "flags": 16,
+                "available_tags": [
+                    {"id": "7", "name": "Bug"}, {"id": "8", "name": "Idea"},
+                    {"id": "9", "name": "Done", "moderated": true}
+                ]}],
+            "threads": [{"id": "45", "type": 11, "name": "Old title", "parent_id": "15",
+                "guild_id": "10", "owner_id": "1", "applied_tags": ["7", "9"],
+                "member": {"flags": 1, "join_timestamp": "2026-12-13T00:00:00Z"},
+                "thread_metadata": {"archived": archived, "locked": false}}]
+        })).unwrap())],
+            ..Default::default()
+        })
+    };
+    let ask = |ask| Action::AskChannel(ask);
+    app.apply(snapshot("1", false));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom("discord:10:15".into()));
+    app.dispatch(Action::SearchPosts("Old".into()));
+    app.apply(Event::Threads {
+        room: "discord:10:15".into(),
+        query: Some("Old".into()),
+        tags: vec![],
+        match_all: false,
+        offset: 0,
+        result: Ok((
+            vec![chat::ListedThread {
+                room: POST.into(),
+                ..Default::default()
+            }],
+            false,
+        )),
+        starters: vec![],
+    });
+    app.dispatch(ask(ChannelAsk::EditThread(POST.into())));
+    assert_eq!(app.state.channel_dialog.as_ref().unwrap().name, "Old title");
+    assert!(matches!(
+        app.dispatch(Action::SaveChannel {
+            kind: chat::ChannelKind::Text,
+            settings: chat::ChannelSettings { name: "  Keep My Case  ".into(), ..Default::default() },
+        }).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditThread {
+            room, edit: ThreadEdit::Name(name),
+        }))] if room == POST && name == "Keep My Case"
+    ));
+    let effects = app.apply(Event::ChannelSaved(Ok(None)));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            query: Some(query), ..
+        })) if query == "Old"
+    )));
+    app.dispatch(ask(ChannelAsk::EditThreadTags(POST.into())));
+    assert!(matches!(
+        app.dispatch(Action::SaveThreadTags(vec!["8".into(), "8".into()])).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditThread {
+            room, edit: ThreadEdit::Tags(tags),
+        }))] if room == POST && tags == &["8", "9"]
+    ));
+    app.apply(Event::ChannelSaved(Ok(None)));
+    assert!(app.menu_choices(POST).contains(&MenuChoice::CloseThread));
+    assert!(!app.menu_choices(POST).contains(&MenuChoice::DeleteChannel));
+    app.apply(snapshot("2", false));
+    assert!(!app.menu_choices(POST).contains(&MenuChoice::EditThreadTags));
+    app.apply(snapshot("2", true));
+    let choices = app.menu_choices(POST);
+    assert!(!choices.contains(&MenuChoice::LeaveThread));
+    assert!(!choices.contains(&MenuChoice::ReopenThread));
+    assert!(choices.contains(&MenuChoice::ChannelNotifications));
+    assert_eq!(app.thread_followed(POST), None);
+    app.apply(snapshot("99", true));
+    let choices = app.menu_choices(POST);
+    assert!(choices.contains(&MenuChoice::ReopenThread));
+    assert!(choices.contains(&MenuChoice::DeleteChannel));
+    assert!(!choices.contains(&MenuChoice::EditThread));
+
+    let forum = app.state.forum.as_mut().unwrap();
+    forum.list.archived.push(chat::ListedThread {
+        room: POST.into(),
+        archived: true,
+        ..Default::default()
+    });
+    forum.starters.insert(POST.into(), None);
+    app.dispatch(ask(ChannelAsk::Delete(POST.into())));
+    app.dispatch(Action::SaveChannel {
+        kind: chat::ChannelKind::Text,
+        settings: chat::ChannelSettings::default(),
+    });
+    app.apply(Event::ChannelSaved(Ok(None)));
+    let forum = app.state.forum.as_ref().unwrap();
+    assert!(forum.list.archived.is_empty());
+    assert!(!forum.starters.contains_key(POST));
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn reopening_a_public_thread_checks_send_permissions_and_lock_instead_of_membership() {
+    use yapfast_discord::{
+        ready::{
+            self,
+            permission::{SEND_MESSAGES, SEND_MESSAGES_IN_THREADS, VIEW_CHANNEL},
+        },
+        service::{Snapshot, Status},
+    };
+    let mut app = connected();
+    let snapshot = |locked: bool, send: u64| {
+        let mut server = ready::server(&serde_json::json!({
+            "id": "10", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0,
+                       "permissions": (VIEW_CHANNEL | send).to_string()}],
+            "channels": [{"id": "15", "type": 0, "name": "chat"}],
+        }))
+        .unwrap();
+        // An archived thread opened separately, outside READY's joined threads.
+        server.put_thread(&serde_json::json!({
+            "id": "45", "type": 11, "name": "Plans", "parent_id": "15",
+            "guild_id": "10", "thread_metadata": {"archived": true, "locked": locked}
+        }));
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some("12".into()),
+            servers: vec![MarkedServer::from(server)],
+            ..Default::default()
+        })
+    };
+    let send = SEND_MESSAGES | SEND_MESSAGES_IN_THREADS;
+    app.apply(snapshot(false, send));
+    assert_eq!(app.thread_state("discord:10:45"), Some((false, true)));
+    let choices = app.menu_choices("discord:10:45");
+    assert!(choices.contains(&MenuChoice::ReopenThread));
+    assert!(!choices.contains(&MenuChoice::JoinThread));
+    app.apply(snapshot(true, send));
+    assert!(
+        !app.menu_choices("discord:10:45")
+            .contains(&MenuChoice::ReopenThread)
+    );
+    app.apply(snapshot(false, SEND_MESSAGES_IN_THREADS));
+    assert!(
+        !app.menu_choices("discord:10:45")
+            .contains(&MenuChoice::ReopenThread)
+    );
+}
+
+#[test]
 fn a_threads_default_name_is_discords() {
     let named = |body: &str| {
         default_thread_name(&ChatMessage {
@@ -846,7 +1014,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         .unwrap();
         // Read up to the joined post, which she opened; the newest she never
         // opened.
-        for channel in &mut server.threads {
+        for channel in std::sync::Arc::make_mut(&mut server.threads) {
             if let Some(thread) = channel.thread.as_deref_mut() {
                 thread.joined = channel.id == "45";
             }
@@ -957,6 +1125,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         room: ideas.clone(),
         query: None,
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -998,6 +1167,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         room: ideas,
         query: Some("Joined".into()),
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -1277,4 +1447,282 @@ fn a_forum_sorts_filters_by_tag_and_switches_to_gallery() {
     assert!(app.state.forum().unwrap().gallery);
     app.dispatch(Action::SetForumGallery(false));
     assert!(app.state.forum().unwrap().gallery);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_forum_switches_tag_setting_and_resets_its_view() {
+    use yapfast_discord::{
+        ready::{self, permission},
+        service::{Snapshot, Status},
+    };
+    let bits = |bits: u64| bits.to_string();
+    let post = |parent: &str, id: &str, name: &str, last: &str, flags: u64, tags: &[&str]| {
+        serde_json::json!({
+            "id": id, "type": 11, "name": name, "parent_id": parent, "guild_id": "10",
+            "last_message_id": last, "flags": flags, "applied_tags": tags, "message_count": 1,
+            "thread_metadata": {"archived": false, "locked": false},
+        })
+    };
+    let server = ready::server(&serde_json::json!({
+        "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+        "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                | permission::READ_MESSAGE_HISTORY | permission::SEND_MESSAGES_IN_THREADS)}],
+        "channels": [
+            {"id": "11", "type": 0, "name": "general", "position": 0},
+            {"id": "15", "type": 15, "name": "ideas", "position": 1,
+             "default_sort_order": 1, "default_forum_layout": 0,
+             "default_tag_setting": "match_all",
+             "available_tags": [
+                 {"id": "7", "name": "Bug", "emoji_id": null, "emoji_name": "🐛"},
+                 {"id": "8", "name": "Idea", "emoji_id": null, "emoji_name": "💡"},
+             ]},
+            {"id": "16", "type": 16, "name": "showcase", "position": 2,
+             "default_tag_setting": "match_all",
+             "available_tags": [
+                 {"id": "7", "name": "Bug", "emoji_id": null, "emoji_name": "🐛"},
+                 {"id": "8", "name": "Idea", "emoji_id": null, "emoji_name": "💡"},
+             ]},
+        ],
+        "threads": [
+            post("15", "40", "Pinned", "41", 2, &["7"]),
+            post("15", "45", "ActiveBug", "90", 0, &["7"]),
+            post("15", "55", "Both", "55", 0, &["7", "8"]),
+            post("15", "60", "OnlyIdea", "60", 0, &["8"]),
+            post("16", "65", "Shot", "65", 0, &["8"]),
+        ],
+    }))
+    .unwrap();
+    let mut app = Application::default();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(server)],
+        ..Default::default()
+    }));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    let ideas = "discord:10:15".to_owned();
+    let effects = app.dispatch(Action::SelectRoom(ideas.clone()));
+    let asked =
+        |effects: &[Effect], room: &str, query: Option<&str>, wanted: &[&str], all: bool| {
+            effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::Backend(Command::Discord(DiscordCommand::Threads {
+                        room: asked_room,
+                        query: asked_query,
+                        tags,
+                        match_all,
+                        offset: 0,
+                    })) if asked_room == room
+                        && asked_query.as_deref() == query
+                        && tags == wanted
+                        && *match_all == all
+                )
+            })
+        };
+    let names = |app: &Application| {
+        app.forum_posts()
+            .unwrap()
+            .active
+            .into_iter()
+            .map(|post| post.thread.name)
+            .collect::<Vec<_>>()
+    };
+
+    // It opens with the forum's defaults: Date Posted, list layout, and all
+    // picked tags required.
+    assert!(asked(&effects, &ideas, None, &[], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
+    assert_eq!(names(&app), ["Pinned", "OnlyIdea", "Both", "ActiveBug"]);
+
+    // Switching the tag setting with no tags picked and no search changes
+    // the setting alone, and setting it again asks for nothing.
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    assert!(!app.state.forum().unwrap().list.match_all);
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    // With no tags, accept an archive page requested before changing the
+    // setting and a title search requested before resetting it.
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: None,
+        tags: vec![],
+        match_all: true,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert!(!app.state.forum().unwrap().list.loading);
+    app.dispatch(Action::SearchPosts("Both".into()));
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    assert!(app.state.forum().unwrap().list.match_all);
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec![],
+        match_all: false,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert_eq!(app.forum_posts().unwrap().found, Some(Some(Ok(vec![]))));
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    assert_eq!(app.forum_posts().unwrap().found, Some(Some(Ok(vec![]))));
+    app.dispatch(Action::SearchPosts(String::new()));
+    assert!(app.dispatch(Action::SetForumMatchAll(true)).is_empty());
+
+    // With tags picked, matching all keeps the posts with both and asks for
+    // older posts with the setting; matching some asks again and keeps those
+    // with either.
+    let effects = app.dispatch(Action::ToggleForumTag("7".into()));
+    assert!(asked(&effects, &ideas, None, &["7"], true));
+    let effects = app.dispatch(Action::ToggleForumTag("8".into()));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert_eq!(names(&app), ["Both"]);
+    let effects = app.dispatch(Action::SetForumMatchAll(false));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], false));
+    assert_eq!(names(&app), ["Pinned", "OnlyIdea", "Both", "ActiveBug"]);
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+
+    // A search that shows comes again with the new setting, and a page
+    // asked with the old setting is dropped.
+    app.dispatch(Action::SearchPosts("Both".into()));
+    let effects = app.dispatch(Action::SetForumMatchAll(true));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert!(asked(&effects, &ideas, Some("Both"), &["7", "8"], true));
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec!["7".into(), "8".into()],
+        match_all: false,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![("discord:10:55".into(), None)],
+    });
+    assert!(
+        !app.state
+            .forum()
+            .unwrap()
+            .starters
+            .contains_key("discord:10:55")
+    );
+    assert!(
+        app.state
+            .forum()
+            .unwrap()
+            .list
+            .search
+            .as_ref()
+            .unwrap()
+            .found
+            .is_none()
+    );
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec!["7".into(), "8".into()],
+        match_all: true,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert!(
+        app.state
+            .forum()
+            .unwrap()
+            .list
+            .search
+            .as_ref()
+            .unwrap()
+            .found
+            .is_some()
+    );
+    app.dispatch(Action::SearchPosts(String::new()));
+
+    // Reset restores the defaults and keeps the selected tags.
+    assert!(app.dispatch(Action::SetForumSort(false)).is_empty());
+    app.dispatch(Action::SetForumGallery(true));
+    let effects = app.dispatch(Action::SetForumMatchAll(false));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], false));
+    let effects = app.dispatch(Action::ResetForumView);
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
+    assert_eq!(forum.tags(), ["7", "8"]);
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert_eq!(names(&app), ["Both"]);
+    // Already at its defaults, Reset asks for nothing.
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+
+    // Sort and view alone come back with Reset without asking for anything.
+    assert!(app.dispatch(Action::SetForumSort(false)).is_empty());
+    app.dispatch(Action::SetForumGallery(true));
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery);
+
+    // Reset reruns a filtered search when the matching rule changes.
+    app.dispatch(Action::SetForumMatchAll(false));
+    app.dispatch(Action::SearchPosts("Both".into()));
+    let effects = app.dispatch(Action::ResetForumView);
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert!(asked(&effects, &ideas, Some("Both"), &["7", "8"], true));
+    app.dispatch(Action::SearchPosts(String::new()));
+
+    // Another room forgets the changes; opening it again starts at defaults.
+    app.dispatch(Action::SetForumSort(false));
+    app.dispatch(Action::SetForumGallery(true));
+    app.dispatch(Action::SetForumMatchAll(false));
+    app.dispatch(Action::ToggleForumTag("8".into()));
+    app.dispatch(Action::SelectRoom("discord:10:11".into()));
+    assert!(app.state.forum.is_none());
+    let effects = app.dispatch(Action::SelectRoom(ideas.clone()));
+    assert!(asked(&effects, &ideas, None, &[], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
+    assert!(forum.tags().is_empty());
+
+    // A media channel always stays in gallery layout; its tag setting and
+    // picked tags work as a forum's do, and Reset restores its defaults.
+    let showcase = "discord:10:16".to_owned();
+    let effects = app.dispatch(Action::SelectRoom(showcase.clone()));
+    assert!(asked(&effects, &showcase, None, &[], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.gallery && !forum.by_creation && forum.list.match_all);
+    let effects = app.dispatch(Action::ToggleForumTag("8".into()));
+    assert!(asked(&effects, &showcase, None, &["8"], true));
+    let effects = app.dispatch(Action::SetForumMatchAll(false));
+    assert!(asked(&effects, &showcase, None, &["8"], false));
+    app.dispatch(Action::SetForumSort(true));
+    app.dispatch(Action::SetForumGallery(false));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.gallery && forum.by_creation && !forum.list.match_all);
+    let effects = app.dispatch(Action::ResetForumView);
+    assert!(asked(&effects, &showcase, None, &["8"], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.gallery && !forum.by_creation && forum.list.match_all);
+    assert_eq!(forum.tags(), ["8"]);
+
+    // With no forum open the actions do nothing, and a forum whose channel
+    // is unknown resets to the plain defaults without failing.
+    app.dispatch(Action::SelectRoom("discord:10:11".into()));
+    assert!(app.dispatch(Action::SetForumMatchAll(true)).is_empty());
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    app.dispatch(Action::SelectRoom(ideas));
+    {
+        let forum = app.state.forum.as_mut().unwrap();
+        forum.list.room = "discord:10:999".into();
+        forum.by_creation = true;
+        forum.gallery = true;
+        forum.list.match_all = true;
+        forum.list.tags = vec!["7".into()];
+    }
+    app.state.selected = Some("discord:10:999".into());
+    assert!(app.forum_info("discord:10:999").is_none());
+    let effects = app.dispatch(Action::ResetForumView);
+    assert!(asked(&effects, "discord:10:999", None, &["7"], false));
+    let forum = app.state.forum().unwrap();
+    assert!(!forum.by_creation && !forum.gallery && !forum.list.match_all);
+    assert_eq!(forum.tags(), ["7"]);
 }

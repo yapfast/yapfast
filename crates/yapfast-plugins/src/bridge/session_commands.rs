@@ -115,7 +115,7 @@ impl Session {
                 None
             }
             Request::Watch { plugin, folder } => {
-                self.watch(plugin, folder);
+                self.watch(shared, plugin, folder);
                 None
             }
             Request::Evict { plugins } => {

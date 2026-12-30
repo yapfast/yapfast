@@ -1,7 +1,15 @@
 # Discord voice
 
 The gateway voice state reports denied speaking permission through `suppress`.
-Yapfast keeps this flag separate from self-mute and moderator mute.
+Yapfast keeps this separate from self-mute and moderator mute. The microphone
+stays closed in a stage's audience, including while an invitation to speak
+is pending. Discord clears `suppress` on invitation, but its client still
+treats the listener as muted until `request_to_speak_timestamp` is null.
+Only the gateway can confirm that this session is a speaker. A participant
+list from the voice server alone keeps the microphone closed on a stage.
+Once confirmed, the microphone opens unless muted. It closes again on
+returning to the audience. Yapfast has no control to accept an
+invitation yet.
 
 Scope for the beta:
 
@@ -21,8 +29,9 @@ to the channel as it joins only when its chat has a mention, where it opens the
 chat, and from buttons that say so, such as Join Voice on a voice channel's
 popout, which Yapfast doesn't have. Calls start with the microphone on unless
 Settings turns that off, mute and deafen show in Discord, and a voice gate
-sends audio only during speech. Audio goes through `audio_io.rs`, PulseAudio
-on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
+sends audio only during speech. Audio goes through `audio_io.rs`, using
+PulseAudio on Linux, WASAPI on Windows and Audio Queue Services on macOS,
+and libwebrtc's processing module; see the
 [Windows guide](../windows-beta.md#discord-voice-on-windows) for what's been checked there.
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
@@ -51,6 +60,22 @@ five seconds for the move. It reports a disconnect to the window if the
 wait expires. A stream moves the same way, with a new `STREAM_CREATE` and
 `STREAM_SERVER_UPDATE`: sharing sends to the new server, after waiting up to
 five seconds for it when the old connection ends, and watching connects again.
+
+A call whose session expires (4006 or 4009) drops the old transport and
+asks the gateway for a fresh assignment once, after half a second. A new
+READY also replaces the assignment, even when the window missed the
+offline snapshot. RESUMED keeps it. Leave interrupts the wait. The call
+shows as reconnecting meanwhile, and the mute and deafening stay as they
+were, as in Discord's client; the preferences for joining calls don't apply
+again. Sharing and cameras go off. A failed retry leaves the channel
+available to join manually.
+
+Voice WebSockets use the URI host for TLS and the system trust store.
+Before sending a voice identify or resume, a transient failure opening the
+socket gets two more attempts after 250 and 750 ms, each on a fresh
+connection with a four-second timeout. Certificate failures are terminal.
+A call under way that still can't reach its voice server keeps trying
+within its three recovery attempts.
 
 A join that fails says why in the dock. Discord's gateway errors are
 sentences of their own ("Discord disconnected while joining voice."); a
@@ -320,9 +345,12 @@ pause was long, and the start of speech was held back by up to half the pause
 voice gateway drops, the connection resumes with op 7, and connects again
 from scratch if resuming fails. Temporary transport failures and voice server
 crashes can use the rest of the call's three-attempt recovery limit, with
-increasing delays. Rate limits and terminal close codes end recovery on
-that server assignment. Leaving or moving the call interrupts recovery.
-A connection that stays up for a minute resets the retry limit.
+increasing delays. On Windows this includes Winsock error 11001 when looking
+up the voice server during recovery. Rate limits and terminal close codes end
+recovery on that server assignment. Leaving or moving the call interrupts
+recovery. A connection that stays up for a minute resets the retry limit.
+On Windows, a full UDP send queue (Winsock error 10055) drops that packet
+during an established call. The call keeps sending subsequent packets.
 
 ### Playing what others say
 
@@ -517,8 +545,8 @@ stops ringing them.
 
 A call ringing this account shows a card at the top of the window with the
 DM's picture, Decline and Accept, and Yapfast rings: a rising arpeggio
-synthesized in `ring.rs` and played through `audio_io.rs` on the call's speakers
-until the call is answered, declined or stops ringing. While Yapfast isn't in
+in the sound set chosen (`ring.rs`), played through `audio_io.rs` on the call's
+speakers until the call is answered, declined or stops ringing. While Yapfast isn't in
 front a desktop notification says who is calling. On Do Not Disturb the card
 shows without the ring or the notification. Accepting joins, leaving any
 other call without asking, since answering already chose, and leaves what's
@@ -558,9 +586,9 @@ shorter wait.
 The soundboard button, before the camera in the dock and among the call's
 controls, opens Discord's sounds: the account's favourites first, then the
 call's server's, then with Nitro the account's other servers', then
-Discord's own, each with its emoji. A click plays one for everyone in the
-call. Hovering over one offers hearing it first, here only, and a star that
-adds it to the favourites or takes it out; a favourite's star stays lit. In
+Discord's own, each with its emoji. Clicking the name or emoji plays the
+sound for everyone in the call. The separate speaker button previews it
+locally. The star toggles the favourite and stays lit for a favourite. In
 a server's voice channel that takes Speak and Use Soundboard, as Discord's
 client checks, and other servers' sounds take Use External Sounds too; a DM
 call always has the soundboard. While deafened or muted by the server, it
@@ -588,8 +616,10 @@ the gateway's op 31, REQUEST_SOUNDBOARD_SOUNDS, which SOUNDBOARD_SOUNDS
 answers; Discord's client asks for them then too. With Nitro it asks for
 every server's, as Discord's client does; without, only the call's server's,
 since no other's can be played. GUILD_SOUNDBOARD_SOUND_CREATE, _UPDATE and
-_DELETE, and GUILD_SOUNDBOARD_SOUNDS_UPDATE, keep the list current. The list
-lives in the call and goes with it.
+_DELETE, and GUILD_SOUNDBOARD_SOUNDS_UPDATE, keep the list current. When a
+sound omits its server ID, Yapfast takes it from the list so it can send
+`source_guild_id` when playing the sound in another server. The list lives
+in the call and goes with it.
 
 The favourites are Discord's, kept for every client of the account in the
 second settings, `FrecencyUserSettings`, as `favorite_soundboard_sounds`
@@ -664,7 +694,11 @@ neither: what's sent starts and ends with a whole pair, as the call's frames
 do, and a key pressed during a pair sends its first block, up to 10 ms from
 before the press.
 
-The suppressor is DeepFilterNet 3, through libDF, its Rust implementation on
+The default build enables `deep-filter`. A [lightweight local build](../building.md)
+without it offers RNNoise and Off. A saved DeepFilterNet preference uses
+RNNoise in that build and remains available when the full client returns.
+
+The default suppressor is DeepFilterNet 3, through libDF, its Rust implementation on
 tract (crate `deep_filter`; the code and the model's weights are MIT or
 Apache-2.0). crates.io has only libDF 0.2.5, from before DeepFilterNet 3, so
 Yapfast takes the repository's last commit, `d375b2d`, in `vendor/deep_filter`,
@@ -712,6 +746,14 @@ Falling behind and catching up log at debug level with counts, as does
 Windows saying the microphone lost audio before it was read
 (`AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`).
 
+The call waits up to five seconds for each attempt to open a microphone.
+A request that expires in the queue never opens the device. If a device is
+already opening, the worker closes it as soon as it opens, without reading
+or sending audio.
+
+Muting pauses the track even if the microphone is still reading or processing
+audio. A stopped capture cannot resume the track. Repeated unmute requests
+keep the existing capture instead of waiting for another microphone to open.
 Muting closes the microphone, but the call's microphone thread,
 `yapfast-discord-in`, waits with the suppressor until the call ends, 39 MiB
 for DeepFilterNet, so unmuting or switching microphones doesn't load it
@@ -912,9 +954,16 @@ unmuted in a call plays short activation and deactivation sounds
 (`Sound::PttActivate` and `Sound::PttDeactivate`), which Settings → Sounds
 can adjust, mute or replace like the other call sounds. As Discord's
 `ptt_start` and `ptt_stop`, they follow the key, not the microphone: the
-release sound plays as the key comes up, before the release delay ends. The
-window plays them (`call::push_to_talk`), listening to the core's changes
-only during a push-to-talk call.
+release sound plays as the key comes up, before the release delay ends.
+Push to Mute plays the same two in voice activity, the other way around, as
+Discord's client does. The window plays them (`call::talk_key`), taking each
+press and release from `push_to_talk::keys` during a call, so a quick tap still
+makes both sounds.
+
+Discord's `EMBEDDED_ACTIVITY_UPDATE_V2` gives who takes part in an Activity, by
+instance. The tracker keeps the instances going on, so only a new one is told as
+`Live::ActivityStarted`, which sounds in the call it's in
+(`Sound::ActivityStart`).
 
 `crates/yapfast-core/src/push_to_talk.rs` keeps the mode, whether push to talk
 or push to mute is held, and the delay in atomics. The microphone reads them

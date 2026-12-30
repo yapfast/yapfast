@@ -89,6 +89,7 @@ mod markdown;
 mod media;
 mod media_zoom;
 mod members;
+mod mention_badge;
 mod menus;
 mod message;
 mod mfa;
@@ -188,8 +189,8 @@ use yapfast_core::{application::Action, runtime::BackgroundRuntime};
 use crate::{app::App, client::Client};
 pub use desktop::{
     Autostart, ColorSchemes, Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered,
-    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, UpdateChoices, UpdateStatus, Updates,
-    UpdatesShown,
+    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, TrayVoice, UpdateChoices,
+    UpdateStatus, Updates, UpdatesShown,
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
@@ -312,6 +313,8 @@ pub fn run(
     } else if restore {
         client.dispatch(Action::Restore);
     }
+    // The kit's own few texts read in the window's language.
+    yapfast_iced_kit::words::translate_with(yapfast_core::i18n::tr);
     let test_size = test_size();
     let size = test_size.unwrap_or(SIZE);
     // iced calls `boot` once; the client goes into the window then. It runs
@@ -356,11 +359,7 @@ pub fn run(
         .theme(|w: &Window, _| w.0.theme())
         .scale_factor(|w, id| w.0.scale_factor(id))
         .run();
-    // What the window changed last is written before Yapfast ends.
-    layout::flush_all();
-    // It ended on purpose, whichever way: nothing for the next start to ask.
-    #[cfg(feature = "plugins")]
-    yapfast_core::plugins::run_ended();
+    run_ended();
     match ran {
         Ok(()) => {}
         // Only the GPU may start when it's chosen (`renderer::choose`): the
@@ -376,6 +375,19 @@ pub fn run(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone())
+}
+
+/// What every way Yapfast ends does once: the window's waiting layout
+/// changes are written and the plugin session's safe-mode record goes, so
+/// the next start finds nothing to ask about. AppKit's termination
+/// notification calls this for Cmd+Q and the application menu's Quit, which
+/// end the process before iced's event loop returns; the code after [`run`]
+/// calls it for every other exit. Calling it twice is safe: the flush finds
+/// nothing left and the plugin sessions have already ended.
+pub fn run_ended() {
+    layout::flush_all();
+    #[cfg(feature = "plugins")]
+    yapfast_core::plugins::run_ended();
 }
 
 /// The size the private test display asks for.

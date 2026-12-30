@@ -286,11 +286,26 @@ fn forward_in_a_messages_menu_opens_the_dialog_which_ticks_and_closes() {
 }
 
 #[test]
-fn alt_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
+fn ctrl_up_in_an_inline_edit_keeps_focus_in_the_edit() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        ui.tap_key(keyboard::Key::Named(key::Named::ArrowUp));
+    });
+    interact(&mut app, |ui| {
+        ui.click(Id::new(EDIT)).expect("the edit's field");
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
+    });
+    assert!(app.keyed.is_none());
+    assert!(app.composer.editing.is_some());
+}
+
+#[test]
+fn ctrl_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
+    let (mut app, _folder) = preview();
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     let newest = app.timeline.messages.last().expect("messages").item.clone();
     assert_eq!(
@@ -343,7 +358,7 @@ fn typing_with_nothing_focused_goes_to_the_composer() {
     window_key(&mut app, letter("x"));
     app.call.popup = None;
     // Nor with Ctrl held, nor keys that write nothing, nor Enter.
-    window_chord(&mut app, letter("x"), keyboard::Modifiers::CTRL);
+    window_chord(&mut app, letter("x"), keyboard::Modifiers::COMMAND);
     window_key(&mut app, keyboard::Key::Named(key::Named::ArrowDown));
     window_key(&mut app, keyboard::Key::Named(key::Named::Enter));
     assert_eq!(app.composer.draft.text(), "Hello");
@@ -386,7 +401,7 @@ fn ctrl_v_with_nothing_focused_pastes_in_the_composer() {
     // with a message focused goes to the composer.
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     assert!(app.keyed.is_some());
     assert!(paste(&mut app) > 0);
@@ -398,7 +413,7 @@ fn stepping_through_the_messages_only_letters_and_digits_leave_them() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     assert!(app.keyed.is_some());
     window_key(&mut app, keyboard::Key::Character("?".into()));
@@ -705,8 +720,8 @@ fn the_timed_out_line_follows_the_twelve_hour_clock() {
     ));
 }
 
-/// Discord refused the saved login: the strip says so, not that Yapfast
-/// reconnects, and "Link again" opens Manage Accounts on Add Account. A
+/// Discord refused the saved login. The banner on chat and Friends offers
+/// "Link again", which opens the linking steps in Manage Accounts. A
 /// connection stopped for another reason says why, with no button.
 #[test]
 fn a_refused_login_says_to_link_again() {
@@ -735,6 +750,7 @@ fn a_refused_login_says_to_link_again() {
     ));
     app.client.apply(Event::DiscordAccounts {
         accounts: vec![yapfast_core::chat::DiscordAccount {
+            needs_login: false,
             id: "1".into(),
             username: "alex_main".into(),
             name: "alex_main".into(),
@@ -742,12 +758,20 @@ fn a_refused_login_says_to_link_again() {
         }],
         active: "1".into(),
     });
+    super::change(&mut app, |state| {
+        use yapfast_core::application::{DmScreen, Navigation};
+        state.navigation = Navigation::DirectMessages;
+        state.selected = None;
+        state.dm_screen = Some(DmScreen::Friends);
+    });
     let _ = app.sync();
+    assert!(shows(&app, refused));
     interact(&mut app, |ui| {
         ui.click("Link again").expect("Link again");
     });
     assert!(app.client.state().manage_accounts.is_some());
-    assert!(shows(&app, "Add Account"), "on the linking steps");
+    assert!(shows(&app, "Link your Discord account with your phone."));
+    assert!(!shows(&app, "Add Account"));
 }
 
 /// With Matrix, the strip over the composer says nothing of encryption

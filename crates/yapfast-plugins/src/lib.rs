@@ -61,7 +61,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 /// The plugin API version this Yapfast speaks; a manifest names it as `api`.
-pub const API: u32 = 1;
+pub const API: u32 = yapfast_plugin_api::API_VERSION;
 
 /// What a plugin's folder names its manifest.
 pub const MANIFEST: &str = "yapfast-plugin.json";
@@ -182,7 +182,7 @@ pub struct Manifest {
     /// The module, if the plugin runs code; a plugin without one only changes
     /// what its manifest names.
     #[serde(default)]
-    pub wasm: Option<String>,
+    pub script: Option<String>,
     #[serde(default)]
     pub permissions: Permissions,
     /// Rows the plugin adds to menus.
@@ -243,6 +243,9 @@ impl Manifest {
     /// isn't one this Yapfast can use.
     pub fn parse(text: &str) -> Result<Self, String> {
         let manifest: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        if manifest.api == 1 {
+            return Err(yapfast_plugin_api::manifest::OLD_API.into());
+        }
         if manifest.api != API {
             return Err(format!(
                 "it needs plugin API {}, and this Yapfast has {API}",
@@ -550,20 +553,20 @@ mod tests {
 
     #[test]
     fn a_manifest_is_strict_json_with_the_api_this_yapfast_speaks() {
-        let good = r#"{ "api": 1, "id": "com.example.quiet", "name": "Quiet", "activation": {} }"#;
+        let good = r#"{ "api": 2, "id": "com.example.quiet", "name": "Quiet", "activation": {} }"#;
         let manifest = Manifest::parse(good).unwrap();
         assert_eq!(manifest.name, "Quiet");
         assert!(manifest.ui.is_none());
         // Comments and trailing commas are refused, as JSON refuses them.
-        assert!(Manifest::parse(r#"{ "api": 1, "id": "a.b", "name": "x", }"#).is_err());
-        assert!(Manifest::parse("{ // no\n \"api\": 1 }").is_err());
+        assert!(Manifest::parse(r#"{ "api": 2, "id": "a.b", "name": "x", }"#).is_err());
+        assert!(Manifest::parse("{ // no\n \"api\": 2 }").is_err());
         assert!(
-            Manifest::parse(r#"{ "api": 2, "id": "a.b", "name": "x" }"#)
+            Manifest::parse(r#"{ "api": 3, "id": "a.b", "name": "x" }"#)
                 .unwrap_err()
-                .contains("API 2")
+                .contains("API 3")
         );
-        assert!(Manifest::parse(r#"{ "api": 1, "id": "Quiet", "name": "x" }"#).is_err());
-        assert!(Manifest::parse(r#"{ "api": 1, "id": "a.b", "name": " " }"#).is_err());
+        assert!(Manifest::parse(r#"{ "api": 2, "id": "Quiet", "name": "x" }"#).is_err());
+        assert!(Manifest::parse(r#"{ "api": 2, "id": "a.b", "name": " " }"#).is_err());
     }
 
     #[test]
@@ -598,11 +601,11 @@ mod tests {
             std::fs::create_dir_all(root.join(folder)).unwrap();
             std::fs::write(root.join(folder).join(MANIFEST), text).unwrap();
         };
-        write("b", r#"{ "api": 1, "id": "com.example.b", "name": "B" }"#);
-        write("a", r#"{ "api": 1, "id": "com.example.a", "name": "A" }"#);
+        write("b", r#"{ "api": 2, "id": "com.example.b", "name": "B" }"#);
+        write("a", r#"{ "api": 2, "id": "com.example.a", "name": "A" }"#);
         write(
             "c",
-            r#"{ "api": 1, "id": "com.example.a", "name": "Again" }"#,
+            r#"{ "api": 2, "id": "com.example.a", "name": "Again" }"#,
         );
         write("d", "not json");
         let found = load_folder(&root);

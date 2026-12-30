@@ -18,10 +18,10 @@ const PLUGIN: &str = "local.window-test";
 /// The package and catalog entry share the same source, pin and module.
 fn listed_plugin() -> (store::Package, marketplace::Catalog) {
     let source = "https://codeberg.org/ada/sample";
-    let module = include_bytes!("../../../../testing/plugins/echo.wasm").to_vec();
+    let module = include_bytes!("../../../../testing/plugins/echo.js").to_vec();
     let rev = "a".repeat(40);
     let entry = serde_json::json!({
-        "api": 1, "id": PLUGIN, "name": "Window Test", "version": "0.1.0",
+        "api": 2, "id": PLUGIN, "name": "Window Test", "version": "0.1.0",
         "repo": source, "source": source, "path": "", "rev": rev, "license": "MIT",
         "sha256": store::sha256(&module),
         "ported_from": [{"mod": "Vencord", "name": "WindowTest"}],
@@ -30,7 +30,7 @@ fn listed_plugin() -> (store::Package, marketplace::Catalog) {
     let catalog = marketplace::Catalog::read(
         marketplace::REGISTRY,
         &rev,
-        &serde_json::json!({"api": 1, "plugins": [PLUGIN], "delisted": []}).to_string(),
+        &serde_json::json!({"api": 2, "plugins": [PLUGIN], "delisted": []}).to_string(),
         &[(format!("plugins/{PLUGIN}.json"), entry.to_string())],
         &[],
     )
@@ -42,8 +42,8 @@ fn listed_plugin() -> (store::Package, marketplace::Catalog) {
         reference: String::new(),
         rev,
         manifest: serde_json::json!({
-            "api": 1, "id": PLUGIN, "name": "Window Test",
-            "version": "0.1.0", "wasm": "plugin.wasm",
+            "api": 2, "id": PLUGIN, "name": "Window Test",
+            "version": "0.1.0", "script": "plugin.js",
             "settings": [
                 { "key": "greeting", "type": "string", "label": "Greeting", "default": "hi" }
             ]
@@ -69,6 +69,7 @@ fn fake_home() -> tempfile::TempDir {
         "BadgeAPI": { "enabled": true },
         "WindowTest": { "enabled": true, "greet": "hello there", "unused": 3 },
         "SilentTyping": { "enabled": true, "showIcon": false },
+        "NormalizeMessageLinks": { "enabled": true },
         "NobodyPortedThis": { "enabled": true },
         "ViewIcons": { "enabled": false, "format": "png" }
     }
@@ -108,46 +109,36 @@ fn on_plugins() -> (App, tempfile::TempDir) {
     (app, data)
 }
 
+/// Bringing plugins over is offered where there are none yet and in Add
+/// plugin's menu, and nothing is looked at until it's asked for.
 #[test]
-fn the_hint_offers_it_and_nothing_is_read_until_asked() {
-    let (mut app, _data) = on_plugins();
-    assert!(shows(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    assert!(app.client.app.plugins_page().bring.found.is_none());
+fn it_is_offered_and_nothing_is_read_until_asked() {
+    let (mut app, _data) = preview();
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    assert!(shows(&app, "No plugins yet"));
     interact(&mut app, |ui| {
-        let _ = ui.click("Bring them over");
+        let _ = ui.click("Import from another client").expect("the offer");
     });
     assert!(shows(&app, "Look for clients"));
     assert!(shows(&app, "Choose a folder myself"));
     assert!(
         app.client.app.plugins_page().bring.found.is_none(),
-        "the tab opened, and still nothing was looked at"
+        "opened, and still nothing was looked at"
     );
-
-    // Found once, the hint has done its job.
     plugin(&mut app, PluginEvent::Tab(PluginTab::Installed));
-    assert!(!present(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    assert!(app.layout.plugin_bring_hint_closed);
-}
+    assert!(shows(&app, "No plugins yet"));
 
-#[test]
-fn the_hints_x_closes_it_for_good() {
     let (mut app, _data) = on_plugins();
-    assert!(shows(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    bring_event(&mut app, BringEvent::CloseHint);
-    assert!(!present(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    assert!(app.layout.plugin_bring_hint_closed);
+    assert!(!present(&app, "From another client"));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Add plugin").expect("Add plugin");
+    });
+    interact(&mut app, |ui| {
+        let _ = ui.click("From another client").expect("its row");
+    });
+    assert!(shows(&app, "Look for clients"));
 }
 
 #[test]
@@ -165,7 +156,7 @@ fn a_client_is_brought_over_from_its_checklist() {
     app.client.app.plugin_page.bring.view.found = Some(Arc::from(found));
     bring_event(&mut app, BringEvent::Fold("redraw".into()));
     assert!(shows(&app, "CLIENTS FOUND \u{b7} 1"));
-    assert!(shows(&app, "3 on, 1 off"));
+    assert!(shows(&app, "4 on, 1 off"));
     interact(&mut app, |ui| {
         let _ = ui.click("Choose");
     });
@@ -180,6 +171,10 @@ fn a_client_is_brought_over_from_its_checklist() {
     assert!(shows(
         &app,
         "Yapfast has this built in: Let others see when you're typing, turned off (Settings > Messages)"
+    ));
+    assert!(shows(
+        &app,
+        "Yapfast has this built in: Copy Message Link uses discord.com (message menu)"
     ));
     assert!(shows(&app, "NOT AVAILABLE YET \u{b7} 1"));
     // Folded shut until opened, in place.
@@ -244,23 +239,6 @@ fn ticks_start_as_they_were_there_and_flip() {
     assert!(shows(&app, "Bring 1 over"));
     bring_event(&mut app, BringEvent::Settings(false));
     assert!(!present(&app, "1 setting"), "no settings come over");
-}
-
-#[test]
-fn advanced_hides_all_of_it() {
-    let (mut app, _data) = on_plugins();
-    assert!(present(&app, "From another client"));
-    bring_event(&mut app, BringEvent::SetHidden(true));
-    assert!(!present(&app, "From another client"));
-    assert!(!present(
-        &app,
-        "Coming from Vencord, Equicord or BetterDiscord?"
-    ));
-    // A tab chosen before is drawn as Installed.
-    plugin(&mut app, PluginEvent::Tab(PluginTab::FromClient));
-    assert!(!present(&app, "Look for clients"));
-    plugin(&mut app, PluginEvent::Tab(PluginTab::Advanced));
-    assert!(present(&app, "Offer to bring plugins from another client"));
 }
 
 #[test]

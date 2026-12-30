@@ -69,7 +69,7 @@ pub(super) fn command(
                     }
                     Err(error) => {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not fetch this account's profile"
                         );
                         Err(format!("Discord didn't send your profile: {error}"))
@@ -145,7 +145,7 @@ pub(super) fn command(
                         })
                         .collect(),
                     Err(error) => {
-                        tracing::debug!(%error, "could not get someone's recent activity");
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not get someone's recent activity");
                         Vec::new()
                     }
                 };
@@ -227,7 +227,7 @@ pub(super) fn command(
                 };
                 let result = result.map_err(|error| {
                     tracing::warn!(
-                        error = format!("{error:#}"),
+                        failure = ?yapfast_discord::api::request_failure(&error),
                         "could not save this account's profile"
                     );
                     match guild {
@@ -254,7 +254,7 @@ pub(super) fn command(
                     .await
                     .map_err(|error| {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not change Discord username"
                         );
                         error.to_string()
@@ -318,7 +318,7 @@ fn wishlist_refusal(error: &anyhow::Error) -> Wishlist {
     match error.downcast_ref::<Refused>() {
         Some(Refused(status)) if matches!(status.as_u16(), 403 | 404) => Wishlist::Hidden,
         _ => {
-            tracing::warn!(error = format!("{error:#}"), "could not fetch a wishlist");
+            tracing::warn!(failure = ?yapfast_discord::api::request_failure(error), "could not fetch a wishlist");
             Wishlist::Failed
         }
     }
@@ -490,8 +490,8 @@ pub(super) fn read_shaped(
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
-    let decoded = reader.decode().map_err(|error| {
-        tracing::info!(%error, "could not decode {what}");
+    let decoded = reader.decode().map_err(|_| {
+        tracing::debug!(?format, asset = what, "could not decode a profile image");
         not_a_picture()
     })?;
     let cropped = crop(&decoded, largest);

@@ -2,8 +2,8 @@ use super::actions::ask_action;
 use super::*;
 
 /// A plugin that may send messages, and may write the composer.
-const SENDER_MANIFEST: &str = r#"{"api":1,"id":"com.example.sender","name":"Sender",
-        "version":"1.0.0","wasm":"plugin.wasm",
+const SENDER_MANIFEST: &str = r#"{"api":2,"id":"com.example.sender","name":"Sender",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["messages.send"]}}"#;
 
 fn send(body: &str) -> HostCall {

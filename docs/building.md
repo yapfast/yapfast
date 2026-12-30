@@ -77,8 +77,10 @@ LiveKit's Rust crates must stay on the mutually compatible versions in
 Cargo.lock. The manifests pin the LiveKit API, protocol and WebRTC build
 helper versions. Use targeted Cargo updates and upgrade LiveKit against the
 MatrixRTC lockfile, then rebuild the native media stack. On Linux, the Nix shell
-supplies libwebrtc `webrtc-51ef663`, matching webrtc-sys-build 0.3.18. Updating
-that crate requires updating the archive URL and checksum in `nix/native.nix`
+supplies libwebrtc `webrtc-51ef663`, matching webrtc-sys-build 0.3.18.
+The [vendored build helper](../vendor/webrtc-sys-build/README.yapfast.md)
+uses zip 9 for extraction and keeps the same native library on all platforms.
+Updating the upstream helper requires updating the archive URL and checksum in `nix/native.nix`
 (Linux) and `nix/flake.nix` (Windows) too.
 
 The Linux environment includes ALSA, PulseAudio, fontconfig, FreeType, GLib,
@@ -106,6 +108,13 @@ own, `target/fast/`. Use it for tests, local runs and checks: `cargo build
 --profile fast` or `cargo test --profile fast`. Builds to measure then stay
 apart from the ones everyday work replaces.
 
+For local desktop work that does not need DeepFilterNet, build with
+`cargo build --locked --profile fast --no-default-features --features desktop,plugins`.
+This keeps Discord, video and plugins, and uses RNNoise without compiling
+Tract or embedding the DeepFilterNet model. Omit `--workspace`, which
+enables the core's defaults. Use the default build for microphone tests
+and releases.
+
 The Linux x86-64 Nix dev shell links Rust binaries with mold through Clang.
 
 A plain `cargo build`, `cargo build --workspace` (`scripts/check`'s) and
@@ -128,7 +137,8 @@ dependency in Cargo.toml:
 - `matrix-rtc-livekit`: Element's matrix-rust-rtc at `5831af8`, with native
   audio tracks and cancellable joins.
 - `webrtc-sys`: webrtc-sys 0.3.35 with a Windows link fix, capture leveling,
-  remote track volume and camera capture from pooled buffers.
+  remote track volume, camera capture from pooled buffers and a list of
+  macOS's displays for capture without the system picker.
 - `davey`: davey 0.1.4, keeping its key packages when a Go Live stream's group
   id changes, and reading a frame's overlong nonce without panicking.
 - `tungstenite`: tungstenite 0.26.2, giving back the read buffer a large frame
@@ -157,7 +167,8 @@ dependency in Cargo.toml:
   has one device for both.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
-  font that covers them.
+  font that covers them, and scaling each glyph from its font's default
+  axes rather than the last variable font's.
 - `deep_filter`: libDF, DeepFilterNet's Rust implementation, from its
   repository at `d375b2d` (crates.io has only its 0.2.5), with the model it
   builds in, ported from tract 0.21 to tract 0.23.
@@ -169,14 +180,16 @@ assembles its x86-64 code, so every shell, package and native build needs
 `nasm`.
 
 `vendor/ffmpeg-src` is FFmpeg's source trimmed to its hardware encoders
-(NVENC, AMF on Windows, VA-API on Linux) and its HEVC decoder, with
+(NVENC, AMF on Windows, VA-API on Linux), its VA-API decoders on Linux and
+its HEVC decoder, with
 nv-codec-headers', AMF's and libva's headers and configure's output for
 Linux and Windows, all made by its `update.sh`, which configures Windows
 with clang-cl against the MSVC runtime and SDK cargo-xwin downloads; three
 patches let NVENC, AMF and VA-API change their bitrate without a keyframe.
 Its build script compiles it, and NASM assembles its x86-64 assembly, with
 every symbol prefixed, apart from the FFmpeg in libwebrtc, and it loads
-libva, NVIDIA's driver and AMD's AMF runtime only when an encoder opens.
+libva, NVIDIA's driver and AMD's AMF runtime only when an encoder or a
+VA-API decoder opens.
 Its `README.yapfast.md` explains the rest. Targets without a `gen/` folder build without hardware
 encoding or H265 decoding.
 
@@ -205,7 +218,9 @@ files named here are in `crates/yapfast-core/native/`.
   through libwebrtc's capture module.
 - `vendor/ffmpeg-src` holds only the GPU encoders, which `hwenc.c` drives,
   and the HEVC decoder for watched H265 streams, in `hevc.c`, and video
-  attachments, in `video_hevc.c`. HEVC file playback is enabled on targets
+  attachments, in `video_hevc.c`. On Linux it also has the H264, H265 and
+  AV1 decoders that run on the GPU through VA-API, in `hwdec.c`; NVIDIA's
+  decoder, in `nvdec.c`, needs only its nv-codec-headers. HEVC file playback is enabled on targets
   where this library is built (currently Windows, Linux x86-64 and Linux aarch64).
 - `vendor/x264-src` encodes H264 on the CPU, in `h264.c`, for Go Live and
   the camera.
@@ -355,7 +370,7 @@ cargo build --release --features matrix  # Discord and Matrix
 ```
 
 Releases are the Discord-only build: `nix/package.nix` (`buildFeatures`) and
-`scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord`,
+`scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord,plugins,deep-filter`,
 rather than rely on the defaults. The Matrix tools, such as `--voice-demo`,
 `--call-experiment`, the session commands and `scripts/test-voice`, need
 `--features matrix`. Measure with the release's features.
@@ -408,6 +423,91 @@ development shell when you enter the folder, so commands need no
 `nix develop` prefix. On NixOS, `programs.direnv.enable = true;` installs direnv
 with nix-direnv, which caches the shell.
 
+## macOS
+
+Use macOS 15 or newer and the Rust toolchain pinned by `rust-toolchain.toml`.
+Install Xcode and Python 3.10 or newer (`brew install python`; the `python3`
+that comes with macOS is 3.9, too old for `scripts/package-macos.py`), install
+Rust through rustup, and use native Homebrew
+(`/opt/homebrew` on Apple Silicon or `/usr/local` on Intel).
+Run these commands in a native terminal for your architecture:
+
+```sh
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+brew install cmake nasm protobuf
+export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo build --locked --profile fast
+cargo run --locked --profile fast -- --preview --renderer gpu
+cargo run --locked --profile fast -- --preview --renderer software
+cargo test --locked --profile fast --workspace
+cargo clippy --locked --profile fast --all-targets --workspace -- -D warnings
+```
+
+Cargo downloads the pinned macOS WebRTC archive on the first build.
+`rustc -vV` reports `aarch64-apple-darwin` on Apple Silicon and
+`x86_64-apple-darwin` on Intel. Run `bash scripts/build-macos` to build the
+downloadable app on the same machine. See [Packaging](packaging.md#macos-packages).
+
+For Discord feature development, install Bun and start the fake server in one
+terminal:
+
+```sh
+bun testing/fake_discord.ts --port 18400
+```
+
+In a second terminal with the same build environment, use a separate data folder:
+
+```sh
+YAPFAST_DISCORD_TEST_SERVER=http://127.0.0.1:18400 \
+  cargo run --locked --profile fast -- --data-dir .local/fake-discord
+```
+
+`--preview` opens local sample conversations without signing in. In a virtual
+machine whose graphics adapter cannot open Metal, use `--renderer software`.
+
+Local MP4 and MOV playback on macOS uses VideoToolbox for H.264 and HEVC
+tracks with AVC or HEVC configuration records. VP8 and VP9 use libvpx and
+AV1 uses dav1d. The operating system determines which H.264 and HEVC
+profiles it can decode. AAC and Opus audio use Audio Toolbox and the Opus
+library in the WebRTC archive when the bundled FFmpeg lacks those decoders.
+
+### Testing a macOS package
+
+Launch Services links and Notification Center require a packaged
+`Yapfast.app`. Run the package checks on both Intel and Apple Silicon when
+validating a release.
+
+With the fake server running, start the executable inside the extracted
+bundle with an isolated data folder. Substitute the path to your copy.
+
+```sh
+YAPFAST_DISCORD_TEST_SERVER=http://127.0.0.1:18400 \
+  "/path/to/Yapfast.app/Contents/MacOS/yapfast" --data-dir .local/fake-macos
+```
+
+- Open the extracted app from Finder and check its icon. In Appearance,
+  toggle the system title bar, change the Dock and menu bar icons, and
+  check Cyrillic and other text that needs a system fallback font.
+- With the fake Discord session connected, open `yapfast://channels/@me`
+  from another app. Test the `discord:` handler after enabling it in
+  Advanced, with Yapfast already running and again from a cold start.
+  Check close-to-tray and sign-in startup, including minimized mode.
+- While another window has focus, send a test message from the fake and
+  open its notification. Enable Sync with computer setting in Accessibility
+  and change macOS Reduce Motion while Yapfast is running.
+- Grant Input Monitoring in **Privacy & Security**, reopen the app and try
+  Push to Talk from another app with a key and with Mouse 4 or 5.
+  For a call, grant Microphone and Camera access, switch devices, and
+  share a screen with audio. Grant Screen & System Audio Recording to the
+  app or the terminal that launched it when macOS asks.
+
+For RPC unit tests, run `cargo test --locked --profile fast -p yapfast-discord
+--lib rpc::tests`. Fake-server runs leave Rich Presence off unless you
+set `YAPFAST_DISCORD_RPC_DIR` to a private directory. A normal session
+uses the desktop socket while game activity sharing is enabled.
+
 ## Windows
 
 The Linux cross-build supplies the matching x64 or ARM64 Windows WebRTC
@@ -433,7 +533,9 @@ the repository to `/home`, `/cargo` and `/yapfast` with `--remap-path-prefix`
 and Clang's `-ffile-prefix-map`. On Windows it takes `cargo xwin env`'s
 environment and adds the C flags to it, since `cargo xwin build` sets the
 `CFLAGS_<target>` the `cc` crate reads first; `scripts/build-windows` uses it.
-It also gives bindgen the real target: thorvg-sys's build script passes
+For Windows ARM64, `ring` calls `clang` directly. The script sets
+`--driver-mode=cl` so it accepts clang-cl's SDK include and path mapping flags.
+The script also gives bindgen the real target. The thorvg-sys build script passes
 `--target=x86_64-none-elf` on every cross build, which can't read the MSVC
 headers.
 `scripts/package-windows.py` refuses an executable holding the home folder's
@@ -483,6 +585,23 @@ cargo run --locked --profile fast -- --preview
 cargo test --locked --profile fast -p yapfast-core history
 ```
 
+To reuse native builds across profiles and target directories, set an
+absolute path to a private local directory before starting Cargo. For example,
+
+```powershell
+$env:YAPFAST_NATIVE_CACHE = Join-Path $env:LOCALAPPDATA 'Yapfast\native-cache'
+```
+
+On Windows x64 MSVC without debug info, the build scripts cache the FFmpeg
+and x264 archives and the WebRTC C++ bridge. They still generate headers and
+link metadata for each build. The key includes the source paths and contents,
+Cargo.lock, compiler options, tool versions and SDK settings. Different flags
+can require separate entries. The downloaded WebRTC distribution also uses
+this directory unless `LK_CUSTOM_WEBRTC` specifies an existing distribution.
+Use a trusted folder outside the source trees. Cargo clean leaves this cache
+alone when it is outside target. Remove it with builds stopped to reclaim
+space, or unset the variable to disable reuse.
+
 The downloadable package needs none of these tools to run.
 
 Before accepting the Windows build, check text entry, selection, copy/paste,
@@ -494,13 +613,15 @@ on the tester's actual GPU.
 Yapfast logs its own operational events at info level and above, including Matrix
 session storage notices. Dependency logs are disabled on purpose, because they
 can expose authentication data or message content. Yapfast ignores `RUST_LOG`.
-`YAPFAST_LOG=debug` turns on Yapfast's own debug logs
-(`crates/yapfast-core/src/logging.rs`), and naming some of Yapfast's
-targets, separated by commas, turns on only theirs, such as
-`YAPFAST_LOG=yapfast_discord::voice_presence` for who is in voice.
-Typed text never enters the log. Future errors must use fixed event
-names and safe classifications rather than raw protocol responses or SDK Debug
-output.
+`YAPFAST_LOG=debug` adds Yapfast's debug events and `YAPFAST_LOG=trace` adds
+high-volume events such as gateway opcodes and individual media download
+retries. A comma-separated list of Yapfast targets enables debug events
+for those targets. For example, `YAPFAST_LOG=yapfast_discord::voice_presence`
+shows who is in voice.
+Use fixed event messages that name what happened and a tracing target that
+identifies the component. Include only fields needed to diagnose the event,
+such as status codes, attempt counts or negotiated codecs. Keep tokens,
+credentials, typed text, raw protocol or SDK errors, and full URLs out of logs.
 
 **Settings → Advanced → Log** shows the last 32 KiB of `yapfast.log`
 and refreshes it while Advanced is open. Log entries are colored by level.
@@ -509,9 +630,11 @@ Choose **Info**, **Error**, or **None**. Every build, stable included,
 defaults to **Info**, so a bug report comes with a log. An explicit
 `YAPFAST_LOG` overrides the default until a level is saved. **None**
 immediately stops desktop log output to the file and console, including output
-from existing stream workers. Workers set their own verbosity at launch. After 2,000 lines,
-the next entry starts the file over. An existing file larger than 4 MiB also
-starts over when opened for logging.
+from existing stream workers and the plugin helper. Both read the saved level
+at launch, falling back to `YAPFAST_LOG` when no level is saved. Changes to
+**Error** or **Info** take effect for workers on their next launch.
+After 2,000 lines, the next entry starts the file over.
+An existing file larger than 4 MiB also starts over when opened for logging.
 
 If the desktop main thread panics or the desktop stops with an error, Yapfast
 saves a text report in the data directory's `crash-reports` folder and shows

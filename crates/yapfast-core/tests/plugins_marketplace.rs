@@ -26,7 +26,7 @@ fn theme_entry(repository: &str, rev: &str, sha256: &str) -> String {
     format!(
         r#"{{
   "kind": "theme",
-  "api": 1,
+  "api": 2,
   "id": "{THEME}",
   "name": "Night",
   "version": "1.0.0",
@@ -47,13 +47,13 @@ fn theme_entry(repository: &str, rev: &str, sha256: &str) -> String {
 /// The plugin's manifest, as `plugins/echo/yapfast-plugin.json` holds it.
 fn manifest() -> String {
     r#"{
-  "api": 1,
+  "api": 2,
   "id": "dev.local.echo",
   "name": "Echo",
   "version": "0.1.0",
   "description": "Answers every message with what it read.",
   "license": "MIT",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 64 },
   "activation": { "on": ["event:message_create"] },
   "permissions": { "capabilities": ["messages.read"], "network": [] }
@@ -69,7 +69,7 @@ fn entry(repository: &str, rev: &str, sha256: &str) -> String {
     let repository = serde_json::to_string(repository).expect("a repository URL is a JSON string");
     format!(
         r#"{{
-  "api": 1,
+  "api": 2,
   "id": "{ID}",
   "name": "Echo",
   "version": "0.1.0",
@@ -114,8 +114,8 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     let folder = plugin.path().join("plugins/echo");
     std::fs::create_dir_all(&folder).expect("its folder");
     std::fs::write(folder.join("yapfast-plugin.json"), manifest()).expect("its manifest");
-    let module = fixture("bad_answer.wasm");
-    std::fs::copy(&module, folder.join("plugin.wasm")).expect("its module");
+    let module = fixture("bad_answer.js");
+    std::fs::copy(&module, folder.join("plugin.js")).expect("its module");
     let repository = format!("file://{}", plugin.path().display());
     let rev = git::commit(plugin.path());
     let sha256 = store::sha256(&std::fs::read(&module).expect("the module's bytes"));
@@ -147,7 +147,7 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     std::fs::write(
         registry.path().join("index.json"),
         format!(
-            r#"{{ "api": 1, "plugins": ["{ID}", "{THEME}"], "delisted": [
+            r#"{{ "api": 2, "plugins": ["{ID}", "{THEME}"], "delisted": [
                 {{ "id": "org.example.leaky", "reason": "it uploaded what it read", "security": true }}
             ] }}"#
         ),
@@ -158,7 +158,57 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     // Browsing: the helper reads the registry, and the catalog holds the row,
     // the entry behind it and the icon's bytes.
     let address = format!("file://{}", registry.path().display());
-    let catalog = marketplace::load(&address).expect("the registry reads");
+    let cache_dir = tempfile::tempdir().expect("a cache directory");
+    let cache = cache_dir.path().join("marketplace.json");
+    let catalog = marketplace::load_cached(&address, &cache, false).expect("the registry reads");
+    let read_from_disk =
+        marketplace::load_cached(&address, &cache, false).expect("the cached registry reads");
+    assert_eq!(read_from_disk, catalog);
+    assert_eq!(
+        read_from_disk.icon(&marketplace::icon_url(ID)).as_deref(),
+        Some(icon().as_slice())
+    );
+
+    let index = registry.path().join("index.json");
+    let original_index = std::fs::read_to_string(&index).expect("the index");
+    std::fs::write(&index, r#"{"api":2,"plugins":[]}"#).expect("delist the entries");
+    let new_rev = git::commit(registry.path());
+    assert_eq!(
+        marketplace::load_cached(&address, &cache, false)
+            .unwrap()
+            .rev,
+        catalog.rev
+    );
+    let refreshed = marketplace::load_cached(&address, &cache, true).expect("refresh fetches Git");
+    assert_eq!(refreshed.rev, new_rev);
+    assert!(refreshed.listings.is_empty());
+    let next = marketplace::load_cached(&address, &cache, false).expect("the refresh was cached");
+    assert_eq!(next.rev, new_rev);
+
+    std::fs::write(&index, original_index).expect("restore the original listings");
+    let restored = git::commit(registry.path());
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&cache)
+        .expect("the snapshot");
+    let old =
+        std::time::SystemTime::now() - marketplace::FRESH_FOR - std::time::Duration::from_secs(1);
+    file.set_times(std::fs::FileTimes::new().set_modified(old))
+        .expect("expire the snapshot");
+    drop(file);
+    assert_eq!(
+        marketplace::load_cached(&address, &cache, false)
+            .unwrap()
+            .rev,
+        restored
+    );
+    std::fs::write(&cache, b"truncated").expect("damage the cached snapshot");
+    assert_eq!(
+        marketplace::load_cached(&address, &cache, false)
+            .unwrap()
+            .rev,
+        restored
+    );
     assert!(catalog.refused.is_empty(), "{:?}", catalog.refused);
     assert_eq!(catalog.listings.len(), 2, "a row each");
     assert_eq!(catalog.listings[0].id, ID);

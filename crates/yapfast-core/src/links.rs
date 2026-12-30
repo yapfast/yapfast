@@ -340,7 +340,7 @@ fn tracks(host: &str, name: &str) -> bool {
 
 /// Byte ranges of `http://` and `https://` addresses, without the
 /// punctuation that usually follows one in a sentence.
-fn addresses(text: &str) -> Vec<Range<usize>> {
+pub(crate) fn addresses(text: &str) -> Vec<Range<usize>> {
     let lower = text.to_ascii_lowercase();
     let mut found = Vec::new();
     let mut from = 0;

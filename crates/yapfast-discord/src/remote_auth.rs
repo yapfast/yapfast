@@ -126,7 +126,10 @@ pub async fn link(mut step: impl FnMut(Step)) -> Result<String> {
             Some(Ok(Message::Close(_))) | None => return Err(Stopped::Expired.into()),
             Some(Ok(_)) => continue,
             Some(Err(error)) => {
-                tracing::debug!(%error, "Discord's login service dropped the connection");
+                tracing::debug!(
+                    failure = crate::websocket::failure(&error.into()),
+                    "Discord QR login connection dropped"
+                );
                 return Err(Stopped::Expired.into());
             }
         };

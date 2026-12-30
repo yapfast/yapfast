@@ -2,8 +2,8 @@ use super::*;
 use crate::bridge::more_calls::{self, MoreCall};
 
 /// A plugin that says how people look, which needs `people.read`.
-const FACES_MANIFEST: &str = r#"{"api":1,"id":"com.example.faces","name":"Faces",
-        "version":"1.0.0","wasm":"plugin.wasm",
+const FACES_MANIFEST: &str = r#"{"api":2,"id":"com.example.faces","name":"Faces",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["identity"]},
         "permissions":{"capabilities":["people.read"]}}"#;
 
@@ -94,8 +94,8 @@ fn a_plugin_that_may_not_read_people_is_never_asked_how_they_look() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.blind","name":"Blind",
-                "version":"1.0.0","wasm":"plugin.wasm",
+        r#"{"api":2,"id":"com.example.blind","name":"Blind",
+                "version":"1.0.0","script":"plugin.js",
                 "activation":{"on":["identity"]}}"#,
     );
     let (wake, _notices) = notice_channel();
@@ -130,8 +130,8 @@ fn a_plugin_asks_for_its_decorations_and_identities_to_be_asked_again() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.reviews","name":"Reviews","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":[]}}"#,
+        r#"{"api":2,"id":"com.example.reviews","name":"Reviews","version":"1.0.0",
+            "script":"plugin.js","permissions":{"capabilities":[]}}"#,
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);

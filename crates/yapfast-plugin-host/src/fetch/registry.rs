@@ -325,9 +325,7 @@ pub fn catalog(snapshot: &Snapshot, out: &Scratch) -> anyhow::Result<Catalog> {
             Ok(text) => text,
             Err(_) => continue,
         };
-        let icon = serde_json::from_str::<Entry>(&text)
-            .ok()
-            .and_then(|entry| entry.icon);
+        let icon = catalog_icon(id, &text);
         entries.push((path, text));
         if let Some(named) = icon {
             // A file the cap refuses, or one that isn't there, leaves this
@@ -355,6 +353,18 @@ pub fn catalog(snapshot: &Snapshot, out: &Scratch) -> anyhow::Result<Catalog> {
         entries,
         icons,
     })
+}
+
+/// The registry icon path allowed for `id`: `icons/<id>.webp` and nothing else.
+fn catalog_icon(id: &str, text: &str) -> Option<String> {
+    if PluginId::parse(id).is_err() {
+        return None;
+    }
+    let expected = format!("{ICON_DIR}/{id}.webp");
+    serde_json::from_str::<Entry>(text)
+        .ok()
+        .and_then(|entry| entry.icon)
+        .filter(|named| named == &expected)
 }
 
 /// What a maintainer's CI gets from checking one entry.
@@ -503,23 +513,10 @@ fn verify_plugin(entry: &Entry, snapshot: &Snapshot) -> anyhow::Result<String> {
     }
 
     // The module the entry pins, hashed as the parent hashes what it installs.
-    let Some(named) = &manifest.wasm else {
+    let Some(named) = &manifest.script else {
         bail!("a listed plugin has a module, and this manifest names none");
     };
-    let relative = manifest.resolve(named).with_context(|| {
-        format!(
-            "the manifest names `{}`, which isn't in the plugin",
-            named.display()
-        )
-    })?;
-    let module = snapshot
-        .file(&relative, super::MODULE_CAP)?
-        .with_context(|| {
-            format!(
-                "the manifest names `{}`, which isn't in the plugin",
-                named.display()
-            )
-        })?;
+    let (_, module) = super::script(snapshot, &manifest, named)?;
     let sha256 = hex(Sha256::digest(&module).as_slice());
     if !sha256.eq_ignore_ascii_case(&entry.sha256) {
         bail!(
@@ -527,9 +524,50 @@ fn verify_plugin(entry: &Entry, snapshot: &Snapshot) -> anyhow::Result<String> {
             entry.sha256
         );
     }
-    // The imports are checked the same way an install checks them.
-    super::imports::check(&module, &named.display().to_string(), manifest.wasi)?;
+    yapfast_plugin_api::guest::source(&module).map_err(anyhow::Error::msg)?;
+    check_syntax(&module, manifest.limits.memory_pages)?;
     Ok(sha256)
+}
+
+/// Keep the native parser out of the networked Git process. Send only the
+/// pinned bytes, never a path that could change between hashing and parsing.
+fn check_syntax(source: &[u8], pages: u32) -> anyhow::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg("check-script")
+        .arg(pages.to_string())
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut stdin = child.stdin.take().context("missing script pipe")?;
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(source));
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    anyhow::ensure!(status.success(), "sandboxed JavaScript check failed");
+                    writer
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("script writer panicked"))??;
+                    return Ok(());
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                result => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    result?;
+                    bail!("sandboxed JavaScript check timed out");
+                }
+            }
+        }
+    })
 }
 
 /// The entry's icon, which every kind may have.
@@ -702,14 +740,7 @@ fn names(source: &str, repo: &str) -> bool {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
-        out.push(char::from_digit(u32::from(byte & 0xf), 16).unwrap_or('0'));
-    }
-    out
-}
+use crate::hex;
 
 #[cfg(test)]
 mod tests {
@@ -718,7 +749,7 @@ mod tests {
     fn entry_text(id: &str) -> String {
         format!(
             r#"{{
-                "api": 1,
+                "api": 2,
                 "id": "{id}",
                 "name": "Word Filter",
                 "version": "1.4.0",
@@ -827,8 +858,8 @@ mod tests {
 
         let with = |kind: &str| {
             old.replacen(
-                "\"api\": 1,",
-                &format!("\"api\": 1, \"kind\": \"{kind}\","),
+                "\"api\": 2,",
+                &format!("\"api\": 2, \"kind\": \"{kind}\","),
                 1,
             )
         };
@@ -846,5 +877,25 @@ mod tests {
         assert!(error.to_string().contains("no code"), "{error}");
         // A kind this build doesn't know isn't read as a plugin.
         assert!(Entry::parse(&with("sound-pack"), file).is_err());
+    }
+
+    #[test]
+    fn catalog_only_reads_the_entrys_own_icon_path() {
+        let id = "com.example.word-filter";
+        let valid = entry_text(id);
+        assert_eq!(
+            catalog_icon(id, &valid).as_deref(),
+            Some("icons/com.example.word-filter.webp")
+        );
+        let arbitrary = valid.replace(
+            "\"icon\": \"icons/com.example.word-filter.webp\"",
+            "\"icon\": \"plugins/other.json\"",
+        );
+        assert_eq!(catalog_icon(id, &arbitrary), None);
+        let other = valid.replace(
+            "\"icon\": \"icons/com.example.word-filter.webp\"",
+            "\"icon\": \"icons/com.example.other.webp\"",
+        );
+        assert_eq!(catalog_icon(id, &other), None);
     }
 }

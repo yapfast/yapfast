@@ -33,7 +33,7 @@ use crate::{
 /// How often a stream asks for a keyframe while frames are lost, and how
 /// often it makes one when asked: at most one a half second, whichever side
 /// of the stream it is.
-const KEYFRAME_REQUESTS: Duration = Duration::from_millis(500);
+pub const KEYFRAME_REQUESTS: Duration = Duration::from_millis(500);
 /// How often a streamer sends an RTCP sender report.
 const SENDER_REPORTS: Duration = Duration::from_secs(1);
 /// How often a viewer logs what it received while no picture comes through.
@@ -227,7 +227,7 @@ impl Shared {
 
 /// Runs a connection on a thread of its own until it ends, recording why.
 fn spawn(
-    name: &str,
+    name: &'static str,
     shared: Arc<Shared>,
     run: impl FnOnce(Arc<Shared>) -> std::pin::Pin<Box<dyn Future<Output = Result<()>>>>
     + Send
@@ -244,7 +244,12 @@ fn spawn(
             let reason = match result {
                 Ok(()) => "stopped".to_owned(),
                 Err(error) => {
-                    tracing::warn!(error = format!("{error:#}"), "the stream connection ended");
+                    tracing::warn!(
+                        worker = name,
+                        close_code = closed(&error),
+                        failure = crate::websocket::failure(&error),
+                        "stream disconnected"
+                    );
                     format!("{error:#}")
                 }
             };
@@ -266,7 +271,8 @@ fn ids(server: &StreamServer) -> Result<(u64, u64, u64)> {
 
 /// Sends frames on a thread of its own; dropping it ends the connection.
 pub struct StreamSender {
-    frames: mpsc::Sender<Frame>,
+    frames: mpsc::Sender<(Frame, (u32, u32), u32)>,
+    initial: ((u32, u32), u32),
     sounds: mpsc::Sender<Sound>,
     shared: Arc<Shared>,
 }
@@ -296,6 +302,7 @@ impl StreamSender {
         })?;
         Ok(Self {
             frames,
+            initial: ((width, height), fps),
             sounds,
             shared,
         })
@@ -309,14 +316,15 @@ impl StreamSender {
     /// Queues a frame. A full queue drops it and asks for a keyframe, so
     /// viewers recover once the network catches up.
     pub fn send(&self, frame: Frame) {
-        if self.frames.try_send(frame).is_err() {
-            self.shared.keyframe.store(true, Ordering::Relaxed);
-        }
+        let ((width, height), fps) = self.initial;
+        self.send_at(frame, width, height, fps);
     }
 
-    /// Announces a new frame size with the next frame.
-    pub fn resize(&self, width: u32, height: u32) {
-        *lock(&self.shared.size) = (width, height);
+    /// Queues the frame with its format so older queued frames keep theirs.
+    pub fn send_at(&self, frame: Frame, width: u32, height: u32, fps: u32) {
+        if self.frames.try_send((frame, (width, height), fps)).is_err() {
+            self.shared.keyframe.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Whether the next frame should be a keyframe: at the start, after
@@ -606,8 +614,10 @@ async fn resume(
     }
     *attempts += 1;
     tracing::info!(
-        error = format!("{error:#}"),
-        "the stream connection dropped"
+        close_code = closed(&error),
+        failure = crate::websocket::failure(&error),
+        attempt = *attempts,
+        "reconnecting stream"
     );
     // The first try goes at once. Later tries give the server time.
     tokio::time::sleep(RECOVERY_WAIT * (*attempts - 1)).await;
@@ -650,9 +660,9 @@ async fn send(
     server: &StreamServer,
     user: u64,
     channel: u64,
-    fps: u32,
+    mut fps: u32,
     shared: &Shared,
-    mut frames: mpsc::Receiver<Frame>,
+    mut frames: mpsc::Receiver<(Frame, (u32, u32), u32)>,
     mut sounds: mpsc::Receiver<Sound>,
 ) -> Result<()> {
     let identity = identity(server, user, channel);
@@ -730,23 +740,23 @@ async fn send(
                 loop {
                     tokio::select! {
                         frame = frames.recv(), if pending.is_empty() => {
-                            let Some(frame) = frame else {
+                            let Some((frame, wanted, wanted_fps)) = frame else {
                                 let _ = connection.ws.close(None).await;
                                 return Ok(());
                             };
-                            let now = std::time::Instant::now();
-                            shared.target.store(
-                                encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
-                                Ordering::Relaxed,
-                            );
-                            let wanted = *lock(&shared.size);
-                            if wanted != size {
+                            if (wanted, wanted_fps) != (size, fps) {
                                 size = wanted;
+                                fps = wanted_fps;
                                 send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
                                 if let Some(reason) = pacing.set_cap(max_bitrate(size.1).into(), std::time::Instant::now()) {
                                     retarget(&pacing, reason, None);
                                 }
                             }
+                            let now = std::time::Instant::now();
+                            shared.target.store(
+                                encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
+                                Ordering::Relaxed,
+                            );
                             let encrypting = connection.dave.encrypting();
                             if encrypted != Some(encrypting) {
                                 encrypted = Some(encrypting);
@@ -837,14 +847,10 @@ async fn send(
                             }
                         }
                         message = receive(&mut connection.ws, &mut connection.seq) => {
-                            // Not heartbeat acks, nor the keys in the ready message and
-                            // session description.
                             if let Some((op, data)) = connection.handle(message?).await?
                                 && !matches!(op, 2 | 4 | 6)
                             {
-                                let mut text = data.to_string();
-                                text.truncate(400);
-                                tracing::debug!(op, data = %text, "the stream server said");
+                                tracing::trace!(op, "share gateway event");
                                 // Session update: a viewer can't decode the codec, or the
                                 // one who couldn't left.
                                 if op == 14
@@ -909,10 +915,12 @@ async fn send(
                                 sent.unopened += 1;
                                 continue;
                             };
-                            for (kind, said) in rtp::rtcp_kinds(rtcp) {
-                                *sent.rtcp.entry(kind.clone()).or_default() += 1;
-                                if !said.is_empty() {
-                                    sent.said.insert(kind, said);
+                            if tracing::enabled!(tracing::Level::DEBUG) {
+                                for (kind, said) in rtp::rtcp_kinds(rtcp) {
+                                    *sent.rtcp.entry(kind.clone()).or_default() += 1;
+                                    if !said.is_empty() {
+                                        sent.said.insert(kind, said);
+                                    }
                                 }
                             }
                             if rtp::wants_keyframe(rtcp) {
@@ -1081,15 +1089,11 @@ impl Sent {
     }
 
     fn record_send(&mut self, result: std::io::Result<usize>) -> std::io::Result<bool> {
-        match result {
-            Ok(_) => Ok(true),
-            // Winsock's WSAENOBUFS: treat a full local queue as packet loss.
-            Err(error) if cfg!(windows) && error.raw_os_error() == Some(10055) => {
-                self.send_buffer_drops += 1;
-                Ok(false)
-            }
-            Err(error) => Err(error),
+        let sent = crate::net::udp_packet_sent(result)?;
+        if !sent {
+            self.send_buffer_drops += 1;
         }
+        Ok(sent)
     }
 }
 
@@ -1223,6 +1227,9 @@ fn transport_feedback(shared: &Shared) -> bool {
 struct Video {
     reorder: rtp::Reorder,
     assembler: Assembler,
+    /// Until the first whole frame, keep one possible earlier start.
+    earlier: Option<rtp::Held>,
+    started: bool,
     /// For receiver reports: the counts at the last one.
     reported: (u32, u32),
     orientation: Orientation,
@@ -1233,9 +1240,47 @@ impl Video {
         Self {
             reorder: rtp::Reorder::default(),
             assembler: Assembler::new(codec),
+            earlier: None,
+            started: false,
             reported: (0, 0),
             orientation: Orientation::default(),
         }
+    }
+
+    fn insert(
+        &mut self,
+        packet: rtp::Held,
+        codec: Codec,
+        resent: bool,
+        now: std::time::Instant,
+    ) -> rtp::Arrival {
+        if resent && !self.reorder.can_repair(packet.sequence) {
+            return rtp::Arrival::Late;
+        }
+        if !self.started {
+            if packet.payload.is_empty() && self.reorder.counts().is_none() {
+                return rtp::Arrival::Late;
+            }
+            // A stray first packet can put the entire stream behind the
+            // delivery point. Two consecutive media packets before that
+            // start confirm a new one. Keep the first fragment of the pair.
+            if !packet.payload.is_empty() && self.reorder.before_start(packet.sequence) {
+                let Some(first) = self
+                    .earlier
+                    .take()
+                    .filter(|first| first.sequence.wrapping_add(1) == packet.sequence)
+                else {
+                    self.earlier = Some(packet);
+                    return rtp::Arrival::Late;
+                };
+                *self = Self::new(codec);
+                self.reorder.insert(first, now);
+            }
+        }
+        if self.assembler.codec() != codec {
+            self.assembler = Assembler::new(codec);
+        }
+        self.reorder.insert(packet, now)
     }
 
     fn push(&mut self, packet: &rtp::Packet<'_>) -> rtp::Pushed {
@@ -1244,7 +1289,12 @@ impl Video {
         if let Some(orientation) = packet.orientation {
             self.orientation = orientation;
         }
-        self.assembler.push(packet)
+        let pushed = self.assembler.push(packet);
+        if !self.started && pushed.frame.is_some() {
+            self.started = true;
+            self.earlier = None;
+        }
+        pushed
     }
 }
 
@@ -1267,6 +1317,7 @@ async fn receive_stream(
     let mut received = Received::default();
     // Frames handed to the decoder when the log last looked.
     let mut flowing = 0;
+    let mut stalled = false;
     // Recoveries close together; see `call_connection::RETRIES`.
     let mut attempts = 0;
     // Each connection: the first, and another when the stream's server
@@ -1318,9 +1369,7 @@ async fn receive_stream(
                         message = receive(&mut connection.ws, &mut connection.seq) => {
                             if let Some((op, data)) = connection.handle(message?).await? {
                                 if !matches!(op, 2 | 4 | 6) {
-                                    let mut text = data.to_string();
-                                    text.truncate(400);
-                                    tracing::debug!(op, data = %text, "the stream server said");
+                                    tracing::trace!(op, "watch gateway event");
                                 }
                                 streamer.learn(op, &data);
                             }
@@ -1357,20 +1406,24 @@ async fn receive_stream(
                             connection.udp.send(&report).await?;
                         }
                         _ = log.tick() => {
-                            tracing::debug!(?received, "stream received");
-                            if received.decoded == flowing {
+                            let no_progress = received.decoded == flowing;
+                            if no_progress && !stalled {
                                 tracing::info!(
-                                    ?received,
+                                    packets = received.packets,
+                                    unreadable = received.unreadable,
                                     dave = connection.dave.status(),
-                                    unreadable = connection.dave.unreadable.as_deref(),
+                                    decrypt_failure = connection.dave.unreadable,
                                     streamer_video = ?streamer.video,
                                     streamer_codec = ?streamer.codec,
-                                    "no stream frames reached the decoder lately"
+                                    "stream input stalled"
                                 );
-                            } else if flowing == 0 {
-                                tracing::info!(frames = received.decoded, "stream frames are reaching the decoder");
+                            } else if !no_progress && (stalled || flowing == 0) {
+                                tracing::info!(frames = received.decoded, resumed = stalled, "stream frames reached decoder");
+                            } else {
+                                tracing::debug!(?received, "stream received");
                             }
                             flowing = received.decoded;
+                            stalled = no_progress;
                         }
                         length = connection.udp.recv(&mut datagram) => {
                             let packet = &mut datagram[..length?];
@@ -1450,11 +1503,8 @@ async fn receive_stream(
                                 continue;
                             }
                             let video = incoming.entry(held.ssrc).or_insert_with(|| Video::new(codec));
-                            if video.assembler.codec() != codec {
-                                video.assembler = Assembler::new(codec);
-                            }
                             let resent = Some(packet.ssrc) == streamer.rtx;
-                            match video.reorder.insert(held, std::time::Instant::now()) {
+                            match video.insert(held, codec, resent, std::time::Instant::now()) {
                                 rtp::Arrival::New if !resent => {}
                                 rtp::Arrival::New | rtp::Arrival::Recovered if resent => received.recovered += 1,
                                 rtp::Arrival::New | rtp::Arrival::Recovered => received.reordered += 1,
@@ -1550,11 +1600,13 @@ mod tests {
 
     #[test]
     fn h265_failure_falls_back_to_h264_even_when_av1_was_offered() {
-        let shared = Shared::new((320, 180));
+        let size = (320, 180);
+        let shared = Shared::new(size);
         let (frames, _) = mpsc::channel(1);
         let (sounds, _) = mpsc::channel(1);
         let sender = StreamSender {
             frames,
+            initial: (size, 30),
             sounds,
             shared,
         };
@@ -1584,6 +1636,74 @@ mod tests {
             .record_send(Err(std::io::Error::from_raw_os_error(10051)))
             .unwrap_err();
         assert_eq!(error.raw_os_error(), Some(10051));
+    }
+
+    #[test]
+    fn stream_start_recovers_the_first_keyframe_after_a_stray_packet() {
+        let now = std::time::Instant::now();
+        let packet = |sequence, marker, payload: &[u8]| rtp::Held {
+            payload_type: rtp::H265,
+            marker,
+            sequence,
+            timestamp: 3000,
+            ssrc: 7,
+            payload: payload.to_vec(),
+            orientation: None,
+        };
+        for first in [20_000u16, u16::MAX] {
+            let mut video = Video::new(Codec::H265);
+            let mut feed = |packet| {
+                video.insert(packet, Codec::H265, false, now);
+                let (ready, skipped) = video.reorder.ready(now);
+                assert_eq!(skipped, 0);
+                assert!(video.reorder.to_ask(now).is_empty());
+                ready
+                    .into_iter()
+                    .find_map(|held| video.push(&held.packet()).frame)
+            };
+            // A stray first packet puts real media thousands of packets behind.
+            assert!(feed(packet(30_000, false, &[2, 1, 0])).is_none());
+            // Keep both fragments of the first real keyframe, even across wrap.
+            let start = |seq| packet(seq, false, &[98, 1, 0x80 | 19, 7]);
+            let end = |seq| packet(seq, true, &[98, 1, 0x40 | 19, 8]);
+            assert!(feed(start(first)).is_none());
+            let frame = feed(end(first.wrapping_add(1))).unwrap();
+            assert_eq!(frame.data, [0, 0, 0, 1, 38, 1, 7, 8]);
+            // A late pair cannot rewind a stream already playing.
+            assert!(feed(start(first - 100)).is_none());
+            assert!(feed(end(first - 99)).is_none());
+            assert_eq!(video.reorder.counts(), Some((u32::from(first) + 1, 0)));
+        }
+    }
+
+    #[test]
+    fn stream_start_ignores_padding_and_unsolicited_retransmissions() {
+        let now = std::time::Instant::now();
+        let mut video = Video::new(Codec::Av1);
+        let mut packet = rtp::Held {
+            payload_type: rtp::AV1,
+            marker: false,
+            sequence: 30_000,
+            timestamp: 0,
+            ssrc: 7,
+            payload: vec![],
+            orientation: None,
+        };
+        video.insert(packet.clone(), Codec::Av1, false, now);
+        packet.payload.push(1);
+        video.insert(packet.clone(), Codec::Av1, true, now);
+        assert_eq!(video.reorder.counts(), None);
+        for sequence in [10, 12] {
+            packet.sequence = sequence;
+            video.insert(packet.clone(), Codec::Av1, false, now);
+        }
+        assert_eq!(video.reorder.to_ask(now), [11]);
+        packet.sequence = 11;
+        assert_eq!(
+            video.insert(packet, Codec::Av1, true, now),
+            rtp::Arrival::Recovered
+        );
+        assert_eq!(video.reorder.ready(now).0.len(), 3);
     }
 
     #[test]

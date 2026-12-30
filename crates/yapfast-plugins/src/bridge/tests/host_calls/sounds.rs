@@ -342,8 +342,8 @@ fn a_soundboard_sound_is_named_by_its_id_and_needs_voice_soundboard() {
 fn leaving_a_call_goes_on_whatever_voice_pre_leave_answers() {
     use crate::bridge::more_calls::MoreNotice;
     use yapfast_plugin_api::hook::VoiceLeavePending;
-    const EXIT: &str = r#"{"api":1,"id":"com.example.exit","name":"Exit","version":"1.0.0",
-        "wasm":"plugin.wasm","activation":{"on":["event:app_focus"]},
+    const EXIT: &str = r#"{"api":2,"id":"com.example.exit","name":"Exit","version":"1.0.0",
+        "script":"plugin.js","activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["voice.soundboard"]}}"#;
     let leaving = || {
         HookSubject::VoiceLeave(VoiceLeavePending {

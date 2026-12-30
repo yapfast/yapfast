@@ -90,6 +90,20 @@ fn answers_discord_commands_while_discord_is_away() {
 }
 
 #[test]
+fn split_message_parts_started_together_keep_distinct_nonces() {
+    let mut open = OpenChannel::new("discord:10:11").unwrap();
+    let now = 1_790_000_000_000;
+    let first = yapfast_discord::message::snowflake_at(now);
+    for offset in 0..3 {
+        assert_eq!(open.reserve_nonce(now), (first + offset).to_string());
+    }
+    assert_eq!(
+        open.reserve_nonce(now + 1),
+        yapfast_discord::message::snowflake_at(now + 1).to_string()
+    );
+}
+
+#[test]
 fn live_events_echoes_and_failed_sends() {
     let mut open = OpenChannel::new("discord:10:11").unwrap();
     open.loaded(
@@ -439,7 +453,7 @@ fn votes_count_live_and_last_through_an_update_without_them() {
         ..Default::default()
     };
     let asked = |poll| Message {
-        poll: Some(poll),
+        poll: Some(Box::new(poll)),
         ..message("5", None)
     };
     let votes = |open: &OpenChannel| -> Vec<(usize, bool)> {
@@ -484,7 +498,9 @@ fn a_reply_keeps_its_original_through_an_update_that_leaves_it_out() {
         id: "4".into(),
         author_id: "2".into(),
         author: "ann".into(),
+        webhook: None,
         content: "lunch?".into(),
+        has_image: true,
     };
     let mut open = OpenChannel::new("discord:10:11").unwrap();
     open.loaded(Load::Latest, shown(vec![reply(original.clone(), "a gif")]));
@@ -533,7 +549,9 @@ fn a_reply_on_screen_looks_its_original_up_once() {
         id: "1".into(),
         author_id: "2".into(),
         author: "ann".into(),
+        webhook: None,
         content: "lunch?".into(),
+        has_image: false,
     };
     open.original("1", Ok(Some(original.clone())));
     assert_eq!(shows(&open, 6), Some(original.clone()));
@@ -1009,6 +1027,231 @@ async fn fake_discord() -> Discord {
     discord
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn split_message_sends_each_part_after_the_previous_one() {
+    let discord = fake_discord().await;
+    let (done, mut finished) = tokio::sync::mpsc::unbounded_channel();
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    let room = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
+    command(
+        Command::Open(room.clone()),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    until(
+        &discord,
+        &mut channels,
+        &done,
+        &mut finished,
+        &mut received,
+        |event| matches!(event, Event::Timeline { .. }).then_some(()),
+    )
+    .await;
+
+    let sent = |options| Command::Send {
+        room: room.clone(),
+        body: ["a".repeat(2_000), "b".repeat(2_000), "c".repeat(1_500)].concat(),
+        reply: None,
+        options,
+        files: vec![],
+    };
+    command(
+        sent(Default::default()),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    assert!(channels.get_mut(&room).unwrap().pending.is_empty());
+    assert!(
+        std::iter::from_fn(|| received.try_recv().ok())
+            .any(|event| matches!(event, Event::SendResult { result: Err(_), .. }))
+    );
+
+    command(
+        sent(chat::SendOptions {
+            split_delay: Some(Duration::ZERO),
+            ..Default::default()
+        }),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    let mut nonces = HashSet::new();
+    for (ch, len) in [('a', 2_000), ('b', 2_000), ('c', 1_500)] {
+        let pending = &channels.get_mut(&room).unwrap().pending;
+        assert_eq!(pending.len(), 1);
+        let expected = ch.to_string().repeat(len);
+        assert_eq!(pending[0].body, expected);
+        assert!(nonces.insert(pending[0].nonce.clone()));
+        loop {
+            let work = tokio::time::timeout(Duration::from_secs(10), finished.recv())
+                .await
+                .expect("the fake Discord answers")
+                .unwrap();
+            let sent = if let Done::Sent { result, .. } = &work {
+                assert_eq!(result.as_ref().unwrap().content, expected);
+                true
+            } else {
+                false
+            };
+            super::finished(work, Some(&discord), &mut channels, &done, &events);
+            if sent {
+                break;
+            }
+        }
+    }
+    let channel = channels.get_mut(&room).unwrap();
+    assert!(channel.pending.is_empty());
+    assert!(!channel.has_split_send());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn split_message_recovers_when_the_channel_was_closed() {
+    let discord = fake_discord().await;
+    let (done, mut completed) = tokio::sync::mpsc::unbounded_channel();
+    let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+    let room = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
+    let mut channels = Channels::default();
+    let mut open = OpenChannel::new(&room).unwrap();
+    open.send(
+        &discord,
+        &done,
+        &"x".repeat(4_001),
+        None,
+        chat::SendOptions {
+            split_delay: Some(Duration::ZERO),
+            ..Default::default()
+        },
+        vec![],
+    )
+    .unwrap();
+    channels.open = Some(open);
+    let switch_away = |channels: &mut Channels| {
+        channels.close();
+        for other in 0..KEPT_CHANNELS {
+            channels.open = OpenChannel::new(&format!("discord:10:{other}"));
+            channels.close();
+        }
+        assert_eq!(channels.recent.len(), KEPT_CHANNELS);
+    };
+    switch_away(&mut channels);
+
+    // Lose the HTTP response, then deliver the gateway echo without a guild ID.
+    let fail = |channels: &mut Channels, work: Done| {
+        let Done::Sent { nonce, result, .. } = work else {
+            panic!("expected a send")
+        };
+        let mut echo = result.unwrap();
+        echo.nonce = Some(nonce.clone());
+        echo.guild_id = None;
+        finished(
+            Done::Sent {
+                room: room.clone(),
+                nonce,
+                result: Err("offline".into()),
+            },
+            Some(&discord),
+            channels,
+            &done,
+            &events,
+        );
+        echo
+    };
+    let next = async |completed: &mut tokio::sync::mpsc::UnboundedReceiver<Done>| {
+        tokio::time::timeout(Duration::from_secs(10), completed.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let echo = fail(&mut channels, next(&mut completed).await);
+    let other = Message {
+        author_id: "another".into(),
+        ..echo.clone()
+    };
+    live(
+        Ok(Live::Created(other)),
+        &discord,
+        &mut channels,
+        &done,
+        &events,
+    );
+    assert!(channels.get_mut(&room).unwrap().pending[0].failed);
+    live(
+        Ok(Live::Created(echo)),
+        &discord,
+        &mut channels,
+        &done,
+        &events,
+    );
+
+    // Retry the second part with its original nonce after reopening.
+    let second = fail(&mut channels, next(&mut completed).await);
+    channels.open = channels.reopen(&room);
+    let open = channels.open.as_mut().unwrap();
+    let nonce = second.nonce.unwrap();
+    assert!(open.send_failed(&nonce));
+    open.retry(&discord, &done, &format!("n:{nonce}"));
+    let retry = next(&mut completed).await;
+    assert!(matches!(&retry, Done::Sent { nonce: sent, result: Ok(_), .. } if sent == &nonce));
+    finished(retry, Some(&discord), &mut channels, &done, &events);
+
+    // The final part still needs retry/discard even with no more parts behind it.
+    switch_away(&mut channels);
+    let last = fail(&mut channels, next(&mut completed).await);
+    assert_eq!(last.content, "x");
+    let mut open = channels.reopen(&room).unwrap();
+    assert!(open.cancel(&format!("n:{}", last.nonce.unwrap())));
+    assert!(open.pending.is_empty());
+    assert!(!open.has_split_send());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn one_webhook_can_post_as_different_people() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let discord = fake_discord().await;
+    let server = yapfast_discord::client::test_server().unwrap();
+    let address = server.trim_start_matches("http://").trim_end_matches('/');
+    let mut control = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "POST /_control/webhook HTTP/1.1\r\nHost: {address}\r\n\
+         Content-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    control.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    control.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.contains("200 OK"), "{answer}");
+
+    let page = discord
+        .history(FAKE_GUILD, FAKE_GENERAL, yapfast_discord::api::Span::Latest)
+        .await
+        .unwrap();
+    let mut open = OpenChannel::new(&discord::room_id(FAKE_GUILD, FAKE_GENERAL)).unwrap();
+    open.loaded(Load::Latest, page);
+    let (done, _) = tokio::sync::mpsc::unbounded_channel();
+    let rows = open.publish(&discord, &done);
+    let [.., robin, sam, again, reply] = rows.as_slice() else {
+        panic!("missing webhook posts");
+    };
+    assert_eq!(robin.sender, sam.sender);
+    assert_eq!(robin.author, "Robin");
+    assert_eq!(sam.author, "Sam");
+    assert!(robin.avatar.as_deref().unwrap().contains("/robin.png"));
+    assert!(sam.avatar.as_deref().unwrap().contains("/sam.png"));
+    assert_eq!(again.avatar, sam.avatar);
+    let quote = reply.reply.as_ref().unwrap();
+    assert_eq!(quote.author, robin.author);
+    assert_eq!(quote.avatar, robin.avatar);
+}
+
 /// Applies finished work until `found` picks an event it led to.
 async fn until<T>(
     discord: &Discord,
@@ -1243,7 +1486,7 @@ async fn a_thread_beside_the_open_channel_loads_its_page_and_owns_its_video() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let mut chat = Chat::start().unwrap().expect("the fake's account");
+    let mut chat = Chat::start(None).unwrap().expect("the fake's account");
     let mut snapshots = chat.discord.snapshots();
     tokio::time::timeout(
         Duration::from_secs(10),
@@ -1260,7 +1503,7 @@ async fn a_thread_beside_the_open_channel_loads_its_page_and_owns_its_video() {
         .borrow()
         .servers
         .iter()
-        .flat_map(|server| &server.threads)
+        .flat_map(|server| server.threads.iter())
         .find(|thread| thread.name == "Plans")
         .map(|thread| (discord::room_id(FAKE_GUILD, &thread.id), thread.id.clone()))
         .expect("the fake's Plans thread");
@@ -2422,7 +2665,7 @@ async fn an_apps_answer_says_who_used_which_command() {
         .find(|server| server.id == FAKE_GUILD)
         .map(|server| &*server.server);
     let answer = |interaction: Interaction| Message {
-        interaction: Some(interaction),
+        interaction: Some(Box::new(interaction)),
         ..message("9", None)
     };
     // Names come from the server, not the interaction's own copy.

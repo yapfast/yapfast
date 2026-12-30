@@ -16,6 +16,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, AppState, ClearAfter},
     chat::{AccountPresence, Activities, DiscordAccount},
+    i18n::{self, later, tr},
 };
 
 use crate::{
@@ -39,27 +40,44 @@ const BANNER: f32 = 80.0;
 const ROW: f32 = 40.0;
 const DOT: f32 = 20.0;
 const DIALOG: f32 = 460.0;
-/// The accounts' list's width, and the gap between it and the card.
+/// The accounts' list's width, the gap between it and the card, how far the
+/// card goes on past its rows (its padding and their group's), and how long
+/// the list stays open after the pointer leaves both the row and the list.
 const FLYOUT: f32 = 220.0;
 const FLYOUT_GAP: f32 = 4.0;
+const FLYOUT_REACH: f32 = 24.0;
+const FLYOUT_CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(180);
 pub const FIELD: &str = "status-text";
 /// What Clear After offers, as minutes where it's a time.
-const CLEAR: [&str; 5] = ["Never", "30 min", "1 hour", "4 hours", "Today"];
+const CLEAR: [&str; 5] = [
+    later("Never"),
+    later("30 min"),
+    later("1 hour"),
+    later("4 hours"),
+    later("Today"),
+];
 /// Discord's statuses, their labels and descriptions.
 const STATUSES: [(AccountPresence, &str, &str); 4] = [
-    (AccountPresence::Online, "Online", ""),
-    (AccountPresence::Idle, "Idle", ""),
+    (AccountPresence::Online, later("Online"), ""),
+    (AccountPresence::Idle, later("Idle"), ""),
     (
         AccountPresence::DoNotDisturb,
-        "Do Not Disturb",
-        "You won't get message notifications.",
+        later("Do Not Disturb"),
+        later("You won't get message notifications."),
     ),
     (
         AccountPresence::Invisible,
-        "Invisible",
-        "You'll appear offline.",
+        later("Invisible"),
+        later("You'll appear offline."),
     ),
 ];
+
+pub fn presence_label(status: AccountPresence) -> &'static str {
+    STATUSES
+        .iter()
+        .find(|(key, ..)| *key == status)
+        .map_or("Online", |(_, name, _)| name)
+}
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -69,8 +87,19 @@ pub enum Event {
     /// The status row: its choices show or go.
     Expand,
     /// The Switch Accounts row, hovered: its list opens beside the card,
-    /// and stays until the popover goes.
+    /// and closes when the pointer moves to another row, the header, or away
+    /// from both the row and its list.
     Accounts,
+    /// Pointer left the Switch Accounts row: close after a short grace delay
+    /// unless the pointer enters the flyout.
+    AccountsRowExit,
+    /// Pointer entered or left the Switch Accounts flyout.
+    AccountsFlyout(bool),
+    /// The hover-exit grace delay elapsed for sequence `seq`.
+    AccountsLeaveDue(u64),
+    /// Pointer moved away from Switch Accounts onto another part of the card:
+    /// close the accounts flyout immediately.
+    HideAccounts,
     /// An account of that list, by id, to use.
     SwitchTo(String),
     /// Manage Accounts at the foot of that list, or the Switch Accounts row
@@ -102,6 +131,8 @@ pub struct AccountPopover {
     expanded: bool,
     /// The list of accounts is open beside the card.
     pub switching: bool,
+    switch_row_pointed: bool,
+    switch_flyout_pointed: bool,
     activities: Activities,
     cards: Vec<crate::profile::look::ActivityLook>,
 }
@@ -111,6 +142,8 @@ pub struct AccountPopover {
 pub struct Status {
     pub popover: Option<AccountPopover>,
     pub draft: Option<Draft>,
+    // Pending leave events can outlive a closed popover.
+    switch_seq: u64,
 }
 
 /// What the dialog holds while it's open: the core keeps only its saving.
@@ -159,7 +192,13 @@ impl Status {
     /// emoji's button are the root's (`App::status_event`).
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         let before = self.popover_shape();
+        let was_open = self.popover.is_some();
         let task = self.update_inner(event, cx);
+        if was_open && self.popover.is_none() {
+            // The account's own card let go of its effect and frame pictures
+            // with the popover; its profile stays for the next opening.
+            cx.dispatch(Action::CloseOwnProfile);
+        }
         if self.popover_shape() != before {
             // The popover opened, closed, or grew or shrank in place over
             // the account card: a few frames redraw the window whole, so
@@ -188,12 +227,63 @@ impl Status {
             Event::Expand => {
                 if let Some(popover) = &mut self.popover {
                     popover.expanded = !popover.expanded;
+                    popover.switching = false;
+                    popover.switch_row_pointed = false;
+                    popover.switch_flyout_pointed = false;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }
             Event::Accounts => {
                 if let Some(popover) = &mut self.popover {
                     popover.switching = true;
+                    popover.switch_row_pointed = true;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
+                }
+                return Task::none();
+            }
+            Event::AccountsRowExit => {
+                if let Some(popover) = &mut self.popover {
+                    popover.switch_row_pointed = false;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
+                    if popover.switching && !popover.switch_flyout_pointed {
+                        return crate::after(
+                            FLYOUT_CLOSE_DELAY,
+                            message(Event::AccountsLeaveDue(self.switch_seq)),
+                        );
+                    }
+                }
+                return Task::none();
+            }
+            Event::AccountsFlyout(entered) => {
+                if let Some(popover) = &mut self.popover {
+                    popover.switch_flyout_pointed = entered;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
+                    if !entered && popover.switching && !popover.switch_row_pointed {
+                        return crate::after(
+                            FLYOUT_CLOSE_DELAY,
+                            message(Event::AccountsLeaveDue(self.switch_seq)),
+                        );
+                    }
+                }
+                return Task::none();
+            }
+            Event::AccountsLeaveDue(seq) => {
+                if let Some(popover) = &mut self.popover
+                    && self.switch_seq == seq
+                    && !popover.switch_row_pointed
+                    && !popover.switch_flyout_pointed
+                {
+                    popover.switching = false;
+                }
+                return Task::none();
+            }
+            Event::HideAccounts => {
+                if let Some(popover) = &mut self.popover {
+                    popover.switching = false;
+                    popover.switch_row_pointed = false;
+                    popover.switch_flyout_pointed = false;
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }
@@ -322,12 +412,12 @@ impl<'a> View<'a> {
             profile.and_then(|profile| profile.theme),
             theme.panel,
         );
-        let card = self.cx.profiles.account.as_ref().map(|(_, shown)| shown);
-        let header = self.popover_header(card, &inks);
+        let shown = self.cx.profiles.account.as_ref().map(|(_, shown)| shown);
+        let header = self.popover_header(shown, &inks);
         let status = state.discord_presence.unwrap_or_default();
         let mut header = column![header];
         // Its badges, in Discord's pills.
-        if let Some(shown) = card.filter(|shown| {
+        if let Some(shown) = shown.filter(|shown| {
             self.cx.state.cosmetics.badges && !shown.look.profile().badges.is_empty()
         }) {
             header = header.push(
@@ -335,6 +425,7 @@ impl<'a> View<'a> {
                     .padding(Padding::ZERO.left(16)),
             );
         }
+        let header = mouse_area(header).on_enter(message(Event::HideAccounts));
         let mut body = column![].spacing(12).padding(Padding {
             top: 8.0,
             right: 16.0,
@@ -349,29 +440,41 @@ impl<'a> View<'a> {
             } else {
                 StatusInk::under_name(self.cx.look.theme, 1.0)
             };
-            body = body.push(self.cx.status_line(&account.status, ink));
+            body = body.push(self.cx.cover(
+                crate::privacy::Detail::Statuses,
+                self.cx.status_line(&account.status, ink),
+            ));
         }
         if !popover.cards.is_empty() {
             for activity in &popover.cards {
                 let raised = theme.raised;
                 let activity_inks = crate::profile::look::Inks::new(theme, None, raised);
                 body = body.push(
-                    container(crate::profile::activity::account_activity_view(
-                        self.cx,
-                        activity,
-                        &activity_inks,
-                    ))
-                    .padding(12)
-                    .width(Length::Fill)
-                    .style(move |_| rounded(raised, 8)),
+                    self.cx.cover(
+                        crate::privacy::Detail::Statuses,
+                        container(crate::profile::activity::account_activity_view(
+                            self.cx,
+                            activity,
+                            &activity_inks,
+                        ))
+                        .padding(12)
+                        .width(Length::Fill)
+                        .style(move |_| rounded(raised, 8)),
+                    ),
                 );
             }
         } else if let Some(playing) = &state.discord_playing {
-            body = body.push(self.playing_card(playing));
+            body = body.push(
+                self.cx
+                    .cover(crate::privacy::Detail::Statuses, self.playing_card(playing)),
+            );
         }
-        let mut first =
-            column![self.popover_row("Edit Profile", Icon::Pencil, message(Event::EditProfile))]
-                .spacing(4);
+        let mut first = column![self.popover_row(
+            tr("Edit Profile"),
+            Icon::Pencil,
+            message(Event::EditProfile)
+        )]
+        .spacing(4);
         let line = theme.line;
         first = first.push(
             container(Space::new())
@@ -383,15 +486,15 @@ impl<'a> View<'a> {
         if popover.expanded {
             let mut options = column![].spacing(2);
             for (key, name, note) in STATUSES {
-                options = options.push(self.status_option(key, name, note, key == status));
+                options = options.push(self.status_option(key, tr(name), tr(note), key == status));
             }
             first = first.push(options);
         }
         first = first.push(self.popover_row(
             if custom {
-                "Change custom status"
+                tr("Change custom status")
             } else {
-                "Set a custom status"
+                tr("Set a custom status")
             },
             Icon::SmilePlus,
             message(Event::CustomStatus),
@@ -407,11 +510,14 @@ impl<'a> View<'a> {
             );
         }
         if state.discord_user.is_some() {
-            second =
-                second.push(self.popover_row("Copy User ID", Icon::Copy, message(Event::CopyId)));
+            second = second.push(self.popover_row(
+                tr("Copy User ID"),
+                Icon::Copy,
+                message(Event::CopyId),
+            ));
         }
         second = second.push(self.popover_row(
-            "User Settings",
+            tr("User Settings"),
             Icon::Settings,
             message(Event::Settings),
         ));
@@ -426,13 +532,25 @@ impl<'a> View<'a> {
                 .style(crate::profile::frame_style(
                     inks, theme, theme.line, 8.0, true,
                 ));
-        let mut place = Place::new(opaque(card), Point::new(crate::account::INSET, bottom), 8.0)
-            .anchor(Anchor::Bottom);
+        let card = crate::profile::account_popover(self.cx, shown, POPOVER, card.into());
+        let card = mouse_area(card)
+            .on_enter(Message::Profile(crate::profile::Event::AccountPointed(
+                true,
+            )))
+            .on_exit(Message::Profile(crate::profile::Event::AccountPointed(
+                false,
+            )));
+        // Its frame reaches past the card's sides: keep the card that far
+        // from the window's edge, still 4 px above the account card.
+        let left = crate::account::INSET.max(crate::profile::CARD_FRAME_SIDE);
+        let mut place =
+            Place::new(opaque(card), Point::new(left, bottom), 8.0).anchor(Anchor::Bottom);
         if popover.switching && accounts {
             // The list beside the card, its top level with the row's: the
             // row is the second group's first, which comes after the
             // custom status and the activity cards (or the game) when the body shows
-            // them.
+            // them. The path starts with the stack that puts the card's effect
+            // over it.
             let cards = if popover.cards.is_empty() {
                 usize::from(state.discord_playing.is_some())
             } else {
@@ -440,10 +558,10 @@ impl<'a> View<'a> {
             };
             let group = usize::from(custom) + cards + 1;
             place = place.beside(
-                opaque(self.flyout()),
-                vec![0, 0, 1, group, 0, 0],
+                self.flyout(),
+                vec![0, 0, 0, 1, group, 0, 0],
                 0.0,
-                FLYOUT_GAP,
+                -FLYOUT_REACH,
             );
         }
         Some(place.into())
@@ -455,7 +573,7 @@ impl<'a> View<'a> {
     fn switch_row(self, open: bool) -> Element<'a, Message> {
         mouse_area(self.cx.look.menu_item_sized(
             Item {
-                label: "Switch Accounts".into(),
+                label: tr("Switch Accounts").into(),
                 icon: Some(Icon::UserCircle),
                 danger: false,
                 slot: false,
@@ -468,11 +586,14 @@ impl<'a> View<'a> {
             ROW,
         ))
         .on_enter(message(Event::Accounts))
+        .on_exit(message(Event::AccountsRowExit))
         .into()
     }
 
     /// Switch Accounts' list: the accounts linked here, the one in use
-    /// ticked, and Manage Accounts under them.
+    /// ticked, and Manage Accounts under them. The bare strip between the
+    /// row's end and the list counts as the list, so the pointer can cross
+    /// it at any speed.
     fn flyout(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let state = self.cx.state;
@@ -498,7 +619,7 @@ impl<'a> View<'a> {
             .push(
                 button(
                     container(
-                        text("Manage Accounts")
+                        text(tr("Manage Accounts"))
                             .size(14)
                             .font(BOLD)
                             .color(theme.text)
@@ -514,8 +635,10 @@ impl<'a> View<'a> {
                 .style(controls::lit_style(None, active, 4.0)),
             );
         let panel = theme.panel;
-        container(list)
-            .style(move |_| crate::style::panel(panel, line, 8.0))
+        let list = container(list).style(move |_| crate::style::panel(panel, line, 8.0));
+        mouse_area(container(opaque(list)).padding(Padding::ZERO.left(FLYOUT_REACH + FLYOUT_GAP)))
+            .on_enter(message(Event::AccountsFlyout(true)))
+            .on_exit(message(Event::AccountsFlyout(false)))
             .into()
     }
 
@@ -526,14 +649,22 @@ impl<'a> View<'a> {
         let mut line = row![
             self.cx
                 .avatar(account.avatar.as_deref(), account.label(), 24.0, 12.0, 1.0),
-            crate::elide::elide(account.label())
-                .size(14)
-                .font(crate::fonts::SEMIBOLD)
-                .color(theme.text),
+            self.cx.cover_any(
+                &[
+                    crate::privacy::Detail::Usernames,
+                    crate::privacy::Detail::Account
+                ],
+                crate::elide::elide(account.label())
+                    .size(14)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(theme.text)
+            ),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        if in_use {
+        if account.needs_login {
+            line = line.push(text(tr("Link again")).size(12).color(theme.secondary));
+        } else if in_use {
             line = line.push(active_tick(self.cx));
         }
         let active = theme.active;
@@ -545,7 +676,11 @@ impl<'a> View<'a> {
         .padding([0, 8])
         .height(ROW)
         .width(Length::Fill)
-        .on_press(message(Event::SwitchTo(account.id.clone())))
+        .on_press(message(if account.needs_login {
+            Event::Manage
+        } else {
+            Event::SwitchTo(account.id.clone())
+        }))
         .style(controls::lit_style(None, active, 4.0))
         .into()
     }
@@ -614,15 +749,22 @@ impl<'a> View<'a> {
         if let Some(dot) = self.cx.mark(Mark::Dot(status.indicator(), rgb(ring))) {
             face = face.push(placed(Pic::square(dot, DOT), 66.0, 65.0));
         }
-        let mut name = row![match card {
-            Some(shown) => crate::profile::body::profile_name(self.cx, shown, 20.0, inks.ink),
-            None => text(account.name.as_str())
-                .size(20)
-                .font(BOLD)
-                .color(inks.ink)
-                .wrapping(text::Wrapping::None)
-                .into(),
-        }]
+        let mut name = row![
+            self.cx.cover_name(
+                &account.name,
+                Some(&account.username),
+                match card {
+                    Some(shown) =>
+                        crate::profile::body::profile_name(self.cx, shown, 20.0, inks.ink),
+                    None => text(account.name.as_str())
+                        .size(20)
+                        .font(BOLD)
+                        .color(inks.ink)
+                        .wrapping(text::Wrapping::None)
+                        .into(),
+                }
+            )
+        ]
         .spacing(6)
         .align_y(Alignment::Center);
         if let Some(tag) = profile.and_then(|profile| state.cosmetics.tag(profile.tag.as_ref())) {
@@ -663,7 +805,10 @@ impl<'a> View<'a> {
     fn playing_card(self, playing: &'a yapfast_core::chat::Playing) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let mut lines = column![
-            text("Playing").size(12).font(BOLD).color(theme.secondary),
+            text(tr("Playing"))
+                .size(12)
+                .font(BOLD)
+                .color(theme.secondary),
             crate::elide::elide(playing.name.as_str())
                 .size(15)
                 .font(crate::fonts::SEMIBOLD)
@@ -686,7 +831,7 @@ impl<'a> View<'a> {
 
     /// A row of the popover's: its icon, its words.
     fn popover_row(self, label: &'a str, icon: Icon, pressed: Message) -> Element<'a, Message> {
-        self.cx.look.menu_item_sized(
+        mouse_area(self.cx.look.menu_item_sized(
             Item {
                 label: label.into(),
                 icon: Some(icon),
@@ -699,16 +844,17 @@ impl<'a> View<'a> {
             Light::Pointer,
             pressed,
             ROW,
-        )
+        ))
+        .on_enter(message(Event::HideAccounts))
+        .into()
     }
 
-    /// The status as it is, which shows the others to choose.
+    /// The status as it is, which shows the others to choose under it. Closed,
+    /// its arrow points right, as Switch Accounts' does and as Discord's
+    /// client has both.
     fn status_row(self, status: AccountPresence, expanded: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let name = STATUSES
-            .iter()
-            .find(|(key, ..)| *key == status)
-            .map_or("Online", |(_, name, _)| name);
+        let name = tr(presence_label(status));
         let mut line = row![].spacing(8).align_y(Alignment::Center);
         if let Some(dot) = self
             .cx
@@ -719,8 +865,9 @@ impl<'a> View<'a> {
         line = line
             .push(
                 text(name)
-                    .size(15)
-                    .color(theme.secondary)
+                    .size(14)
+                    .font(crate::fonts::MEDIUM)
+                    .color(theme.text)
                     .width(Length::Fill),
             )
             .push(self.cx.look.glyph(
@@ -729,20 +876,23 @@ impl<'a> View<'a> {
                 } else {
                     Icon::ChevronRight
                 },
-                16,
-                theme.muted,
+                controls::SUBMENU_ARROW,
+                theme.text,
             ));
-        let active = theme.active;
-        button(
-            container(line)
-                .height(Length::Fill)
-                .align_y(Alignment::Center),
+        let hover = theme.wash(0.06);
+        mouse_area(
+            button(
+                container(line)
+                    .height(Length::Fill)
+                    .align_y(Alignment::Center),
+            )
+            .padding([0, 8])
+            .height(ROW)
+            .width(Length::Fill)
+            .on_press(message(Event::Expand))
+            .style(controls::lit_style(None, hover, 4.0)),
         )
-        .padding([0, 8])
-        .height(ROW)
-        .width(Length::Fill)
-        .on_press(message(Event::Expand))
-        .style(controls::lit_style(None, active, 4.0))
+        .on_enter(message(Event::HideAccounts))
         .into()
     }
 
@@ -820,22 +970,25 @@ impl<'a> View<'a> {
         let head = self
             .cx
             .look
-            .dialog_head("Set a custom status", message(Event::Cancel));
+            .dialog_head(tr("Set a custom status"), message(Event::Cancel));
         let emoji = crate::dialogs::emoji_slot(
             self.cx,
             draft.emoji.as_deref(),
             message(Event::Emoji),
             message(Event::RemoveEmoji),
         );
-        let field = form::field(theme, FIELD, "What's happening?", &draft.text)
+        let field = form::field(theme, FIELD, tr("What's happening?"), &draft.text)
             .padding(10)
             .on_input(|text| message(Event::Text(text)))
             .on_submit(message(Event::Save));
         let mut body = column![
             head,
             row![emoji, field].spacing(8).align_y(Alignment::Center),
-            text("CLEAR AFTER").size(12).font(BOLD).color(theme.muted),
-            controls::choices(theme, &CLEAR, draft.clear, |index| message(
+            text(tr("CLEAR AFTER"))
+                .size(12)
+                .font(BOLD)
+                .color(theme.muted),
+            controls::choices(theme, &CLEAR.map(tr), draft.clear, |index| message(
                 Event::ClearAfter(index)
             )),
         ]
@@ -848,7 +1001,7 @@ impl<'a> View<'a> {
         if self.cx.state.custom_status.is_some() {
             foot = foot.push(action(
                 theme,
-                "Clear status",
+                tr("Clear status"),
                 Kind::Ghost,
                 (!editor.saving).then(|| message(Event::Clear)),
             ));
@@ -857,13 +1010,17 @@ impl<'a> View<'a> {
             .push(Space::new().width(Length::Fill))
             .push(action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 Some(message(Event::Cancel)),
             ))
             .push(action(
                 theme,
-                if editor.saving { "Saving..." } else { "Save" },
+                if editor.saving {
+                    tr("Saving...")
+                } else {
+                    tr("Save")
+                },
                 Kind::Primary,
                 (!editor.saving).then(|| message(Event::Save)),
             ));
@@ -900,9 +1057,9 @@ fn group(rows: iced::widget::Column<'_, Message>, raised: iced::Color) -> Elemen
 fn played_for(elapsed_ms: u64) -> String {
     let minutes = elapsed_ms / 60_000;
     match (minutes / 60, minutes % 60) {
-        (0, 0) => "less than a minute".into(),
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} hr"),
-        (hours, minutes) => format!("{hours} hr {minutes} min"),
+        (0, 0) => tr("less than a minute").into(),
+        (0, minutes) => i18n::fill(tr("{} min"), &[&minutes]),
+        (hours, 0) => i18n::fill(tr("{} hr"), &[&hours]),
+        (hours, minutes) => i18n::fill(tr("{0} hr {1} min"), &[&hours, &minutes]),
     }
 }

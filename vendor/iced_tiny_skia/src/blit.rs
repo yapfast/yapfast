@@ -223,11 +223,13 @@ pub fn resized(
     pixels
 }
 
-/// Blends horizontal RGB coverage into the BGRA frame. Transparent
-/// destinations use equal coverage in all channels for later compositing.
+/// Yapfast port (patch 50): tint a cached glyph at draw time. Grayscale
+/// masks use a single byte per pixel. Horizontal LCD coverage falls back
+/// to equal coverage in all channels on a transparent destination.
 #[allow(clippy::too_many_arguments)]
-pub fn subpixel(
+pub fn glyph(
     mask: &[u8],
+    subpixel: bool,
     width: u32,
     height: u32,
     x: i32,
@@ -253,10 +255,26 @@ pub fn subpixel(
     let pixels = pixels.data_mut();
     let count = (x1 - x0) as usize * 4;
     for row in y0..y1 {
-        let from = ((row - y) as usize * width as usize + (x0 - x) as usize) * 4;
+        let from = (row - y) as usize * width as usize + (x0 - x) as usize;
         let to = row as usize * stride + x0 as usize * 4;
-        let mask_row = &mask[from..from + count];
         let target_row = &mut pixels[to..to + count];
+        if !subpixel {
+            let [b, g, r] = color;
+            for (&alpha, target) in mask[from..from + count / 4].iter()
+                .zip(target_row.as_chunks_mut::<4>().0)
+            {
+                if alpha == 0 {
+                    continue;
+                }
+                // Preserve both roundings of the original premultiplied blit.
+                let ink = tiny_skia::ColorU8::from_rgba(b, g, r, alpha).premultiply();
+                let pixel = u32::from_le_bytes(bytemuck::cast(ink));
+                let pixel = if opacity == 256 { pixel } else { scaled(pixel, opacity) };
+                *target = over(pixel, u32::from_le_bytes(*target)).to_le_bytes();
+            }
+            continue;
+        }
+        let mask_row = &mask[from * 4..from * 4 + count];
         for (coverage, target) in mask_row.chunks_exact(4).zip(target_row.chunks_exact_mut(4)) {
             let [r, g, b] = [coverage[0], coverage[1], coverage[2]].map(u32::from);
             let mut bgr = [b, g, r];
@@ -588,6 +606,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_tinted_mask_matches_the_premultiplied_blit_at_every_coverage() {
+        let mask: Vec<u8> = (0..=255).collect();
+        let clip = Rectangle::new(crate::core::Point::new(1.0, 2.0), crate::core::Size::new(14.0, 13.0));
+        for [b, g, r] in [[213, 122, 7], [255, 255, 255], [0, 0, 0]] {
+            let old: Vec<u32> = mask.iter().map(|&a| {
+                bytemuck::cast(tiny_skia::ColorU8::from_rgba(b, g, r, a).premultiply())
+            }).collect();
+            for opacity in [0, 1, 101, 255, 256] {
+                for clip in [clip, Rectangle::with_size(crate::core::Size::new(16.0, 16.0))] {
+                    let mut expected = [0x8521130fu32; 256];
+                    let mut actual = expected;
+                    blit(bytemuck::cast_slice(&old), 16, 16, 0, 0, clip, None, [0.0; 4],
+                        opacity, false, &mut tiny_skia::PixmapMut::from_bytes(
+                            bytemuck::cast_slice_mut(&mut expected), 16, 16).unwrap());
+                    glyph(&mask, false, 16, 16, 0, 0, clip, [b, g, r], opacity,
+                        &mut tiny_skia::PixmapMut::from_bytes(
+                            bytemuck::cast_slice_mut(&mut actual), 16, 16).unwrap());
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn subpixel_blends_rgb_coverage_into_bgra_within_the_clip() {
         let mut bytes = [255; 12];
         bytes[8..].fill(0);
@@ -597,8 +639,9 @@ mod tests {
             crate::core::Point::new(1.0, 0.0),
             crate::core::Size::new(2.0, 1.0),
         );
-        subpixel(
+        glyph(
             &[255, 128, 0, 0].repeat(3),
+            true,
             3,
             1,
             0,

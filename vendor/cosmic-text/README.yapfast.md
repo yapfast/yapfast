@@ -44,3 +44,31 @@ Changes, marked `Yapfast port` in the source:
    0.3 and 0.37, so they share read-fonts with Swash; `shape_fallback` passes
    the cached plan and the features to `Shaper::shape` through
    `ShapeOptions`, which replaced `shape_with_plan`.
+7. `src/swash.rs`: each glyph is scaled from the font's default axes, with
+   only its weight set. Swash's `ScaleContext` keeps one buffer of variation
+   coordinates for every font, and `ScalerBuilder::variations` only resizes
+   it, so an axis the glyph's font has and the key doesn't set kept the
+   previous font's value. DM Sans's first axis is `opsz`, which a weight-first
+   variable font (Noto CJK, JetBrains Mono) left non-zero: DM Sans glyphs
+   drawn after one came out at a larger optical size, a pixel off, and the
+   atlas kept them under their key for the rest of the session. The outline
+   path also sets the weight now, as the image path did. The test in
+   `src/swash.rs` covers it.
+8. `src/font/mod.rs`, `src/shape.rs`, `src/swash.rs`, `src/glyph_cache.rs`:
+   synthetic obliques and synthetic bolds for text drawn with a fallback
+   face that has no italic style or bold weight of its own. `Font::is_italic`
+   reads the face's own style and `Font::fakes_bold` compares a requested
+   weight of 600 or more with the face's own weight and whether it varies
+   along `wght` (Skrifa's attributes and axes, so an upright file added to
+   the database under an italic alias still says upright, and a variable
+   font's real weights need nothing synthetic). `shape_fallback` sets
+   `CacheKeyFlags::FAKE_ITALIC` and `CacheKeyFlags::FAKE_BOLD` on its
+   glyphs when the text asks for italic or bold and the face can't draw
+   it, leaving emoji clusters upright and light; swash skews `FAKE_ITALIC`
+   glyphs 14° and emboldens `FAKE_BOLD` ones by a twenty-fourth of their
+   size, as FreeType's synthetic bold does. The iced client adds its
+   fallback script faces under aliases with both an upright and an italic
+   entry (`load_face` in `crates/yapfast-iced-kit/src/fonts.rs`), which
+   suit the shaper's preference for the text's own style, so italic and
+   bold Cyrillic, Japanese and other scripts DM Sans lacks used to draw
+   upright and at regular weight beside slanted, bold Latin.

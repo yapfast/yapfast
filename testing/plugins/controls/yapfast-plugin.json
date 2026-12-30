@@ -1,11 +1,11 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.controls",
   "name": "Controls",
   "version": "1.0.0",
   "description": "A SpotifyControls-style sample: Back, Pause and Next in the voice panel and on keys you bind, a logo it sends, its own message sound, and an activity it shows.",
   "license": "GPL-3.0-or-later",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "icon": "logo.png",
   "assets": { "beep": "beep.wav", "logo": "logo.png" },
   "limits": { "memory_pages": 64 },

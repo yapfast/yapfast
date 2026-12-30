@@ -361,7 +361,7 @@ pub enum MenuTarget {
 
 /// A menu row the manifest contributes.
 ///
-/// Menus are data, so a row appears without loading any WebAssembly; the
+/// Menus are data, so a row appears without loading any JavaScript; the
 /// `when` predicates are a closed set of fields, with no expression language to
 /// evaluate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -587,7 +587,7 @@ pub struct UiRow {
 pub struct UiParts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hide: Vec<String>,
-    /// Replacing one needs the plugin's `wasm` to draw what takes its place.
+    /// Replacing one needs the plugin's `script` to draw what takes its place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replace: Vec<String>,
 }
@@ -844,14 +844,12 @@ pub struct PluginManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_yapfast: Option<Version>,
 
-    /// The WebAssembly module, relative to the manifest. Absent for a plugin
+    /// The JavaScript module, relative to the manifest. Absent for a plugin
     /// that only sets named points or changes the interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wasm: Option<PathBuf>,
+    pub script: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<PathBuf>,
-    #[serde(default)]
-    pub wasi: bool,
     /// The pictures and sounds it carries, by the name the plugin uses for
     /// each and its path inside the plugin's folder. Read, measured and sniffed
     /// at install ([`crate::assets`]), and handed to the plugin by name only.
@@ -931,10 +929,26 @@ pub const ROW_CLICKS: [&str; 5] = ["ctrl", "shift", "alt", "ctrl+shift", "middle
 /// right half, beside it.
 pub const ROW_DRAGS: [&str; 1] = ["beside"];
 
+pub const OLD_API: &str =
+    "This API 1 plugin needs a JavaScript update for API 2. Your settings and data are kept.";
+
 impl PluginManifest {
     /// Reads a manifest from its JSON text, refusing one newer than this build.
     pub fn parse(text: &str) -> Result<Self, ManifestError> {
-        let manifest: PluginManifest = serde_json::from_str(text).map_err(ManifestError::Json)?;
+        let manifest: PluginManifest = serde_json::from_str(text).map_err(|error| {
+            // Old manifests also have unknown fields. Explain the version change first.
+            #[derive(Deserialize)]
+            struct Header {
+                api: u32,
+            }
+            match serde_json::from_str::<Header>(text) {
+                Ok(Header { api: 1 }) => ManifestError::UnsupportedApi {
+                    asked: 1,
+                    ours: API_VERSION,
+                },
+                _ => ManifestError::Json(error),
+            }
+        })?;
         manifest.problems()?;
         Ok(manifest)
     }
@@ -969,7 +983,7 @@ impl PluginManifest {
                 ours: API_VERSION,
             });
         }
-        check_relative_path(self.wasm.as_deref(), "wasm")?;
+        check_relative_path(self.script.as_deref(), "script")?;
         check_relative_path(self.icon.as_deref(), "icon")?;
         if self.assets.len() > crate::assets::MAX_ASSETS {
             return Err(ManifestError::TooMany { field: "assets" });
@@ -983,7 +997,7 @@ impl PluginManifest {
             check_relative_path(Some(path), "assets")?;
         }
         self.check_words()?;
-        if self.wasm.is_none()
+        if self.script.is_none()
             && self.commands.is_empty()
             && self.menus.is_empty()
             && self.rail_items.is_empty()
@@ -1422,7 +1436,7 @@ impl PluginManifest {
         for component in path.components() {
             match component {
                 Component::Normal(part) => out.push(part),
-                // `./plugin.wasm` reads the same file; anything else is refused.
+                // `./plugin.js` reads the same file; anything else is refused.
                 Component::CurDir => {}
                 Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                     return None;
@@ -1547,6 +1561,7 @@ impl fmt::Display for ManifestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ManifestError::Json(error) => write!(f, "the manifest isn't valid JSON: {error}"),
+            ManifestError::UnsupportedApi { asked: 1, .. } => f.write_str(OLD_API),
             ManifestError::UnsupportedApi { asked, ours } => write!(
                 f,
                 "this plugin is for plugin API {asked}; this Yapfast speaks {ours}"
@@ -1555,7 +1570,7 @@ impl fmt::Display for ManifestError {
                 write!(f, "`{field}` must be a path inside the plugin's directory")
             }
             ManifestError::DoesNothing => f.write_str(
-                "this plugin has no `wasm` and adds no command, menu row, button, setting, tweak \
+                "this plugin has no `script` and adds no command, menu row, button, setting, tweak \
                  or change to the interface",
             ),
             ManifestError::MemoryPages { asked } => write!(
@@ -1618,11 +1633,11 @@ mod tests {
     use super::*;
 
     const WORD_FILTER: &str = r#"{
-        "api": 1,
+        "api": 2,
         "id": "com.example.word-filter",
         "name": "Word Filter",
         "version": "1.4.0",
-        "wasm": "plugin.wasm",
+        "script": "plugin.js",
         "limits": { "memory_pages": 128 },
         "activation": { "on": ["event:message_create", "command"] },
         "permissions": {
@@ -1711,10 +1726,10 @@ mod tests {
 
     #[test]
     fn refuses_a_newer_api() {
-        let text = WORD_FILTER.replace("\"api\": 1", "\"api\": 2");
+        let text = WORD_FILTER.replace("\"api\": 2", "\"api\": 3");
         assert!(matches!(
             PluginManifest::parse(&text),
-            Err(ManifestError::UnsupportedApi { asked: 2, .. })
+            Err(ManifestError::UnsupportedApi { asked: 3, .. })
         ));
     }
 
@@ -1722,7 +1737,7 @@ mod tests {
     fn a_powerful_field_goes_with_its_capability_and_says_something_agreeable() {
         let with = |permissions: &str| {
             PluginManifest::parse(&format!(
-                r#"{{"api":1,"id":"com.example.p","name":"P","version":"1.0.0","wasm":"p.wasm",
+                r#"{{"api":2,"id":"com.example.p","name":"P","version":"1.0.0","script":"p.js",
                     "permissions":{permissions}}}"#
             ))
         };
@@ -1790,7 +1805,7 @@ mod tests {
     fn an_offer_names_its_link_hosts_and_schemes_and_web_pictures_their_hosts() {
         let with = |permissions: &str| {
             PluginManifest::parse(&format!(
-                r#"{{"api":1,"id":"com.example.p","name":"P","version":"1.0.0","wasm":"p.wasm",
+                r#"{{"api":2,"id":"com.example.p","name":"P","version":"1.0.0","script":"p.js",
                     "permissions":{permissions}}}"#
             ))
         };
@@ -1831,14 +1846,14 @@ mod tests {
 
     #[test]
     fn refuses_a_path_out_of_the_plugin() {
-        for wasm in ["../plugin.wasm", "/plugin.wasm", "a/../../plugin.wasm"] {
-            let text = WORD_FILTER.replace("\"plugin.wasm\"", &format!("\"{wasm}\""));
+        for script in ["../plugin.js", "/plugin.js", "a/../../plugin.js"] {
+            let text = WORD_FILTER.replace("\"plugin.js\"", &format!("\"{script}\""));
             assert!(
                 matches!(
                     PluginManifest::parse(&text),
-                    Err(ManifestError::Path { field: "wasm" })
+                    Err(ManifestError::Path { field: "script" })
                 ),
-                "{wasm} should be refused"
+                "{script} should be refused"
             );
         }
     }
@@ -1943,7 +1958,7 @@ mod tests {
     #[test]
     fn a_plugin_that_only_changes_the_interface_does_something() {
         let text = r##"{
-            "api": 1,
+            "api": 2,
             "id": "com.example.accent",
             "name": "Accent",
             "version": "1.0.0",
@@ -2026,14 +2041,14 @@ mod tests {
     #[test]
     fn reads_a_manifest_only_plugin() {
         let text = r#"{
-            "api": 1,
+            "api": 2,
             "id": "com.example.no-mosaic",
             "name": "No Mosaic",
             "version": "1.0.0",
             "tweaks": { "messages.attachments.mosaic": false }
         }"#;
         let manifest = PluginManifest::parse(text).unwrap();
-        assert!(manifest.wasm.is_none());
+        assert!(manifest.script.is_none());
         assert_eq!(manifest.limits.memory_pages, limits::DEFAULT_MEMORY_PAGES);
     }
 
@@ -2075,7 +2090,7 @@ mod tests {
     fn an_oauth_service_needs_its_capability_and_addresses_yapfast_can_use() {
         let with = |capabilities: &str, oauth: &str| {
             PluginManifest::parse(&format!(
-                r#"{{"api":1,"id":"com.example.o","name":"O","version":"1.0.0","wasm":"o.wasm",
+                r#"{{"api":2,"id":"com.example.o","name":"O","version":"1.0.0","script":"o.js",
                     "permissions":{{"capabilities":[{capabilities}]}},"oauth":{oauth}}}"#
             ))
         };
@@ -2126,7 +2141,7 @@ mod tests {
         }
         // The person's own app, from a string setting.
         let own = PluginManifest::parse(
-            r#"{"api":1,"id":"com.example.o","name":"O","version":"1.0.0","wasm":"o.wasm",
+            r#"{"api":2,"id":"com.example.o","name":"O","version":"1.0.0","script":"o.js",
                 "permissions":{"capabilities":["oauth.login"]},
                 "settings":[{"key":"app","type":"string","label":"Your Spotify app's client id"}],
                 "oauth":[{"provider":"spotify","client_id_setting":"app"}]}"#,
@@ -2139,7 +2154,7 @@ mod tests {
     fn keybinds_and_sounds_need_their_capability_and_their_names() {
         let with = |permissions: &str, rest: &str| {
             PluginManifest::parse(&format!(
-                r#"{{"api":1,"id":"com.example.k","name":"K","version":"1.0.0","wasm":"k.wasm",
+                r#"{{"api":2,"id":"com.example.k","name":"K","version":"1.0.0","script":"k.js",
                     "assets":{{"ding":"ding.wav"}},"permissions":{permissions},{rest}}}"#
             ))
         };

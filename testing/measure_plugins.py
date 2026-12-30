@@ -9,9 +9,9 @@ parent is back at its earlier level with plugins off.
 
 The helper half drives `yapfast-plugins run` over its pipe, with the frames in
 `yapfast_plugin_api::frame`: the same binary the parent starts, with nothing
-stubbed on the way in. Every plugin it holds is the module given with
-`--plugin`, loaded once per plugin id. The parent half installs `--plugin-dir`
-with `yapfast-plugins fetch`, starts `--parent` with that data directory, and
+stubbed on the way in. Every plugin it holds is the script given with
+`--plugin`, loaded once per plugin id. The parent half stages a trusted local
+sample in an isolated store with startup activation, starts the preview, and
 samples the parent and the helper it spawns.
 
 Memory is `RssAnon` from `/proc/PID/status`: the private anonymous memory, which
@@ -29,11 +29,12 @@ numbers say; it exits non-zero only when one could not be.
     testing/measure_plugins.py \\
         --parent target/measure/yapfast \\
         --helper target/measure/yapfast-plugins \\
-        --plugin testing/plugins/echo.wasm \\
-        --plugin-dir testing/plugins
+        --plugin testing/plugins/echo.js \\
+        --plugin-dir plugins/ping
 """
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import select
@@ -65,9 +66,9 @@ def frame(kind, id, message):
 class Helper:
     """`yapfast-plugins run`, on its own pipe."""
 
-    def __init__(self, binary, cache, log_path):
+    def __init__(self, binary, store, log_path):
         self.process = subprocess.Popen(
-            [str(binary), 'run', '--cache', str(cache)],
+            [str(binary), 'run', '--store', str(store)], env={},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=log_path.open('wb') if log_path else subprocess.DEVNULL)
         if self.process.stdin is None or self.process.stdout is None:
@@ -80,16 +81,27 @@ class Helper:
         self.stdin.write(frame(kind, id, message))
         self.stdin.flush()
 
+    def _read(self, size):
+        # A buffered read can pull in the next frame and leave select waiting
+        # on an empty pipe. Read only the requested bytes, including short reads.
+        data = bytearray()
+        while len(data) < size:
+            chunk = os.read(self.stdout.fileno(), size - len(data))
+            if not chunk:
+                break
+            data.extend(chunk)
+        return data
+
     def recv(self, timeout):
         """One frame, or None when nothing arrived within `timeout`."""
         ready, _, _ = select.select([self.stdout], [], [], timeout)
         if not ready:
             return None
-        header = self.stdout.read(HEADER.size)
+        header = self._read(HEADER.size)
         if len(header) < HEADER.size:
             return 'closed'
         length, kind, id = HEADER.unpack(header)
-        payload = self.stdout.read(length) if length else b''
+        payload = self._read(length)
         if len(payload) < length:
             return 'closed'
         if not payload:
@@ -123,21 +135,17 @@ class Helper:
                              f'{message["fault"]["kind"]}: {message["fault"]["reason"]}')
 
     def hello(self):
-        self.send(HELLO, 0, {'t': 'hello', 'api': 1})
+        self.send(HELLO, 0, {'t': 'hello', 'api': 2})
         self.wait(lambda m: m.get('t') == 'ready', 60, 'Ready')
 
-    def activate(self, plugin, wasm, pages):
+    def activate(self, plugin, script, pages):
         """Loads and activates one plugin, and waits until it is up."""
-        self.send(REQUEST, 0, {'t': 'load', 'plugin': plugin, 'wasm': str(wasm),
-                               'memory_pages': pages, 'wasi': False})
         self.next += 1
-        id = self.next
-        self.send(REQUEST, id, {'t': 'activate', 'plugin': plugin})
-        # The answer to the request, or the status report that says the same
-        # thing: which of the two a helper sends is its business, and both mean
-        # the instance holds its memory by the time this returns.
+        load = {'script': str(script.resolve()), 'memory_pages': pages,
+                'script_sha256': hashlib.sha256(script.read_bytes()).hexdigest()}
+        self.send(REQUEST, self.next, {'t': 'activate', 'plugin': plugin, 'load': load})
         self.wait(lambda m: m.get('t') == 'activated'
-                  or (m.get('t') == 'status' and m.get('status') == 'active'),
+                  and m.get('plugin') == plugin,
                   120, f'Activated for {plugin}')
 
     def evict(self, plugin):
@@ -187,9 +195,9 @@ def threads(pid):
         raise Failed(f'the process {pid} went away: {error}') from error
 
 
-def helper_run(args, run, cache, log_path):
+def helper_run(args, run, log_path):
     """One helper's lifecycle, sampled at each of its stages."""
-    helper = Helper(args.helper, cache, log_path / f'helper-{run}.log')
+    helper = Helper(args.helper, args.plugin.resolve().parent, log_path / f'helper-{run}.log')
     samples = {}
     try:
         helper.hello()
@@ -215,13 +223,46 @@ def sample(pid):
     return {'rss': anonymous_mib(pid), 'threads': threads(pid)}
 
 
+def stage_sample(data, folder):
+    """Seed a disposable store from a trusted sample, without using the network."""
+    manifest = json.loads((folder / 'yapfast-plugin.json').read_text())
+    if manifest.get('api') != 2 or not manifest.get('script'):
+        raise Failed('the sample must be an API 2 plugin with a script')
+
+    def read(name):
+        path = (folder / name).resolve()
+        if not path.is_relative_to(folder):
+            raise Failed(f'{name} is outside the sample')
+        return path.read_bytes()
+
+    script = read(manifest['script'])
+    manifest['script'] = 'plugin.js'
+    manifest['activation'] = {'on': ['startup']}
+    text = json.dumps(manifest).encode()
+    digest = hashlib.sha256(script).hexdigest()
+    entry = dict(script_sha256=digest, manifest_sha256=hashlib.sha256(text).hexdigest(),
+                 enabled=True, source=folder.as_uri(), store=digest)
+    root = data / 'plugins'
+    package = root / 'store' / digest
+    (package / 'assets').mkdir(parents=True)
+    (package / 'plugin.js').write_bytes(script)
+    (package / 'manifest.json').write_bytes(text)
+    for name, path in manifest.get('assets', {}).items():
+        if Path(name).name != name or name in ('', '.', '..'):
+            raise Failed('invalid asset name')
+        (package / 'assets' / name).write_bytes(read(path))
+    lock = {'version': 1, 'plugins': {manifest['id']: entry}}
+    (root / 'lock.json').write_text(json.dumps(lock))
+
+
 def parent_run(args, run, data, off, log_path):
     """One parent, with the plugin system on or off, sampled once settled."""
-    command = [str(args.parent), '--data-dir', str(data), *args.parent_arg]
+    command = [str(args.parent), '--preview', '--data-dir', str(data), *args.parent_arg]
     if off:
         command.append('--no-plugins')
     log = (log_path / f'parent-{run}-{"off" if off else "on"}.log').open('wb')
-    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+    env = dict(os.environ, YAPFAST_PLUGINS=str(args.helper.resolve()))
+    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
     try:
         helpers = []
         deadline = time.monotonic() + args.timeout
@@ -238,6 +279,8 @@ def parent_run(args, run, data, off, log_path):
             raise Failed('the parent started no helper, so no plugin activated: '
                          f'check that {args.plugin_dir} installed and is enabled')
         time.sleep(args.settle)
+        if process.poll() is not None:
+            raise Failed(f'the parent exited before sampling, see {log_path}')
         parent = sample(process.pid)
         parent['helpers'] = [sample(pid) for pid in helpers]
         return parent
@@ -252,11 +295,9 @@ def parent_run(args, run, data, off, log_path):
 
 
 def children(pid):
-    try:
-        return [int(entry) for entry in Path(f'/proc/{pid}/task/{pid}/children')
-                .read_text().split()]
-    except (FileNotFoundError, PermissionError):
-        return []
+    for path in Path(f'/proc/{pid}/task').glob('*/children'):
+        with contextlib.suppress(FileNotFoundError, PermissionError):
+            yield from map(int, path.read_text().split())
 
 
 def fields(values, pick):
@@ -284,7 +325,7 @@ def main():
     parser.add_argument('--helper', type=Path, required=True,
                         help='the built yapfast-plugins')
     parser.add_argument('--plugin', type=Path, required=True,
-                        help='the module the helper holds, once per plugin id')
+                        help='the script the helper holds, once per plugin id')
     parser.add_argument('--pages', type=int, default=256,
                         help='pages of guest memory each plugin is given')
     parser.add_argument('--plugins', type=int, default=4,
@@ -297,7 +338,7 @@ def main():
     parser.add_argument('--parent', type=Path,
                         help='the built yapfast, to measure with plugins off and on')
     parser.add_argument('--plugin-dir', type=Path,
-                        help='a plugin folder (manifest.json and its module) to install '
+                        help='a trusted local plugin folder to stage with startup activation '
                              'for the parent measurement')
     parser.add_argument('--parent-arg', action='append', default=[], metavar='ARG',
                         help='passed to the parent, such as a renderer')
@@ -312,7 +353,7 @@ def main():
     log_path = work / 'logs'
     log_path.mkdir()
     try:
-        helper_runs = [helper_run(args, run, work / f'cache-{run}', log_path)
+        helper_runs = [helper_run(args, run, log_path)
                        for run in range(1, args.runs + 1)]
         stages = ['at rest', 'one plugin', 'many plugins']
         for stage in stages:
@@ -331,12 +372,7 @@ def main():
         if args.parent:
             data = work / 'data'
             data.mkdir()
-            installed = subprocess.run(
-                [str(args.helper), 'fetch', args.plugin_dir.resolve().as_uri(),
-                 '--store', str(data / 'plugins')],
-                capture_output=True, text=True)
-            if installed.returncode != 0:
-                raise Failed(f'`yapfast-plugins fetch` failed: {installed.stderr.strip()}')
+            stage_sample(data, args.plugin_dir.resolve())
             off = [parent_run(args, run, data, True, log_path)
                    for run in range(1, args.runs + 1)]
             on = [parent_run(args, run, data, False, log_path)
@@ -349,14 +385,14 @@ def main():
                  fields(on, lambda s: s['helpers'][0]['rss']))
             emit('parent, plugins on total RSS',
                  fields(on, lambda s: s['rss'] + s['helpers'][0]['rss']))
-            emit('parent, helpers on threads', fields(on, lambda s: s['helpers'][0]['threads']))
+            emit_counts('parent, helpers on threads', fields(on, lambda s: s['helpers'][0]['threads']))
     except Failed as failure:
         print(f'measurement failed: {failure}', file=sys.stderr)
         print(f'logs are in {log_path}', file=sys.stderr)
         return 1
     finally:
         if args.keep_logs:
-            print(f'logs and caches are in {work}', flush=True)
+            print(f'logs are in {work}', flush=True)
         else:
             shutil.rmtree(work, ignore_errors=True)
     return 0

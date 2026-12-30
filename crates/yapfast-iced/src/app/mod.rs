@@ -93,6 +93,8 @@ pub struct App {
     /// A look at the releases nobody asked for is under way, whose newer
     /// release a notification tells of (`settings/updates.rs`).
     pub announce_updates: bool,
+    /// A newer release is available and has not been skipped.
+    pub update_available: bool,
     /// What lives only as long as the window, torn down with it.
     pub win: Window,
     /// What's under the pointer, part by part.
@@ -368,10 +370,9 @@ impl App {
             client.dispatch(action);
         }
         layout.remember(&mut client.app);
-        // How calls send and play, as Voice's settings keep it; message
-        // times on the clock Messages chose; the games named by hand.
+        // Restore voice, language and clock settings before drawing the window.
         layout.voice.apply();
-        layout.prefs.apply_clock();
+        layout.prefs.apply_language();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
         layout.prefs.apply_blocked_games();
         client.share_typing = layout.prefs.share_typing.unwrap_or(true);
@@ -403,8 +404,10 @@ impl App {
             mentions_seen: Default::default(),
             bar_drag: Default::default(),
             announce_updates: false,
+            update_available: false,
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),
             pointed: Pointed::default(),
+            privacy: crate::privacy::Privacy::at_start(&layout.streamer_mode),
             layout,
             #[cfg(feature = "plugins")]
             plugin_ui: None,
@@ -478,7 +481,6 @@ impl App {
             server_dialogs: Default::default(),
             link_dialogs: Default::default(),
             away: Default::default(),
-            privacy: Default::default(),
             channel_screen: Default::default(),
             status: Default::default(),
             quick: Default::default(),
@@ -738,10 +740,19 @@ impl App {
         match message {
             Message::Events(batch) => {
                 let events = std::mem::take(&mut *batch.lock().expect("event batch"));
+                let pictures_only = !events.is_empty()
+                    && events.iter().all(|event| {
+                        matches!(
+                            event,
+                            yapfast_core::chat::Event::Picture { .. }
+                                | yapfast_core::chat::Event::GifPicture { .. }
+                                | yapfast_core::chat::Event::StickerPicture { .. }
+                        )
+                    });
                 for event in events {
                     self.client.apply(event);
                 }
-                self.sync()
+                self.sync_after_events(pictures_only)
             }
             Message::Stopped => {
                 self.client.stopped();
@@ -879,8 +890,11 @@ impl App {
                 self.person.update(event, &mut cx)
             }
             Message::Dialog(event) => crate::dialogs::update(self, event),
-            Message::Shortcut(shortcut, physical, modifiers) => {
-                if crate::shortcuts::custom_owns(self, physical, modifiers) {
+            Message::Shortcut(shortcut, physical, modifiers, window) => {
+                if (shortcut == crate::shortcuts::Shortcut::Fullscreen
+                    && self.shell.window != Some(window))
+                    || crate::shortcuts::custom_owns(self, physical, modifiers)
+                {
                     Task::none()
                 } else {
                     crate::shortcuts::update(self, shortcut)
@@ -1059,17 +1073,17 @@ impl App {
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
-            // On Settings → Plugins → Installed, Ctrl+F searches the
-            // plugins installed rather than the conversation.
+            // On Settings → Plugins, Ctrl+F searches the plugins listed
+            // rather than the conversation.
             #[cfg(feature = "plugins")]
             Message::Search(crate::search::Event::Focus { .. })
-                if self
+                if let Some(field) = self
                     .win
                     .settings
                     .get()
-                    .is_some_and(crate::settings::searches_installed) =>
+                    .and_then(crate::settings::search_field) =>
             {
-                operation::focus(crate::settings::PLUGIN_SEARCH)
+                operation::focus(field)
             }
             Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {
@@ -1125,8 +1139,8 @@ impl App {
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
-            Message::PushToTalk(held) => {
-                crate::call::push_to_talk(self, held);
+            Message::TalkKey(key) => {
+                crate::call::talk_key(self, key);
                 Task::none()
             }
             Message::WindowKey(physical, held) => crate::keybinds::window_key(self, physical, held),

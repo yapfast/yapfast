@@ -85,29 +85,60 @@ pub fn read(plugin: &PluginId, call: &HostCall) -> Option<HostReturn> {
     }
 }
 
-/// A write a plugin made, mirrored here once the parent took it, or will:
-/// `pending` means it is on its way, and a refusal changes nothing.
-pub fn wrote(plugin: &PluginId, call: &HostCall, answer: &HostReturn) {
-    if !matches!(answer, HostReturn::Ok(_) | HostReturn::Pending { .. }) {
-        return;
+pub fn invalidate_write(plugin: &PluginId, call: &HostCall) {
+    if matches!(
+        call.method.as_str(),
+        method::STORAGE_SET | method::STORAGE_DELETE | method::STORAGE_CLEAR
+    ) && let Some(cache) = kept().get_mut(plugin)
+    {
+        cache.storage = None;
     }
+}
+
+pub(super) enum Write {
+    Set(StorageSet),
+    Delete(StorageGet),
+    Clear,
+}
+
+/// Keep only the update needed to mirror a successful request. The original
+/// call is moved into the outgoing frame.
+pub(super) fn write(plugin: &PluginId, call: &HostCall) -> Option<Write> {
+    let method = call.method.as_str();
+    if !matches!(
+        method,
+        method::STORAGE_SET | method::STORAGE_DELETE | method::STORAGE_CLEAR
+    ) {
+        return None;
+    }
+    kept().get(plugin)?.storage.as_ref()?;
+    match method {
+        method::STORAGE_SET => call.parse().ok().map(Write::Set),
+        method::STORAGE_DELETE => call.parse().ok().map(Write::Delete),
+        _ => Some(Write::Clear),
+    }
+}
+
+/// Mirror confirmed writes only. Fall back to the parent if it hasn't answered yet.
+pub(super) fn wrote(plugin: &PluginId, write: Write, answer: &HostReturn) {
     let mut kept = kept();
-    let Some(storage) = kept.get_mut(plugin).and_then(|kept| kept.storage.as_mut()) else {
+    let Some(cache) = kept.get_mut(plugin) else {
         return;
     };
-    match call.method.as_str() {
-        method::STORAGE_SET => {
-            if let Ok(set) = call.parse::<StorageSet>() {
-                storage.insert(set.key, set.value);
-            }
+    if matches!(answer, HostReturn::Pending { .. }) {
+        cache.storage = None;
+    }
+    let (Some(storage), HostReturn::Ok(_)) = (&mut cache.storage, answer) else {
+        return;
+    };
+    match write {
+        Write::Set(set) => {
+            storage.insert(set.key, set.value);
         }
-        method::STORAGE_DELETE => {
-            if let Ok(gone) = call.parse::<StorageGet>() {
-                storage.remove(&gone.key);
-            }
+        Write::Delete(gone) => {
+            storage.remove(&gone.key);
         }
-        method::STORAGE_CLEAR => storage.clear(),
-        _ => {}
+        Write::Clear => storage.clear(),
     }
 }
 
@@ -148,7 +179,7 @@ mod tests {
         );
         wrote(
             &plugin,
-            &set,
+            write(&plugin, &set).unwrap(),
             &HostReturn::Denied {
                 reason: "full".into(),
             },
@@ -158,13 +189,25 @@ mod tests {
             Some(HostReturn::Ok(Value::Null)),
             "a refused write changes nothing"
         );
-        wrote(&plugin, &set, &HostReturn::Pending { tag: String::new() });
+        wrote(
+            &plugin,
+            write(&plugin, &set).unwrap(),
+            &HostReturn::Ok(Value::Bool(true)),
+        );
         assert_eq!(read(&plugin, &stored), Some(HostReturn::Ok(Value::from(1))));
         let list = call(method::STORAGE_LIST, serde_json::json!({}));
         assert_eq!(
             read(&plugin, &list),
             Some(HostReturn::Ok(serde_json::json!(["a"])))
         );
+        wrote(
+            &plugin,
+            write(&plugin, &set).unwrap(),
+            &HostReturn::Pending { tag: String::new() },
+        );
+        assert_eq!(read(&plugin, &stored), None);
+        assert_eq!(read(&plugin, &list), None);
+        assert!(read(&plugin, &get).is_some());
         forget(&plugin);
         assert_eq!(read(&plugin, &get), None);
     }

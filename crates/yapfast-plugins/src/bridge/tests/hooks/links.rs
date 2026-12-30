@@ -2,8 +2,8 @@ use super::*;
 use crate::bridge::more_calls::{self, MoreCall};
 use yapfast_plugin_api::hook::LinkOffer;
 
-const OFFER_MANIFEST: &str = r#"{"api":1,"id":"com.example.openinapp","name":"Open In App",
-        "version":"1.0.0","wasm":"plugin.wasm",
+const OFFER_MANIFEST: &str = r#"{"api":2,"id":"com.example.openinapp","name":"Open In App",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["links.offer"],"link-hosts":["open.spotify.com"],
                        "schemes":["spotify"]}}"#;
@@ -113,8 +113,8 @@ fn link_options_need_ui_modify() {
     assert!(!parsed.answered_later());
 }
 
-const SPOTIFY_MANIFEST: &str = r#"{"api":1,"id":"com.example.spotify","name":"Spot","version":"1.0.0",
-    "wasm":"plugin.wasm","permissions":{"capabilities":["oauth.login"],"network":["api.spotify.com"]},
+const SPOTIFY_MANIFEST: &str = r#"{"api":2,"id":"com.example.spotify","name":"Spot","version":"1.0.0",
+    "script":"plugin.js","permissions":{"capabilities":["oauth.login"],"network":["api.spotify.com"]},
     "oauth":[{"provider":"spotify","client_id":"abc123","scopes":["user-read-playback-state"]}]}"#;
 
 fn oauth_call(shared: &Arc<Shared>, plugin: &PluginId, method: &str, provider: &str) -> HostReturn {

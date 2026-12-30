@@ -80,6 +80,7 @@ pkgs.runCommand "yapfast-appdir-${yapfast.version}" {
     name=''${pair%%:*} floor=''${pair#*:} asked=$(newest "''${pair%%:*}")
     if [ "$(printf '%s\n' "$asked" "$floor" | sort -V | tail -1)" != "$floor" ]; then
       echo "yapfast asks for $name $asked, newer than the $floor the AppImage promises" >&2
+      readelf --dyn-syms --wide "$appdir/usr/bin/yapfast" | grep -F "@''${name}_$asked " >&2
       exit 1
     fi
   done

@@ -52,16 +52,12 @@ JSON, no frame on the pipe, no allocation per block. The parent's audio thread
 writes a frame and reads the frame from four frames ago, so the stage adds a
 fixed 20 ms of latency, not a variable one.
 
-**How the guest runs.** One export, `yf_audio(frame_ptr, samples) -> i32`, in
-place on a buffer in the guest's linear memory, called on a real-time thread of
-the helper's own, outside the two lanes. One plugin at a time holds the stage:
-two voice changers in a chain is two budgets in a row, and the stage is the
-person's choice of one. A module that wants the stage declares `audio` in its
-activation and the `microphone` capability, and is compiled with its fuel
-metered so a frame can be cut off in the guest rather than waited on.
+**How the guest runs.** This proposed stage needs a real-time data path,
+a separate execution budget and a way to interrupt processing reliably.
+The QuickJS callback API has no raw audio entry point.
 
-**The budget.** 2 ms of guest time per 20 ms frame, measured by fuel and by the
-clock, whichever runs out first. A frame not back in time is replaced by the
+**The budget.** The proposed limit is 2 ms per 20 ms frame.
+A frame not back in time is replaced by the
 frame as it went in, so a late plugin passes the voice through rather than
 dropping it. Three late frames in a second, a trap, or a frame back that isn't
 finite (`NaN`, infinity) or is over full scale for more than a few samples

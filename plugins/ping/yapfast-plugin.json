@@ -1,11 +1,11 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.ping",
   "name": "Ping",
   "version": "1.0.0",
   "description": "Adds /ping, which answers pong to the person who typed it.",
   "license": "GPL-3.0-or-later",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "limits": { "memory_pages": 128 },
   "activation": { "on": ["command", "menu"] },
   "permissions": { "capabilities": [], "network": [] },

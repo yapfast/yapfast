@@ -105,12 +105,13 @@ impl<M: Clone> Hooks<M> for Scrub<'_, M> {
 // ---------------------------------------------------------------------------
 // An edge dragged to resize
 
-/// The edge between two panels, which a drag moves: 2 px wide, drawn as a
+/// The edge between two panels, which a drag moves: 2 px thick, drawn as a
 /// line of `edge` down its first, it takes the pointer `REACH` px either
 /// side, and fills both under the pointer (`lit`, or `held` while dragged), says how far the
 /// pointer has moved since the press with `dragged`, `released` as it's
 /// let go, and `reset` on a double click: the thread beside's.
 pub struct Splitter<'a, M> {
+    horizontal: bool,
     edge: Color,
     lit: Color,
     held: Color,
@@ -144,6 +145,7 @@ impl<'a, M: Clone> Splitter<'a, M> {
         reset: M,
     ) -> Self {
         Self {
+            horizontal: false,
             edge,
             lit,
             held,
@@ -153,7 +155,24 @@ impl<'a, M: Clone> Splitter<'a, M> {
         }
     }
 
-    fn reach(bounds: Rectangle) -> Rectangle {
+    /// Places the edge across stacked panels.
+    pub fn horizontal(mut self) -> Self {
+        self.horizontal = true;
+        self
+    }
+
+    fn position(&self, point: Point) -> f32 {
+        if self.horizontal { point.y } else { point.x }
+    }
+
+    fn reach(&self, bounds: Rectangle) -> Rectangle {
+        if self.horizontal {
+            return Rectangle {
+                y: bounds.y - REACH,
+                height: bounds.height + 2.0 * REACH,
+                ..bounds
+            };
+        }
         Rectangle {
             x: bounds.x - REACH,
             width: bounds.width + 2.0 * REACH,
@@ -164,7 +183,11 @@ impl<'a, M: Clone> Splitter<'a, M> {
 
 impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(EDGE), Length::Fill)
+        if self.horizontal {
+            Size::new(Length::Fill, Length::Fixed(EDGE))
+        } else {
+            Size::new(Length::Fixed(EDGE), Length::Fill)
+        }
     }
 
     fn tag(&self) -> tree::Tag {
@@ -176,7 +199,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
     }
 
     fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
-        layout::Node::new(limits.resolve(Length::Fixed(EDGE), Length::Fill, Size::ZERO))
+        let size = self.size();
+        layout::Node::new(limits.resolve(size.width, size.height, Size::ZERO))
     }
 
     fn update(
@@ -191,7 +215,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
         _viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<SplitterState>();
-        let reach = Self::reach(layout.bounds());
+        let reach = self.reach(layout.bounds());
         match event {
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let Some(position) = cursor.position() else {
@@ -203,7 +227,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
                     shell.request_redraw();
                 }
                 if let Some(from) = state.from {
-                    shell.publish((self.dragged)(position.x - from));
+                    shell.publish((self.dragged)(self.position(position) - from));
                 }
             }
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
@@ -219,7 +243,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
                     shell.publish(self.reset.clone());
                 } else {
                     state.last_click = Some(now);
-                    state.from = Some(at.x);
+                    state.from = Some(self.position(at));
                 }
                 shell.capture_event();
                 shell.request_redraw();
@@ -243,8 +267,12 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
         _renderer: &Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<SplitterState>();
-        if state.from.is_some() || cursor.is_over(Self::reach(layout.bounds())) {
-            mouse::Interaction::ResizingHorizontally
+        if state.from.is_some() || cursor.is_over(self.reach(layout.bounds())) {
+            if self.horizontal {
+                mouse::Interaction::ResizingVertically
+            } else {
+                mouse::Interaction::ResizingHorizontally
+            }
         } else {
             mouse::Interaction::None
         }
@@ -264,7 +292,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
         let state = tree.state.downcast_ref::<SplitterState>();
         let bounds = layout.bounds();
         let held = state.from.is_some();
-        let (ink, width) = if held {
+        let (ink, thickness) = if held {
             (self.held, EDGE)
         } else if state.pointed {
             (self.lit, EDGE)
@@ -273,7 +301,17 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
         };
         renderer.fill_quad(
             renderer::Quad {
-                bounds: Rectangle { width, ..bounds },
+                bounds: if self.horizontal {
+                    Rectangle {
+                        height: thickness,
+                        ..bounds
+                    }
+                } else {
+                    Rectangle {
+                        width: thickness,
+                        ..bounds
+                    }
+                },
                 ..Default::default()
             },
             ink,

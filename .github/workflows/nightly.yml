@@ -1,5 +1,5 @@
-# A nightly release of main, made on demand: Actions > Nightly > Run workflow.
-# It builds the Linux and Windows packages and publishes them as a prerelease of the next minor
+# An on-demand build of the selected ref: Actions > Nightly > Run workflow.
+# It builds packages for Linux, Windows and macOS. Runs from main publish a prerelease of the next minor
 # version, such as v0.2.0-nightly.20261020.5. See docs/packaging.md.
 name: Nightly
 
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - id: version
         run: |
           current=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
@@ -47,11 +47,15 @@ jobs:
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install host libraries for the AppImage smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libglib2.0-0t64 libpulse0
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.commit }}
           fetch-depth: 0
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
           github_access_token: ${{ github.token }}
       - run: scripts/set-version "${{ needs.version.outputs.version }}"
@@ -91,7 +95,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.commit }}
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
           github_access_token: ${{ github.token }}
       # The MSVC CRT and Windows SDK cargo-xwin downloads.
@@ -99,9 +103,9 @@ jobs:
         with:
           path: ~/.cache/cargo-xwin
           key: windows-xwin-${{ matrix.arch }}-${{ hashFiles('nix/flake.lock') }}
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      - uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288 # v1
         with:
-          version: 2.4.0
+          version: 2.5.1
           cache-dir: ${{ runner.temp }}/kache
           max-size: 6GiB
           github-cache: false
@@ -140,6 +144,13 @@ jobs:
           path: target/dist/discord/Yapfast-*
           if-no-files-found: error
           compression-level: 0
+
+  macos:
+    needs: version
+    uses: ./.github/workflows/macos.yml
+    with:
+      commit: ${{ needs.version.outputs.commit }}
+      version: ${{ needs.version.outputs.version }}
 
   # Wine doesn't start on the Linux runner, so a Windows one makes the x64
   # Setup EXE from the x64 ZIP and checks that what it installs starts.
@@ -198,7 +209,8 @@ jobs:
           exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 
   release:
-    needs: [version, linux, windows, windows-installer, windows-arm64-smoke]
+    if: github.ref == 'refs/heads/main'
+    needs: [version, linux, windows, windows-installer, windows-arm64-smoke, macos]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.
     environment: nightly
@@ -239,6 +251,8 @@ jobs:
           done
           cp dist/windows-x64/*-windows-x64.zip dist/windows-arm64/*-windows-arm64.zip release/
           cp "dist/installer/Yapfast-$VERSION-windows-x64-setup.exe" release/
+          cp "dist/macos-arm64/Yapfast-$VERSION-macos-arm64.zip" \
+             "dist/macos-x86_64/Yapfast-$VERSION-macos-x86_64.zip" release/
           (cd release && sha256sum -- * > SHA256SUMS.txt)
           # The updater installs a nightly only with the nightly key's
           # signature, naming its tag. The key has no password: the secret

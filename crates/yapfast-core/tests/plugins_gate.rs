@@ -675,11 +675,11 @@ fn a_grant_is_used_until_it_is_revoked_and_not_once_more() {
 fn a_bare_wildcard_is_refused_by_the_manifest() {
     assert!(HostPattern::parse("*").is_err());
     let manifest = r#"{
-        "api": 1,
+        "api": 2,
         "id": "com.example.anywhere",
         "name": "Anywhere",
         "version": "1.0.0",
-        "wasm": "plugin.wasm",
+        "script": "plugin.js",
         "permissions": { "capabilities": ["network"], "network": ["*"] }
     }"#;
     assert!(
@@ -876,6 +876,46 @@ fn a_credential_does_not_follow_a_redirect_to_another_host() {
         header(&plans[1], "authorization").as_deref(),
         None,
         "and not on to another host the first one chose"
+    );
+}
+
+/// A picture reaches listed hosts only, and asks nobody: a redirect off the
+/// list is refused there, and doesn't take the one dialog the plugin's own
+/// requests may open.
+#[test]
+fn a_picture_redirected_off_the_list_is_refused_without_taking_the_dialog() {
+    let recorder = Recorder::new(vec![
+        Reply::redirect("https://unlisted.example.com/pic.png"),
+        Reply::ok(&[b"png"]),
+    ]);
+    let fixture = Fixture::build(
+        policy(&[Capability::ImagesWeb], &["listed.example.com"], None),
+        Table::of(&[
+            ("listed.example.com", &["93.184.216.34"]),
+            ("unlisted.example.com", &["93.184.216.35"]),
+        ]),
+        recorder,
+    );
+    let request = HttpRequest::get("https://listed.example.com/pic.png");
+    let error = runtime()
+        .block_on(fixture.gate.fetch_picture(&fixture.plugin, request, 1024))
+        .expect_err("the second hop isn't listed");
+    assert!(
+        refusal(&error).contains("unlisted.example.com"),
+        "{}",
+        refusal(&error)
+    );
+    assert_eq!(
+        fixture.recorder.plans().len(),
+        1,
+        "only the listed hop went out"
+    );
+    assert_eq!(
+        fixture
+            .grants
+            .ask(&fixture.plugin, &host("other.example.com")),
+        Ask::Asked,
+        "no dialog was left open by the picture"
     );
 }
 

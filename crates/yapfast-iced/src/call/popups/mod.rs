@@ -1,9 +1,10 @@
 //! What opens from the call's controls, above the control: the device menus
 //! (with the microphone's level and noise suppression), the share menu
 //! (with a setting's choices beside it), the soundboard; and someone's
-//! voice menu, their volumes over their rows.
+//! voice menu with its volume controls.
 
 use std::borrow::Cow;
+use yapfast_core::i18n::tr;
 
 use iced::{
     Element, Point, Task,
@@ -25,7 +26,6 @@ pub mod share;
 pub mod soundboard;
 use device::DEVICE_WIDTH;
 pub use device::device_rows;
-pub use person::Volumes;
 #[cfg(test)]
 pub use share::Listing;
 use share::{SHARE_NARROW, SHARE_WIDE, list_sources};
@@ -41,7 +41,7 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
     }
     close_popup(app);
     match popup {
-        Popup::Input | Popup::Output => {
+        Popup::Input | Popup::Output | Popup::Camera => {
             app.client
                 .dispatch(yapfast_core::application::Action::Voice(Command::Devices));
             if popup == Popup::Input {
@@ -50,7 +50,7 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
             }
             app.call.popup = Some(popup);
         }
-        Popup::SoundboardVolume | Popup::DmOptions => app.call.popup = Some(popup),
+        Popup::SoundboardVolume | Popup::MoreOptions => app.call.popup = Some(popup),
         Popup::Soundboard => {
             let pictures: Vec<String> = app
                 .client
@@ -117,6 +117,7 @@ pub fn call_popup_view<'a>(
             crate::call::popups::device::device_menu(ctx, false),
             DEVICE_WIDTH,
         ),
+        Popup::Camera => (crate::call::popups::device::camera_menu(ctx), DEVICE_WIDTH),
         Popup::Share => {
             let share = ctx.call.share.as_ref()?;
             let width = if share.screens.is_empty() && share.windows.is_empty() {
@@ -131,7 +132,7 @@ pub fn call_popup_view<'a>(
                 width,
             )
         }
-        Popup::DmOptions => (dm_options(ctx)?, 270.0),
+        Popup::MoreOptions => (more_options(ctx)?, 250.0),
         Popup::SoundboardVolume => (
             container(device::call_soundboard_slider(ctx))
                 .padding([10, 14])
@@ -219,10 +220,11 @@ fn popup_row<'a>(
         .menu_item(item, Light::Pointer, press.unwrap_or(Message::Nothing))
 }
 
-fn dm_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
+fn more_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
     use super::Event;
+    use yapfast_core::application::MenuChoice;
 
-    let room = super::details::region_room(ctx)?;
+    let call = ctx.state.voice.room.as_deref()?;
     let toggle = |label, checked, event| {
         popup_row(
             ctx,
@@ -233,32 +235,47 @@ fn dm_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
             Some(Message::Call(event)),
         )
     };
-    Some(
-        column![
-            toggle(
-                "Show My Own Camera",
-                !ctx.call.hide_own_camera,
-                Event::ToggleOwnCamera
-            ),
-            toggle(
-                "Show Non-Video Participants",
-                !ctx.call.hide_non_video,
-                Event::ToggleNonVideo
-            ),
-            crate::controls::separator(ctx.look.theme),
-            popup_row(
-                ctx,
-                "Voice & Video Settings",
-                None,
-                Some(Icon::Settings),
-                Check::None,
-                Some(crate::app::settings(crate::settings::Event::Open(
-                    crate::settings::Section::Voice,
-                ))),
-            ),
-            container(super::details::region_picker(ctx, room)).padding([4, 8]),
-        ]
-        .padding(crate::menus::PAD)
-        .into(),
-    )
+    let mut rows = column![].padding(crate::menus::PAD);
+    if ctx.app.menu_choices(call).contains(&MenuChoice::Invite) {
+        rows = rows.push(popup_row(
+            ctx,
+            tr("Invite to Voice"),
+            None,
+            Some(Icon::UserPlus),
+            Check::None,
+            Some(Message::Call(Event::InviteToVoice)),
+        ));
+        rows = rows.push(crate::controls::separator(ctx.look.theme));
+    }
+    rows = rows
+        .push(toggle(
+            tr("Grid View"),
+            ctx.call.focus.is_none(),
+            Event::Focus(ctx.call.focus.is_none().then_some(0)),
+        ))
+        .push(toggle(
+            tr("Show My Own Camera"),
+            !ctx.call.hide_own_camera,
+            Event::ToggleOwnCamera,
+        ))
+        .push(toggle(
+            tr("Show Non-Video Participants"),
+            !ctx.call.hide_non_video,
+            Event::ToggleNonVideo,
+        ))
+        .push(crate::controls::separator(ctx.look.theme))
+        .push(popup_row(
+            ctx,
+            tr("Voice & Video Settings"),
+            None,
+            Some(Icon::Settings),
+            Check::None,
+            Some(crate::app::settings(crate::settings::Event::Open(
+                crate::settings::Section::Voice,
+            ))),
+        ));
+    if let Some(room) = super::details::region_room(ctx) {
+        rows = rows.push(container(super::details::region_picker(ctx, room)).padding([4, 8]));
+    }
+    Some(rows.into())
 }

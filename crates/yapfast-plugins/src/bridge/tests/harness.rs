@@ -54,7 +54,6 @@ pub(super) fn session_stub() -> (
             held_calls: Vec::new(),
             dev: BTreeMap::new(),
             asked: false,
-            bye: None,
             starting_for_room: false,
         },
         written,
@@ -92,23 +91,23 @@ pub(super) fn message(frame: &Frame) -> ToHelper {
     serde_json::from_slice(&frame.payload).expect("the frame carries a message")
 }
 
-/// These sessions never execute Wasm. Use each manifest's bytes as its
+/// These sessions never execute Script. Use each manifest's bytes as its
 /// placeholder module so different plugins get distinct store directories.
 pub(super) fn install_all(directory: &Path, manifests: &[&str]) -> Vec<PluginId> {
     let root = directory.join("plugins");
     let mut ids = Vec::new();
     let mut entries = serde_json::Map::new();
     for &manifest in manifests {
-        let wasm = manifest.as_bytes();
+        let script = manifest.as_bytes();
         let plugin = PluginManifest::parse(manifest).expect("a manifest").id;
-        let sha = crate::store::sha256(wasm);
+        let sha = crate::store::sha256(script);
         let stored = root.join("store").join(&sha);
         std::fs::create_dir_all(&stored).expect("a store directory");
         std::fs::write(stored.join("manifest.json"), manifest).expect("a manifest");
-        std::fs::write(stored.join("plugin.wasm"), wasm).expect("a module");
+        std::fs::write(stored.join("plugin.js"), script).expect("a module");
         entries.insert(
             plugin.to_string(),
-            serde_json::json!({"wasm_sha256": sha, "enabled": true}),
+            serde_json::json!({"script_sha256": sha, "enabled": true}),
         );
         ids.push(plugin);
     }

@@ -62,9 +62,18 @@ pub(super) fn command(
                 let _ = events.send(Event::StickerPacks(result));
             });
         }
-        DiscordCommand::StickerPicture { url } => {
+        DiscordCommand::StickerPicture { url, mut cancelled } => {
             tokio::spawn(async move {
-                let picture = sticker_picture(&discord, &url).await;
+                // Both tabs share four slots, even across a tab switch.
+                let Some(_slot) =
+                    super::gifs::turn(&super::gifs::PICTURE_TURNS, &mut cancelled).await
+                else {
+                    return;
+                };
+                let picture = sticker_picture(&discord, &url, &cancelled).await;
+                if *cancelled.borrow() {
+                    return;
+                }
                 let _ = events.send(Event::StickerPicture {
                     url,
                     picture: picture.map(Arc::new),
@@ -124,17 +133,28 @@ fn collection(collection: yapfast_discord::stickers::Collection) -> StickerColle
 /// The sticker picture at `url`, at the size the picker's tiles show it: a
 /// Lottie sticker drawn as it animates, and any other as a picture. The
 /// download finds it kept on disk when the start fetched it ahead.
-async fn sticker_picture(discord: &Discord, url: &str) -> Option<Picture> {
+async fn sticker_picture(
+    discord: &Discord,
+    url: &str,
+    cancelled: &tokio::sync::watch::Receiver<bool>,
+) -> Option<Picture> {
     let data = match discord.download(url, MAX_STICKER_BYTES).await {
         Ok(data) => data,
         Err(error) => {
-            tracing::debug!(%error, %url, "could not download a sticker");
+            tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not download a sticker");
             return None;
         }
     };
+    if *cancelled.borrow() {
+        return None;
+    }
     let lottie = yapfast_discord::ready::lottie_sticker(url);
     let size = yapfast_discord::stickers::TILE_SIZE;
+    let cancelled = cancelled.clone();
     tokio::task::spawn_blocking(move || {
+        if *cancelled.borrow() {
+            return None;
+        }
         // Only a Lottie sticker's address reaches ThorVG's parser.
         if lottie {
             crate::chat::decode_lottie(&data, size, size)

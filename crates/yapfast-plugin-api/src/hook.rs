@@ -441,7 +441,7 @@ impl SwitcherPending {
 }
 
 /// An outgoing message, as a hook may change it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     pub room: String,
     pub body: String,
@@ -454,6 +454,93 @@ pub struct Draft {
     /// pings, `false` doesn't). None for a message that replies to nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_ping: Option<bool>,
+    /// For a sticker the person picked, which goes as a message of its own:
+    /// its Discord id, and `body` empty. An answer may leave it out
+    /// (`[]`), and the message is then `body` alone, as Discord's
+    /// `sticker_ids` emptied; it can't add one. None for a message typed in
+    /// the composer, and in an answer that doesn't say, which keeps the
+    /// draft's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stickers: Option<Vec<String>>,
+    /// The custom emoji in `body` this account can't use where it is
+    /// sending: another server's without Nitro (or without Use External
+    /// Emojis there), an animated one without Nitro, or one its server's
+    /// boosts no longer cover. Only while a plugin asked the picker to offer
+    /// them (`ui.picker_options` `locked_emoji`); each is written in `body`
+    /// as Discord's `<:name:id>` (`<a:name:id>` animated) for the plugin to
+    /// replace. Yapfast's, not the plugin's: an answer can't change it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked_emoji: Vec<LockedEmoji>,
+    /// Of `stickers`, those this account can't send where it is: another
+    /// server's without Nitro (or without Use External Stickers there), or
+    /// one its server's boosts no longer cover. Only while a plugin asked
+    /// the picker to offer them (`locked_stickers`). Yapfast's: an answer
+    /// can't change it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked_stickers: Vec<LockedSticker>,
+    /// With `locked_emoji` or `locked_stickers`: whether links sent where it
+    /// goes show their previews (Discord's Embed Links, always in a DM), and
+    /// whether files may go with a message there (Attach Files). Yapfast's:
+    /// an answer can't change them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_links: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_files: Option<bool>,
+}
+
+/// A custom emoji a draft carries that this account can't use where it
+/// goes ([`Draft::locked_emoji`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedEmoji {
+    /// Its Discord id and name, as `<:name:id>` writes them.
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub animated: bool,
+    /// The server it is from, by its Discord id.
+    #[serde(default)]
+    pub server: String,
+}
+
+/// A sticker a draft carries that this account can't send where it goes
+/// ([`Draft::locked_stickers`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedSticker {
+    pub id: String,
+    pub name: String,
+    /// Discord's `format_type`: 1 PNG, 2 APNG, 3 Lottie, 4 GIF.
+    #[serde(default)]
+    pub format: u64,
+    /// The server it is from, by its Discord id.
+    #[serde(default)]
+    pub server: String,
+}
+
+impl Draft {
+    /// The most locked emoji or stickers a draft names.
+    pub const MAX_LOCKED: usize = 200;
+
+    /// `self`, a plugin's answer to `asked`, with what Yapfast said of the
+    /// draft kept as it said it: the locked emoji and stickers, the
+    /// permissions, and the stickers, which an answer may leave out but
+    /// not add to, nor bring to a draft that had none.
+    pub fn answered(&mut self, asked: &Draft) {
+        self.locked_emoji.clone_from(&asked.locked_emoji);
+        self.locked_stickers.clone_from(&asked.locked_stickers);
+        self.embed_links = asked.embed_links;
+        self.attach_files = asked.attach_files;
+        self.stickers = match (self.stickers.take(), &asked.stickers) {
+            (_, None) => None,
+            (None, Some(given)) => Some(given.clone()),
+            (Some(kept), Some(given)) => Some(
+                given
+                    .iter()
+                    .filter(|id| kept.contains(id))
+                    .cloned()
+                    .collect(),
+            ),
+        };
+    }
 }
 
 /// A file on its way up, as a hook may rename or strip it.
@@ -593,9 +680,67 @@ mod tests {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Draft::default()
             }),
         };
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<HookRequest>(&text).unwrap(), request);
+        assert!(
+            !text.contains("stickers") && !text.contains("locked"),
+            "a typed draft says nothing of stickers: {text}"
+        );
+    }
+
+    #[test]
+    fn an_answer_keeps_what_yapfast_said_of_the_draft() {
+        let asked = Draft {
+            room: "discord:1:2".into(),
+            body: String::new(),
+            stickers: Some(vec!["7".into()]),
+            locked_stickers: vec![LockedSticker {
+                id: "7".into(),
+                name: "wave".into(),
+                format: 1,
+                server: "1".into(),
+            }],
+            locked_emoji: vec![LockedEmoji {
+                id: "9".into(),
+                name: "pog".into(),
+                animated: false,
+                server: "1".into(),
+            }],
+            embed_links: Some(false),
+            attach_files: Some(true),
+            ..Draft::default()
+        };
+        // An answer from a plugin built before these fields leaves them out:
+        // the sticker stays, and the facts with it.
+        let mut old: Draft =
+            serde_json::from_str(r#"{ "room": "discord:1:2", "body": "hi" }"#).unwrap();
+        old.answered(&asked);
+        assert_eq!(old.stickers, Some(vec!["7".to_owned()]));
+        assert_eq!(old.locked_emoji, asked.locked_emoji);
+        assert_eq!(old.embed_links, Some(false));
+        // One that takes the sticker out sends the text alone; one that adds
+        // a sticker, or forges the facts, is held to what was asked.
+        let mut link: Draft = serde_json::from_str(
+            r#"{ "room": "discord:1:2", "body": "L", "stickers": [], "embed_links": true }"#,
+        )
+        .unwrap();
+        link.answered(&asked);
+        assert_eq!(link.stickers, Some(Vec::new()));
+        assert_eq!(link.embed_links, Some(false));
+        let mut more: Draft = serde_json::from_str(
+            r#"{ "room": "discord:1:2", "body": "", "stickers": ["7", "8"] }"#,
+        )
+        .unwrap();
+        more.answered(&asked);
+        assert_eq!(more.stickers, Some(vec!["7".to_owned()]));
+        let mut typed = Draft {
+            stickers: Some(vec!["8".into()]),
+            ..Draft::default()
+        };
+        typed.answered(&Draft::default());
+        assert_eq!(typed.stickers, None, "a typed message gets no sticker");
     }
 }

@@ -24,6 +24,33 @@ recording. Each change is kept at once in
 `layout.json` under its own key (`layout::Prefs` and
 `layout::Voice` read them) and handed to the core.
 
+## Streamer mode
+
+Screen sharing turns streamer mode on by default. When detection of capture
+programs is enabled, the window checks the configured process names before
+its first frame and every three seconds after that. Separate program names
+with commas. The field keeps spaces and a trailing comma as you type.
+Detection uses the trimmed, nonempty names. To cover the time
+between checks, turn streamer mode on by hand before starting a recording.
+
+Messages, display names, avatars, statuses and servers stay visible by
+default. Each has its own switch. **Messages** covers both chat layouts,
+including quotes, the reply bar, edits, deletion confirmations, polls,
+embeds, files and media. It also covers copies in search, pins, the inbox,
+message requests, forums and thread previews. The input for a new draft
+stays visible. **Invite links** works even with Messages off. Where a
+preview or edit has only plain text, an invite covers the whole snippet
+or field. Each part of an embed gets the same protection, including
+the description and individual fields, where mentions arrive as plain
+names. **Display names** covers the author separately
+from the message, as well as names in people lists and calls. Plain
+previews containing `@` are covered in full because they no longer
+distinguish mentions from other text.
+
+Resting the pointer on covered content reveals it by default, except at
+Redacted. For opaque covers that stay in place, choose Redacted and leave
+pointer reveal for Redacted off.
+
 ## Cards and rows
 
 A page is a column of cards (`form::section`, 24 px apart): a title in
@@ -105,7 +132,7 @@ place leads to the page and no further.
   this run.
 - Profiles (`pages/profiles.rs`, the form in `profile/editor/page.rs`), as
   Discord's page: a Main Profile tab and a Per-server Profiles tab with a
-  dropdown of the account's servers, each field under its heading with the
+  dropdown of the account's servers, each outlined field under its heading with the
   card it makes beside it as a preview, and the bar that asks to save over its foot
   (it shakes, and the page stays, when a tab, a server, another section, Close
   or Escape would lose what's written). It opens the core's profile editor
@@ -132,7 +159,7 @@ place leads to the page and no further.
   the microphone goes out raw or in stereo. Video and streams: the camera
   and its preview, filmed only while Test video is on (`camera:settings`
   among the window's video sources, at 400 by 225), Encode streams with
-  the GPU and Enhanced live preview quality, which lifts the local
+  the GPU, on Linux Decode streams with the GPU, and Enhanced live preview quality, which lifts the local
   preview's 720p and 30 fps caps for the next stream, up to its own size
   and frame rate. Hide cursor when sharing leaves the pointer out of
   shared screens and windows from the next stream on. It's off by default.
@@ -186,19 +213,20 @@ place leads to the page and no further.
   where Compact is, long messages folding and boost gems in the member
   list. Sending: sharing
   that this account types (off, the core's typing commands go nowhere),
-  mentioning those replied to and tracking taken out of links. Shortcuts:
+  mentioning those replied to, tracking taken out of links and splitting
+  [long Discord drafts](writing.md) (`split_long_messages`, off). Shortcuts:
   peeking at channels, number keys for quick reactions and the DM list's
   box opening the quick switcher.
-- Language & Time (`pages/language_time.rs`), after Discord's page of that
-  name: English is the only language in the list. Time format offers Auto,
-  12-hour and 24-hour as three choices in a row, as Discord's does, with
-  Auto for anyone who never
-  chose (`twelve_hour_clock` unset in `layout.json`). Auto reads the
-  system's format once (`system_clock.rs`): GNOME's `clock-format` or
+- Language & Time (`pages/language_time.rs`) follows the system language
+  until the user picks a [language](../i18n.md). Choosing System language
+  restores that default. Time format offers Auto, 12-hour and 24-hour.
+  Auto is the default when `twelve_hour_clock` is unset in `layout.json`.
+  It reads the system's format once (`system_clock.rs`): GNOME's `clock-format` or
   Cinnamon's `clock-use-24h`, else the locale's time format on Linux, the
   user locale's short time on Windows and macOS. A Show seconds switch
-  follows. Date Format selects the date order from a list. Message
-  timestamps update when a format changes.
+  follows. Date Format shows the language's default order until the user
+  picks one. English defaults to month first with a 12-hour clock and day
+  first with a 24-hour clock. Changes apply immediately.
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
   then the Reading card's text size in chat, a slider that stops only at
@@ -222,21 +250,26 @@ place leads to the page and no further.
   bubbles or cards) keeps its layout, and the display's hint says so.
   Then the Motion card: Enable Reduced Motion, the
   `reduce_motion` the Themes page's switch keeps too, which skips the
-  brief crossfade when applying a different theme and stills installed
+  brief crossfade when applying a different theme, stills installed
   themes' animations, effects, hover motion and transitions
-  ([themes](../themes.md)) and, as Discord's client overrides its
+  ([themes](../themes.md)), opens and closes popups, toasts, submenus and
+  plugins' folded panes at once, holds the typing dots, a ringing call's
+  ring and plugins' moving words still, turns Smooth
+  scrolling off and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
   reduced motion goes; Sync with computer setting (`sync_reduced_motion`,
   off by default, where Discord's is on), which follows what the desktop
   asks for (the root crate's `motion.rs`: the portal's
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
-  animations in Windows" there), read as the window opens and each time
-  it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. The Moving pictures card's Play
-  animations dropdown sets playback
-  to while Yapfast is focused, always, never, or while the pointer is over
-  the image in a focused window (`animate`). On hover shows a still frame outside the image.
+  animations in Windows" on Windows, and Reduce Motion on macOS), read as
+  the window opens and takes focus. On macOS, changes also apply as soon
+  as the system posts them. Turning sync off keeps what the desktop said,
+  and choosing reduced motion stops it. Smooth scrolling (`smooth_scroll`)
+  glides the wheel notches unless motion is reduced, until chosen otherwise. The Moving pictures card's Play
+  animations dropdown sets playback to while Yapfast is focused, always,
+  never, or while the pointer is over
+  the image in a focused window. On hover shows a still frame outside the image.
   GIFs, stickers, emoji and other images (such as avatars and profile banners)
   have independent switches, all enabled by default. Timed profile effects
   use the whole profile card as their hover area. Discord's UI density, Color &
@@ -244,15 +277,20 @@ place leads to the page and no further.
   there; its Display Name Styles is Appearance's Show name styles.
 - Notifications: desktop notifications, what they show of a message and,
   on Windows, the taskbar's flash.
-- Sounds (`pages/sounds.rs`) has a dropdown for the sound set (which
-  plays a sound when chosen), Event volume, each sound's own volume with
-  its play button, and Custom sound set, off until turned on. With it on,
-  the incoming and outgoing DM call tones and each sound get a menu:
-  Default (the theme's sound, the set's or the call tone), Custom to pick a
-  file, and Uploaded file once one is picked, with a button to remove it.
-  The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
-  for call tones, kept decoded on this device and loaded only while the
-  switch is on; turning it off keeps them and the choices. With Discord
+- Sounds (`pages/sounds.rs`) has a dropdown for the sound set, which plays
+  a sound when chosen. Discord's sounds, the row under it, has Download,
+  which fetches them and makes them the sound set, all or nothing, and goes
+  on if Settings close; the dropdown then has Discord too, and the button is
+  Remove, which goes back to the instrument chosen before
+  ([voice.md](../voice.md#sounds)). Then come Event volume, a sound for
+  messages in the conversation in front (off until turned on), each sound's
+  own volume with its play button, and Custom sound set, off until turned
+  on. With it on, the incoming and outgoing DM call tones and each sound get
+  a menu: Default (the theme's sound, the set's or the call tone), Custom to
+  pick a file, and Uploaded file once one is picked, with a button to remove
+  it. The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
+  for call tones, kept decoded on this device and read as they play;
+  turning the switch off keeps them and the choices. With Discord
   linked, a Soundboard card follows: the soundboard's volume (Discord
   keeps it; the slider follows a drag and what it's left at is sent) and
   the entrance sound for every server or one (Choose, with Nitro, opens
@@ -270,16 +308,17 @@ place leads to the page and no further.
   takes a restart and shows Restart Yapfast until then; see
   [Voice](../discord/voice.md) and [linking](../discord/README.md#account-linking).
   Developer has Developer Mode, Open Discord links in Yapfast (outside
-  the preview) and the log's level; the Log card under it shows the log
+  the preview, and on macOS only in the app bundle) and the log's level; the Log card under it shows the log
   with Copy and Clear.
-- Appearance (`appearance.rs`): each theme as a small window in its own
-  colours, as many 150 px or wider across as fit, grouped by family with
-  a separate group for custom themes. Each group is sorted by name, with
+- Appearance (`appearance.rs`): each theme as an outlined tile showing a small
+  window in its own colours. Tiles are at least 150 px wide and grouped by family,
+  with a separate group for custom themes. Each group is sorted by name, with
   Yap pinned first.
   Long names end in an ellipsis.
   All, Dark and Light filter the tiles
   and hide empty groups. A click shows and keeps the theme, and its preview
-  gains a check. Its full name stays beside the filter. New theme opens the
+  gains a check. Its full name stays beside the filter, above a divider
+  that stays visible on the raised card. New theme opens the
   editor on a copy of the theme shown (Start
   from takes another, and its name unless it was renamed); each custom
   theme's pencil edits it. A colour's swatch opens its `ColourPad` card and
@@ -315,31 +354,42 @@ place leads to the page and no further.
   server previews in closed folders with a single icon in each folder's
   colour. This setting applies to the [server rail](navigation.md) on
   this device.
+  **Colour badges by mention type** is on by default. Turn it off to
+  show all server, folder and channel counts in the theme's red.
+  The totals stay the same.
   Other people's profiles lists the profile switches, which the core is
   told of. The last, "Show connections on profile cards" (off by
   default), is the window's alone: the floating card lists the
   connections the profile already carries.
 - Window (`pages/window.rs`): what the desktop sees of Yapfast. Icons
-  (`desktop_icons.rs`): Application
-  icon shows the colours of the built-in themes as preview tiles, with Yap
-  selected by default. The custom image is the last tile in the grid. The tray uses the application icon's selection by
-  default. Turning off “Use the
-  application icon in the tray” reveals the tray's own choices. A previously
+  (`desktop_icons.rs`): “Match the application icon to the theme” starts on
+  for new users and anyone upgrading with the stock Yap icon. A saved custom
+  image or preset stays active on upgrade, with matching off. When matching
+  is on, the selected built-in theme supplies the icon. Themes without a
+  matching icon use Yap. Turning matching off restores the manual choice
+  and shows the built-in themes as preview tiles. Choosing Yap here keeps
+  matching off.
+  The tray uses the effective application icon by default. Turning off
+  “Use the application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
   off. The tray keeps its separate choice while the switch is on.
   The tile below the presets imports an image or selects the saved one.
   Point at a saved custom tile to show Replace. Imports accept PNG, ICO,
-  JPEG or WebP files up to 8 MiB and 4096 × 4096 pixels.
+  JPEG, WebP or SVG files up to 8 MiB, with raster images limited to
+  4096 × 4096 pixels. SVGs are drawn directly at icon size from their
+  shapes; text, pictures and linked files in them are left out, and an SVG
+  with nothing left to draw is refused.
   Yapfast keeps a 256 × 256 PNG copy in its data folder, preserving aspect
   ratio and adding transparent padding where needed.
-  The running window and tray update as soon as a choice is made. On Linux,
-  the window icon applies where the desktop uses X11 window icons. Desktops
-  that use the application's desktop entry show the launcher icon there.
+  Icon choices apply immediately. On macOS they update the Dock and menu bar
+  icons. Finder uses the icon shipped in the app bundle. On Linux, the window
+  icon applies where the desktop uses X11 window icons. Desktops that use
+  the application's desktop entry show the launcher icon there.
   The icon grids are made as the page shows and let go as it's left.
   Title bar: the system title bar's switch, where Yapfast can draw its
   own, and Discord's bar. Transparency: the see-through window (see
   [The window and the desktop](window.md)). Starting and closing:
-  Discord's two startup switches on Windows and Linux outside the
+  Discord's two startup switches on Windows, Linux and macOS outside the
   preview, Automatically open Yapfast when your computer starts up, and
   Start Yapfast minimized (to the tray), off until chosen and resting,
   shown off, while the first is off; Close to tray, saying where there's
@@ -365,7 +415,11 @@ place leads to the page and no further.
   a game, added, removed and switched off to allow one again
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
-  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`). Save activity to Discord
+  is off by default. It records the current account's opt-in on this device
+  (`discord_activity_history`) separately from sharing the game or Spotify
+  live. Reset stops new reports for this account and leaves earlier activity
+  on Discord.
 - Connected Apps, two cards. Connections: what they're for, the
   services to link and the accounts linked to the Discord account, a row
   each with its switches and its unlinking. Authorized apps: a search
