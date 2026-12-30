@@ -1,23 +1,20 @@
-/* Go Live hardware decoding through the NVIDIA driver on Windows and Linux.
- * NVDEC owns the decode surfaces. Only the displayed picture is read back,
- * into reusable I420 planes for the existing stream frame writer. */
+/* Hardware decoding for watched Go Live streams on NVIDIA cards, through the
+ * driver's own NVDEC, which it loads as it opens. NVDEC owns the decode
+ * surfaces. Only the displayed picture is read back, as NV12 like hwdec.c's,
+ * into memory that's reused. The return codes are hwdec.c's as well. */
 #include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#ifdef _WIN32
-#include <windows.h>
-#define FFNV_LOAD_FUNC(path) LoadLibraryExA(path, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32)
-#define FFNV_SYM_FUNC(lib, symbol) GetProcAddress(lib, symbol)
-#define FFNV_FREE_FUNC(lib) FreeLibrary(lib)
-#endif
 #define FFNV_LOG_FUNC(ctx, message, ...) ((void)(ctx))
 #define FFNV_DEBUG_LOG_FUNC(ctx, message, ...) ((void)(ctx))
 #include "ffnvcodec/dynlink_loader.h"
 
 enum { MAX_SIDE = 8192 };
-enum { YAPFAST_VP8, YAPFAST_H264, YAPFAST_HEVC, YAPFAST_AV1 };
+/* hwdec.c's codecs. */
+enum { YAPFAST_H264, YAPFAST_HEVC, YAPFAST_AV1 };
 
+/* The same layout as decode.c's. NV12 has both chroma planes in `u`, and no `v`. */
 struct yapfast_picture {
     int width;
     int height;
@@ -27,6 +24,10 @@ struct yapfast_picture {
     int y_stride;
     int u_stride;
     int v_stride;
+};
+
+struct shown {
+    int left, top, right, bottom;
 };
 
 struct yapfast_nvdec {
@@ -39,17 +40,23 @@ struct yapfast_nvdec {
     unsigned char* av1;
     size_t av1_capacity;
     unsigned char* planes;
-    unsigned char* uv;
     size_t capacity;
-    size_t uv_capacity;
+    /* The coded and shown sizes the decoder was made for. */
+    unsigned coded_width;
+    unsigned coded_height;
+    struct shown shown;
+    unsigned surfaces;
     int width;
     int height;
     int ready;
+    /* The card can't decode the stream, until it changes to one it can. */
+    int refused;
     unsigned without_output;
 };
 
-static int CUDAAPI sequence(void* opaque, CUVIDEOFORMAT* format) {
-    struct yapfast_nvdec* d = opaque;
+/* Makes the decoder for the stream's format. Returns the surfaces it has, or
+ * 0 when the card can't decode the stream. */
+static unsigned open_decoder(struct yapfast_nvdec* d, const CUVIDEOFORMAT* format) {
     unsigned cw = format->coded_width, ch = format->coded_height;
     int left = format->display_area.left, top = format->display_area.top;
     int right = format->display_area.right, bottom = format->display_area.bottom;
@@ -69,6 +76,11 @@ static int CUDAAPI sequence(void* opaque, CUVIDEOFORMAT* format) {
         format->min_num_decode_surfaces > 32)
         return 0;
 
+    /* A stream may repeat its format with each keyframe. */
+    struct shown shown = {left, top, right, bottom};
+    if (d->decoder && d->coded_width == cw && d->coded_height == ch && !memcmp(&d->shown, &shown, sizeof shown) &&
+        d->surfaces == format->min_num_decode_surfaces)
+        return d->surfaces;
     if (d->decoder) {
         if (d->video->cuvidDestroyDecoder(d->decoder) != CUDA_SUCCESS)
             return 0;
@@ -77,6 +89,10 @@ static int CUDAAPI sequence(void* opaque, CUVIDEOFORMAT* format) {
     d->ready = 0;
     d->width = right - left;
     d->height = bottom - top;
+    d->coded_width = cw;
+    d->coded_height = ch;
+    d->shown = shown;
+    d->surfaces = format->min_num_decode_surfaces;
     CUVIDDECODECREATEINFO config = {
         .ulWidth = cw,
         .ulHeight = ch,
@@ -92,7 +108,14 @@ static int CUDAAPI sequence(void* opaque, CUVIDEOFORMAT* format) {
     };
     if (d->video->cuvidCreateDecoder(&d->decoder, &config) != CUDA_SUCCESS)
         return 0;
-    return format->min_num_decode_surfaces;
+    return d->surfaces;
+}
+
+static int CUDAAPI sequence(void* opaque, CUVIDEOFORMAT* format) {
+    struct yapfast_nvdec* d = opaque;
+    unsigned surfaces = open_decoder(d, format);
+    d->refused = !surfaces;
+    return (int)surfaces;
 }
 
 static int CUDAAPI decode_picture(void* opaque, CUVIDPICPARAMS* picture) {
@@ -116,8 +139,7 @@ static int CUDAAPI display(void* opaque, CUVIDPARSERDISPINFO* picture) {
     if (!d->decoder)
         return 0;
     size_t width = (size_t)d->width, height = (size_t)d->height;
-    size_t luma = width * height;
-    if (!reserve(&d->planes, &d->capacity, luma + luma / 2) || !reserve(&d->uv, &d->uv_capacity, luma / 2))
+    if (!reserve(&d->planes, &d->capacity, width * height * 3 / 2))
         return 0;
     CUVIDPROCPARAMS processing = {
         .progressive_frame = picture->progressive_frame,
@@ -135,23 +157,12 @@ static int CUDAAPI display(void* opaque, CUVIDPARSERDISPINFO* picture) {
         .dstHost = d->planes,
         .dstPitch = width,
         .WidthInBytes = width,
-        .Height = height,
+        /* The chroma follows the luma, at the same pitch. */
+        .Height = height * 3 / 2,
     };
     int copied = d->cuda->cuMemcpy2D(&copy) == CUDA_SUCCESS;
-    if (copied) {
-        copy.srcDevice += pitch * height;
-        copy.dstHost = d->uv;
-        copy.Height = height / 2;
-        copied = d->cuda->cuMemcpy2D(&copy) == CUDA_SUCCESS;
-    }
     if (d->video->cuvidUnmapVideoFrame(d->decoder, surface) != CUDA_SUCCESS || !copied)
         return 0;
-
-    unsigned char *u = d->planes + luma, *v = u + luma / 4;
-    for (size_t i = 0; i < luma / 4; ++i) {
-        u[i] = d->uv[2 * i];
-        v[i] = d->uv[2 * i + 1];
-    }
     d->ready = 1;
     return 1;
 }
@@ -174,13 +185,11 @@ void yapfast_nvdec_free(struct yapfast_nvdec* d) {
     cuda_free_functions(&d->cuda);
     free(d->planes);
     free(d->av1);
-    free(d->uv);
     free(d);
 }
 
 struct yapfast_nvdec* yapfast_nvdec_new(int codec) {
     static const cudaVideoCodec codecs[] = {
-        [YAPFAST_VP8] = cudaVideoCodec_VP8,
         [YAPFAST_H264] = cudaVideoCodec_H264,
         [YAPFAST_HEVC] = cudaVideoCodec_HEVC,
         [YAPFAST_AV1] = cudaVideoCodec_AV1,
@@ -283,22 +292,23 @@ int yapfast_nvdec_decode(struct yapfast_nvdec* d, const unsigned char* data, siz
     };
     CUresult result = d->video->cuvidParseVideoData(d->parser, &packet);
     CUcontext popped;
-    if (d->cuda->cuCtxPopCurrent(&popped) != CUDA_SUCCESS || result != CUDA_SUCCESS)
+    if (d->cuda->cuCtxPopCurrent(&popped) != CUDA_SUCCESS)
+        return -1;
+    if (d->refused)
+        return -2;
+    if (result != CUDA_SUCCESS)
         return -1;
     /* A parser that never displays pictures must also yield to software. */
     if (!d->ready)
         return ++d->without_output >= 32 ? -1 : 0;
     d->without_output = 0;
-    size_t luma = (size_t)d->width * (size_t)d->height;
     *picture = (struct yapfast_picture){
         .width = d->width,
         .height = d->height,
         .y = d->planes,
-        .u = d->planes + luma,
-        .v = d->planes + luma + luma / 4,
+        .u = d->planes + (size_t)d->width * (size_t)d->height,
         .y_stride = d->width,
-        .u_stride = d->width / 2,
-        .v_stride = d->width / 2,
+        .u_stride = d->width,
     };
     return 1;
 }

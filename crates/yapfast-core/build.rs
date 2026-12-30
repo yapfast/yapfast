@@ -23,6 +23,7 @@ fn main() {
         "camera.cc",
         "hwenc.c",
         "hwdec.c",
+        "nvdec.c",
         "hevc.c",
         "video_hevc.c",
         "video_hevc.h",
@@ -155,6 +156,13 @@ fn main() {
         ffmpeg.compile("yapfast_hwenc");
         println!("cargo:rustc-cfg=hwenc");
         if target_os == "linux" {
+            // It uses nv-codec-headers beside FFmpeg's, and nothing of FFmpeg.
+            cc::Build::new()
+                .file("native/nvdec.c")
+                .includes(std::env::split_paths(&folders))
+                .std("c17")
+                .warnings(true)
+                .compile("yapfast_nvdec");
             println!("cargo:rustc-cfg=hwdec");
         }
         println!("cargo:rustc-cfg=hevcdec");

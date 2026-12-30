@@ -2127,6 +2127,12 @@ impl Worker {
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
         }
+        // NVIDIA's driver holds a card that decodes at the clocks it computes
+        // at, about 115 W on an RTX 3090 for one stream. This leaves the
+        // clocks to the work; a driver that doesn't know it ignores it.
+        if matches!(job, Job::Watch { hardware: true, .. }) {
+            command.env("CUDA_DISABLE_PERF_BOOST", "1");
+        }
         let mut child = command
             .spawn()
             .context("could not start the stream worker")?;
