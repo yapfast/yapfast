@@ -539,7 +539,7 @@ fn appearance_filters_the_tiles_and_opens_the_import_menu() {
 fn ctrl_shift_t(app: &mut App) {
     let _ = app.update(Message::Key(
         Key::Character("t".into()),
-        iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT,
+        iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
     ));
 }
 
@@ -2516,9 +2516,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
         ui.click("Sync with computer setting").expect("the switch");
     });
     assert!(app.layout.sync_reduced_motion);
-    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
-        true,
-    ))));
+    let _ = app.update(Message::Shell(crate::shell::Event::Heard(
+        crate::desktop::Heard::SystemMotion(true),
+    )));
     assert!(app.layout.reduced_motion());
     assert_eq!(app.layout.animate(), Animate::Never);
     // Unsynced, the choice is what the desktop last said.
@@ -3205,23 +3205,22 @@ fn a_search_finds_a_setting_and_opens_its_page_at_it() {
     change(&mut app, |state| state.discord_linked = true);
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search(
-        "packet priority".into(),
+        "microphone boost".into(),
     )));
     assert!(shows(&app, "Search results"));
-    assert!(shows(&app, "Quality of Service high packet priority"));
+    assert!(shows(&app, "Microphone boost"));
     assert!(
         !shows(&app, "Noise suppression"),
         "only what matches is listed"
     );
     interact(&mut app, |ui| {
-        ui.click("Quality of Service high packet priority")
-            .expect("the result");
+        ui.click("Microphone boost").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Voice);
     assert_eq!(
         settings.found,
-        Some(crate::settings::Found::Setting(Key::PacketPriority))
+        Some(crate::settings::Found::Setting(Key::MicrophoneBoost))
     );
     assert!(settings.query.is_empty(), "the search is over");
     assert!(
@@ -3288,6 +3287,56 @@ fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
     });
     assert!(!app.layout.voice.hide_share_cursor);
     assert_eq!(stored(&folder)["hide_share_cursor"], false);
+}
+
+/// Watched streams decode on the GPU until turned off, on Linux, the only
+/// system with a choice.
+#[test]
+fn decoding_streams_with_the_gpu_is_on_until_turned_off() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Voice);
+    let label = "Decode streams with the GPU";
+    if !cfg!(target_os = "linux") {
+        assert!(!shows(&app, label));
+        return;
+    }
+    assert_eq!(app.layout.voice.gpu_decoding, None);
+    interact(&mut app, |ui| {
+        ui.click(label).expect("the switch");
+    });
+    assert_eq!(app.layout.voice.gpu_decoding, Some(false));
+    assert_eq!(stored(&folder)["gpu_decoding"], false);
+    interact(&mut app, |ui| {
+        ui.click("Reset")
+            .expect("the Video and streams card's Reset");
+    });
+    assert_eq!(app.layout.voice.gpu_decoding, Some(true));
+}
+
+#[test]
+fn noise_choices_follow_the_build_without_rewriting_the_saved_preference() {
+    use yapfast_core::noise::Suppressor;
+
+    let (mut app, folder) = preview();
+    change(&mut app, |state| state.discord_linked = true);
+    app.layout.voice.noise_suppression = Suppressor::DeepFilterNet;
+    open(&mut app, Section::Voice);
+    let full = Suppressor::choices().contains(&Suppressor::DeepFilterNet);
+    assert!(shows(&app, if full { "DeepFilterNet" } else { "RNNoise" }));
+    assert_eq!(
+        app.layout.voice.noise_suppression,
+        Suppressor::DeepFilterNet
+    );
+    let _ = app.update(crate::app::settings(Event::Drop(
+        crate::settings::Drop::NoiseSuppression,
+    )));
+    assert_eq!(shows(&app, "DeepFilterNet"), full);
+    assert!(shows(&app, "RNNoise"));
+    interact(&mut app, |ui| {
+        ui.click("Off").expect("the last suppressor setting");
+    });
+    assert_eq!(app.layout.voice.noise_suppression, Suppressor::Off);
+    assert_eq!(stored(&folder)["noise_suppression"], "off");
 }
 
 /// Voice's Advanced card is folded until its title is clicked, and what

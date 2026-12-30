@@ -123,6 +123,7 @@ impl App {
         if let Event::Reopen = event {
             return self.open_settings(self.win.settings_section);
         }
+        let nightlies = self.layout.prefs.update_nightlies;
         let mut cx = cx!(self);
         // The download goes on if Settings close.
         if let Event::Sounds(SoundsEvent::DiscordDownloaded(done)) = event {
@@ -134,6 +135,9 @@ impl App {
         };
         let task = settings.update(event, &mut cx);
         self.win.settings_section = settings.section();
+        if nightlies != self.layout.prefs.update_nightlies {
+            crate::updates::refresh_available(self);
+        }
         Task::batch([task, self.settle()])
     }
 

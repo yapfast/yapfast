@@ -11,24 +11,83 @@ impl Drop for Supervisor {
 }
 
 /// How much memory a process holds of its own, in bytes: its private
-/// anonymous pages, resident (`RssAnon`) or swapped out (`VmSwap`).
+/// anonymous pages, resident (`RssAnon`) or swapped out (`VmSwap`) on Linux,
+/// and its physical footprint on macOS, which is what Activity Monitor shows.
 ///
 /// That is the figure `docs/measurements` reports for the helper. `VmRSS` also
 /// counts the pages of the helper's own program and libraries that are mapped
 /// in, 9 to 15 MiB, which the system can drop and read again at any time.
 ///
-/// Linux reports it in `/proc/<pid>/status`; elsewhere this doesn't read it,
-/// and the page says the helper is running without a number.
+/// Linux reports it in `/proc/<pid>/status`; macOS reports it through
+/// `proc_pid_rusage`. Elsewhere this doesn't read it, and the page says the
+/// helper is running without a number.
 pub(super) fn process_memory(pid: u32) -> Option<u64> {
-    if !cfg!(target_os = "linux") {
-        return None;
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+        own_memory(&status)
     }
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    own_memory(&status)
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_int, c_void};
+
+        // From <sys/resource.h>.
+        #[allow(dead_code, reason = "every field gives the buffer its layout")]
+        #[repr(C)]
+        struct RusageInfoV0 {
+            ri_uuid: [u8; 16],
+            ri_user_time: u64,
+            ri_system_time: u64,
+            ri_pkg_idle_wkups: u64,
+            ri_interrupt_wkups: u64,
+            ri_pageins: u64,
+            ri_wired_size: u64,
+            ri_resident_size: u64,
+            ri_phys_footprint: u64,
+            ri_proc_start_abstime: u64,
+            ri_proc_exit_abstime: u64,
+        }
+
+        // From <libproc.h>, in libSystem. The flavor asking for RusageInfoV0.
+        const RUSAGE_INFO_V0: c_int = 0;
+
+        unsafe extern "C" {
+            fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: *mut c_void) -> c_int;
+        }
+
+        let pid = c_int::try_from(pid).ok()?;
+        let mut info = RusageInfoV0 {
+            ri_uuid: [0; 16],
+            ri_user_time: 0,
+            ri_system_time: 0,
+            ri_pkg_idle_wkups: 0,
+            ri_interrupt_wkups: 0,
+            ri_pageins: 0,
+            ri_wired_size: 0,
+            ri_resident_size: 0,
+            ri_phys_footprint: 0,
+            ri_proc_start_abstime: 0,
+            ri_proc_exit_abstime: 0,
+        };
+        // SAFETY: `info` is a full v0 structure, which is a valid buffer for
+        // the v0 flavor, and the call writes it or returns -1.
+        let failed =
+            unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V0, (&raw mut info).cast::<c_void>()) } != 0;
+        if failed {
+            return None;
+        }
+        Some(info.ri_phys_footprint)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
 }
 
 /// [`process_memory`] from a `/proc/<pid>/status`: `RssAnon` plus `VmSwap`,
 /// with a kernel that has no swap line counting none.
+#[cfg(any(target_os = "linux", test))]
 fn own_memory(status: &str) -> Option<u64> {
     let kilobytes = |key: &str| {
         status
@@ -606,13 +665,13 @@ impl Bridge {
 #[cfg(test)]
 mod own_memory_tests {
     use super::own_memory;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     use super::process_memory;
 
     #[test]
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn a_live_process_has_its_memory_read() {
-        let bytes = process_memory(std::process::id()).expect("this process's status");
+        let bytes = process_memory(std::process::id()).expect("this process's memory");
         assert!(bytes > 0);
     }
 

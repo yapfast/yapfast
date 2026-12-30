@@ -50,27 +50,40 @@ impl Cache {
         if width == 0 || height == 0 {
             return None;
         }
-        let row = (width * 4) as usize;
-        if row.checked_mul(height as usize) != Some(pixels.len()) {
+        // The worker packs Y over side-by-side U and V for GPU video.
+        let planar = !color::GAMMA_CORRECTION
+            && width % 2 == 0
+            && height % 2 == 0
+            && pixels.len() == width as usize * height as usize * 3 / 2;
+        let rows = if planar { height + height / 2 } else { height };
+        if rows > device.limits().max_texture_dimension_2d {
+            return None;
+        }
+        let row = width as usize * if planar { 1 } else { 4 };
+        if row.checked_mul(rows as usize) != Some(pixels.len()) {
             return None;
         }
 
-        let texture = self.sources.entry(source).or_insert_with(|| {
-            Texture::new(device, &self.layout, self.layers, width, height)
-        });
+        let make = || {
+            Texture::new(
+                device,
+                &self.layout,
+                self.layers,
+                width,
+                height,
+                planar,
+            )
+        };
+        let texture = self.sources.entry(source).or_insert_with(make);
         // All instances in this render pass sample one snapshot of a source.
         // A newer frame observed by another tile will be used on the next draw.
         if !texture.drawn {
             if texture.texture.width() != width
-                || texture.texture.height() != height
+                || texture.texture.height() != rows
+                || (texture.texture.format() == wgpu::TextureFormat::R8Unorm)
+                    != planar
             {
-                *texture = Texture::new(
-                    device,
-                    &self.layout,
-                    self.layers,
-                    width,
-                    height,
-                );
+                *texture = make();
             }
             if texture.frame != Some(handle.id()) {
                 texture.write(device, encoder, belt, pixels, row);
@@ -94,18 +107,21 @@ impl Texture {
         layers: u32,
         width: u32,
         height: u32,
+        planar: bool,
     ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("iced_wgpu video frame"),
             size: wgpu::Extent3d {
                 width,
-                height,
+                height: if planar { height + height / 2 } else { height },
                 depth_or_array_layers: layers,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: if color::GAMMA_CORRECTION {
+            format: if planar {
+                wgpu::TextureFormat::R8Unorm
+            } else if color::GAMMA_CORRECTION {
                 wgpu::TextureFormat::Rgba8UnormSrgb
             } else {
                 wgpu::TextureFormat::Rgba8Unorm
@@ -129,9 +145,10 @@ impl Texture {
         Self {
             texture,
             bind_group: Arc::new(bind_group),
-            entry: Entry::Contiguous(Allocation::Texture(Size::new(
-                width, height,
-            ))),
+            entry: Entry::Contiguous(Allocation::Texture(
+                Size::new(width, height),
+                planar,
+            )),
             frame: None,
             drawn: false,
         }

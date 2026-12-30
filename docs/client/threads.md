@@ -35,6 +35,7 @@ which joins or leaves it where the core says it may
 (`Application::thread_followed`), and a button that copies its link.
 What the bar shows is kept as the window syncs (`Post::bar`): a room
 that isn't a post costs one look, and a post changes it in place.
+Its member list shows the participants of that post.
 
 ## Threads
 

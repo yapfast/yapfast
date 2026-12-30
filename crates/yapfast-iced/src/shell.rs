@@ -188,6 +188,14 @@ pub fn read_system_motion() -> Task<Message> {
     )
 }
 
+const TRAY_UNREAD_LIMIT: u64 = if cfg!(target_os = "macos") {
+    100
+} else if cfg!(windows) {
+    10
+} else {
+    1
+};
+
 fn tray_voice(voice: &voice::State) -> TrayVoice {
     if voice.phase != voice::Phase::Connected {
         return TrayVoice::Disconnected;
@@ -220,6 +228,7 @@ impl App {
         let theme = self.themes.chosen_id();
         let prefs = &self.layout.prefs;
         self.shell.application_icon_theme = prefs.application_icon_theme(theme);
+        desktop.set_application_icon(self.client.root(), &prefs.application_artwork(theme));
         let (source, choice) = prefs.tray_artwork(theme);
         self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, &choice);
         self.shell.notifier = desktop.notifier(self.client.root(), tell);
@@ -230,7 +239,7 @@ impl App {
         if let Some(tray) = &self.shell.tray {
             self.shell.tray_voice = tray_voice(&self.client.state().voice);
             tray.show(
-                self.desktop_unread(1) > 0,
+                self.desktop_unread(TRAY_UNREAD_LIMIT) as u8,
                 self.client.state().voice.active(),
                 self.shell.tray_voice,
             );
@@ -679,7 +688,11 @@ impl App {
                 Task::batch([self.open_window(), self.open_pending_link()])
             }
             Heard::Updates => crate::updates::updates_heard(self),
+            Heard::DiscordLinksChanged => {
+                self.settings_event(crate::settings::Event::PlatformChanged)
+            }
             Heard::Drag(drag) => self.dragged(drag),
+            Heard::SystemMotion(reduced) => self.shell_event(Event::SystemMotion(Some(reduced))),
         }
     }
 
@@ -1070,10 +1083,8 @@ impl App {
         #[cfg(target_os = "linux")]
         let unread = self.sync_launcher_unread();
         #[cfg(not(target_os = "linux"))]
-        let unread = if cfg!(windows) {
-            self.desktop_unread(10)
-        } else if self.shell.tray.is_some() {
-            self.desktop_unread(1)
+        let unread = if cfg!(windows) || self.shell.tray.is_some() {
+            self.desktop_unread(TRAY_UNREAD_LIMIT)
         } else {
             0
         };
@@ -1096,7 +1107,11 @@ impl App {
                 self.shell.tray_voice = current;
                 self.shell.tray_voice_until = None;
             }
-            tray.show(unread > 0, voice.active(), self.shell.tray_voice);
+            #[cfg(target_os = "linux")]
+            let unread = u8::from(unread > 0);
+            #[cfg(not(target_os = "linux"))]
+            let unread = unread as u8;
+            tray.show(unread, voice.active(), self.shell.tray_voice);
         }
         #[cfg(windows)]
         let unread = unread as u8;
