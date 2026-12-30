@@ -76,6 +76,9 @@ const X264_CONFIG: &str = "#define X264_GPL           1
 #define X264_POINTVER \"0.164.x 373697b\"
 ";
 
+#[path = "../native_cache.rs"]
+mod native_cache;
+
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let root = manifest.join("x264");
@@ -91,17 +94,20 @@ fn main() {
     fs::copy(root.join("x264.h"), include.join("x264.h")).expect("x264.h");
     println!("cargo:include={}", include.display());
 
-    let mut objects = build(&root, &include, &target, false).compile_intermediates();
-    let mut per_depth = build(&root, &include, &target, true);
-    if target.x86_64 {
-        per_depth.files(X86_C.iter().map(|file| root.join(file)));
-    }
-    per_depth.files(PER_DEPTH.iter().map(|file| root.join(file)));
-    objects.extend(per_depth.compile_intermediates());
-    if target.x86_64 {
-        objects.extend(assemble(&root, &out, &target));
-    }
-    cc::Build::new().objects(objects).compile("x264");
+    let common = build(&root, &include, &target, false);
+    native_cache::compile("x264", &common, &[&root], || {
+        let mut objects = common.compile_intermediates();
+        let mut per_depth = build(&root, &include, &target, true);
+        if target.x86_64 {
+            per_depth.files(X86_C.iter().map(|file| root.join(file)));
+        }
+        per_depth.files(PER_DEPTH.iter().map(|file| root.join(file)));
+        objects.extend(per_depth.compile_intermediates());
+        if target.x86_64 {
+            objects.extend(assemble(&root, &out, &target));
+        }
+        cc::Build::new().objects(objects).compile("x264");
+    });
     if target.os == "linux" {
         println!("cargo:rustc-link-lib=pthread");
         println!("cargo:rustc-link-lib=m");

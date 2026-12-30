@@ -220,7 +220,10 @@ uses it too where the window shows the preview at another size. A shared
 camera's preview is the stream's picture. The preview is scaled down to the
 size the window draws it, at most 720p and 30 fps, or up to the stream's size
 and frame rate with "Enhanced live preview quality" in Settings, Voice &
-Video. The window takes preview frames only while the preview is on screen,
+Video. An enhanced preview follows the stream's frame rate while the window
+takes each frame, and while one waits untaken the worker replaces it at most
+30 times a second until the window catches up; the stream sent keeps its
+rate. The window takes preview frames only while the preview is on screen,
 and once one has waited untaken for a quarter of a second the worker makes no
 more until it's taken, so a share hidden behind a game costs no preview. The
 window also pauses it at once when its tile leaves the view, and while the

@@ -28,12 +28,19 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed=native/{file}");
     }
-    // webrtc-sys's build script downloads the archive, but Cargo doesn't
-    // wait for it before this one: webrtc-sys has no `links`. This takes the
-    // download's own lock, so it waits for one under way, and returns at once
-    // when the archive (or LK_CUSTOM_WEBRTC's) is already there.
-    webrtc_sys_build::download_webrtc().expect("libwebrtc's archive");
+    for name in [
+        "YAPFAST_NATIVE_CACHE",
+        "LK_CUSTOM_WEBRTC",
+        "LK_DEBUG_WEBRTC",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     let webrtc = webrtc_sys_build::webrtc_dir();
+    // The core's shims can start before the bridge finishes downloading
+    // the headers. Both use the same download lock.
+    if !webrtc.exists() && webrtc_sys_build::custom_dir().is_none() {
+        webrtc_sys_build::download_webrtc().expect("WebRTC headers");
+    }
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "macos" {
         // As in the app's build.rs: libwebrtc's Objective-C categories need
@@ -41,7 +48,6 @@ fn main() {
         // selector".
         println!("cargo:rustc-link-arg=-ObjC");
         // The packager reads this from the build-script output reported by Cargo.
-        println!("cargo:rerun-if-env-changed=LK_CUSTOM_WEBRTC");
         std::fs::write(
             PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("webrtc-dir"),
             webrtc.as_os_str().as_encoded_bytes(),

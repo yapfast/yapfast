@@ -313,8 +313,11 @@ clipboard worker.
   release shows in About with its notes, Update and restart (which
   downloads and checks it, its progress shown and Cancel offered, then
   ends the window so `main` finishes it), View release and Skip this
-  version, and as a banner under Settings' sections. A look nobody asked
-  for tells of a newer release once in a notification that opens About.
+  version, and as a banner under Settings' sections. A green download
+  button, Discord's, stays last of the bar's tools (after Help) and opens
+  About until the release is skipped or no newer release is offered. A failed refresh keeps the last known
+  release. A look nobody asked for tells of a newer release once in a
+  notification that opens About.
 
 ## Theme
 
@@ -345,3 +348,9 @@ with the theme's inks in it (mentions, a notice's names, the topic) is laid
 out again in the new ones: the timeline's and the thread's rows at once,
 keeping their heights, and found cards, pins and a forum's guidelines as
 each is next taken in.
+
+For GPU playback of unrotated, even-sized streams up to 4096 pixels per
+side, the worker packs luma above side-by-side chroma planes. A single R8
+texture holds all three planes. The image shader converts limited-range
+BT.601 to RGB. Each shared slot carries its own format so the first RGBA
+frame, resized frames, and rotated frames can alternate safely.

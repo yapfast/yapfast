@@ -151,11 +151,16 @@ impl Root {
     /// entry that is a link out of the folder is left out.
     pub fn list(&self, named: &str) -> Result<Vec<FsEntry>, String> {
         let folder = self.resolve(named)?;
-        let mut entries: Vec<FsEntry> = std::fs::read_dir(&folder)
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(&folder)
             .map_err(|error| format!("`{named}` can't be listed: {error}"))?
             .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let real = std::fs::canonicalize(entry.path()).ok()?;
+            .map(|entry| entry.path())
+            .collect();
+        paths.sort();
+        let mut entries: Vec<FsEntry> = paths
+            .into_iter()
+            .filter_map(|path| {
+                let real = std::fs::canonicalize(path).ok()?;
                 real.starts_with(&self.real)
                     .then(|| self.entry(&real).ok())
                     .flatten()
@@ -411,6 +416,22 @@ mod tests {
                 }
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn listing_sorts_before_capping_at_max_list() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = Root::new(directory.path(), false).expect("a root");
+        for i in (0..=MAX_LIST + 4).rev() {
+            std::fs::write(directory.path().join(format!("f{i:04}.txt")), b"").expect("file");
+        }
+        let listed = root.list("").expect("list");
+        assert_eq!(listed.len(), MAX_LIST);
+        assert_eq!(listed.first().unwrap().path, "f0000.txt");
+        assert_eq!(
+            listed.last().unwrap().path,
+            format!("f{:04}.txt", MAX_LIST - 1)
         );
     }
 }

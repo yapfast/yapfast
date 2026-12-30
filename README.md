@@ -461,7 +461,7 @@ Serein draws with wgpu, which costs more memory before you've opened a single
 channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
 the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
 noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like activities and making server folders.
+It's still missing a few things, like activities.
 
 </details>
 
