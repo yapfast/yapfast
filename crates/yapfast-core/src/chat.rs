@@ -1006,6 +1006,10 @@ pub fn moving_banner(url: &str) -> Option<String> {
     hash.starts_with("a_").then(|| format!("{start}.gif?{end}"))
 }
 
+/// Marks the address of a picture shown behind something: it's blurred as it
+/// is decoded, so that nothing holds it sharp.
+pub const BLURRED: &str = "#blurred";
+
 /// Marks the address of a profile effect's picture, which decodes at the
 /// card's size rather than an avatar's.
 pub const EFFECT_PICTURE: &str = "#effect";
@@ -6082,6 +6086,23 @@ pub fn decode_picture(data: &[u8], width: u32, height: u32) -> Option<Picture> {
     decode_kept_picture(data.into(), width, height, None)
 }
 
+/// A picture's still, fitted as [`decode_picture`] fits one and blurred until
+/// only its colours and large shapes are left.
+#[cfg(feature = "discord")]
+pub(crate) fn decode_blurred(data: &[u8], width: u32, height: u32) -> Option<Picture> {
+    let picture = decode_picture(data, width, height)?;
+    let (width, height) = (picture.width, picture.height);
+    let sharp = image::RgbaImage::from_raw(width, height, picture.rgba.straight_rgba())?;
+    let reach = width.max(height) as f32 / 48.0;
+    let blurred = image::imageops::fast_blur(&sharp, reach.max(1.0));
+    Some(Picture {
+        width,
+        height,
+        rgba: Pixels::new(width, height, blurred.into_raw()),
+        animation: None,
+    })
+}
+
 /// The picture in `file`, as [`decode_picture`] decodes one, read where it
 /// is: none of it is copied to memory, and an animation's frames come from
 /// the file as they show.
@@ -7307,6 +7328,24 @@ mod tests {
         ] {
             assert_eq!(command.route(), route);
         }
+    }
+
+    #[test]
+    #[cfg(feature = "discord")]
+    fn a_blurred_picture_has_no_edges_left() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_fn(512, 288, |x, _| {
+            image::Rgba([if x < 256 { 0 } else { 255 }, 0, 0, 255])
+        })
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let picture = decode_blurred(png.get_ref(), 384, 216).unwrap();
+        assert_eq!((picture.width, picture.height), (384, 216));
+        let rgba = picture.rgba.straight_rgba();
+        let red: Vec<u8> = rgba[..384 * 4].iter().step_by(4).copied().collect();
+        let steepest = red.windows(2).map(|two| two[0].abs_diff(two[1])).max();
+        assert!(steepest.unwrap() < 40, "{steepest:?}");
+        assert!(red[0] < 10 && red[383] > 245, "its colours stay");
     }
 
     #[test]

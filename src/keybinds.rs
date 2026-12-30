@@ -40,11 +40,22 @@ impl Sink {
 
 /// While settings record a keybind, keybinds do nothing new.
 static PAUSED: AtomicBool = AtomicBool::new(false);
+/// Whether the Game Overlay's shortcut should act and consume its trigger key.
+static TAKE_OVERLAY_KEYS: AtomicBool = AtomicBool::new(false);
 
 /// Keybinds stop and start doing things, as recording starts and stops.
 /// Keybinds held already keep on until their keys come up.
 pub fn pause(paused: bool) {
     PAUSED.store(paused, Ordering::Relaxed);
+}
+
+/// Whether the Game Overlay's shortcut fires and swallows its trigger key.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "used by the Windows overlay keybind hook")
+)]
+pub fn take_overlay_keys(take: bool) {
+    TAKE_OVERLAY_KEYS.store(take, Ordering::Relaxed);
 }
 
 /// Which keybinds hold, from keys going down and up. It allocates only when
@@ -1435,8 +1446,10 @@ mod windows {
     }
 
     /// A bound key went down or came up, on the hook thread, with the
-    /// virtual key Windows sent for it.
-    fn event(code: u32, down: bool, virtual_key: Option<u32>) {
+    /// virtual key Windows sent for it. Returns true if the key event should
+    /// be consumed (e.g. `ToggleOverlay` over a game) rather than passed on.
+    fn event(code: u32, down: bool, virtual_key: Option<u32>) -> bool {
+        let mut swallowed = false;
         HOOKED.with_borrow_mut(|hooked| {
             let Some(Hooked {
                 matcher,
@@ -1448,7 +1461,16 @@ mod windows {
             else {
                 return;
             };
-            let out = &mut |action, down| sink.act(action, down);
+            let out = &mut |action, pressed| {
+                if action == super::Action::ToggleOverlay {
+                    if pressed && super::TAKE_OVERLAY_KEYS.load(Ordering::Relaxed) {
+                        swallowed = true;
+                        sink.act(action, pressed);
+                    }
+                    return;
+                }
+                sink.act(action, pressed);
+            };
             if down {
                 // The hook runs before Windows notes the key down, so a key
                 // held here that Windows has up lost its key-up, as when the
@@ -1468,6 +1490,7 @@ mod windows {
             matcher.key(code, down, out);
             timing(matcher, timer);
         });
+        swallowed
     }
 
     /// Checks the timer runs while some keybind holds, and only then.
@@ -1557,7 +1580,9 @@ mod windows {
                 }
                 if let (Some(scancode), true) = (scancode, bound) {
                     heard(false);
-                    event(scancode, down, Some(key.vkCode));
+                    if event(scancode, down, Some(key.vkCode)) {
+                        return 1;
+                    }
                 }
             }
         }
@@ -1826,6 +1851,31 @@ mod windows {
             assert!(yapfast_core::push_to_talk::held());
             event(WM_XBUTTONUP, XBUTTON2);
             assert!(!yapfast_core::push_to_talk::held());
+            HOOKED.take();
+        }
+
+        #[test]
+        fn overlay_shortcut_only_fires_and_swallows_when_taken() {
+            let _talk = TALK_STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let (sink, toggles) = sink();
+            hooked_here(
+                Matcher::new(&[watched(Action::ToggleOverlay, &[0x2A, 0x29])]),
+                sink,
+            );
+            super::super::take_overlay_keys(false);
+            assert!(!event(0x2A, true, None));
+            assert!(!event(0x29, true, None));
+            assert!(toggles.lock().unwrap().is_empty());
+            assert!(!event(0x29, false, None));
+
+            super::super::take_overlay_keys(true);
+            assert!(event(0x29, true, None), "swallows trigger key-down");
+            assert_eq!(*toggles.lock().unwrap(), [Action::ToggleOverlay]);
+            assert!(!event(0x29, false, None), "never swallows key-up");
+            assert!(!event(0x2A, false, None));
+            super::super::take_overlay_keys(false);
             HOOKED.take();
         }
 

@@ -19,6 +19,7 @@ How it works, one doc per part:
 | [Forums and threads](threads.md) | Forum channels, threads beside a channel |
 | [People and sign-in](people.md) | The member list, profiles, friends, menus, linking an account |
 | [Calls](calls.md) | Voice channels, DM calls, cameras and streams |
+| [Game Overlay](overlay.md) | Widgets over a game on Linux |
 | [Settings](settings.md) | The account's settings |
 | [Server and channel settings](server-settings.md) | A server's and a channel's settings |
 | [Dialogs](dialogs.md) | Questions, forms and their frames |

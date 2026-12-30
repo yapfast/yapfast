@@ -32,6 +32,24 @@ use share::{SHARE_NARROW, SHARE_WIDE, list_sources};
 pub use share::{Share, ShareEvent};
 pub(crate) use soundboard::SOUNDBOARD_WIDTH;
 
+/// Asks for the soundboard's emoji, as it's about to show.
+pub(crate) fn load_sound_pictures(app: &mut App) {
+    let pictures: Vec<String> = app
+        .client
+        .state()
+        .voice
+        .soundboard
+        .iter()
+        .flat_map(|groups| groups.iter())
+        .flat_map(|group| &group.sounds)
+        .filter_map(|sound| sound.picture.clone())
+        .collect();
+    if !pictures.is_empty() {
+        app.client
+            .dispatch(yapfast_core::application::Action::LoadPictures(pictures));
+    }
+}
+
 pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
     // A second click closes it, or cancels the share menu's listing.
     let listing = popup == Popup::Share && app.call.share_listing.is_some();
@@ -52,20 +70,7 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
         }
         Popup::SoundboardVolume | Popup::MoreOptions => app.call.popup = Some(popup),
         Popup::Soundboard => {
-            let pictures: Vec<String> = app
-                .client
-                .state()
-                .voice
-                .soundboard
-                .iter()
-                .flat_map(|groups| groups.iter())
-                .flat_map(|group| &group.sounds)
-                .filter_map(|sound| sound.picture.clone())
-                .collect();
-            if !pictures.is_empty() {
-                app.client
-                    .dispatch(yapfast_core::application::Action::LoadPictures(pictures));
-            }
+            load_sound_pictures(app);
             app.call.popup = Some(popup);
         }
         // Shown once its sources are listed, so it opens at its height;

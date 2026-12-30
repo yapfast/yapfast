@@ -24,7 +24,7 @@ use crate::{
 
 /// In the preview's call in Lounge, its channel open: a click on it joins,
 /// as Discord's does, and a second shows it.
-fn in_call() -> (App, tempfile::TempDir, String) {
+pub(super) fn in_call() -> (App, tempfile::TempDir, String) {
     let (mut app, folder) = preview();
     let room = "lounge".to_owned();
     app.client.dispatch(Action::SelectRoom(room.clone()));
@@ -2594,6 +2594,92 @@ fn several_streams_watched_share_the_stage_and_only_those_in_sight_decode() {
         state.voice.watching.retain(|watching| watching.user != bob);
     });
     assert_eq!(app.call.focus, None, "the grid, with Cy's in it");
+}
+
+/// A stream that isn't watched has its preview asked for while the stage
+/// shows it, sooner while there isn't one, and the last stays until the next
+/// is here.
+#[test]
+fn an_unwatched_streams_preview_shows_on_its_tile_and_is_kept_fresh() {
+    use crate::call::previews;
+
+    let (mut app, _folder, lounge) = in_call();
+    let (room, bob) = ("discord:1:2", "3");
+    super::change(&mut app, |state| {
+        // Only Discord's calls have previews.
+        let known = state.rooms.iter_mut().find(|room| room.id == lounge);
+        std::sync::Arc::make_mut(known.expect("Lounge")).id = room.into();
+        state.selected = Some(room.into());
+        state.voice.room = Some(room.into());
+        let mut person = state.voice.participants[0].clone();
+        person.id = bob.into();
+        person.person = bob.into();
+        person.user = "Bob".into();
+        person.local = false;
+        person.streaming = true;
+        person.video = None;
+        state.voice.participants.push(person);
+    });
+    assert!(crate::call::stage::stage_shown(&app));
+    let start = 4_000_000_000;
+    let size = Size::new(320.0, 180.0);
+    let at = |asked: u64| yapfast_core::discord::stream_preview(room, bob, asked);
+    let come = |app: &mut App, asked: u64| {
+        let picture = yapfast_core::chat::Picture {
+            width: 4,
+            height: 4,
+            rgba: yapfast_core::chat::Pixels::new(4, 4, [9, 9, 9, 255].repeat(16)),
+            animation: None,
+        };
+        let pictures = &mut app.client.app.state.pictures;
+        pictures.insert(at(asked).unwrap(), std::sync::Arc::new(picture));
+    };
+    let wants = |app: &App| {
+        previews::wanted(app)
+            .into_iter()
+            .map(Some)
+            .collect::<Vec<_>>()
+    };
+
+    app.call.previews.clear();
+    previews::refresh_at(&mut app, start);
+    assert_eq!(wants(&app), [at(start)]);
+    assert!(app.pictures_shown(true).contains(&at(start).unwrap()));
+    assert!(previews::picture(&app, bob, size).is_none());
+    previews::refresh_at(&mut app, start + 59);
+    assert_eq!(wants(&app), [at(start)], "not asked again so soon");
+    previews::refresh_at(&mut app, start + 60);
+    assert_eq!(wants(&app), [at(start + 60)], "there wasn't one");
+
+    let first = start + 60;
+    come(&mut app, first);
+    assert!(previews::picture(&app, bob, size).is_some());
+    assert!(shows(&app, "Watch stream"));
+    previews::refresh_at(&mut app, first + 299);
+    assert_eq!(wants(&app), [at(first)]);
+    previews::refresh_at(&mut app, first + 300);
+    assert_eq!(wants(&app), [at(first + 300), at(first)]);
+    assert!(previews::picture(&app, bob, size).is_some(), "the last");
+    // The next never came: the last still shows.
+    previews::refresh_at(&mut app, first + 360);
+    assert_eq!(wants(&app), [at(first + 360), at(first)]);
+
+    // Watched, it needs none.
+    let watched = voice::Watching {
+        user: bob.into(),
+        name: "Bob".into(),
+        opening: false,
+        frames: None,
+        viewers: vec![],
+    };
+    super::change(&mut app, move |state| state.voice.watching = vec![watched]);
+    assert!(wants(&app).is_empty() && !previews::waits(&app));
+    super::change(&mut app, |state| state.voice.watching.clear());
+    assert!(previews::waits(&app));
+    // Nor does one nobody sees.
+    app.client.dispatch(Action::SelectRoom("general".into()));
+    let _ = app.sync();
+    assert!(wants(&app).is_empty() && !previews::waits(&app));
 }
 
 /// The volume beside Mute Stream on a watched stream's tile: it shows with

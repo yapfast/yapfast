@@ -291,6 +291,10 @@ quality 92. The worker reports it as a data URI, and Yapfast uploads it with
 later, up to three times; a newer still replaces an upload not done yet, and
 stopping the share cancels it.
 
+`GET /streams/{stream key}/preview` answers `{"url": …}`, the last still's
+address on the CDN, or 404 before there's one. Yapfast shows it, blurred, for
+a stream that isn't watched ([Calls](../client/calls.md)).
+
 The share menu's Audio choices apply before Go Live and immediately
 while sharing, independently of the video source: No audio, All applications,
 or one application. Linux lists playback streams from the sound server when

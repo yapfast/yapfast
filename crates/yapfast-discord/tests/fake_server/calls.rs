@@ -1295,6 +1295,12 @@ async fn calls_and_goes_live() {
             .is_err(),
         "only the streamer shows a preview"
     );
+    // Someone else's comes from where Discord says it is.
+    let preview = stream::preview(&bob_stream, 0);
+    let picture = discord.download(&preview, 1 << 20).await.unwrap();
+    assert_eq!(&picture[1..4], b"PNG");
+    let gone = stream::preview(&stream::key(&guild, &lounge, "1"), 0);
+    assert!(discord.download(&gone, 1 << 20).await.is_err());
     let body = discord
         .download(&format!("{server}/_control/video"), 1 << 16)
         .await

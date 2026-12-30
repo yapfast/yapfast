@@ -95,6 +95,7 @@ mod message;
 mod mfa;
 mod nudge;
 mod onboarding;
+mod overlay;
 mod paint;
 mod pane_fold;
 mod peek;
@@ -188,9 +189,9 @@ use yapfast_core::{application::Action, runtime::BackgroundRuntime};
 
 use crate::{app::App, client::Client};
 pub use desktop::{
-    Autostart, ColorSchemes, Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered,
-    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, TrayVoice, UpdateChoices,
-    UpdateStatus, Updates, UpdatesShown,
+    Autostart, ColorSchemes, Desktop, Drag, Front, Heard, IconChoice, IconTarget, Notifier,
+    Offered, OverlayAsk, PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, TrayVoice,
+    UpdateChoices, UpdateStatus, Updates, UpdatesShown,
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
@@ -350,13 +351,14 @@ pub fn run(
         gpu = plan.gpu,
         "starting the iced window"
     );
+    overlay::prepare();
     let ran = iced::daemon(boot, |w: &mut Window, message| w.0.update(message), view)
         .executor::<Exec>()
         .subscription(|w| w.0.subscription())
         .title(|w: &Window, id| w.0.title(id))
         .default_font(fonts::REGULAR)
         .style(|w, theme| w.0.window_style(theme))
-        .theme(|w: &Window, _| w.0.theme())
+        .theme(|w: &Window, id| w.0.theme_of(id))
         .scale_factor(|w, id| w.0.scale_factor(id))
         .run();
     run_ended();

@@ -218,7 +218,7 @@ fn sound_button<'a>(
 /// Discord's soundboard in the call: the favourites, the call's
 /// server's sounds, others', Discord's own. While deafened, server muted
 /// or suppressed, why none plays.
-pub(super) fn soundboard<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
+pub(crate) fn soundboard<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let voice = &ctx.state.voice;
     let server_muted = voice
         .participants

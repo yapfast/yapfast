@@ -57,7 +57,7 @@ const CLEAR: [&str; 5] = [
     later("Today"),
 ];
 /// Discord's statuses, their labels and descriptions.
-const STATUSES: [(AccountPresence, &str, &str); 4] = [
+pub(crate) const STATUSES: [(AccountPresence, &str, &str); 4] = [
     (AccountPresence::Online, later("Online"), ""),
     (AccountPresence::Idle, later("Idle"), ""),
     (

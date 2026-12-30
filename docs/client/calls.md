@@ -34,8 +34,14 @@ The call's views and what they do are in `call/`.
   person speaks, their name and marks, LIVE and how many watch. On a
   full-screen stream the green ring goes around the streamer's name chip
   at the bottom left, leaving the edges of the screen clear. A stream
-  not watched offers Watch stream, and while another is watched the eye
-  with a plus beside it (Start watching multiple streams), which watches
+  not watched shows the last still its streamer's client sent Discord, blurred
+  as it's decoded (`chat::BLURRED`) and never kept on disk, on its tile, in
+  its pop-out and on the [Game Overlay](overlay.md) (`call/previews.rs`).
+  Discord is asked for it only while one of those shows: each minute until
+  there's one, then every 5 minutes, and the last one stays until the next is
+  here. Without one the tile shows the avatar. A stream not watched offers
+  Watch stream, and while another is watched the eye with a plus beside it
+  (Start watching multiple streams), which watches
   it beside the others; a plain click watches it in place of the one
   watched, unless two or more are, and Shift and a click beside them
   ([Go Live](../discord/go-live.md)). Each watched stream keeps its own
@@ -107,7 +113,9 @@ The call's views and what they do are in `call/`.
   of the one before, and keeps it for the next call, as Settings'
   choice does.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
-  window previews two to a row, the system dialog where supported and the
+  window previews two to a row, or where the system's dialog picks, the
+  entire screen, which it asks about once, and the dialog itself
+  (docs/client/overlay.md, Going live), then the
   available cameras, which scroll past two rows of previews. The preview
   worker exits when it finishes or the menu closes. Under them, always in
   view, each setting is one row that names what's chosen (Audio,

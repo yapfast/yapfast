@@ -21,7 +21,7 @@ use yapfast_core::{
 use crate::{
     app::{App, Message},
     call::{
-        Event, Focus,
+        Event, Focus, previews,
         stage::{self, OWN_SCREEN},
     },
     media_zoom::StreamZoom,
@@ -198,23 +198,25 @@ pub(super) fn close_gone(app: &mut App) -> Task<Message> {
 
 /// A pop-out whose tile went.
 fn gone(app: &App) -> Option<window::Id> {
-    let voice = &app.client.state().voice;
-    let shows = |tile: &Focus| {
-        voice.active()
-            && match tile {
-                Focus::OwnScreen => voice.sharing.is_some(),
-                Focus::Stream(id) => voice
-                    .participants
-                    .iter()
-                    .any(|person| &person.id == id && person.streaming && !person.local),
-                Focus::Person(id) => voice.participants.iter().any(|person| &person.id == id),
-            }
-    };
     app.call
         .popouts
         .iter()
-        .find(|popout| !shows(&popout.tile))
+        .find(|popout| !shows(app, &popout.tile))
         .map(|popout| popout.id)
+}
+
+/// The call still has what `tile` shows.
+pub(crate) fn shows(app: &App, tile: &Focus) -> bool {
+    let voice = &app.client.state().voice;
+    voice.active()
+        && match tile {
+            Focus::OwnScreen => voice.sharing.is_some(),
+            Focus::Stream(id) => voice
+                .participants
+                .iter()
+                .any(|person| &person.id == id && person.streaming && !person.local),
+            Focus::Person(id) => voice.participants.iter().any(|person| &person.id == id),
+        }
 }
 
 /// Stay On Top, or Remove From Top.
@@ -358,7 +360,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 // Discord's pop-out does.
                 None => {
                     on_press = Some(Message::Call(Event::WatchAlongside(user.clone())));
-                    container(
+                    let offer = container(
                         column![
                             look.glyph(Icon::ScreenShare, 30, NOTE),
                             tile::pill(tr("Watch Stream"), theme.danger, theme.on_danger),
@@ -366,8 +368,11 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                         .spacing(10)
                         .align_x(Alignment::Center),
                     )
-                    .center(Length::Fill)
-                    .into()
+                    .center(Length::Fill);
+                    match previews::picture(app, user, size) {
+                        Some(picture) => stack![previews::ground(picture, size, 0.0), offer].into(),
+                        None => offer.into(),
+                    }
                 }
             };
             (

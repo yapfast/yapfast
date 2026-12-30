@@ -420,6 +420,9 @@ place leads to the page and no further.
   (`discord_activity_history`) separately from sharing the game or Spotify
   live. Reset stops new reports for this account and leaves earlier activity
   on Discord.
+- Game Overlay (Windows): whether it's on, its shortcut, how it looks over a
+  game, and a switch for each game it was seen over
+  ([Game Overlay](overlay.md)).
 - Connected Apps, two cards. Connections: what they're for, the
   services to link and the accounts linked to the Discord account, a row
   each with its switches and its unlinking. Authorized apps: a search
