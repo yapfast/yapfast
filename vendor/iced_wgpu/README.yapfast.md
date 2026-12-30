@@ -55,3 +55,5 @@ Changes, marked `Yapfast port` in the source:
   layer inside a scrolled page drew over the page's header.
 - `Cargo.toml`: no `bitflags`, `futures` or `glam`, which the code doesn't
   use.
+- `src/image/video.rs`, `src/image/atlas` and `src/shader/image.wgsl` upload
+  and sample packed 4:2:0 video for the web-colors renderer.

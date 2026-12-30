@@ -53,6 +53,8 @@ struct Header {
     times: [AtomicU64; SLOTS as usize],
     /// The UI has paused the local preview of an outgoing stream.
     preview_paused: AtomicU32,
+    accepts_yuv: AtomicU32,
+    planar: [AtomicU32; SLOTS as usize],
 }
 
 const _: () = assert!(size_of::<Header>() <= HEADER);
@@ -252,6 +254,15 @@ impl Frames {
             .take();
     }
 
+    /// Opt in only on the GPU renderer. Each slot records its own format
+    /// because the worker may have written RGBA before this first draw.
+    pub fn accept_yuv(&self) {
+        self.mapping
+            .header()
+            .accepts_yuv
+            .store(1, Ordering::Relaxed);
+    }
+
     /// Whether the worker should prepare frames for the local share preview.
     pub fn set_preview_paused(&self, paused: bool) {
         self.mapping
@@ -287,7 +298,8 @@ impl Frames {
     }
 
     /// Calls `show` with the newest frame's width, height and RGBA pixels,
-    /// if one arrived since the last call.
+    /// if one arrived since the last call. After [Self::accept_yuv], a stream may
+    /// also carry packed YUV (three bytes per two pixels).
     pub fn take<T>(&self, show: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
         self.take_timed(show).map(|(shown, _)| shown)
     }
@@ -308,7 +320,12 @@ impl Frames {
             width.load(Ordering::Relaxed),
             height.load(Ordering::Relaxed),
         );
-        let length = capacity(width, height).min(self.mapping.capacity);
+        let bytes = if header.planar[*front as usize].load(Ordering::Relaxed) != 0 {
+            width as usize * height as usize * 3 / 2
+        } else {
+            capacity(width, height)
+        };
+        let length = bytes.min(self.mapping.capacity);
         // SAFETY: the worker no longer writes this slot: it's the UI's front
         // until the UI swaps it back.
         let pixels = unsafe { std::slice::from_raw_parts(self.mapping.slot(*front), length) };
@@ -386,13 +403,38 @@ impl Writer {
         time_ms: u64,
         fill: impl FnOnce(&mut [u8]),
     ) {
+        self.write_slot(width, height, time_ms, false, fill);
+    }
+
+    #[cfg(feature = "discord")]
+    pub(crate) fn accepts_yuv(&self) -> bool {
+        self.mapping.header().accepts_yuv.load(Ordering::Relaxed) != 0
+    }
+
+    #[cfg(feature = "discord")]
+    pub(crate) fn write_yuv(&mut self, width: u32, height: u32, fill: impl FnOnce(&mut [u8])) {
+        self.write_slot(width, height, 0, true, fill);
+    }
+
+    fn write_slot(
+        &mut self,
+        width: u32,
+        height: u32,
+        time_ms: u64,
+        planar: bool,
+        fill: impl FnOnce(&mut [u8]),
+    ) {
         assert!(self.fits(width, height), "a frame larger than its slot");
-        // SAFETY: the back slot is the worker's alone until it's swapped in.
-        let pixels = unsafe {
-            std::slice::from_raw_parts_mut(self.mapping.slot(self.back), capacity(width, height))
+        let bytes = if planar {
+            width as usize * height as usize * 3 / 2
+        } else {
+            capacity(width, height)
         };
+        // SAFETY: the back slot is the worker's alone until it's swapped in.
+        let pixels = unsafe { std::slice::from_raw_parts_mut(self.mapping.slot(self.back), bytes) };
         fill(pixels);
         let header = self.mapping.header();
+        header.planar[self.back as usize].store(planar.into(), Ordering::Relaxed);
         let [w, h] = &header.sizes[self.back as usize];
         w.store(width, Ordering::Relaxed);
         h.store(height, Ordering::Relaxed);

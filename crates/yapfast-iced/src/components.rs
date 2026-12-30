@@ -31,7 +31,7 @@ const GALLERY: f32 = 566.0;
 const SELECT: f32 = 400.0;
 /// Its text's pieces in the selection, after the message's and its
 /// embeds' (left out of copies).
-const CARD_PARTS: crate::piece::PartNo = 2 * crate::message::EMBED_PARTS;
+pub(crate) const CARD_PARTS: crate::piece::PartNo = 2 * crate::message::EMBED_PARTS;
 
 /// A card's text rows laid out, in order.
 pub fn laid(card: &Card, laid: impl Fn(&str) -> Body) -> Vec<Body> {
@@ -133,21 +133,20 @@ pub fn app_card<'a>(
     message: &'a ChatMessage,
     card: &'a Card,
     bodies: &'a [Body],
+    mut next_part: crate::piece::PartNo,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let state = ctx.state;
     let busy = state.interactions.newest_busy() == Some(message.item.as_str());
     let mut rows = column![].spacing(8).width(Length::Fill);
-    let mut texts = bodies.iter().enumerate();
+    let mut texts = bodies.iter();
     for each in &card.rows {
         let shown: Element<'a, Message> = match each {
             CardRow::Text { beside, .. } => {
-                let Some((place, body)) = texts.next() else {
+                let Some(body) = texts.next() else {
                     continue;
                 };
-                let first = CARD_PARTS.saturating_add(
-                    crate::piece::PartNo::try_from(place * 8).unwrap_or(crate::piece::PartNo::MAX),
-                );
+                let first = crate::timeline::EmbedText::number_body(&mut next_part, body);
                 let look = Look {
                     size: crate::message::text_size(ctx),
                     line_height: crate::message::line_height(ctx),
