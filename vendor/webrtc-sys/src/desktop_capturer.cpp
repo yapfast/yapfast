@@ -16,7 +16,15 @@
 
 #include "livekit/desktop_capturer.h"
 
+#include <mutex>
+#include <optional>
+#include <string>
+
 #include "modules/desktop_capture/desktop_capture_options.h"
+#if defined(WEBRTC_USE_PIPEWIRE)
+#include "modules/desktop_capture/linux/wayland/base_capturer_pipewire.h"
+#include "modules/desktop_capture/linux/wayland/screencast_portal.h"
+#endif
 #if defined(_WIN64)
 #include "modules/desktop_capture/win/screen_capture_utils.h"
 #endif
@@ -27,6 +35,53 @@
 using SourceList = webrtc::DesktopCapturer::SourceList;
 
 namespace livekit_ffi {
+
+namespace {
+std::mutex remembered_mutex;
+std::optional<std::string> to_restore;
+std::string remembered;
+
+#if defined(WEBRTC_USE_PIPEWIRE)
+// Between the portal and its capturer, which asks for a token good only until
+// this process ends: takes the lasting one as the screen starts to be shared.
+class RememberingNotifier : public webrtc::ScreenCastPortal::PortalNotifier {
+ public:
+  void OnScreenCastRequestResult(webrtc::xdg_portal::RequestResponse result,
+                                 uint32_t stream_node_id,
+                                 int fd) override {
+    if (result == webrtc::xdg_portal::RequestResponse::kSuccess && portal) {
+      std::lock_guard<std::mutex> lock(remembered_mutex);
+      remembered = portal->RestoreToken();
+    }
+    if (capturer) {
+      capturer->OnScreenCastRequestResult(result, stream_node_id, fd);
+    }
+  }
+  void OnScreenCastSessionClosed() override {
+    if (capturer) {
+      capturer->OnScreenCastSessionClosed();
+    }
+  }
+
+  webrtc::ScreenCastPortal* portal = nullptr;
+  webrtc::BaseCapturerPipeWire* capturer = nullptr;
+};
+#endif
+}  // namespace
+
+void restore_screen(rust::Str token) {
+  std::lock_guard<std::mutex> lock(remembered_mutex);
+  to_restore = std::string(token.data(), token.size());
+  remembered.clear();
+}
+
+rust::String remembered_screen() {
+  std::lock_guard<std::mutex> lock(remembered_mutex);
+  // The portal's tokens are ASCII; anything else is no use kept.
+  rust::String token = rust::String::lossy(remembered);
+  remembered.clear();
+  return token;
+}
 
 std::unique_ptr<DesktopCapturer> new_desktop_capturer(
     DesktopCapturerOptions options) {
@@ -72,7 +127,31 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
                                             !compose_cursor);
 
   std::unique_ptr<webrtc::DesktopCapturer> capturer = nullptr;
-  switch (options.source_type) {
+  std::shared_ptr<void> kept;
+#if defined(WEBRTC_USE_PIPEWIRE)
+  std::optional<std::string> token;
+  if (options.source_type == SourceType::Screen) {
+    std::lock_guard<std::mutex> lock(remembered_mutex);
+    token.swap(to_restore);
+  }
+  if (token && webrtc::DesktopCapturer::IsRunningUnderWayland() &&
+      webrtc::BaseCapturerPipeWire::IsSupported()) {
+    auto notifier = std::make_shared<RememberingNotifier>();
+    auto portal = std::make_unique<webrtc::ScreenCastPortal>(
+        webrtc::CaptureType::kScreen, notifier.get());
+    portal->SetPersistMode(webrtc::ScreenCastPortal::PersistMode::kPersistent);
+    if (!token->empty()) {
+      portal->SetRestoreToken(*token);
+    }
+    notifier->portal = portal.get();
+    auto pipewire = std::make_unique<webrtc::BaseCapturerPipeWire>(
+        webrtc_options, std::move(portal));
+    notifier->capturer = pipewire.get();
+    capturer = std::move(pipewire);
+    kept = std::move(notifier);
+  }
+#endif
+  if (!capturer) switch (options.source_type) {
     case SourceType::Window:
       capturer = webrtc::DesktopCapturer::CreateWindowCapturer(webrtc_options);
       break;
@@ -111,7 +190,8 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
         std::move(capturer), webrtc_options);
   }
 #endif
-  return std::make_unique<DesktopCapturer>(std::move(capturer));
+  return std::make_unique<DesktopCapturer>(std::move(capturer),
+                                           std::move(kept));
 }
 
 void DesktopCapturer::start(
