@@ -149,7 +149,7 @@ impl Settings {
                     async {
                         let file = rfd::AsyncFileDialog::new()
                             .set_title(tr("Choose an icon"))
-                            .add_filter(tr("Images"), &["png", "ico", "jpg", "jpeg", "webp"])
+                            .add_filter(tr("Images"), &["png", "ico", "jpg", "jpeg", "webp", "svg"])
                             .pick_file()
                             .await?;
                         Some(

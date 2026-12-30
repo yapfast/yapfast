@@ -173,8 +173,8 @@ pub struct MemberList {
     guild: String,
     /// The channel it shows for, of those sharing it.
     channel: String,
-    /// Who can read its channels, as Discord's id for the list; see
-    /// [`Server::readers`]. Channels with the same readers share a list.
+    /// The list's key; see [`Server::readers`]. Channels with the same
+    /// readers share a list, and each forum post has its own.
     readers: String,
     /// When Discord last sent anything for it; not saved, so a saved list
     /// is asked for again.
@@ -192,7 +192,7 @@ pub struct MemberList {
     /// rows; empty in a list saved before Yapfast kept it.
     #[serde(default)]
     order: Vec<String>,
-    /// How many people can read the channel.
+    /// How many members the list has.
     count: Option<u64>,
     /// The listed members' roles and presence, by user id.
     people: HashMap<String, Person>,
@@ -231,6 +231,10 @@ impl MemberList {
         &self.readers
     }
 
+    pub fn is_thread(&self) -> bool {
+        self.readers.starts_with("thread:")
+    }
+
     /// Whether Discord sent anything for it within `within`.
     pub fn heard_within(&self, within: std::time::Duration) -> bool {
         self.heard.is_some_and(|heard| heard.elapsed() < within)
@@ -241,7 +245,7 @@ impl MemberList {
         self.heard.map(|heard| heard + within)
     }
 
-    /// How many people can read the channel, once Discord has said.
+    /// How many members the list has, once Discord has said.
     pub fn count(&self) -> Option<u64> {
         self.count
     }
@@ -258,13 +262,7 @@ impl MemberList {
 
     /// How many rows the list has, headings included, sent or not.
     fn total(&self) -> usize {
-        if self.order.is_empty() {
-            return self.rows.len();
-        }
-        self.order
-            .iter()
-            .map(|group| self.counts.get(group).map_or(0, |count| *count as usize) + 1)
-            .sum()
+        total(&self.rows, &self.order, &self.counts)
     }
 
     /// Keeps only its first range of rows, as a list kept for a channel
@@ -383,6 +381,137 @@ impl MemberList {
         true
     }
 
+    /// Replaces the participants of a subscribed thread, or applies its
+    /// membership changes after the initial list has arrived.
+    pub fn apply_thread(&mut self, data: &Value, names: &mut Names, snapshot: bool) -> bool {
+        let thread = if snapshot {
+            &data["thread_id"]
+        } else {
+            &data["id"]
+        };
+        if !self.is_thread()
+            || data["guild_id"] != self.guild.as_str()
+            || thread != self.channel.as_str()
+        {
+            return false;
+        }
+        if snapshot {
+            let Some(members) = data["members"].as_array() else {
+                return false;
+            };
+            self.rows.clear();
+            self.people.clear();
+            self.add_thread_members(members, names);
+            self.synced = true;
+        } else {
+            if !self.synced {
+                return false;
+            }
+            if let Some(removed) = data["removed_member_ids"].as_array() {
+                for user in removed.iter().filter_map(Value::as_str) {
+                    self.people.remove(user);
+                }
+            }
+            self.rows.retain(|row| {
+                row.user()
+                    .is_some_and(|user| self.people.contains_key(user))
+            });
+            if let Some(added) = data["added_members"].as_array() {
+                self.add_thread_members(added, names);
+            }
+        }
+        // Its rows are its participants; `listing` groups them.
+        self.count = Some(self.rows.len() as u64);
+        self.heard = Some(Instant::now());
+        true
+    }
+
+    /// A thread's participants in groups, as Discord's client lists them
+    /// (its ThreadMemberListStore and ThreadMemberList): those online under
+    /// their highest hoisted role, else Online, then everyone offline; the
+    /// groups in their roles' order, each by name, then by id. Its rows,
+    /// group order and sizes, as a channel's list keeps them.
+    fn thread_groups(
+        &self,
+        server: Option<&Server>,
+        names: &Names,
+    ) -> (Vec<Row>, Vec<String>, HashMap<String, u64>) {
+        let mut members: Vec<(String, String, &str)> = self
+            .rows
+            .iter()
+            .filter_map(Row::user)
+            .map(|user| {
+                let person = self.people.get(user);
+                let roles = names
+                    .shared_roles(&self.guild, user)
+                    .or_else(|| person.map(|person| person.roles.clone()))
+                    .unwrap_or_default();
+                let group = match person.map(|person| person.presence) {
+                    None | Some(Presence::Offline) => "offline".to_owned(),
+                    Some(_) => server
+                        .and_then(|server| server.hoisted_role(&roles))
+                        .unwrap_or("online")
+                        .to_owned(),
+                };
+                let name = names
+                    .name(&self.guild, user)
+                    .unwrap_or_default()
+                    .to_lowercase();
+                (group, name, user)
+            })
+            .collect();
+        members.sort_by(|a, b| (&a.1, a.2.len(), a.2).cmp(&(&b.1, b.2.len(), b.2)));
+        let rank = |group: &str| match group {
+            "online" => (1, 0),
+            "offline" => (2, 0),
+            role => (
+                0,
+                -server
+                    .and_then(|server| server.role_positions.get(role).copied())
+                    .unwrap_or_default(),
+            ),
+        };
+        let mut order: Vec<String> = Vec::new();
+        let mut counts = HashMap::new();
+        for (group, _, _) in &members {
+            *counts.entry(group.clone()).or_insert(0) += 1;
+            if !order.contains(group) {
+                order.push(group.clone());
+            }
+        }
+        order.sort_by_key(|group| rank(group));
+        let mut rows = Vec::with_capacity(members.len() + order.len());
+        for group in &order {
+            rows.push(Row::Group(group.clone()));
+            rows.extend(
+                members
+                    .iter()
+                    .filter(|(of, _, _)| of == group)
+                    .map(|(_, _, user)| Row::Member((*user).to_owned())),
+            );
+        }
+        (rows, order, counts)
+    }
+
+    fn add_thread_members(&mut self, members: &[Value], names: &mut Names) {
+        for item in members {
+            let Some(user) = item["user_id"].as_str() else {
+                continue;
+            };
+            let known = self.people.contains_key(user);
+            if item["member"].is_object() {
+                names.learn_member(&self.guild, &item["member"]);
+            }
+            self.people.insert(
+                user.to_owned(),
+                person(&self.guild, user, &item["presence"], names),
+            );
+            if !known {
+                self.rows.push(Row::Member(user.to_owned()));
+            }
+        }
+    }
+
     /// Applies a PRESENCE_UPDATE to a listed member; returns whether it changed.
     pub fn presence(&mut self, data: &Value) -> bool {
         if data["guild_id"] != self.guild.as_str() {
@@ -419,28 +548,43 @@ impl MemberList {
         server: Option<&Server>,
         names: &Names,
     ) -> (Vec<ListedMember>, Option<Rows>) {
+        if self.is_thread() {
+            let (rows, order, counts) = self.thread_groups(server, names);
+            return self.list(&rows, &order, &counts, server, names);
+        }
+        self.list(&self.rows, &self.order, &self.counts, server, names)
+    }
+
+    fn list(
+        &self,
+        rows: &[Row],
+        order: &[String],
+        counts: &HashMap<String, u64>,
+        server: Option<&Server>,
+        names: &Names,
+    ) -> (Vec<ListedMember>, Option<Rows>) {
         // Each group's heading row, as Discord's client places them from
         // the groups' sizes.
-        let mut headings = Vec::with_capacity(self.order.len());
+        let mut headings = Vec::with_capacity(order.len());
         let mut at = 0;
-        for id in &self.order {
+        for id in order {
             headings.push((at, id.as_str()));
-            at += self.counts.get(id).map_or(0, |count| *count as usize) + 1;
+            at += counts.get(id).map_or(0, |count| *count as usize) + 1;
         }
         let mut members = Vec::new();
         let mut places = Vec::new();
-        let mut heading = 0;
+        let mut next = 0;
         let mut group: Option<(&str, String)> = None;
-        for (index, row) in self.rows.iter().enumerate() {
+        for (index, row) in rows.iter().enumerate() {
             if headings.is_empty() {
                 if let Row::Group(id) = row {
-                    group = Some((id, self.heading(id, server)));
+                    group = Some((id, heading(id, counts, server)));
                 }
             } else {
-                while heading < headings.len() && headings[heading].0 <= index {
-                    let id = headings[heading].1;
-                    group = Some((id, self.heading(id, server)));
-                    heading += 1;
+                while next < headings.len() && headings[next].0 <= index {
+                    let id = headings[next].1;
+                    group = Some((id, heading(id, counts, server)));
+                    next += 1;
                 }
             }
             match row {
@@ -490,35 +634,47 @@ impl MemberList {
                 Row::Unknown => {}
             }
         }
-        let rows = (!headings.is_empty()).then(|| Rows {
-            total: self.total(),
+        let layout = (!headings.is_empty()).then(|| Rows {
+            total: total(rows, order, counts),
             headings: headings
                 .iter()
                 .map(|(at, id)| {
                     (
                         *at,
-                        self.heading(id, server),
+                        heading(id, counts, server),
                         server.and_then(|server| server.group_role_icon(id)),
                     )
                 })
                 .collect(),
             members: places,
         });
-        (members, rows)
+        (members, layout)
     }
+}
 
-    fn heading(&self, id: &str, server: Option<&Server>) -> String {
-        let name = match id {
-            "online" => "Online",
-            "offline" => "Offline",
-            role => server
-                .and_then(|server| server.role_names.get(role))
-                .map_or("Members", String::as_str),
-        };
-        match self.counts.get(id) {
-            Some(count) => format!("{name} — {count}"),
-            None => name.to_owned(),
-        }
+/// How many rows a list has, headings included, sent or not.
+fn total(rows: &[Row], order: &[String], counts: &HashMap<String, u64>) -> usize {
+    if order.is_empty() {
+        return rows.len();
+    }
+    order
+        .iter()
+        .map(|group| counts.get(group).map_or(0, |count| *count as usize) + 1)
+        .sum()
+}
+
+/// A group's heading, with its size once Discord has said it.
+fn heading(id: &str, counts: &HashMap<String, u64>, server: Option<&Server>) -> String {
+    let name = match id {
+        "online" => "Online",
+        "offline" => "Offline",
+        role => server
+            .and_then(|server| server.role_names.get(role))
+            .map_or("Members", String::as_str),
+    };
+    match counts.get(id) {
+        Some(count) => format!("{name} — {count}"),
+        None => name.to_owned(),
     }
 }
 
@@ -534,16 +690,17 @@ fn row(guild: &str, item: &Value, names: &mut Names, people: &mut HashMap<String
     };
     names.learn_member(guild, member);
     let presence = &member["presence"];
-    people.insert(
-        user.to_owned(),
-        Person {
-            roles: names.shared_roles(guild, user).unwrap_or_default(),
-            presence: Presence::parse(presence),
-            activity: activity(&presence["activities"]),
-            activities: activities(&presence["activities"]),
-        },
-    );
+    people.insert(user.to_owned(), person(guild, user, presence, names));
     Row::Member(user.to_owned())
+}
+
+fn person(guild: &str, user: &str, presence: &Value, names: &Names) -> Person {
+    Person {
+        roles: names.shared_roles(guild, user).unwrap_or_default(),
+        presence: Presence::parse(presence),
+        activity: activity(&presence["activities"]),
+        activities: activities(&presence["activities"]),
+    }
 }
 
 /// What Discord shows under a member's name: their custom status, else what
@@ -596,6 +753,87 @@ mod tests {
 
     fn member(id: &str, name: &str) -> Value {
         json!({"member": {"user": {"id": id, "username": name}, "roles": [], "nick": null}})
+    }
+
+    #[test]
+    fn thread_member_lists_track_only_their_participants() {
+        let mut list = MemberList::new("10".into(), "20".into(), "thread:20".into());
+        let mut names = Names::default();
+        let joined = |id: &str, name: &str| {
+            json!({
+                "user_id": id, "member": member(id, name)["member"],
+                "presence": {"status": "online"}
+            })
+        };
+        let sync = json!({"guild_id": "10", "thread_id": "20", "members": [joined("2", "Bob")]});
+        assert!(list.apply_thread(&sync, &mut names, true));
+        assert_eq!(list.count(), Some(1));
+        assert_eq!(list.members(None, &names)[0].name, "Bob");
+        assert_eq!(list.members(None, &names)[0].presence, Presence::Online);
+        assert!(!list.apply_thread(
+            &json!({"guild_id": "10", "thread_id": "21", "members": []}),
+            &mut names,
+            true
+        ));
+        let change = json!({"guild_id": "10", "id": "20", "added_members": [joined("3", "Carol")], "removed_member_ids": ["2"]});
+        assert!(list.apply_thread(&change, &mut names, false));
+        assert_eq!(list.count(), Some(1));
+        assert_eq!(list.members(None, &names)[0].name, "Carol");
+        assert!(!list.lists("2"));
+        assert!(
+            list.apply_thread(&change, &mut names, false),
+            "replayed changes are safe"
+        );
+        assert_eq!(list.count(), Some(1));
+    }
+
+    #[test]
+    fn thread_member_lists_group_as_discords_client_does() {
+        let mut server = Server::default();
+        for (id, name, position, hoist) in [
+            ("50", "Mods", 5, true),
+            ("60", "Admins", 9, true),
+            ("70", "Quiet", 7, false),
+        ] {
+            server.put_role(&json!({"id": id, "name": name, "position": position, "hoist": hoist}));
+        }
+        let mut list = MemberList::new("10".into(), "20".into(), "thread:20".into());
+        let mut names = Names::default();
+        let joined = |id: &str, name: &str, roles: &[&str], status: &str| {
+            json!({
+                "user_id": id,
+                "member": {"user": {"id": id, "username": name}, "roles": roles, "nick": null},
+                "presence": {"status": status}
+            })
+        };
+        let sync = json!({"guild_id": "10", "thread_id": "20", "members": [
+            joined("1", "zed", &[], "online"),
+            joined("2", "Amy", &["50", "60"], "idle"),
+            joined("3", "bob", &["50"], "online"),
+            joined("4", "Cat", &["70"], "online"),
+            joined("5", "al", &["50"], "offline"),
+            joined("6", "ann", &["50"], "dnd"),
+        ]});
+        assert!(list.apply_thread(&sync, &mut names, true));
+        let (members, rows) = list.listing(Some(&server), &names);
+        let listed: Vec<(&str, &str)> = members
+            .iter()
+            .map(|member| (member.group.as_str(), member.name.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Admins — 1", "Amy"),
+                ("Mods — 2", "ann"),
+                ("Mods — 2", "bob"),
+                ("Online — 2", "Cat"),
+                ("Online — 2", "zed"),
+                ("Offline — 1", "al"),
+            ]
+        );
+        let rows = rows.unwrap();
+        assert_eq!(rows.total, 10);
+        assert_eq!(rows.members, [1, 3, 4, 6, 7, 9]);
     }
 
     #[test]

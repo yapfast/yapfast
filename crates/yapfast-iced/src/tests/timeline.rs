@@ -2611,6 +2611,90 @@ fn ctrl_c_copies_the_command_selected_in_an_embed_field() {
 }
 
 #[test]
+fn dragging_an_inline_embed_field_stays_in_its_column() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{ChatMessage, Embed, EmbedField};
+
+    let (mut app, _folder) = preview();
+    let field = |name: &str, value: &str| EmbedField {
+        name: name.into(),
+        value: value.into(),
+        inline: true,
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "inline-fields".into(),
+            author: "Bot".into(),
+            embeds: vec![Embed {
+                description: "Server status".into(),
+                fields: vec![
+                    field("Uptime", "99.98%"),
+                    field("Players", "42"),
+                    field("Region", "Europe"),
+                ],
+                ..Embed::default()
+            }],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    interact(&mut app, |ui| {
+        let bounds = ui.find("99.98%").unwrap().visible_bounds().unwrap();
+        ui.point_at(iced::Point::new(bounds.x + 1.0, bounds.center_y()));
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonPressed(Button::Left))]);
+    });
+    interact(&mut app, |ui| {
+        let bounds = ui.find("99.98%").unwrap().visible_bounds().unwrap();
+        let position = iced::Point::new(
+            bounds.x + 60.0_f32.min(bounds.width - 1.0),
+            bounds.center_y(),
+        );
+        ui.point_at(position);
+        ui.simulate([iced::Event::Mouse(Mouse::CursorMoved { position })]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("99.98%")
+    );
+}
+#[test]
+fn nested_card_text_has_distinct_selection_parts() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{Card, CardRow, ChatMessage};
+
+    let (mut app, _folder) = preview();
+    let card = |text: &str| Card {
+        framed: true,
+        rows: vec![CardRow::Text {
+            text: text.into(),
+            beside: None,
+        }],
+        ..Card::default()
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "nested-cards".into(),
+            author: "Bot".into(),
+            cards: vec![card("First card"), card("Second card")],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    let mut parts = Vec::new();
+    for words in ["First card", "Second card"] {
+        interact(&mut app, |ui| {
+            let bounds = ui.find(words).unwrap().visible_bounds().unwrap();
+            ui.point_at(iced::Point::new(bounds.x + 6.0, bounds.center_y()));
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonPressed(Button::Left))]);
+        });
+        parts.push(crate::timeline::lanes(&app).marks().unwrap().0.part);
+        interact(&mut app, |ui| {
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+        });
+    }
+    assert!(parts[0] < parts[1]);
+}
+#[test]
 fn a_removable_embeds_description_can_be_wider_than_its_title() {
     let (mut app, _folder) = preview();
     let description = "A modern Rust-based DAW and plugins for recording, MIDI editing, \

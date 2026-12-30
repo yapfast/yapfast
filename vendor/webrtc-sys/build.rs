@@ -16,6 +16,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::{env, path, process::Command};
 
+#[path = "../native_cache.rs"]
+mod native_cache;
+
 fn main() {
     if env::var("DOCS_RS").is_ok() {
         return;
@@ -51,7 +54,6 @@ fn main() {
         "src/helper.rs",
         "src/yuv_helper.rs",
         "src/audio_resampler.rs",
-        "src/android.rs",
         "src/prohibit_libsrtp_initialization.rs",
         "src/apm.rs",
         "src/audio_mixer.rs",
@@ -61,6 +63,9 @@ fn main() {
 
     if is_desktop {
         rust_files.push("src/desktop_capturer.rs");
+    }
+    if target_os == "android" {
+        rust_files.push("src/android.rs");
     }
 
     let mut builder = cxx_build::bridges(rust_files);
@@ -315,7 +320,7 @@ fn main() {
             println!("cargo:rustc-link-lib=framework=AVFoundation");
             println!("cargo:rustc-link-lib=framework=CoreAudio");
             println!("cargo:rustc-link-lib=framework=AudioToolbox");
-            println!("cargo:rustc-link-lib=framework=Appkit");
+            println!("cargo:rustc-link-lib=framework=AppKit");
             println!("cargo:rustc-link-lib=framework=CoreMedia");
             println!("cargo:rustc-link-lib=framework=CoreGraphics");
             println!("cargo:rustc-link-lib=framework=VideoToolbox");
@@ -380,7 +385,14 @@ fn main() {
 
     // TODO(theomonnom) Only add this define when building tests
     builder.define("LIVEKIT_TEST", None);
-    builder.warnings(false).compile("webrtcsys-cxx");
+    builder.warnings(false);
+    println!("cargo:rerun-if-changed=src");
+    native_cache::compile(
+        "webrtcsys-cxx",
+        &builder,
+        &[Path::new("src"), Path::new("include"), &webrtc_include],
+        || builder.compile("webrtcsys-cxx"),
+    );
 
     for entry in glob::glob("./src/**/*.cpp").unwrap() {
         println!("cargo:rerun-if-changed={}", entry.unwrap().display());
