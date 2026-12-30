@@ -154,8 +154,8 @@ pub struct OpenChannel {
     pub room: String,
     pub(super) guild: String,
     pub(super) channel: String,
-    /// The channel whose member list shows here: a thread's channel, else
-    /// this one.
+    /// The channel whose member list shows here: a text thread's parent,
+    /// else this channel or forum post.
     pub(super) members_of: String,
     /// The loaded messages the timeline shows: the channel's newest, which
     /// live messages join, or while [`Self::latest`] keeps those, a window
@@ -244,9 +244,8 @@ impl OpenChannel {
             .servers
             .iter()
             .find(|server| server.id == open.guild)
-            .and_then(|server| server.channel(&open.channel))
-            .filter(|channel| channel.thread.is_some())
-            .and_then(|thread| thread.parent.clone())
+            .and_then(|server| server.member_list_parent(&open.channel))
+            .map(|parent| parent.id.clone())
         {
             open.members_of = parent;
         }

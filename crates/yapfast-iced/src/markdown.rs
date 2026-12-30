@@ -1940,6 +1940,7 @@ impl<'c> crate::ctx::Ctx<'c> {
                 // Text in no timeline's row (a found card's) selects
                 // nothing: a press on it is the card's.
                 .starts(row != usize::MAX)
+                .drag_inside(number >= crate::message::EMBED_PARTS)
                 .selection(
                     self.lanes.selected(row, number),
                     self.lanes.timeline.selecting,

@@ -159,7 +159,7 @@ place leads to the page and no further.
   the microphone goes out raw or in stereo. Video and streams: the camera
   and its preview, filmed only while Test video is on (`camera:settings`
   among the window's video sources, at 400 by 225), Encode streams with
-  the GPU and Enhanced live preview quality, which lifts the local
+  the GPU, on Linux Decode streams with the GPU, and Enhanced live preview quality, which lifts the local
   preview's 720p and 30 fps caps for the next stream, up to its own size
   and frame rate. Hide cursor when sharing leaves the pointer out of
   shared screens and windows from the next stream on. It's off by default.
@@ -262,14 +262,14 @@ place leads to the page and no further.
   off by default, where Discord's is on), which follows what the desktop
   asks for (the root crate's `motion.rs`: the portal's
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
-  animations in Windows" there), read as the window opens and each time
-  it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it; Smooth scrolling (`smooth_scroll`),
-  whether the wheel's notches glide, which is on unless motion is reduced
-  until it's chosen otherwise. The Moving pictures card's Play
-  animations dropdown sets playback
-  to while Yapfast is focused, always, never, or while the pointer is over
-  the image in a focused window (`animate`). On hover shows a still frame outside the image.
+  animations in Windows" on Windows, and Reduce Motion on macOS), read as
+  the window opens and takes focus. On macOS, changes also apply as soon
+  as the system posts them. Turning sync off keeps what the desktop said,
+  and choosing reduced motion stops it. Smooth scrolling (`smooth_scroll`)
+  glides the wheel notches unless motion is reduced, until chosen otherwise. The Moving pictures card's Play
+  animations dropdown sets playback to while Yapfast is focused, always,
+  never, or while the pointer is over
+  the image in a focused window. On hover shows a still frame outside the image.
   GIFs, stickers, emoji and other images (such as avatars and profile banners)
   have independent switches, all enabled by default. Timed profile effects
   use the whole profile card as their hover area. Discord's UI density, Color &
@@ -308,7 +308,7 @@ place leads to the page and no further.
   takes a restart and shows Restart Yapfast until then; see
   [Voice](../discord/voice.md) and [linking](../discord/README.md#account-linking).
   Developer has Developer Mode, Open Discord links in Yapfast (outside
-  the preview) and the log's level; the Log card under it shows the log
+  the preview, and on macOS only in the app bundle) and the log's level; the Log card under it shows the log
   with Copy and Clear.
 - Appearance (`appearance.rs`): each theme as an outlined tile showing a small
   window in its own colours. Tiles are at least 150 px wide and grouped by family,
@@ -375,17 +375,21 @@ place leads to the page and no further.
   off. The tray keeps its separate choice while the switch is on.
   The tile below the presets imports an image or selects the saved one.
   Point at a saved custom tile to show Replace. Imports accept PNG, ICO,
-  JPEG or WebP files up to 8 MiB and 4096 × 4096 pixels.
+  JPEG, WebP or SVG files up to 8 MiB, with raster images limited to
+  4096 × 4096 pixels. SVGs are drawn directly at icon size from their
+  shapes; text, pictures and linked files in them are left out, and an SVG
+  with nothing left to draw is refused.
   Yapfast keeps a 256 × 256 PNG copy in its data folder, preserving aspect
   ratio and adding transparent padding where needed.
-  The running window and tray update as soon as a choice is made. On Linux,
-  the window icon applies where the desktop uses X11 window icons. Desktops
-  that use the application's desktop entry show the launcher icon there.
+  Icon choices apply immediately. On macOS they update the Dock and menu bar
+  icons. Finder uses the icon shipped in the app bundle. On Linux, the window
+  icon applies where the desktop uses X11 window icons. Desktops that use
+  the application's desktop entry show the launcher icon there.
   The icon grids are made as the page shows and let go as it's left.
   Title bar: the system title bar's switch, where Yapfast can draw its
   own, and Discord's bar. Transparency: the see-through window (see
   [The window and the desktop](window.md)). Starting and closing:
-  Discord's two startup switches on Windows and Linux outside the
+  Discord's two startup switches on Windows, Linux and macOS outside the
   preview, Automatically open Yapfast when your computer starts up, and
   Start Yapfast minimized (to the tray), off until chosen and resting,
   shown off, while the first is off; Close to tray, saying where there's

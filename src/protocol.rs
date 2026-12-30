@@ -7,7 +7,7 @@
 use std::path::Path;
 
 /// Whether this platform can claim Discord's protocol links.
-pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux", target_os = "macos"));
 
 /// Whether Discord protocol links open in this Yapfast.
 pub fn discord_enabled(root: &Path) -> bool {
@@ -45,7 +45,12 @@ fn command(root: &Path) -> std::io::Result<Vec<String>> {
 
 #[cfg(target_os = "linux")]
 use linux as platform;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+#[path = "protocol/macos.rs"]
+pub(crate) mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use none as platform;
 #[cfg(windows)]
 use windows as platform;
@@ -53,7 +58,7 @@ use windows as platform;
 #[cfg(windows)]
 pub(crate) use windows::set_string;
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod none {
     use std::path::Path;
 

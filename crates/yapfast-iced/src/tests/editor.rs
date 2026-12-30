@@ -553,3 +553,75 @@ fn escape_on_profiles_closes_a_theme_colours_pad_before_settings() {
     escape(&mut app);
     assert!(app.win.settings.get().is_none(), "then closes Settings");
 }
+
+#[test]
+fn the_card_profile_dropdown_lists_discord_servers_and_keeps_the_selected_profile() {
+    let mut app = open();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("42".into());
+        state.discord_online = true;
+        state.servers = vec![
+            std::sync::Arc::new(yapfast_core::chat::ChatServer {
+                id: "discord:10".into(),
+                name: "Profile Test Server".into(),
+                discord: true,
+                ..Default::default()
+            }),
+            std::sync::Arc::new(yapfast_core::chat::ChatServer {
+                id: "matrix:10".into(),
+                name: "Matrix Test Server".into(),
+                ..Default::default()
+            }),
+        ];
+    });
+    interact(&mut app, |ui| {
+        ui.click("Main Profile").expect("the profile dropdown");
+    });
+    assert!(shows(&app, "Profile Test Server"));
+    assert!(!shows(&app, "Matrix Test Server"));
+    interact(&mut app, |ui| {
+        ui.click("Profile Test Server").expect("the server option");
+    });
+    let core = app.client.state().profile_editor.as_ref().expect("open");
+    assert!(!core.page && core.server.as_deref() == Some("discord:10"));
+    assert!(app.win.settings.get().is_none());
+    assert!(shows(&app, "Your profile in Profile Test Server"));
+    change(&mut app, |state| {
+        state.profile_editor.as_mut().unwrap().profile = Some(OwnProfile::default());
+    });
+    interact(&mut app, |ui| {
+        ui.click("Profile Test Server")
+            .expect("the profile dropdown");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Main Profile").expect("the main profile option");
+    });
+    let core = app.client.state().profile_editor.as_ref().expect("open");
+    assert!(!core.page && core.main());
+}
+
+#[test]
+fn choosing_another_profile_with_unsaved_changes_shakes_the_bar_instead() {
+    let mut app = open();
+    change(&mut app, |state| {
+        state.servers = vec![std::sync::Arc::new(yapfast_core::chat::ChatServer {
+            id: "discord:10".into(),
+            name: "Profile Test Server".into(),
+            discord: true,
+            ..Default::default()
+        })];
+    });
+    let _ = app.update(edit(EditorEvent::Write(ProfileText::Name, "Alicia".into())));
+    assert!(shows(&app, BAR));
+    interact(&mut app, |ui| {
+        ui.click("Main Profile").expect("the profile dropdown");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Profile Test Server").expect("the server option");
+    });
+    let core = app.client.state().profile_editor.as_ref().expect("open");
+    assert!(core.main() && core.name == "Alicia", "the edit stays");
+    let editor = app.profiles.editor.get().expect("the card");
+    assert!(editor.shake.red, "the bar shakes");
+}

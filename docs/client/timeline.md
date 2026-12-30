@@ -273,7 +273,9 @@ slash command, where one may write, is written in the composer
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
   A double left click selects a word and a triple left click selects a
   line of text. Dragging with the left button selects across messages,
-  and the selection highlight shows over inline code. Copy selection and
+  and the selection highlight shows over inline code. App cards share the
+  same selection order across their text rows and cards. Side-by-side embed
+  fields respond to a drag within their own width. Copy selection and
   Ctrl+C also copy selected text from visible embed descriptions and fields.
   A message picture between the selection's ends copies as `[Picture]`.
   A right click on a link in its text adds Copy Link and Open Link, with

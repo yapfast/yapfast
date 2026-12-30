@@ -47,7 +47,8 @@ manifest and the icon. A registry's CI runs it on every pull request.
 
 `run` confines itself before it reads a frame: on Linux, Landlock limits it to
 `--store` and `--dev` (read) and the system libraries, and
-seccomp refuses sockets, ptrace and exec. `sandbox-check STORE CACHE OUTSIDE`
+seccomp refuses sockets, ptrace and exec; on macOS, Seatbelt refuses everything
+but reading `--store` and `--dev`. `sandbox-check STORE CACHE OUTSIDE`
 applies the same sandbox and prints what it still reaches. On Windows,
 `sandbox-diag STORE CACHE` changes nothing and prints the token, the folders'
 security, and whether the store reads with each token step tried on a copy.

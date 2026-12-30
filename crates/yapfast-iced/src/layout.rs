@@ -160,6 +160,8 @@ pub struct Layout {
     /// The line over a call saying it stays connected while browsing,
     /// closed for good.
     pub hide_voice_hint: bool,
+    /// The preferred height of the call above DM messages, in logical pixels.
+    pub dm_call_height: Option<f32>,
     /// Long messages fold to twelve lines, with Show more.
     pub collapse_long: bool,
     /// Whether a menu row's submenu opens beside the menu, or folds down
@@ -939,6 +941,8 @@ pub struct Voice {
     pub video_disabled_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
+    /// Decoding a watched stream on the GPU; on unless turned off.
+    pub gpu_decoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
     /// Omit the mouse pointer from shared screens and windows.
@@ -1011,6 +1015,7 @@ impl Voice {
             volume::mute_soundboard(person, true);
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
+        yapfast_core::stream_worker::set_hardware_decoding(self.gpu_decoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
         yapfast_core::stream_worker::set_hide_cursor(self.hide_share_cursor);
     }
