@@ -23,6 +23,7 @@ fn main() {
         "camera.cc",
         "hwenc.c",
         "hwdec.c",
+        "shared_video.h",
         "nvdec.c",
         "hevc.c",
         "video_hevc.c",

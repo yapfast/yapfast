@@ -12049,6 +12049,7 @@ dependencies = [
  "ttf-parser",
  "unicode-script",
  "unicode-segmentation",
+ "windows 0.58.0",
 ]
 
 [[package]]

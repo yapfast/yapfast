@@ -7,6 +7,7 @@
  *
  * Pictures come out as NV12 (v == NULL, v_stride == 0) or I420 planes that
  * stay valid until the next call on the decoder. Return codes match decode.c:
+ *   2  : shared target ready (yapfast_hwdec_output only)
  *   1  : picture ready
  *   0  : decoder needs more input (EAGAIN)
  *  -1  : transient frame error (e.g. missing keyframe / packet loss)
@@ -41,7 +42,9 @@ enum {
 
 enum { MAX_SIDE = 8192 };
 
+struct shared_target;
 #ifdef _WIN32
+#include "shared_video.h"
 /* The watch worker owns a private, single-threaded FFmpeg device. The Rust
  * picture borrows this mapping until the next decode or decoder teardown. */
 struct readback {
@@ -78,6 +81,7 @@ struct yapfast_hwdec {
     AVFrame* hw_frame;
 #ifdef _WIN32
     struct readback readback;
+    struct video_processor video;
 #else
     AVFrame* sw_frame;
 #endif
@@ -100,7 +104,9 @@ struct yapfast_picture {
 };
 
 #ifdef _WIN32
-static int read_nv12(struct readback* r, AVFrame* frame, struct yapfast_picture* picture) {
+static int output_frame(struct yapfast_hwdec* decoder, AVFrame* frame, struct yapfast_picture* picture,
+                        const struct shared_target* target) {
+    struct readback* r = &decoder->readback;
     if (!frame->hw_frames_ctx || !frame->data[0])
         return -2;
     AVHWFramesContext* frames = (AVHWFramesContext*)frame->hw_frames_ctx->data;
@@ -119,6 +125,14 @@ static int read_nv12(struct readback* r, AVFrame* frame, struct yapfast_picture*
         r->ready = CreateEventW(NULL, FALSE, FALSE, NULL);
         if (!r->ready)
             return -2;
+    }
+
+    if (present_video(&decoder->video, device, frame, target)) {
+        /* Publish only after the processor has finished writing. */
+        ID3D11DeviceContext3_Flush1(r->context, D3D11_CONTEXT_TYPE_ALL, r->ready);
+        if (WaitForSingleObject(r->ready, 100) != WAIT_OBJECT_0)
+            return -2;
+        return 2;
     }
 
     if (r->width != desc.Width || r->height != desc.Height) {
@@ -235,6 +249,7 @@ void yapfast_hwdec_free(struct yapfast_hwdec* decoder) {
     if (!decoder)
         return;
 #ifdef _WIN32
+    close_processor(&decoder->video);
     close_readback(&decoder->readback);
 #else
     av_frame_free(&decoder->sw_frame);
@@ -334,8 +349,11 @@ static int is_fatal_hw_err(int err) {
         ;
 }
 
-int yapfast_hwdec_decode(struct yapfast_hwdec* decoder, const unsigned char* data, size_t size,
-                         struct yapfast_picture* picture) {
+int yapfast_hwdec_output(struct yapfast_hwdec* decoder, const unsigned char* data, size_t size,
+                         struct yapfast_picture* picture, const struct shared_target* target) {
+#ifndef _WIN32
+    (void)target;
+#endif
     if (!decoder || size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE)
         return -1;
     if (decoder->rejected)
@@ -396,7 +414,7 @@ int yapfast_hwdec_decode(struct yapfast_hwdec* decoder, const unsigned char* dat
         return -2;
     }
 #ifdef _WIN32
-    int result = read_nv12(&decoder->readback, frame, picture);
+    int result = output_frame(decoder, frame, picture, target);
     decoder->rejected = result < 0;
     return result;
 #else
@@ -434,4 +452,9 @@ int yapfast_hwdec_decode(struct yapfast_hwdec* decoder, const unsigned char* dat
     decoder->rejected = 1;
     return -2;
 #endif
+}
+
+int yapfast_hwdec_decode(struct yapfast_hwdec* decoder, const unsigned char* data, size_t size,
+                         struct yapfast_picture* picture) {
+    return yapfast_hwdec_output(decoder, data, size, picture, NULL);
 }

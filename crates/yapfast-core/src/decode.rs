@@ -106,6 +106,14 @@ unsafe extern "C" {
         size: usize,
         picture: *mut RawPicture,
     ) -> c_int;
+    #[cfg(windows)]
+    fn yapfast_hwdec_output(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+        target: *const SharedTarget,
+    ) -> c_int;
     fn yapfast_hwdec_free(decoder: *mut Raw);
 }
 
@@ -147,6 +155,23 @@ pub const DECODES: &[Codec] = if cfg!(any(
 } else {
     &[Codec::Av1, Codec::H264, Codec::Vp8]
 };
+
+#[cfg(windows)]
+#[repr(C)]
+struct SharedTarget {
+    token: u64,
+    slot: u32,
+    width: u32,
+    height: u32,
+    input_width: u32,
+    input_height: u32,
+}
+
+pub enum WatchFrame<'a> {
+    Pixels(Picture<'a>),
+    #[cfg(windows)]
+    Shared,
+}
 
 pub struct Decoder {
     raw: *mut Raw,
@@ -342,10 +367,74 @@ impl Decoder {
 
     /// Decodes a whole frame. None while the decoder holds it back.
     pub fn decode(&mut self, frame: &[u8]) -> Result<Option<Picture<'_>>> {
+        match self.output(
+            frame,
+            #[cfg(windows)]
+            None,
+        )? {
+            Some(WatchFrame::Pixels(picture)) => Ok(Some(picture)),
+            None => Ok(None),
+            #[cfg(windows)]
+            Some(WatchFrame::Shared) => unreachable!("no shared texture offered"),
+        }
+    }
+
+    /// A shared frame has already been published to the window. On a
+    /// resize, the first frame uses pixels to negotiate a matching target.
+    pub fn decode_watch(
+        &mut self,
+        frame: &[u8],
+        _writer: &mut crate::frames::Writer,
+        _input: (u32, u32),
+        _maximum: (u32, u32),
+        _turn: crate::picture::Turn,
+    ) -> Result<Option<WatchFrame<'_>>> {
+        #[cfg(windows)]
+        let target = _writer
+            .shared_target(self.gpu == Some("D3D11VA") && _turn == crate::picture::Turn::default())
+            .map(|(slot, token)| {
+                let (width, height) = crate::picture::fit(_input.0, _input.1, _maximum);
+                SharedTarget {
+                    slot,
+                    token,
+                    width,
+                    height,
+                    input_width: _input.0,
+                    input_height: _input.1,
+                }
+            });
+        let decoded = self.output(
+            frame,
+            #[cfg(windows)]
+            target.as_ref(),
+        )?;
+        #[cfg(windows)]
+        if let (Some(WatchFrame::Shared), Some(t)) = (&decoded, target) {
+            _writer.write_shared(t.width, t.height, t.token);
+        }
+        Ok(decoded)
+    }
+
+    fn output(
+        &mut self,
+        frame: &[u8],
+        #[cfg(windows)] target: Option<&SharedTarget>,
+    ) -> Result<Option<WatchFrame<'_>>> {
         let mut raw = RawPicture::zeroed();
         // SAFETY: the frame outlives the call; the picture points into the
         // decoder, which `Picture` borrows.
-        let mut decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
+        let mut decoded = unsafe {
+            #[cfg(all(windows, hwdec))]
+            if let Some(target) = target {
+                // Only the D3D11VA decoder receives targets. The target
+                // describes a texture, never an address in another process.
+                yapfast_hwdec_output(self.raw, frame.as_ptr(), frame.len(), &mut raw, target)
+            } else {
+                (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw)
+            }
+            #[cfg(not(all(windows, hwdec)))]
+            (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw)
+        };
         if self.gpu.is_some() && decoded < 0 {
             self.consecutive_failures += 1;
             let limit = if self.decoded_any {
@@ -374,6 +463,10 @@ impl Decoder {
                 self.decoded_any = true;
                 self.restarting = false;
                 self.consecutive_failures = 0;
+                #[cfg(windows)]
+                if decoded == 2 && target.is_some() {
+                    return Ok(Some(WatchFrame::Shared));
+                }
                 let nv12 = raw.v.is_null() && raw.v_stride == 0;
                 if raw.width <= 0
                     || raw.height <= 0
@@ -392,7 +485,7 @@ impl Decoder {
                 let plane = |data: *const c_uchar, stride: c_int, rows: usize| unsafe {
                     std::slice::from_raw_parts(data, stride as usize * rows)
                 };
-                Ok(Some(Picture {
+                Ok(Some(WatchFrame::Pixels(Picture {
                     width,
                     height,
                     y: plane(raw.y, raw.y_stride, height as usize),
@@ -407,7 +500,7 @@ impl Decoder {
                         raw.u_stride as u32,
                         if nv12 { 0 } else { raw.v_stride as u32 },
                     ],
-                }))
+                })))
             }
         }
     }
@@ -441,8 +534,40 @@ impl Drop for Decoder {
     }
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod fixtures {
+    /// The first access unit of an Annex B recording: up to its second
+    /// delimiter, whose NAL header starts with `delimiter`.
+    pub fn first_unit(file: &[u8], delimiter: u8) -> &[u8] {
+        let second = (1..file.len() - 4)
+            .find(|&at| file[at..at + 5] == [0, 0, 0, 1, delimiter])
+            .unwrap();
+        &file[..second]
+    }
+
+    /// The first temporal unit of an AV1 recording: its OBUs, each giving
+    /// its size, up to the second temporal delimiter (type 2).
+    pub fn first_temporal_unit(file: &[u8]) -> Vec<u8> {
+        let mut at = 0;
+        loop {
+            let (mut size, mut used) = (0, 0);
+            while file[at + 1 + used] & 0x80 != 0 {
+                size |= usize::from(file[at + 1 + used] & 0x7f) << (7 * used);
+                used += 1;
+            }
+            size |= usize::from(file[at + 1 + used]) << (7 * used);
+            let next = at + 2 + used + size;
+            if at > 0 && (file[at] >> 3) & 0x0f == 2 {
+                return file[..at].to_vec();
+            }
+            at = next;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::fixtures::{first_temporal_unit, first_unit};
     use super::*;
 
     fn fixture(name: &str) -> Vec<u8> {
@@ -565,34 +690,6 @@ mod tests {
             assert!(dec.decode(second).is_err());
             assert!(dec.decode(first).unwrap().is_some());
             assert!(dec.decode(second).unwrap().is_some());
-        }
-    }
-
-    /// The first access unit of an Annex B recording: up to its second
-    /// delimiter, whose NAL header starts with `delimiter`.
-    fn first_unit(file: &[u8], delimiter: u8) -> &[u8] {
-        let second = (1..file.len() - 4)
-            .find(|&at| file[at..at + 5] == [0, 0, 0, 1, delimiter])
-            .unwrap();
-        &file[..second]
-    }
-
-    /// The first temporal unit of an AV1 recording: its OBUs, each giving
-    /// its size, up to the second temporal delimiter (type 2).
-    fn first_temporal_unit(file: &[u8]) -> Vec<u8> {
-        let mut at = 0;
-        loop {
-            let (mut size, mut used) = (0, 0);
-            while file[at + 1 + used] & 0x80 != 0 {
-                size |= usize::from(file[at + 1 + used] & 0x7f) << (7 * used);
-                used += 1;
-            }
-            size |= usize::from(file[at + 1 + used]) << (7 * used);
-            let next = at + 2 + used + size;
-            if at > 0 && (file[at] >> 3) & 0x0f == 2 {
-                return file[..at].to_vec();
-            }
-            at = next;
         }
     }
 

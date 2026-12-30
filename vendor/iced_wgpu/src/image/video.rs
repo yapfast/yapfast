@@ -5,7 +5,20 @@ use crate::image::atlas::{Allocation, Entry};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
+// Yapfast port: sample shared video without uploading pixels.
+/// A video frame already on this renderer's device.
+#[cfg(windows)]
+pub struct SharedVideo {
+    entry: Entry,
+    binding: Arc<wgpu::BindGroup>,
+}
+
+#[cfg(windows)]
+type Lease = Arc<dyn Send + Sync>;
+
 pub struct Cache {
+    #[cfg(windows)]
+    pub(crate) shared: FxHashMap<image::Id, (Arc<SharedVideo>, Lease)>,
     sources: FxHashMap<usize, Texture>,
     layout: wgpu::BindGroupLayout,
     layers: u32,
@@ -22,10 +35,27 @@ struct Texture {
 impl Cache {
     pub fn new(backend: wgpu::Backend, layout: wgpu::BindGroupLayout) -> Self {
         Self {
+            #[cfg(windows)]
+            shared: FxHashMap::default(),
             sources: FxHashMap::default(),
             layout,
             // GL needs two layers to create a 2D array texture.
             layers: if backend == wgpu::Backend::Gl { 2 } else { 1 },
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn bind_shared(
+        &self,
+        device: &wgpu::Device,
+        texture: &wgpu::Texture,
+    ) -> SharedVideo {
+        SharedVideo {
+            entry: Entry::Contiguous(Allocation::Texture(
+                Size::new(texture.width(), texture.height()),
+                false,
+            )),
+            binding: binding(device, &self.layout, texture),
         }
     }
 
@@ -37,6 +67,14 @@ impl Cache {
         source: usize,
         handle: &image::Handle,
     ) -> Option<(&Entry, &Arc<wgpu::BindGroup>)> {
+        #[cfg(windows)]
+        if let Some((frame, lease)) = self.shared.get(&handle.id()) {
+            // The worker may reuse the texture only after the last draw
+            // sampling it has completed, including offscreen draws.
+            let lease = Arc::clone(lease);
+            encoder.on_submitted_work_done(move || drop(lease));
+            return Some((&frame.entry, &frame.binding));
+        }
         let image::Handle::Rgba {
             width,
             height,
@@ -100,6 +138,25 @@ impl Cache {
     }
 }
 
+fn binding(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    texture: &wgpu::Texture,
+) -> Arc<wgpu::BindGroup> {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("iced_wgpu video frame"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        }],
+    }))
+}
+
 impl Texture {
     fn new(
         device: &wgpu::Device,
@@ -130,21 +187,10 @@ impl Texture {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("iced_wgpu video frame"),
-            layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        });
+        let bind_group = binding(device, layout, &texture);
         Self {
             texture,
-            bind_group: Arc::new(bind_group),
+            bind_group,
             entry: Entry::Contiguous(Allocation::Texture(
                 Size::new(width, height),
                 planar,

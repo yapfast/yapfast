@@ -532,7 +532,20 @@ graphics and leaves the NVIDIA card asleep. The worker runs with
 `CUDA_DISABLE_PERF_BOOST=1`: without it the driver holds the card at its
 compute clocks (P2) for as long as a stream is watched.
 
-On Windows the worker copies the decoded NV12 surface to a reusable
+With both GPU rendering and GPU decoding enabled on Windows x86-64,
+the DX12 window offers a shared BGRA texture for each of the three
+frame slots. The first picture for a slot and pictures that resize it
+use the ordinary pixel path. Once the two devices agree, the worker's
+D3D11 video processor scales and converts the decoded NV12 surface
+directly into that texture. It waits for completion before publishing
+the slot. Only the dimensions and texture identifier cross the mapping.
+The window samples the texture in place and keeps it reserved until its
+last GPU submission finishes. No video pixels travel through CPU memory
+on this path.
+
+A busy slot, incompatible adapters, a rotated or mirrored stream, or
+a renderer without DX12 uses the pixel path. On Windows this copies
+the decoded NV12 surface to a reusable
 read-only staging texture. It waits for a D3D11 completion event, then
 reads the mapped planes directly for scaling or conversion. The mapping
 lasts until the next decode or teardown. A failed readback or a wait

@@ -1145,6 +1145,27 @@ struct Sound {
     controls: channel::Receiver<Control>,
 }
 
+/// Feed a local keyframe through the same paths as the worker without a call.
+#[cfg(all(windows, feature = "test-fixtures"))]
+pub fn test_watch_frame(decoder: &mut Decoder, writer: &mut Writer, unit: &[u8], size: (u32, u32)) {
+    let turn = Turn::default();
+    if let crate::decode::WatchFrame::Pixels(frame) = decoder
+        .decode_watch(unit, writer, (320, 180), size, turn)
+        .unwrap()
+        .unwrap()
+    {
+        show_stream_picture(
+            writer,
+            frame.i420(),
+            turn,
+            size,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
+    }
+    assert_eq!(decoder.engine(), "D3D11VA");
+}
+
 fn show_stream_picture(
     writer: &mut Writer,
     picture: I420<'_>,
@@ -1308,8 +1329,21 @@ fn watch(
         let Some(decoder) = decoder.as_mut() else {
             continue;
         };
-        let picture = match decoder.decode(&frame.data) {
-            Ok(Some(picture)) => {
+        let most = match writer.wanted() {
+            Some((width, height)) => (width.min(max_width), height.min(max_height)),
+            None => (max_width, max_height),
+        };
+        let turn = Turn {
+            turns: frame.orientation.turns,
+            flip: frame.orientation.flip,
+        };
+        let picture = match decoder.decode_watch(&frame.data, &mut writer, size, most, turn) {
+            #[cfg(windows)]
+            Ok(Some(crate::decode::WatchFrame::Shared)) => {
+                decoded += 1;
+                continue;
+            }
+            Ok(Some(crate::decode::WatchFrame::Pixels(picture))) => {
                 decoded += 1;
                 size = (picture.width, picture.height);
                 picture
@@ -1339,17 +1373,10 @@ fn watch(
         // At the size the window draws it, which is mostly smaller than the
         // stream's: scaling the picture before it's made RGBA costs less than
         // the window scaling the RGBA.
-        let most = match writer.wanted() {
-            Some((width, height)) => (width.min(max_width), height.min(max_height)),
-            None => (max_width, max_height),
-        };
         let (width, height) = show_stream_picture(
             &mut writer,
             picture.i420(),
-            Turn {
-                turns: frame.orientation.turns,
-                flip: frame.orientation.flip,
-            },
+            turn,
             most,
             &mut scratch,
             &mut turned,
