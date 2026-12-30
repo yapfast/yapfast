@@ -66,6 +66,9 @@ pub enum Card {
     Developer,
     DiscordSync,
     Games,
+    Overlay,
+    OverlayDisplay,
+    OverlayGames,
     Updates,
 }
 
@@ -107,6 +110,9 @@ impl Card {
             Card::Developer => later("Developer"),
             Card::DiscordSync => later("Privacy and sync"),
             Card::Games => later("Sharing"),
+            Card::Overlay => later("Overlay"),
+            Card::OverlayDisplay => later("Over a game"),
+            Card::OverlayGames => later("Games"),
             Card::Updates => later("Updates"),
         }
     }
@@ -134,6 +140,7 @@ impl Card {
             Card::Performance | Card::Network | Card::Developer => Section::Advanced,
             Card::DiscordSync => Section::Discord,
             Card::Games => Section::Games,
+            Card::Overlay | Card::OverlayDisplay | Card::OverlayGames => Section::Overlay,
             Card::Updates => Section::About,
         }
     }
@@ -478,6 +485,19 @@ catalog! {
         later("Either way, your phone gets notifications while you're away."), "afk status";
     HideBlocked in DiscordSync: later("Hide messages from people you blocked"),
         later("Leaves them out entirely, rather than showing a line you can open."), "", "";
+
+    // Game Overlay.
+    Overlay in Overlay: later("Show an overlay over games"),
+        later("See who's talking, watch streams and answer messages without leaving your game."),
+        later("It's a layer of your desktop over the game and never touches the game itself. A game in exclusive full screen covers it: play in a borderless window."),
+        "hud widget in game";
+    OverlayShortcut in Overlay: later("Open it with"), "", "", "keybind hotkey shortcut";
+    OverlayOpacity in OverlayDisplay: later("Background opacity"),
+        later("How solid pinned widgets are while you play."), "", "transparency";
+    OverlaySpeaking in OverlayDisplay: later("Only show people speaking"),
+        later("Opening the overlay still shows everyone in the call."), "", "voice list names";
+    OverlayMessages in OverlayDisplay: later("Show new messages"),
+        later("What your desktop would notify you of shows over the game instead, for a few seconds."), "", "notifications popups toasts";
 
     // Game Activity.
     ShareGame in Games: later("Share the game you play"),
@@ -914,6 +934,12 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
             vec![Event::DesktopIcon(DesktopIcon::FollowTheme(true))]
         }
         Key::DiscordBar => back_on(layout.discord_bar, Pref::DiscordBar),
+        Key::Overlay => back_off(layout.overlay.on, Pref::Overlay),
+        Key::OverlayOpacity if layout.overlay.opacity != crate::overlay::OPACITY => {
+            pref(Pref::OverlayOpacity(crate::overlay::OPACITY, true))
+        }
+        Key::OverlaySpeaking => back_off(layout.overlay.speaking_only, Pref::OverlaySpeaking),
+        Key::OverlayMessages if !layout.overlay.messages => pref(Pref::OverlayMessages(true)),
         Key::CloseToTray => back_on(prefs.close_to_tray, Pref::CloseToTray),
         Key::MultipleWindows => back_off(prefs.multiple_windows, Pref::MultipleWindows),
         Key::DeveloperMode => back_off(layout.developer_mode, Pref::DeveloperMode),

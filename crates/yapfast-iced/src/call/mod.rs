@@ -48,6 +48,9 @@ pub use details::Tab as LinkTab;
 pub use popups::device_rows;
 #[cfg(test)]
 pub use popups::{Listing, ShareEvent};
+pub(crate) use popups::{
+    SOUNDBOARD_WIDTH, load_sound_pictures, person::open_voice_menu, soundboard::soundboard,
+};
 pub use stage::{Focus, speaking};
 
 use crate::app::{App, Message};
@@ -915,6 +918,7 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     }
     crate::call::stage::keep_focus(app);
     let closed = popout::close_gone(app);
+    crate::overlay::call_changed(app);
     crate::call::dock::time_call(app);
     ring(app);
     crate::call::stage::place_videos(app);

@@ -61,7 +61,7 @@ deep-filter = ["discord", "yapfast-core/default"]
 # links, starting at sign-in, updates, the icon, pasted and copied pictures
 # and keybinds. Without it the program has only the commands that need no
 # window.
-desktop = ["discord", "dep:yapfast-iced", "dep:raw-window-handle", "dep:resvg", "dep:ksni", "dep:zbus", "dep:windows-sys", "dep:windows", "dep:reqwest", "dep:rustls", "dep:sha2", "dep:minisign-verify", "dep:wayland-client", "dep:wayland-backend", "dep:wayland-protocols", "dep:arboard", "dep:image", "dep:tempfile", "dep:wl-clipboard-rs", "dep:smithay-clipboard", "dep:x11rb", "dep:futures-util", "dep:winit"]
+desktop = ["discord", "dep:yapfast-iced", "dep:raw-window-handle", "dep:resvg", "dep:ksni", "dep:libc", "dep:tokio", "dep:zbus", "dep:windows-sys", "dep:windows", "dep:reqwest", "dep:rustls", "dep:sha2", "dep:minisign-verify", "dep:wayland-client", "dep:wayland-backend", "dep:wayland-protocols", "dep:arboard", "dep:image", "dep:tempfile", "dep:wl-clipboard-rs", "dep:smithay-clipboard", "dep:x11rb", "dep:futures-util", "dep:winit"]
 # The plugin system, on by default: the registry, the permissions and the
 # network gate, the bridge to the `yapfast-plugins` helper, and the window's
 # plugins and plugin-settings screens. `--no-plugins` turns it off for one run,
@@ -102,6 +102,10 @@ resvg = { version = "0.51", default-features = false, optional = true }
 zbus = { version = "5.19.1", default-features = false, features = ["async-io", "blocking-api"], optional = true }
 # Pasted pictures as their copied bytes, through Wayland's data-control protocol.
 wl-clipboard-rs = { version = "0.9.5", optional = true }
+# Ending as a signal would once the overlay's keys are given back; see
+# src/hyprland.rs. Already in the tree.
+libc = { version = "0.2", optional = true }
+tokio = { version = "1", features = ["rt", "signal"], optional = true }
 # Join Iced's Wayland clipboard device to file drops on the window.
 smithay-clipboard = { version = "0.7.3", optional = true }
 # Already in the tree through winit.

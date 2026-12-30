@@ -69,6 +69,19 @@ pub fn set_blocked_games(blocked: &[String]) {
     let _ = blocked;
 }
 
+/// Whether detection takes the program `pid` for a game now.
+pub fn is_game_process(pid: u32) -> bool {
+    #[cfg(feature = "discord")]
+    {
+        yapfast_discord::game_detection::custom_games::is_game(pid)
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// The games the running programs are taken for now, each by the name that
 /// would show after Playing; none while detection isn't scanning, as when
 /// sharing the game is off.

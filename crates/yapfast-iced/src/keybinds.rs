@@ -72,7 +72,8 @@ impl Keybinds {
 }
 
 /// The keybinds to watch: push to talk's key and push to talk keybinds only
-/// in push to talk, and none unassigned or without keys.
+/// in push to talk, the overlay's only while it's on, and none unassigned or
+/// without keys.
 pub fn watched(layout: &Layout) -> Vec<Watched> {
     let talking = layout.voice.input_mode == InputMode::PushToTalk;
     let talk = layout
@@ -99,6 +100,7 @@ pub fn watched(layout: &Layout) -> Vec<Watched> {
                     keys,
                 }),
                 Action::PushToTalk if !talking => None,
+                Action::ToggleOverlay if !layout.overlay.on => None,
                 action => Some(Watched {
                     id: binding.shortcut_id(),
                     action,
@@ -215,6 +217,7 @@ fn toggled(app: &mut App, action: Action) -> Task<Message> {
             app.requests.push(Request::Changed(Pref::Keybinds));
             Task::none()
         }
+        Action::ToggleOverlay => crate::overlay::update(app, crate::overlay::Event::Toggle),
         Action::ToggleStreamerMode => {
             crate::privacy::toggle(app);
             Task::none()

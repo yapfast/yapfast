@@ -21,6 +21,10 @@ mod desktop;
 mod desktop_entry;
 #[cfg(feature = "desktop")]
 mod drop;
+#[cfg(all(target_os = "linux", feature = "desktop"))]
+mod front;
+#[cfg(all(target_os = "linux", feature = "desktop"))]
+mod hyprland;
 #[cfg(feature = "desktop")]
 mod icon;
 #[cfg(feature = "desktop")]
@@ -182,6 +186,17 @@ fn main() -> Result<()> {
             protocol::set_discord_enabled(&yapfast_core::default_directory()?, false)
                 .context("could not give Discord links back")
         }
+        #[cfg(all(target_os = "linux", feature = "desktop"))]
+        [argument, word, rest @ ..] if argument == "--overlay" => {
+            let ask =
+                instance::overlay_ask(word).context("--overlay takes toggle, open or close")?;
+            let root = match rest {
+                [] => yapfast_core::default_directory()?,
+                [argument, path] if argument == "--data-dir" => path.into(),
+                _ => bail!("unknown argument; run yapfast --help"),
+            };
+            instance::ask_overlay(&root, ask).context("Yapfast isn't running")
+        }
         [argument] if argument == "--smoke-test" => {
             runtime.block_on(runtime.spawn(yapfast_core::check_build()))?;
             println!(
@@ -266,6 +281,7 @@ fn help() -> String {
          --renderer selects tiny-skia (software) or wgpu (gpu) for this start, over the setting.\n\
          If wgpu fails to start, Yapfast restarts with tiny-skia.\n\
          --background starts in the system tray with a saved session, as starting at sign-in does.\n\
+         --overlay toggle, open or close works the Game Overlay of the Yapfast that's running, for a shortcut of your desktop's own.\n\
          --no-plugins starts without the plugin system for this run, keeping which plugins are enabled for the next.\n\
          LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n\
          --release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n"
@@ -280,6 +296,7 @@ fn help() -> String {
     format!(
         "Usage: yapfast [--preview] [--data-dir PATH] [--renderer gpu|software] [--background] [--no-plugins] [--default-theme] [--theme-dev FOLDER] [LINK]\n\
          \x20      yapfast [--smoke-test | --version | --help{links}]\n\
+         \x20      yapfast --overlay toggle|open|close [--data-dir PATH]\n\
          \x20      yapfast --call-experiment [--resume PATH]\n\
          \x20      yapfast [--voice-demo | --audio-devices]\n\
          \x20      yapfast theme check FOLDER [--marketplace]\n\

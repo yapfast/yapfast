@@ -24,7 +24,7 @@ use crate::{
 
 /// In the preview's call in Lounge, its channel open: a click on it joins,
 /// as Discord's does, and a second shows it.
-fn in_call() -> (App, tempfile::TempDir, String) {
+pub(super) fn in_call() -> (App, tempfile::TempDir, String) {
     let (mut app, folder) = preview();
     let room = "lounge".to_owned();
     app.client.dispatch(Action::SelectRoom(room.clone()));

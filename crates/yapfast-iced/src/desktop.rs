@@ -60,8 +60,31 @@ pub enum Heard {
     },
     /// The look at the releases, or the update, went a step further.
     Updates,
+    /// The window in front changed ([`Desktop::watch_front`]); none is.
+    Front(Option<Front>),
+    /// `yapfast --overlay` asked for the Game Overlay.
+    Overlay(OverlayAsk),
     /// Files dragged over the window, where winit doesn't follow them.
     Drag(Drag),
+}
+
+/// The window in front, as the desktop says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Front {
+    /// What its program's windows are told by: its app ID or class.
+    pub id: String,
+    /// What to call it in settings.
+    pub name: String,
+    /// It's a game, by who started it.
+    pub game: bool,
+}
+
+/// What `yapfast --overlay` is to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverlayAsk {
+    Toggle,
+    Open,
+    Close,
 }
 
 /// A drag of files over the window, as the root crate's `drop.rs` follows it.
@@ -217,6 +240,11 @@ pub trait Desktop: Send + Sync {
         None
     }
     fn notifier(&self, _root: &Path, _tell: Tell) -> Option<Box<dyn Notifier>> {
+        None
+    }
+    /// Tells of the window in front as it changes ([`Heard::Front`]) until
+    /// the watcher it gives is dropped; none where the desktop doesn't say.
+    fn watch_front(&self, _tell: Tell) -> Option<Box<dyn std::any::Any>> {
         None
     }
     /// Brings a shown window forward with a later start's token.

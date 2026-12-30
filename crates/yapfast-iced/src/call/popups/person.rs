@@ -82,7 +82,7 @@ pub(in crate::call) fn set_volume(
 /// A right click on a stage tile, its pop-out, or a participant in a list.
 /// Stream tiles lead with playback. Participant menus keep call controls
 /// together and leave account and relationship actions to the full menu.
-pub(in crate::call) fn open_voice_menu(
+pub(crate) fn open_voice_menu(
     app: &mut App,
     window: Option<(iced::window::Id, iced::Size)>,
     tile: Option<Focus>,

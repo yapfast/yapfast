@@ -31,6 +31,9 @@ pub enum Start {
 pub struct Launch {
     pub token: Option<String>,
     pub link: Option<String>,
+    /// What `--overlay` asked for instead of the window.
+    #[cfg(feature = "desktop")]
+    pub overlay: Option<yapfast_iced::OverlayAsk>,
 }
 
 /// A running Yapfast's hold on its folder, while it's the first there.
@@ -51,6 +54,7 @@ pub fn claim(root: &Path, alone: bool, background: bool, link: Option<String>) -
         Launch {
             token: activation_token(),
             link,
+            ..Launch::default()
         },
     )
 }
@@ -112,6 +116,37 @@ impl Instance {
     }
 }
 
+/// Hands the running Yapfast what `--overlay` asked. It's for a shortcut of
+/// the desktop's own, so it neither waits nor starts Yapfast.
+#[cfg(all(unix, feature = "desktop"))]
+pub fn ask_overlay(root: &Path, ask: yapfast_iced::OverlayAsk) -> std::io::Result<()> {
+    self::ask(
+        root,
+        &Launch {
+            overlay: Some(ask),
+            ..Launch::default()
+        },
+    )
+}
+
+#[cfg(feature = "desktop")]
+fn overlay_word(ask: yapfast_iced::OverlayAsk) -> &'static str {
+    use yapfast_iced::OverlayAsk;
+    match ask {
+        OverlayAsk::Toggle => "toggle",
+        OverlayAsk::Open => "open",
+        OverlayAsk::Close => "close",
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub fn overlay_ask(word: &str) -> Option<yapfast_iced::OverlayAsk> {
+    use yapfast_iced::OverlayAsk;
+    [OverlayAsk::Toggle, OverlayAsk::Open, OverlayAsk::Close]
+        .into_iter()
+        .find(|ask| overlay_word(*ask) == word)
+}
+
 /// The token the desktop launched this start with, which lets the window
 /// shown take the focus: Wayland's xdg-activation or X11's startup
 /// notification.
@@ -154,6 +189,10 @@ fn ask(root: &Path, launch: &Launch) -> std::io::Result<()> {
 /// with `-` for either it hasn't got. Neither has whitespace.
 #[cfg(unix)]
 fn launch_line(launch: &Launch) -> String {
+    #[cfg(feature = "desktop")]
+    if let Some(ask) = launch.overlay {
+        return format!("overlay {}", overlay_word(ask));
+    }
     format!(
         "open {} {}",
         launch.token.as_deref().unwrap_or("-"),
@@ -165,8 +204,17 @@ fn launch_line(launch: &Launch) -> String {
 #[cfg(unix)]
 fn launch_from_line(line: &str) -> Option<Launch> {
     let mut words = line.split_whitespace();
-    if words.next() != Some("open") {
-        return None;
+    match words.next() {
+        Some("open") => {}
+        #[cfg(feature = "desktop")]
+        Some("overlay") => {
+            let ask = overlay_ask(words.next()?)?;
+            return words.next().is_none().then(|| Launch {
+                overlay: Some(ask),
+                ..Launch::default()
+            });
+        }
+        _ => return None,
     }
     let field = |word: Option<&str>| match word {
         None | Some("-") => None,
@@ -177,7 +225,11 @@ fn launch_from_line(line: &str) -> Option<Launch> {
     if words.next().is_some() {
         return None;
     }
-    Some(Launch { token, link })
+    Some(Launch {
+        token,
+        link,
+        ..Launch::default()
+    })
 }
 
 #[cfg(unix)]
@@ -526,7 +578,25 @@ mod tests {
         Launch {
             token: token.map(str::to_owned),
             link: link.map(str::to_owned),
+            ..Launch::default()
         }
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn what_the_overlay_is_asked_is_told_as_a_line() {
+        for word in ["toggle", "open", "close"] {
+            let asked = Launch {
+                overlay: overlay_ask(word),
+                ..Launch::default()
+            };
+            assert!(asked.overlay.is_some());
+            let line = launch_line(&asked);
+            assert_eq!(launch_from_line(&line), Some(asked), "{word}");
+        }
+        assert_eq!(launch_from_line("overlay"), None);
+        assert_eq!(launch_from_line("overlay jump"), None);
+        assert_eq!(launch_from_line("overlay open more"), None);
     }
 
     fn opened(instance: &mut Instance) -> std::sync::mpsc::Receiver<Launch> {

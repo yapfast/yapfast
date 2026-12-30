@@ -198,23 +198,25 @@ pub(super) fn close_gone(app: &mut App) -> Task<Message> {
 
 /// A pop-out whose tile went.
 fn gone(app: &App) -> Option<window::Id> {
-    let voice = &app.client.state().voice;
-    let shows = |tile: &Focus| {
-        voice.active()
-            && match tile {
-                Focus::OwnScreen => voice.sharing.is_some(),
-                Focus::Stream(id) => voice
-                    .participants
-                    .iter()
-                    .any(|person| &person.id == id && person.streaming && !person.local),
-                Focus::Person(id) => voice.participants.iter().any(|person| &person.id == id),
-            }
-    };
     app.call
         .popouts
         .iter()
-        .find(|popout| !shows(&popout.tile))
+        .find(|popout| !shows(app, &popout.tile))
         .map(|popout| popout.id)
+}
+
+/// The call still has what `tile` shows.
+pub(crate) fn shows(app: &App, tile: &Focus) -> bool {
+    let voice = &app.client.state().voice;
+    voice.active()
+        && match tile {
+            Focus::OwnScreen => voice.sharing.is_some(),
+            Focus::Stream(id) => voice
+                .participants
+                .iter()
+                .any(|person| &person.id == id && person.streaming && !person.local),
+            Focus::Person(id) => voice.participants.iter().any(|person| &person.id == id),
+        }
 }
 
 /// Stay On Top, or Remove From Top.

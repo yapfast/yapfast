@@ -1045,10 +1045,11 @@ impl App {
         )
     }
 
-    pub fn window_style(&self, _: &iced::Theme) -> iced::theme::Style {
+    pub fn window_style(&self, theme: &iced::Theme) -> iced::theme::Style {
         iced::theme::Style {
-            // See-through, the panes' own grounds are all the window has.
-            background_color: if self.theme.clear > 0.0 {
+            // See-through, the panes' own grounds are all the window has,
+            // and the overlay's widgets all it has.
+            background_color: if self.theme.clear > 0.0 || crate::overlay::is_theme(theme) {
                 iced::Color::TRANSPARENT
             } else {
                 self.theme.chat
@@ -1059,6 +1060,16 @@ impl App {
 
     pub fn theme(&self) -> iced::Theme {
         self.theme.iced()
+    }
+
+    /// A window's theme: the overlay's is told apart, as the style of a
+    /// window's ground hears of its theme alone.
+    pub fn theme_of(&self, id: iced::window::Id) -> iced::Theme {
+        if crate::overlay::is(self, id) {
+            crate::overlay::theme()
+        } else {
+            self.theme()
+        }
     }
 
     /// Shows the window in another theme, built in or the person's own, and

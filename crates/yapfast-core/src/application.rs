@@ -2228,6 +2228,12 @@ pub enum Action {
     StartDm(Contact),
     CloseNewDm,
     Send,
+    /// Send `text` in `room`, leaving the composer's draft, reply and files
+    /// as they are.
+    SendText {
+        room: String,
+        text: String,
+    },
     Reply(String),
     /// Open this message of this account's for editing in place.
     Edit(String),
@@ -4840,6 +4846,7 @@ impl Application {
             Action::MentionQuery(query) => self.mention_query(query),
             Action::SetDraft(body) => self.set_draft(body),
             Action::Send => self.send(),
+            Action::SendText { room, text } => self.send_text_in(room, text),
             Action::Reply(item) => self.reply(item),
             Action::Edit(item) => self.begin_edit(item),
             Action::SetEditText(text) => self.set_edit_text(text),

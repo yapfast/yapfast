@@ -441,6 +441,7 @@ mod media;
 mod mention_colours;
 mod menus;
 mod navigation;
+mod overlay;
 mod paging;
 mod people;
 mod pickers;

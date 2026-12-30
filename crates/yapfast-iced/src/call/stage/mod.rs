@@ -142,7 +142,7 @@ fn call_stage(app: &App) -> Stage<'_> {
     stage
 }
 
-pub(super) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
+pub(crate) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
     layout::camera_shown(person, Some(&app.layout.voice.video_disabled_people))
 }
 
@@ -369,6 +369,35 @@ pub fn place_videos(app: &mut App) {
             sources
                 .mapped
                 .push((OWN_SCREEN.to_owned(), sharing.frames.clone()));
+        }
+    }
+    // The overlay's, unless the call shows them already.
+    for (shows, pixels) in crate::overlay::pictures(app) {
+        match shows {
+            Focus::Person(id) => {
+                if let Some(person) = voice.participants.iter().find(|person| &person.id == id)
+                    && camera_shown(app, person)
+                    && let Some(feed) = &person.video
+                    && sources.feeds.iter().all(|(key, _)| *key != *id)
+                {
+                    feed.show_at(Some(pixels));
+                    feed.show_large(true);
+                    sources.feeds.push((id.clone(), feed.clone()));
+                }
+            }
+            Focus::Stream(id) => {
+                let key = stream_key(id);
+                if let Some(frames) = voice
+                    .watching
+                    .iter()
+                    .find(|watching| &watching.user == id)
+                    .and_then(|watching| watching.frames.as_ref())
+                    && sources.mapped.iter().all(|(shown, _)| *shown != key)
+                {
+                    sources.mapped.push((key, frames.clone()));
+                }
+            }
+            Focus::OwnScreen => {}
         }
     }
     // A message's video, wherever it plays.

@@ -170,6 +170,8 @@ pub enum Action {
     ToggleVoiceMode,
     /// Turns streamer mode on or off.
     ToggleStreamerMode,
+    /// Opens the Game Overlay to click and type in, or closes it.
+    ToggleOverlay,
     /// Runs a plugin's action, which the binding's [`Binding::plugin`] names:
     /// the plugin hears that it ran, and never which keys.
     Plugin,
@@ -186,7 +188,7 @@ pub enum Action {
 
 impl Action {
     /// The actions settings offer, in Discord's order.
-    pub const OFFERED: [Action; 7] = [
+    pub const OFFERED: [Action; 8] = [
         Action::Unassigned,
         Action::PushToTalk,
         Action::PushToMute,
@@ -194,6 +196,7 @@ impl Action {
         Action::ToggleDeafen,
         Action::ToggleVoiceMode,
         Action::ToggleStreamerMode,
+        Action::ToggleOverlay,
     ];
 
     /// Its name, as Discord's settings give it; the portal shows it.
@@ -206,6 +209,7 @@ impl Action {
             Action::ToggleDeafen => "Toggle Deafen",
             Action::ToggleVoiceMode => "Toggle VAD",
             Action::ToggleStreamerMode => "Toggle Streamer Mode",
+            Action::ToggleOverlay => "Toggle Game Overlay",
             Action::Plugin | Action::PluginBinding(_) => "Plugin",
         }
     }
@@ -230,6 +234,7 @@ impl Action {
                 "Toggle to switch between Push To Talk and Voice Activity mode."
             }
             Action::ToggleStreamerMode => "Toggle streamer mode on and off.",
+            Action::ToggleOverlay => "Open the overlay over your game, or go back to the game.",
             Action::Plugin | Action::PluginBinding(_) => {
                 "Runs a plugin's action. The plugin is told the action ran, and never which keys you pressed."
             }

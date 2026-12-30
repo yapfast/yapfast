@@ -416,7 +416,7 @@ mod linux {
         zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
     };
 
-    use super::{Matcher, Reach, Report, Sink, Status, Watched};
+    use super::{Action, Matcher, Reach, Report, Sink, Status, Watched};
 
     /// Global keybinds on Wayland or X11; stop when dropped.
     pub enum Global {
@@ -474,7 +474,7 @@ mod linux {
                     }),
                 });
             }
-            match X11::start(matcher, sink, report.clone()) {
+            match X11::start(matcher, sink, report.clone(), &kept_from_games(watched)) {
                 Ok(x11) => {
                     report(Status {
                         reach: Reach::Everywhere,
@@ -573,9 +573,11 @@ mod linux {
             )
             .await?;
         let results = response(&mut signals, &request("bind")).await?;
+        let mut keys = described(&results);
+        let _bound = bind_overlay(&wanted, &mut keys);
         report(Status {
             reach: Reach::Desktop,
-            given: described(&results),
+            given: keys,
         });
 
         while let Some(message) = signals.next().await {
@@ -613,6 +615,35 @@ mod linux {
             }
         }
         Err(anyhow!("the session bus closed"))
+    }
+
+    /// Hyprland's portal gives a shortcut no keys, so the overlay's gets
+    /// them from Hyprland itself, unless they're taken.
+    fn bind_overlay(
+        wanted: &[Wanted],
+        given: &mut HashMap<String, String>,
+    ) -> Option<crate::hyprland::Bound> {
+        if !crate::hyprland::runs() {
+            return None;
+        }
+        crate::hyprland::take_back_on_signals();
+        let bound = crate::hyprland::Bound::new();
+        let label = yapfast_core::keybinds::Action::ToggleOverlay.label();
+        for wanted in wanted.iter().filter(|wanted| wanted.description == label) {
+            let Some(trigger) = &wanted.trigger else {
+                continue;
+            };
+            match bound.bind(&wanted.id, trigger, label) {
+                Ok(keys) => {
+                    given.insert(wanted.id.clone(), keys);
+                }
+                Err(error) => tracing::info!(
+                    error = format!("{error:#}"),
+                    "Hyprland didn't take the overlay's shortcut"
+                ),
+            }
+        }
+        Some(bound)
     }
 
     /// Waits for the portal's answer to a request, at its object path.
@@ -668,6 +699,65 @@ mod linux {
             .collect()
     }
 
+    /// The overlay's keys, as X11 grabs them: the last one's keycode and the
+    /// modifiers held with it. The game would type them otherwise. Keys that
+    /// are no such combination stay the game's as well.
+    fn kept_from_games(watched: &[Watched]) -> Vec<(u8, xproto::ModMask)> {
+        watched
+            .iter()
+            .filter(|watched| watched.action == Action::ToggleOverlay)
+            .filter_map(|watched| {
+                let (last, with) = watched.keys.keys().split_last()?;
+                let mut held = xproto::ModMask::default();
+                for key in with {
+                    held |= match key.scancode {
+                        42 | 54 => xproto::ModMask::SHIFT,
+                        29 | 97 => xproto::ModMask::CONTROL,
+                        56 | 100 => xproto::ModMask::M1,
+                        125 | 126 => xproto::ModMask::M4,
+                        _ => return None,
+                    };
+                }
+                let lone = with.is_empty() && super::modifier(last.scancode).is_some();
+                let code = u8::try_from(last.scancode + 8).ok()?;
+                (!lone).then_some((code, held))
+            })
+            .collect()
+    }
+
+    /// Grabs a key, whatever Caps Lock and Num Lock are. The raw events come
+    /// all the same.
+    fn keep_from_others(
+        connection: &RustConnection,
+        root: xproto::Window,
+        code: u8,
+        modifiers: xproto::ModMask,
+    ) {
+        let locks = [xproto::ModMask::LOCK, xproto::ModMask::M2];
+        for lock in [
+            xproto::ModMask::default(),
+            locks[0],
+            locks[1],
+            locks[0] | locks[1],
+        ] {
+            let grab = connection
+                .grab_key(
+                    true,
+                    root,
+                    modifiers | lock,
+                    code,
+                    xproto::GrabMode::ASYNC,
+                    xproto::GrabMode::ASYNC,
+                )
+                .map_err(anyhow::Error::from)
+                .and_then(|cookie| Ok(cookie.check()?));
+            if let Err(error) = grab {
+                tracing::info!(%error, "another program has the overlay's keys");
+                return;
+            }
+        }
+    }
+
     /// XInput 2's raw key events from the root window, which come whatever
     /// window has the focus and leave the key to it. A thread waits on them.
     pub struct X11 {
@@ -677,7 +767,13 @@ mod linux {
     }
 
     impl X11 {
-        pub(super) fn start(mut matcher: Matcher, sink: Sink, report: Report) -> Result<Self> {
+        /// `kept` are the keys no other window gets.
+        pub(super) fn start(
+            mut matcher: Matcher,
+            sink: Sink,
+            report: Report,
+            kept: &[(u8, xproto::ModMask)],
+        ) -> Result<Self> {
             let (connection, screen) = x11rb::connect(None)?;
             let root = connection.setup().roots[screen].root;
             let version = connection.xinput_xi_query_version(2, 2)?.reply()?;
@@ -709,6 +805,17 @@ mod linux {
                 }],
             )?;
             connection.flush()?;
+            // On a connection of their own: the one that grabs a key gets no
+            // raw events of it until it's up.
+            let grabs = (!kept.is_empty())
+                .then(|| x11rb::connect(None))
+                .transpose()?
+                .map(|(grabs, _)| grabs);
+            if let Some(grabs) = &grabs {
+                for &(code, modifiers) in kept {
+                    keep_from_others(grabs, root, code, modifiers);
+                }
+            }
             let connection = Arc::new(connection);
             let stop = Arc::new(AtomicBool::new(false));
             let (waiting, stopped) = (connection.clone(), stop.clone());
@@ -717,6 +824,11 @@ mod linux {
                 .spawn(move || {
                     let out = &mut |action, down| sink.act(action, down);
                     while !stopped.load(Ordering::Relaxed) {
+                        // What the grabs hear was heard here as well.
+                        while let Some(Ok(Some(_))) =
+                            grabs.as_ref().map(|grabs| grabs.poll_for_event())
+                        {
+                        }
                         // X11 keycodes are evdev's plus 8.
                         match waiting.wait_for_event() {
                             Ok(Event::XinputRawKeyPress(event)) => {
@@ -815,7 +927,7 @@ mod linux {
                 watched("talk", Action::PushToTalk, &[(47, "v")]), // evdev's V
                 watched("mute", Action::ToggleMute, &[(29, "Control_L"), (50, "m")]),
             ]);
-            let x11 = X11::start(matcher, sink, Arc::new(|_| {})).unwrap();
+            let x11 = X11::start(matcher, sink, Arc::new(|_| {}), &[]).unwrap();
             let xdotool = |args: &[&str]| {
                 let status = std::process::Command::new("xdotool")
                     .args(args)
@@ -842,6 +954,36 @@ mod linux {
             std::thread::sleep(Duration::from_millis(100));
             assert_eq!(*toggles.lock().unwrap(), [Action::ToggleMute], "M alone");
             drop(x11);
+        }
+
+        /// The overlay's keys run it at each press, though no other window
+        /// gets them. Needs what the test above does.
+        #[test]
+        #[ignore = "needs DISPLAY on a private X server and xdotool"]
+        fn x11_keeps_the_overlays_keys_from_games() {
+            let (sink, toggles) = sink();
+            let keys = [watched(
+                "overlay",
+                Action::ToggleOverlay,
+                &[(42, "Shift_L"), (41, "grave")],
+            )];
+            let kept = kept_from_games(&keys);
+            assert_eq!(kept, [(49, xproto::ModMask::SHIFT)]);
+            let x11 = X11::start(Matcher::new(&keys), sink, Arc::new(|_| {}), &kept).unwrap();
+            for press in 1..=3 {
+                let status = std::process::Command::new("xdotool")
+                    .args(["key", "shift+grave"])
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                let until = Instant::now() + Duration::from_secs(2);
+                while toggles.lock().unwrap().len() < press {
+                    assert!(Instant::now() < until, "press {press} did nothing");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            drop(x11);
+            assert_eq!(*toggles.lock().unwrap(), [Action::ToggleOverlay; 3]);
         }
 
         /// A stand-in for xdg-desktop-portal's GlobalShortcuts: it answers
