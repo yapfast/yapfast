@@ -118,6 +118,59 @@ async fn shows_a_forum_as_discords_client_does() {
     assert_eq!(dark.messages, 2);
     assert!(!opened("Keyboard shortcut list?"));
 
+    // Each forum post has its own member list, even though the posts share
+    // their parent's permissions. Switching posts must also switch lists.
+    let mut live = discord.live();
+    for name in [
+        "Welcome to #ideas",
+        "Dark theme for the sidebar",
+        "Welcome to #ideas",
+    ] {
+        let post = post(name);
+        discord.view(guild, Some(&post.id));
+        let members = live_where(&mut live, |event| match event {
+            Live::Members {
+                channel, members, ..
+            } if channel == post.id => Some(members),
+            _ => None,
+        })
+        .await;
+        let mut ids: Vec<_> = members.iter().map(|member| &member.user_id).collect();
+        ids.sort();
+        let mut expected: Vec<_> = post
+            .thread
+            .as_deref()
+            .unwrap()
+            .member_preview
+            .iter()
+            .collect();
+        expected.sort();
+        assert_eq!(ids, expected);
+    }
+    let welcome = post("Welcome to #ideas");
+    for (join, count) in [(true, 2), (false, 1)] {
+        discord
+            .join_thread(&welcome.id, join, "Toolbar")
+            .await
+            .unwrap();
+        live_where(&mut live, |event| match event {
+            Live::Members {
+                channel, members, ..
+            } if channel == welcome.id && members.len() == count => Some(()),
+            _ => None,
+        })
+        .await;
+    }
+    discord.view(guild, Some(&fixture.general));
+    let members = live_where(&mut live, |event| match event {
+        Live::Members {
+            channel, members, ..
+        } if channel == fixture.general => Some(members),
+        _ => None,
+    })
+    .await;
+    assert_eq!(members.len(), 4);
+
     // Their first messages, as their cards show them.
     let ids: Vec<&str> = active.iter().map(|name| post(name).id.as_str()).collect();
     let starters = discord.posts(guild, &forum.id, &ids).await.unwrap();

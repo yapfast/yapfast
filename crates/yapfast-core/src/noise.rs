@@ -20,6 +20,24 @@ pub enum Suppressor {
     Off,
 }
 
+impl Suppressor {
+    /// Keep the saved preference intact when this build has only RNNoise.
+    pub const fn effective(self) -> Self {
+        match self {
+            Self::DeepFilterNet if !cfg!(feature = "deep-filter") => Self::RNNoise,
+            other => other,
+        }
+    }
+
+    pub const fn choices() -> &'static [Self] {
+        if cfg!(feature = "deep-filter") {
+            &[Self::DeepFilterNet, Self::RNNoise, Self::Off]
+        } else {
+            &[Self::RNNoise, Self::Off]
+        }
+    }
+}
+
 /// How far the suppressor turns noise down. Less leaves some of the room in,
 /// which can sound more natural. Below 20 dB, DeepFilterNet's leftover typing
 /// got past the voice gate's level: at 12 dB the gate sent 81-86% of pauses
@@ -74,7 +92,7 @@ pub fn chosen() -> Suppressor {
     match SUPPRESSOR.load(Ordering::Relaxed) {
         1 => Suppressor::RNNoise,
         2 => Suppressor::Off,
-        _ => Suppressor::DeepFilterNet,
+        _ => Suppressor::DeepFilterNet.effective(),
     }
 }
 
@@ -118,13 +136,13 @@ pub(crate) fn dereverb() -> bool {
 }
 
 /// Takes what DeepFilterNet leaves of clicks out of every call's microphone,
-/// as [`crate::declick`] does; on unless this says otherwise. A call going on
+/// as the declicker does; on unless this says otherwise. A call going on
 /// takes it at its next block.
 pub fn set_declick(on: bool) {
     DECLICK.store(on, Ordering::Relaxed);
 }
 
-#[cfg(feature = "discord")]
+#[cfg(feature = "deep-filter")]
 pub(crate) fn declick() -> bool {
     DECLICK.load(Ordering::Relaxed)
 }
@@ -136,7 +154,7 @@ pub fn set_lifting(on: bool) {
     LIFTING.store(on, Ordering::Relaxed);
 }
 
-#[cfg(feature = "discord")]
+#[cfg(feature = "deep-filter")]
 pub(crate) fn lifting() -> bool {
     LIFTING.load(Ordering::Relaxed)
 }
@@ -159,7 +177,9 @@ pub(crate) use denoise::{BLOCK, Denoiser, PAIR, Sent};
 
 #[cfg(feature = "discord")]
 mod denoise {
+    #[cfg(feature = "deep-filter")]
     use df::tract::{DfParams, DfTract, RuntimeParams};
+    #[cfg(feature = "deep-filter")]
     use ndarray::{ArrayView2, ArrayViewMut2};
 
     use super::Suppressor;
@@ -175,12 +195,14 @@ mod denoise {
 
     /// Samples come in 16-bit range, as WebRTC processes them; DeepFilterNet
     /// works in full scale.
+    #[cfg(feature = "deep-filter")]
     const FULL_SCALE: f32 = 32768.0;
 
     /// DeepFilterNet's estimate of a block's speech-to-noise ratio, in dB,
     /// from which the block counts as speech. It runs from -15 for silence to
     /// 35. Lower, keyboards opened the gate in pauses; higher, quiet speech
     /// sometimes didn't.
+    #[cfg(feature = "deep-filter")]
     const SPEECH_SNR: f32 = 5.0;
     /// DeepFilterNet's speech-to-noise estimate below which a block is only
     /// noise, in dB, and how many such blocks in a row make a pause. In a
@@ -190,10 +212,13 @@ mod denoise {
     /// voice gate's hold, so what the gate sends after speech is processed in
     /// full. Skipping them from the first such block took the wideband PESQ
     /// of what the gate sent over hiss from 3.00 to 2.62.
+    #[cfg(feature = "deep-filter")]
     const NOISE_ONLY: f32 = -10.0;
+    #[cfg(feature = "deep-filter")]
     const PAUSE: u32 = 50;
     /// The highest speech-to-noise estimate, in dB, at which DeepFilterNet
     /// still runs both its stages, the top of its range.
+    #[cfg(feature = "deep-filter")]
     const GAINS_UP_TO: f32 = 35.0;
     /// RNNoise's probability from which a block counts as speech.
     const SPEECH_PROBABILITY: f32 = 0.6;
@@ -203,27 +228,35 @@ mod denoise {
     /// speech is at -26 dBFS, that tenth starts between -21 and -19, whatever
     /// the noise; the mean of the same blocks runs from -26 to -23 and their
     /// median from -33 to -25.
+    #[cfg(feature = "deep-filter")]
     const LIFT_TO: f32 = -20.0;
     /// The most a microphone is lifted, in dB. DeepFilterNet takes no block
     /// for speech once speech is at -50 dBFS over typing, so nothing tells a
     /// quieter microphone's level.
+    #[cfg(feature = "deep-filter")]
     const MOST_LIFT: f32 = 24.0;
     /// The least: a microphone that wants less stays as it is, to the bit.
+    #[cfg(feature = "deep-filter")]
     const LEAST_LIFT: f32 = 3.0;
     /// How far the lift moves in a block at most, in dB: 10 dB a second.
     /// Swinging between 0 and 14 dB at 48 dB a second cost no PESQ against
     /// a lift halfway.
+    #[cfg(feature = "deep-filter")]
     const LIFT_STEP: f32 = 0.1;
     /// The blocks of speech the lift goes by, the last 5 s of them, and how
     /// many it waits for before it leaves the lift it started from.
+    #[cfg(feature = "deep-filter")]
     const LIFT_OVER: usize = 500;
+    #[cfg(feature = "deep-filter")]
     const LIFT_AFTER: usize = 100;
     /// A block quieter than this isn't speech to go by, in RMS dBFS: libDF's
     /// own digital silence.
+    #[cfg(feature = "deep-filter")]
     const LIFT_FLOOR: f32 = -70.0;
 
     /// Blocks inside DeepFilterNet: those that have gone in and not come
     /// out.
+    #[cfg(feature = "deep-filter")]
     const INSIDE: usize = DEEP_FILTER_NET_LAG / BLOCK;
 
     /// Brings a quiet microphone up to the level DeepFilterNet hears speech
@@ -236,6 +269,7 @@ mod denoise {
     /// it turned the speech down 30 dB. From -32 to -26 dBFS it does best.
     /// Louder it loses a little, 2 dB of the speech over typing from -14
     /// dBFS up, so a loud microphone stays as it is.
+    #[cfg(feature = "deep-filter")]
     struct Lift {
         /// The levels of the last blocks taken for speech, in RMS dBFS, and
         /// where the next goes once there are [`LIFT_OVER`].
@@ -253,6 +287,7 @@ mod denoise {
         inside: [[f32; 2]; INSIDE + PAIR],
     }
 
+    #[cfg(feature = "deep-filter")]
     impl Lift {
         /// Starts from a lift in dB, as the last call's microphone had.
         fn new(decibels: f32) -> Self {
@@ -349,10 +384,13 @@ mod denoise {
         /// RNNoise's output is a block behind: the input it lines up with.
         previous: Vec<f32>,
         /// Takes clicks out of DeepFilterNet's output while asked to.
+        #[cfg(feature = "deep-filter")]
         declicker: Option<crate::declick::Declicker>,
         /// How many blocks in a row DeepFilterNet took for noise alone.
+        #[cfg(feature = "deep-filter")]
         noise: u32,
         /// Brings a quiet microphone up for DeepFilterNet.
+        #[cfg(feature = "deep-filter")]
         lift: Lift,
     }
 
@@ -372,9 +410,11 @@ mod denoise {
     }
 
     /// How far DeepFilterNet's output is behind its input, in samples.
+    #[cfg(feature = "deep-filter")]
     const DEEP_FILTER_NET_LAG: usize = 3 * BLOCK;
 
     enum Network {
+        #[cfg(feature = "deep-filter")]
         DeepFilterNet(Box<DfTract>),
         RNNoise(Box<nnnoiseless::DenoiseState<'static>>),
         /// RNNoise only hears speech; the block goes out as it came.
@@ -390,7 +430,12 @@ mod denoise {
 
         /// The same, its microphone lifted by `lift` dB to begin with.
         pub(crate) fn lifted_by(suppressor: Suppressor, limit: f32, lift: f32) -> Self {
+            #[cfg(not(feature = "deep-filter"))]
+            let _ = lift;
             let network = match suppressor {
+                #[cfg(not(feature = "deep-filter"))]
+                Suppressor::DeepFilterNet => Network::RNNoise(nnnoiseless::DenoiseState::new()),
+                #[cfg(feature = "deep-filter")]
                 Suppressor::DeepFilterNet => match deep_filter_net() {
                     Ok(network) => Network::DeepFilterNet(Box::new(network)),
                     Err(error) => {
@@ -409,8 +454,11 @@ mod denoise {
                 noisy: vec![0.0; PAIR * BLOCK],
                 clean: vec![0.0; PAIR * BLOCK],
                 previous: vec![0.0; BLOCK],
+                #[cfg(feature = "deep-filter")]
                 declicker: None,
+                #[cfg(feature = "deep-filter")]
                 noise: 0,
+                #[cfg(feature = "deep-filter")]
                 lift: Lift::new(lift),
             };
             denoiser.limit(limit);
@@ -431,6 +479,7 @@ mod denoise {
             } else {
                 10f32.powf(-decibels.max(1.0) / 20.0)
             };
+            #[cfg(feature = "deep-filter")]
             if let Network::DeepFilterNet(network) = &mut self.network {
                 // libDF skips the network below 0.01 dB and calls every
                 // block speech.
@@ -444,7 +493,7 @@ mod denoise {
         }
 
         /// How far the microphone is lifted for DeepFilterNet now, in dB.
-        #[cfg(test)]
+        #[cfg(all(test, feature = "deep-filter"))]
         pub(crate) fn lifted(&self) -> f32 {
             self.lift.decibels
         }
@@ -465,7 +514,10 @@ mod denoise {
             sent: Sent,
             lightly: bool,
         ) -> [bool; PAIR] {
+            #[cfg(not(feature = "deep-filter"))]
+            let _ = (sent, lightly);
             match &mut self.network {
+                #[cfg(feature = "deep-filter")]
                 Network::DeepFilterNet(network) => {
                     if super::declick() {
                         let declicker = self.declicker.get_or_insert_with(|| {
@@ -551,6 +603,7 @@ mod denoise {
     /// library's defaults skip deep filtering above
     /// 20 dB SNR and gains above 30, which dulled clean speech (PESQ 3.91
     /// rather than 4.53) and took up to 5 dB off speech over a fan.
+    #[cfg(feature = "deep-filter")]
     fn deep_filter_net() -> anyhow::Result<DfTract> {
         let settings = RuntimeParams::default()
             .with_thresholds(-15.0, GAINS_UP_TO, GAINS_UP_TO)
@@ -558,7 +611,7 @@ mod denoise {
         DfTract::new(DfParams::default(), &settings)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "deep-filter"))]
     mod tests {
         use super::*;
 
@@ -720,10 +773,26 @@ mod denoise {
 
 #[cfg(all(test, feature = "discord"))]
 mod tests {
+    #[cfg(feature = "deep-filter")]
     use std::fmt::Write as _;
+    #[cfg(feature = "deep-filter")]
     use std::time::Instant;
 
     use super::*;
+
+    #[test]
+    fn a_saved_deep_filter_preference_survives_a_lightweight_build() {
+        let saved: Suppressor = serde_json::from_str(r#""deepfilternet""#).unwrap();
+        assert_eq!(serde_json::to_string(&saved).unwrap(), r#""deepfilternet""#);
+        assert_eq!(saved.effective(), Suppressor::choices()[0]);
+        #[cfg(not(feature = "deep-filter"))]
+        assert_eq!(
+            Suppressor::choices(),
+            &[Suppressor::RNNoise, Suppressor::Off]
+        );
+        #[cfg(feature = "deep-filter")]
+        assert_eq!(saved.effective(), Suppressor::DeepFilterNet);
+    }
 
     /// What's left of 2 s of steady noise after a denoiser, in dB below it.
     fn turned_down(suppressor: Suppressor, strength: Strength) -> f32 {
@@ -755,7 +824,10 @@ mod tests {
 
     #[test]
     fn a_lighter_strength_leaves_more_noise_and_off_leaves_it_all() {
-        for suppressor in [Suppressor::DeepFilterNet, Suppressor::RNNoise] {
+        for &suppressor in Suppressor::choices() {
+            if suppressor == Suppressor::Off {
+                continue;
+            }
             let [full, medium, light] =
                 [Strength::Full, Strength::Medium, Strength::Light].map(|strength| {
                     let down = turned_down(suppressor, strength);
@@ -780,6 +852,7 @@ mod tests {
     /// Run lightly, as when the microphone falls behind, DeepFilterNet
     /// passes the microphone through as it came, as late as its own output,
     /// so switching between the two doesn't jump.
+    #[cfg(feature = "deep-filter")]
     #[test]
     fn deep_filter_net_run_lightly_passes_the_block_at_its_delay() {
         let mut denoiser = Denoiser::new(Suppressor::DeepFilterNet, Strength::Medium.limit());
@@ -814,6 +887,7 @@ mod tests {
 
     /// libDF's networks run once for a pair of blocks, and each block comes
     /// out as it does from networks run once for each.
+    #[cfg(feature = "deep-filter")]
     #[test]
     fn deep_filter_net_takes_a_pair_as_it_takes_one_block_at_a_time() {
         let mut seed = 3u32;
@@ -875,6 +949,7 @@ mod tests {
     /// DeepFilterNet; a number is the lift in dB it starts from.
     /// `YAPFAST_NOISE_ONLY=deepfilternet` runs it alone, without the two
     /// estimates.
+    #[cfg(feature = "deep-filter")]
     #[test]
     #[ignore = "needs YAPFAST_NOISE_IN and YAPFAST_NOISE_OUT"]
     fn compares_suppressors() {

@@ -588,6 +588,14 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                         .spacing(8)
                         .align_y(Alignment::Center),
                         text(tr(
+                            "Sign in at discord.com in your browser. Open Developer Tools, \
+                             choose Network and reload the page. Select a /users/@me request \
+                             and copy the Authorization value from Request Headers."
+                        ))
+                        .size(13)
+                        .color(theme.secondary)
+                        .width(Length::Fill),
+                        text(tr(
                             "Anyone with your token can use your account. Paste it only \
                              here, and never share it."
                         ))

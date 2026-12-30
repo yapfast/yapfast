@@ -2902,6 +2902,7 @@ pub enum Action {
     /// keeps what's written when a save has nothing to save.
     EditProfileInSettings,
     EditServerProfile(String),
+    SwitchProfile(Option<String>),
     WriteProfile {
         field: ProfileText,
         text: String,
@@ -5437,7 +5438,8 @@ impl Application {
             }
             Action::EditProfile => self.edit_profile(false),
             Action::EditProfileInSettings => self.edit_profile(true),
-            Action::EditServerProfile(place) => self.edit_server_profile(place),
+            Action::EditServerProfile(place) => self.edit_server_profile(place, true),
+            Action::SwitchProfile(server) => self.switch_profile(server),
             Action::WriteProfile { field, text } => {
                 self.write_profile(field, text);
                 vec![]

@@ -185,6 +185,97 @@ fn a_socket_opens_carries_bytes_and_closes_behind_the_powerful_gates() {
 }
 
 #[test]
+fn sends_wait_in_a_bounded_queue_and_a_close_still_gets_through() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let directory = tempfile::tempdir().expect("a directory");
+    let plugin = powerful_plugin(directory.path(), &["net.socket"], r#","socket-local":true"#);
+    let (wake, _notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    shared.powerful.set_enabled(true).expect("saved");
+    shared
+        .grant(&plugin, Capability::NetSocket, None)
+        .expect("saved");
+    let (mut session, written, _inbound) = session_stub();
+    let rt = runtime();
+    // Nothing accepts yet, so the WebSocket's handshake waits and the
+    // connection writes none of what the plugin sends.
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let connect = HostCall {
+        method: call::method::NET_CONNECT.to_owned(),
+        payload: serde_json::json!({ "host": "127.0.0.1", "port": port, "websocket": "/" }),
+    };
+    rt.block_on(async { session.on_call(&shared, 5, plugin.clone(), connect) });
+    let socket = *shared.sockets.lock().unwrap()[&plugin]
+        .keys()
+        .next()
+        .expect("a connection");
+    let mut ask = |method: &str, payload: serde_json::Value| {
+        rt.block_on(async {
+            session.answer(
+                &shared,
+                &plugin,
+                HostCall {
+                    method: method.to_owned(),
+                    payload,
+                },
+            )
+        })
+    };
+    let send = serde_json::json!({ "socket": socket, "text": "x" });
+    for _ in 0..limits::MAX_SOCKET_QUEUED_SENDS {
+        let sent = ask(call::method::NET_SEND, send.clone());
+        assert!(matches!(sent, HostReturn::Ok(_)), "{sent:?}");
+    }
+    let refused = ask(call::method::NET_SEND, send.clone());
+    assert!(
+        matches!(&refused, HostReturn::Error { message } if message.contains("wait")),
+        "{refused:?}"
+    );
+    let closed = ask(
+        call::method::NET_CLOSE,
+        serde_json::json!({ "socket": socket }),
+    );
+    assert!(matches!(closed, HostReturn::Ok(_)), "{closed:?}");
+    let again = ask(
+        call::method::NET_CLOSE,
+        serde_json::json!({ "socket": socket }),
+    );
+    assert!(matches!(again, HostReturn::Ok(_)), "{again:?}");
+    let still = ask(call::method::NET_SEND, send);
+    assert!(matches!(still, HostReturn::Error { .. }), "{still:?}");
+    // Now the far end answers: what waited is written in order, then the close.
+    let texts = rt.block_on(async {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut peer = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let mut texts = 0;
+        while let Some(Ok(message)) = peer.next().await {
+            match message {
+                Message::Text(_) => texts += 1,
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        texts
+    });
+    assert_eq!(texts, limits::MAX_SOCKET_QUEUED_SENDS);
+    let news = |written: &std::sync::mpsc::Receiver<Frame>| -> serde_json::Value {
+        match returned(&written.recv_timeout(Duration::from_secs(3)).expect("news")).1 {
+            HostReturn::Ok(value) => value,
+            other => panic!("news, not {other:?}"),
+        }
+    };
+    assert_eq!(news(&written)["news"], "connected");
+    let last = news(&written);
+    assert_eq!(last["news"], "closed", "{last}");
+    assert_eq!(last["reason"], "the plugin closed it", "{last}");
+}
+
+#[test]
 fn a_socket_without_its_capability_or_to_discord_is_refused() {
     let directory = tempfile::tempdir().expect("a directory");
     let plugin = powerful_plugin(directory.path(), &[], "");

@@ -14,6 +14,9 @@ use std::{
     process::Command,
 };
 
+#[path = "../native_cache.rs"]
+mod native_cache;
+
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -79,28 +82,35 @@ fn main() {
             .flag("-include")
             .flag(rename);
     }
-    let mut objects = build.compile_intermediates();
-    objects.extend(assemble(
-        &generated,
-        &root,
-        &lines("asm.txt"),
-        &lines("asmflags.txt"),
-    ));
-    if os == "linux" {
-        objects.extend(
-            cc::Build::new()
-                .file(manifest.join("src/va.c"))
-                .include(&include)
-                .opt_level(2)
-                .warnings(true)
-                .compile_intermediates(),
-        );
-        println!("cargo:rustc-link-lib=dl");
-    }
     for library in lines("libs.txt") {
         println!("cargo:rustc-link-lib={library}");
     }
-    cc::Build::new().objects(objects).compile("yapfast_ffmpeg");
+    native_cache::compile(
+        "yapfast_ffmpeg",
+        &build,
+        &[&root, Path::new("gen"), &include],
+        || {
+            let mut objects = build.compile_intermediates();
+            objects.extend(assemble(
+                &generated,
+                &root,
+                &lines("asm.txt"),
+                &lines("asmflags.txt"),
+            ));
+            if os == "linux" {
+                objects.extend(
+                    cc::Build::new()
+                        .file(manifest.join("src/va.c"))
+                        .include(&include)
+                        .opt_level(2)
+                        .warnings(true)
+                        .compile_intermediates(),
+                );
+                println!("cargo:rustc-link-lib=dl");
+            }
+            cc::Build::new().objects(objects).compile("yapfast_ffmpeg");
+        },
+    );
 }
 
 // FFmpeg's configured MSVC build uses GNU inline assembly in x86 code, which
