@@ -232,8 +232,8 @@ catalog! {
         "hardware acceleration nvenc vaapi amf go live screen share";
     GpuDecoding in Video: later("Decode streams with the GPU"),
         later("Watching a stream uses the graphics card's video decoder."),
-        later("It takes much less processor time, on AMD, Intel and Apple graphics so far. Off, or where the card can't decode a stream, Yapfast decodes on the processor. Applies to the next stream you watch."),
-        "hardware acceleration vaapi go live watch";
+        later("It takes much less processor time. Off, or where the card can't decode a stream, Yapfast decodes on the processor. Applies to the next stream you watch."),
+        "hardware acceleration vaapi nvdec go live watch";
     LivePreview in Video: later("Enhanced live preview quality"),
         later("Shows your own stream's preview at its resolution and frame rate."),
         later("Uses more resources and applies to the next stream."),

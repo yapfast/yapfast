@@ -1,6 +1,6 @@
 //! Decoding a watched Go Live stream: VP8 with libvpx, AV1 with dav1d,
 //! and H264 and H265 with FFmpeg or macOS VideoToolbox; on Linux, on the
-//! graphics card through VA-API where it can.
+//! graphics card through VA-API or NVIDIA's NVDEC where it can.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 #[cfg(hwdec)]
@@ -107,6 +107,14 @@ unsafe extern "C" {
         picture: *mut RawPicture,
     ) -> c_int;
     fn yapfast_hwdec_free(decoder: *mut Raw);
+    fn yapfast_nvdec_new(codec: c_int) -> *mut Raw;
+    fn yapfast_nvdec_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_nvdec_free(decoder: *mut Raw);
 }
 
 #[cfg(target_os = "macos")]
@@ -140,7 +148,8 @@ pub struct Decoder {
     raw: *mut Raw,
     codec: Codec,
     threads: c_uint,
-    hardware: bool,
+    /// What decodes on the graphics card, as the Stream tab names it.
+    gpu: Option<&'static str>,
     decoded_any: bool,
     consecutive_failures: u32,
     /// Software took over from the graphics card and has shown nothing yet.
@@ -213,19 +222,24 @@ fn threads_for_a_large_stream() -> u32 {
     std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4) as u32)
 }
 
+/// The graphics card's decoder for `codec`, with its name. VA-API comes first:
+/// in a laptop with an NVIDIA card beside AMD or Intel graphics, that card
+/// stays asleep.
 #[cfg(hwdec)]
-fn open_hardware(codec: Codec) -> Option<(*mut Raw, DecodeFn, FreeFn)> {
+fn open_hardware(codec: Codec) -> Option<(&'static str, *mut Raw, DecodeFn, FreeFn)> {
     let slot = hwdec_slot(codec)?;
     if HWDEC_DISABLED[slot].load(Ordering::Relaxed) {
         return None;
     }
-    // SAFETY: plain codec id; returns NULL when VA-API is absent or unsupported.
+    // SAFETY: a plain codec id, the same for both; each returns NULL without
+    // its driver or a card that decodes the codec.
     let raw = unsafe { yapfast_hwdec_new(slot as c_int) };
-    if raw.is_null() {
-        None
-    } else {
-        Some((raw, yapfast_hwdec_decode, yapfast_hwdec_free))
+    if !raw.is_null() {
+        return Some(("VA-API", raw, yapfast_hwdec_decode, yapfast_hwdec_free));
     }
+    // SAFETY: as above.
+    let raw = unsafe { yapfast_nvdec_new(slot as c_int) };
+    (!raw.is_null()).then_some(("NVDEC", raw, yapfast_nvdec_decode, yapfast_nvdec_free))
 }
 
 impl Decoder {
@@ -240,13 +254,13 @@ impl Decoder {
     /// and time to open, and a crash in it ends the process.
     pub fn on_gpu(codec: Codec) -> Result<Self> {
         #[cfg(hwdec)]
-        if let Some((raw, decode, free)) = open_hardware(codec) {
-            tracing::info!(?codec, "decoding the stream on the GPU");
+        if let Some((engine, raw, decode, free)) = open_hardware(codec) {
+            tracing::info!(?codec, engine, "decoding the stream on the GPU");
             return Ok(Self {
                 raw,
                 codec,
                 threads: threads_for_a_large_stream(),
-                hardware: true,
+                gpu: Some(engine),
                 decoded_any: false,
                 consecutive_failures: 0,
                 restarting: false,
@@ -265,7 +279,7 @@ impl Decoder {
             raw,
             codec,
             threads,
-            hardware: false,
+            gpu: None,
             decoded_any: false,
             consecutive_failures: 0,
             restarting: false,
@@ -280,8 +294,8 @@ impl Decoder {
 
     /// The library that decodes, as the Stream tab names it.
     pub fn engine(&self) -> &'static str {
-        if self.hardware {
-            return "VA-API";
+        if let Some(engine) = self.gpu {
+            return engine;
         }
         match self.codec {
             Codec::Vp8 => "libvpx",
@@ -299,7 +313,7 @@ impl Decoder {
         self.raw = raw;
         self.decode = decode;
         self.free = free;
-        self.hardware = false;
+        let engine = self.gpu.take();
         self.consecutive_failures = 0;
         self.restarting = true;
         #[cfg(hwdec)]
@@ -310,7 +324,8 @@ impl Decoder {
         let _ = disable_codec_for_process;
         tracing::warn!(
             codec = ?self.codec,
-            "VA-API decode failed or unsupported for stream; fell back to software"
+            engine,
+            "the GPU can't decode the stream; decoding it in software"
         );
         Ok(())
     }
@@ -321,7 +336,7 @@ impl Decoder {
         // SAFETY: the frame outlives the call; the picture points into the
         // decoder, which `Picture` borrows.
         let mut decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
-        if self.hardware && decoded < 0 {
+        if self.gpu.is_some() && decoded < 0 {
             self.consecutive_failures += 1;
             let limit = if self.decoded_any {
                 MAX_CONSECUTIVE_HW_FAILURES
@@ -485,7 +500,7 @@ mod tests {
             raw: std::ptr::null_mut(),
             codec: Codec::H264,
             threads: 1,
-            hardware: true,
+            gpu: Some("VA-API"),
             decoded_any: false,
             consecutive_failures: 0,
             restarting: false,
@@ -494,7 +509,7 @@ mod tests {
         };
         let pic = dec.decode(h264).unwrap().expect("decoded after fallback");
         assert_eq!((pic.width, pic.height), (320, 180));
-        assert!(!dec.hardware);
+        assert!(dec.gpu.is_none());
         assert_eq!(dec.engine(), "FFmpeg");
 
         // Sustained transient failures after a decoded picture fall back at MAX_CONSECUTIVE_HW_FAILURES.
@@ -502,7 +517,7 @@ mod tests {
             raw: std::ptr::null_mut(),
             codec: Codec::H264,
             threads: 1,
-            hardware: true,
+            gpu: Some("VA-API"),
             decoded_any: true,
             consecutive_failures: 0,
             restarting: false,
@@ -511,11 +526,11 @@ mod tests {
         };
         for _ in 0..MAX_CONSECUTIVE_HW_FAILURES - 1 {
             assert!(dec.decode(h264).is_err());
-            assert!(dec.hardware);
+            assert!(dec.gpu.is_some());
         }
         let pic = dec.decode(h264).unwrap().expect("decoded after threshold");
         assert_eq!((pic.width, pic.height), (320, 180));
-        assert!(!dec.hardware);
+        assert!(dec.gpu.is_none());
 
         // Taking over between keyframes, software says it needs one, for
         // every codec, until it has decoded a picture.
@@ -528,7 +543,7 @@ mod tests {
                 raw: std::ptr::null_mut(),
                 codec: Codec::H265,
                 threads: 1,
-                hardware: true,
+                gpu: Some("VA-API"),
                 decoded_any: true,
                 consecutive_failures: MAX_CONSECUTIVE_HW_FAILURES - 1,
                 restarting: false,
@@ -536,7 +551,7 @@ mod tests {
                 free: noop_free,
             };
             assert!(dec.decode(second).is_err());
-            assert!(!dec.hardware);
+            assert!(dec.gpu.is_none());
             assert!(dec.decode(second).is_err());
             assert!(dec.decode(first).unwrap().is_some());
             assert!(dec.decode(second).unwrap().is_some());
