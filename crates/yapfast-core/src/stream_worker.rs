@@ -189,6 +189,11 @@ pub enum Source {
     /// A screen or window the person picks in the system's dialog, or what
     /// they picked from [`shareable`] where there's none.
     Screen,
+    /// A whole screen. Where [`portal_picks`], the one the system's dialog
+    /// picked for this before, by the portal's token for it; without one the
+    /// dialog picks, and [`Report::Remembered`] gives the token for next
+    /// time. Elsewhere, the first screen.
+    EntireScreen(Option<String>),
     /// A screen by the id [`shareable`] listed it with.
     Display(u64),
     /// A window by the id [`shareable`] listed it with.
@@ -335,6 +340,20 @@ pub fn pick(source: Source) {
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = source;
 }
 
+/// Whether what was picked is for the system's dialog to ask about, which
+/// opens under Yapfast's overlay: `Some(false)` when it does ask, and
+/// `Some(true)` when it may not, having been asked before.
+pub fn asks_desktop() -> Option<bool> {
+    if !portal_picks() {
+        return None;
+    }
+    match picked(Source::Screen) {
+        Source::Camera(_) | Source::TestPattern => None,
+        Source::EntireScreen(token) => Some(token.is_some()),
+        _ => Some(false),
+    }
+}
+
 /// `source`, with [`Source::Screen`] as what was picked.
 fn picked(source: Source) -> Source {
     match source {
@@ -411,6 +430,9 @@ pub enum Report {
     SourceSize { width: u32, height: u32 },
     /// The current capture has produced its first frame.
     SourceTitle(String),
+    /// Sharing: the portal's token for the screen picked, which works once;
+    /// see [`Source::EntireScreen`].
+    Remembered(String),
     /// Sharing: the video reaches the stream server. Watching: the first
     /// picture is on screen.
     Streaming,
@@ -1621,6 +1643,13 @@ fn capture_screen(
         {
             report(Report::SourceTitle(title));
         }
+        #[cfg(target_os = "linux")]
+        if reported.is_some() {
+            let token = webrtc_sys::desktop_capturer::ffi::remembered_screen();
+            if !token.is_empty() {
+                report(Report::Remembered(token));
+            }
+        }
         if source_size != reported_source
             && let Some((width, height)) = source_size
         {
@@ -1698,6 +1727,12 @@ impl Capture {
             // libwebrtc has the generic capturer only on Linux and macOS, and
             // `portal_picks` is false elsewhere.
             #[cfg(target_os = "linux")]
+            Source::EntireScreen(ref token) if portal => {
+                let token = token.as_deref().unwrap_or_default();
+                webrtc_sys::desktop_capturer::ffi::restore_screen(token);
+                DesktopCaptureSourceType::Screen
+            }
+            #[cfg(target_os = "linux")]
             _ if portal => DesktopCaptureSourceType::Generic,
             Source::Window(_) => DesktopCaptureSourceType::Window,
             _ => DesktopCaptureSourceType::Screen,
@@ -1709,7 +1744,11 @@ impl Capture {
         let captured = Arc::new(Mutex::new(Captured::default()));
         let (into, seen) = (sink.clone(), captured.clone());
         let (source, title) = if portal {
-            (None, "Screen or window".to_owned())
+            let title = match source {
+                Source::EntireScreen(_) => "Entire screen",
+                _ => "Screen or window",
+            };
+            (None, title.to_owned())
         } else {
             let listed = capturer.get_source_list();
             let count = listed.len();

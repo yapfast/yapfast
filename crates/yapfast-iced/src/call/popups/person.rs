@@ -82,7 +82,7 @@ pub(in crate::call) fn set_volume(
 /// A right click on a stage tile, its pop-out, or a participant in a list.
 /// Stream tiles lead with playback. Participant menus keep call controls
 /// together and leave account and relationship actions to the full menu.
-pub(in crate::call) fn open_voice_menu(
+pub(crate) fn open_voice_menu(
     app: &mut App,
     window: Option<(iced::window::Id, iced::Size)>,
     tile: Option<Focus>,
@@ -188,6 +188,18 @@ pub(in crate::call) fn open_voice_menu(
                 }
             }
         }
+    }
+    let overlaid = window.is_some_and(|(id, _)| crate::overlay::is(app, id));
+    if let Some(filming) = in_call.filter(|p| overlaid && !stream && p.video.is_some()) {
+        let shows = Focus::Person(filming.id.clone());
+        let mut tiles = app.overlay.tiles.iter();
+        rows.push(
+            MenuRow {
+                check: Check::Box(tiles.any(|tile| tile.shows == shows)),
+                ..MenuRow::plain(MenuAct::OverlayCamera, tr("Show camera over game"))
+            }
+            .key(&filming.id),
+        );
     }
     if let Some(tile) = &tile {
         rows.push(

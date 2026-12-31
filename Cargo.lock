@@ -9408,8 +9408,6 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
 dependencies = [
  "as-raw-xcb-connection",
  "bytemuck",
@@ -11636,8 +11634,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
 dependencies = [
  "ahash",
  "android-activity",
@@ -11872,6 +11868,7 @@ dependencies = [
  "futures-util",
  "image",
  "ksni",
+ "libc",
  "minisign-verify",
  "raw-window-handle",
  "reqwest 0.13.5",
@@ -11882,6 +11879,7 @@ dependencies = [
  "sha2 0.11.3",
  "smithay-clipboard",
  "tempfile",
+ "tokio",
  "tracing",
  "wayland-backend",
  "wayland-client",

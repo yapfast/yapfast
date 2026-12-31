@@ -259,14 +259,14 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
 }
 
 /// A friend counts as around unless offline.
-fn around(friend: &Friend) -> bool {
+pub(crate) fn around(friend: &Friend) -> bool {
     friend
         .presence
         .is_some_and(|presence| presence != Presence::Offline)
 }
 
 /// A presence in words, as the friends list says it.
-fn presence_word(presence: Presence) -> &'static str {
+pub(crate) fn presence_word(presence: Presence) -> &'static str {
     match presence {
         Presence::DoNotDisturb => tr("Do Not Disturb"),
         Presence::Idle => tr("Idle"),

@@ -69,6 +69,19 @@ pub fn set_blocked_games(blocked: &[String]) {
     let _ = blocked;
 }
 
+/// Whether detection takes the program `pid` for a game now.
+pub fn is_game_process(pid: u32) -> bool {
+    #[cfg(feature = "discord")]
+    {
+        yapfast_discord::game_detection::custom_games::is_game(pid)
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// The games the running programs are taken for now, each by the name that
 /// would show after Playing; none while detection isn't scanning, as when
 /// sharing the game is off.
@@ -95,6 +108,9 @@ const MAX_PICTURE_BYTES: usize = 4 * 1024 * 1024;
 /// Profile banners, at the full profile's width; Discord's are 5:2.
 #[cfg(feature = "discord")]
 const BANNER_SIZE: (u32, u32) = (600, 240);
+/// A blurred picture, which shows stretched as well as at its size.
+#[cfg(feature = "discord")]
+const BLURRED_SIZE: (u32, u32) = (384, 216);
 /// Decorations and nameplates. A decoration is 288 pixels square, shrunk to
 /// show on the card's 96 pixels as sharply as an avatar on its 80. A nameplate,
 /// 448x84 or 672x126, is shrunk to the smaller, twice a row's height.
@@ -222,6 +238,22 @@ pub fn sender_user(sender: &str) -> Option<&str> {
 /// The Discord server and channel of a channel's room id.
 pub fn parse_room(id: &str) -> Option<(&str, &str)> {
     id.strip_prefix(PREFIX)?.split_once(':')
+}
+
+/// The address of the blurred preview of `user`'s stream in the call in
+/// `room`, as Discord had it at `asked`, in seconds; none for a Matrix call.
+#[cfg(feature = "discord")]
+pub fn stream_preview(room: &str, user: &str, asked: u64) -> Option<String> {
+    let (guild, channel) = parse_room(room)?;
+    let key = yapfast_discord::stream::key(guild, channel, user);
+    let preview = yapfast_discord::stream::preview(&key, asked);
+    Some(format!("{preview}{}", chat::BLURRED))
+}
+
+/// Matrix calls have no previews of their streams.
+#[cfg(not(feature = "discord"))]
+pub fn stream_preview(_: &str, _: &str, _: u64) -> Option<String> {
+    None
 }
 
 /// A place in Discord named by one of Discord's own links.
@@ -1869,6 +1901,8 @@ impl PictureLoads {
         };
         let (width, height) = if pending.url.ends_with(chat::VIEW_AVATAR) {
             (chat::VIEW_AVATAR_SIDE, chat::VIEW_AVATAR_SIDE)
+        } else if pending.url.ends_with(chat::BLURRED) {
+            BLURRED_SIZE
         } else if pending.url.contains("/banners/") {
             BANNER_SIZE
         } else if pending.url.ends_with(chat::EFFECT_PICTURE) {
@@ -1890,7 +1924,9 @@ impl PictureLoads {
             // Blocking work cannot be stopped by aborting the async task.
             // Keep both bounds in force until that work actually finishes.
             let (_buffer, _decoding) = (buffer, decoding);
-            let picture = if yapfast_discord::ready::is_asset_svg(&address) {
+            let picture = if address.ends_with(chat::BLURRED) {
+                chat::decode_blurred(data.bytes(), width, height)
+            } else if yapfast_discord::ready::is_asset_svg(&address) {
                 chat::decode_svg(data.bytes(), width, height)
             } else if (width, height) == (chat::ICON_SIDE, chat::ICON_SIDE)
                 && let Encoded::Bytes(bytes) = data

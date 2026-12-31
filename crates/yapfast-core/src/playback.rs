@@ -182,6 +182,7 @@ impl Playback {
                 | Report::Sharing { .. }
                 | Report::SourceSize { .. }
                 | Report::SourceTitle(_)
+                | Report::Remembered(_)
                 | Report::Sending(_)
                 | Report::Receiving(_)
                 | Report::Streaming

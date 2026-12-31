@@ -76,6 +76,8 @@ pub struct Shell {
     /// room under the title bar.
     pub frame: Size,
     pub tray: Option<Box<dyn Tray>>,
+    /// What the desktop's watchers tell the window by.
+    pub tell: Option<Tell>,
     pub(crate) application_icon_theme: Option<&'static str>,
     pub(crate) tray_voice: TrayVoice,
     pub(crate) tray_voice_until: Option<Instant>,
@@ -225,6 +227,7 @@ impl App {
         });
         let desktop = desktop::desktop();
         desktop.start(tell.clone());
+        self.shell.tell = Some(tell.clone());
         let theme = self.themes.chosen_id();
         let prefs = &self.layout.prefs;
         self.shell.application_icon_theme = prefs.application_icon_theme(theme);
@@ -281,6 +284,9 @@ impl App {
             Event::CloseRequested(id) if crate::call::popout::find(self, id).is_some() => {
                 crate::call::popout::close(self, id)
             }
+            Event::CloseRequested(id) if crate::overlay::is(self, id) => {
+                crate::overlay::update(self, crate::overlay::Event::Close)
+            }
             Event::CloseRequested(_) => Task::none(),
             Event::Focused(id, focused) if self.shell.window == Some(id) => {
                 self.focus_changed(focused);
@@ -312,6 +318,7 @@ impl App {
                     crate::call::popout::closed(self, id);
                     return Task::none();
                 }
+                crate::overlay::closed(self, id);
                 if self.shell.window == Some(id) {
                     self.shell.window = None;
                     return self.forget_window(crate::app::Keep::default());
@@ -586,6 +593,17 @@ impl App {
             Heard::Tray(TrayChoice::Open) => {
                 self.shell.token = desktop::desktop().tray_token();
                 self.open_window()
+            }
+            Heard::Front(front) => {
+                crate::overlay::update(self, crate::overlay::Event::Front(front))
+            }
+            Heard::Overlay(ask) => {
+                use crate::desktop::OverlayAsk;
+                let open = self.overlay.open;
+                if (ask == OverlayAsk::Open && open) || (ask == OverlayAsk::Close && !open) {
+                    return Task::none();
+                }
+                crate::overlay::update(self, crate::overlay::Event::Toggle)
             }
             Heard::Tray(TrayChoice::Disconnect) => {
                 self.client.dispatch(Action::Voice(voice::Command::Leave));
@@ -1154,6 +1172,7 @@ impl App {
     /// compositors answer by focusing the window and switching to its
     /// workspace.
     fn alert(&mut self, mut alert: Alert) -> Task<Message> {
+        crate::overlay::pinged(self, &alert);
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
         // Streamer mode may keep notifications back, or let them say only
@@ -1180,11 +1199,15 @@ impl App {
         {
             task = window::request_user_attention(id, Some(window::UserAttention::Informational));
         }
-        if prefs.notifications.unwrap_or(true)
-            && !kept_back
-            && !focused
-            && self.shell.notifier.is_some()
-        {
+        let notifies = prefs.notifications.unwrap_or(true) && !kept_back && !focused;
+        if notifies && !anonymous && !alert.call {
+            let text = prefs.notification_text.unwrap_or(true);
+            if let Some(shown) = crate::overlay::told(self, &alert, text) {
+                return Task::batch([task, shown]);
+            }
+        }
+        let prefs = &self.layout.prefs;
+        if notifies && self.shell.notifier.is_some() {
             let mut text = prefs.notification_text.unwrap_or(true);
             if anonymous {
                 text = false;
@@ -1261,6 +1284,9 @@ impl App {
         if crate::call::popout::find(self, id).is_some() {
             return crate::call::popout::view(self, id);
         }
+        if crate::overlay::is(self, id) {
+            return crate::overlay::view(self, id);
+        }
         if self.shell.window == Some(id) {
             self.view()
         } else {
@@ -1274,6 +1300,9 @@ impl App {
         // A pop-out is named by whose tile it shows, as Discord's.
         if crate::call::popout::find(self, id).is_some() {
             return crate::call::popout::title(self, id);
+        }
+        if crate::overlay::is(self, id) {
+            return yapfast_core::i18n::tr("Game Overlay").to_owned();
         }
         let waiting: u64 = self
             .client
@@ -1298,7 +1327,12 @@ impl App {
 
     /// The zoom, which iced multiplies the window's own scale by, and the
     /// monitor's scale over the window's where they differ.
-    pub fn scale_factor(&self, _: window::Id) -> f32 {
+    pub fn scale_factor(&self, id: window::Id) -> f32 {
+        // The overlay's widgets are placed in the monitor's own units,
+        // whatever Yapfast's window is zoomed to.
+        if crate::overlay::is(self, id) {
+            return 1.0;
+        }
         // iced hands a touchpad's moves on in the window's pixels; asked
         // for as each view is laid out, so this follows both scales.
         crate::widgets::set_pixel_scale(self.device_scale());

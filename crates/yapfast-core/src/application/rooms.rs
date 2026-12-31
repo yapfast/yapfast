@@ -267,7 +267,7 @@ impl AppState {
     /// Whether Yapfast can open a DM with someone: one that's listed, or a new
     /// one with a Discord friend, a member of the open Discord server's
     /// channel, or a Matrix user.
-    pub(super) fn can_message(&self, user: &str) -> bool {
+    pub fn can_message(&self, user: &str) -> bool {
         self.dm_with(user).is_some()
             || (!self.preview
                 && (user.starts_with('@')

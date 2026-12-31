@@ -1,7 +1,7 @@
 # Yapfast patches
 
 This is webrtc-sys 0.3.35 from crates.io under its original Apache-2.0 license.
-Six changes differ from it.
+Eight changes differ from it.
 
 ## Windows link fix
 
@@ -65,6 +65,16 @@ When the preferred screen capturer lists fewer monitors than Windows reports
 as active, src/desktop_capturer.cpp falls back to GDI for both listing and
 capturing screens. This covers hybrid GPU configurations where DXGI only sees
 a subset of the connected monitors. The cursor composer still applies.
+
+## Remembered screen on Wayland
+
+libwebrtc asks the screen sharing portal for a choice that holds only while
+the process runs, and Yapfast's stream worker ends with each stream, so the
+desktop's dialog opened for every one. `restore_screen` has the next screen
+capturer ask for a choice that lasts, and start with the token of an earlier
+one; `remembered_screen` gives the token to keep. libwebrtc's own
+`BaseCapturerPipeWire` still captures: src/desktop_capturer.cpp makes its
+portal, and stands between the two to read the token.
 
 `Cargo.toml` drops `log`, which nothing used. Otherwise the Rust API, media
 code, dependency versions and libwebrtc archive stay pinned.

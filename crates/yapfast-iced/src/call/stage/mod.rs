@@ -12,7 +12,7 @@ use iced::{
 };
 use yapfast_core::voice::{self, SharePhase};
 
-use super::{Event, Popup, voice_ready};
+use super::{Event, Popup, previews, voice_ready};
 use crate::{
     app::{App, Message},
     controls::{self, ROUND, ROUND_GLYPH, bar},
@@ -169,7 +169,7 @@ fn call_stage(app: &App) -> Stage<'_> {
     stage
 }
 
-pub(super) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
+pub(crate) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
     layout::camera_shown(person, Some(&app.layout.voice.video_disabled_people))
 }
 
@@ -396,6 +396,35 @@ pub fn place_videos(app: &mut App) {
             sources
                 .mapped
                 .push((OWN_SCREEN.to_owned(), sharing.frames.clone()));
+        }
+    }
+    // The overlay's, unless the call shows them already.
+    for (shows, pixels) in crate::overlay::pictures(app) {
+        match shows {
+            Focus::Person(id) => {
+                if let Some(person) = voice.participants.iter().find(|person| &person.id == id)
+                    && camera_shown(app, person)
+                    && let Some(feed) = &person.video
+                    && sources.feeds.iter().all(|(key, _)| *key != *id)
+                {
+                    feed.show_at(Some(pixels));
+                    feed.show_large(true);
+                    sources.feeds.push((id.clone(), feed.clone()));
+                }
+            }
+            Focus::Stream(id) => {
+                let key = stream_key(id);
+                if let Some(frames) = voice
+                    .watching
+                    .iter()
+                    .find(|watching| &watching.user == id)
+                    .and_then(|watching| watching.frames.as_ref())
+                    && sources.mapped.iter().all(|(shown, _)| *shown != key)
+                {
+                    sources.mapped.push((key, frames.clone()));
+                }
+            }
+            Focus::OwnScreen => {}
         }
     }
     // A message's video, wherever it plays.
@@ -961,6 +990,7 @@ fn stage_tile(
     let size = bounds.size();
     let pointed = app.call.pointed == Some(place);
     let corners = (!full).then(|| (tile::RADIUS as u32, rgb(theme.stage)));
+    let round = if full { 0.0 } else { tile::RADIUS };
     let watched = |id: &str| voice.watching.iter().find(|watching| watching.user == id);
     let watch_viewers = |watching: &'_ voice::Watching| {
         stream_viewers(app, &watching.viewers, Some(&watching.user))
@@ -1016,7 +1046,11 @@ fn stage_tile(
                 ]
                 .spacing(10)
                 .align_x(Alignment::Center);
-                container(column).center(Length::Fill).into()
+                let offer = container(column).center(Length::Fill);
+                match previews::picture(app, &person.id, size) {
+                    Some(picture) => stack![previews::ground(picture, size, round), offer].into(),
+                    None => offer.into(),
+                }
             };
             Tile::new(size, content, Some(Color::BLACK)).chip(
                 app.ctx().cover(
@@ -1059,6 +1093,11 @@ fn stage_tile(
                 let content = framed
                     .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)));
                 (content, Color::BLACK)
+            } else if let Some(picture) = streams_here
+                .then(|| previews::picture(app, &person.id, size))
+                .flatten()
+            {
+                (previews::ground(picture, size, round), Color::BLACK)
             } else {
                 // Their picture until their camera's first frame, as
                 // without one; a camera whose frames stop keeps its

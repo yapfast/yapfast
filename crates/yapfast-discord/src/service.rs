@@ -4979,6 +4979,11 @@ impl Discord {
     }
 
     async fn fetch(&self, url: &str, limit: usize, queued: bool) -> Result<Vec<u8>> {
+        // Someone's screen isn't kept on disk.
+        if let Some(key) = crate::stream::previewed(url) {
+            let url = self.api.stream_preview_url(key).await?;
+            return self.api.download_now(&url, limit).await;
+        }
         // An activity names a game's icon by the game until Discord says
         // which picture it is.
         let icon;

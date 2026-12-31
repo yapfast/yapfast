@@ -34,8 +34,10 @@ namespace livekit_ffi {
 class DesktopCapturer : public webrtc::DesktopCapturer::Callback {
  public:
   explicit DesktopCapturer(std::unique_ptr<webrtc::DesktopCapturer> capturer,
-                           bool lists_displays)
-      : capturer(std::move(capturer)),
+                           bool lists_displays,
+                           std::shared_ptr<void> kept)
+      : kept(std::move(kept)),
+        capturer(std::move(capturer)),
         callback(std::nullopt),
         lists_displays(lists_displays) {}
 
@@ -48,6 +50,8 @@ class DesktopCapturer : public webrtc::DesktopCapturer::Callback {
   void capture_frame() const { capturer->CaptureFrame(); }
 
  private:
+  // What the capturer calls back into, so it goes after it.
+  std::shared_ptr<void> kept;
   std::unique_ptr<webrtc::DesktopCapturer> capturer;
   std::optional<rust::Box<DesktopCapturerCallbackWrapper>> callback;
   // macOS, capturing screens without the system picker: libwebrtc lists no
@@ -75,4 +79,11 @@ class DesktopFrame {
 };
 
 std::unique_ptr<DesktopCapturer> new_desktop_capturer(DesktopCapturerOptions options);
+
+// The next screen capturer made asks the screen sharing portal to remember
+// the screen picked, and to share the one `token` stands for without asking,
+// unless it's empty. Does nothing where there's no portal.
+void restore_screen(rust::Str token);
+// The token of the screen shared last, once; empty without a new one.
+rust::String remembered_screen();
 }  // namespace livekit_ffi

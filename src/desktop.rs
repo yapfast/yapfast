@@ -209,6 +209,10 @@ impl yapfast_iced::Desktop for Shell {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .listen(move |launch| {
+                if let Some(ask) = launch.overlay {
+                    tell(Heard::Overlay(ask));
+                    return;
+                }
                 tell(Heard::Launched {
                     token: launch.token,
                     link: launch.link,
@@ -448,6 +452,15 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     #[cfg(target_os = "linux")]
+    fn take_overlay_keys(&self, take: bool) {
+        crate::keybinds::take_overlay_keys(take);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn watch_front(&self, tell: Tell) -> Option<Box<dyn std::any::Any>> {
+        Some(Box::new(crate::front::watch(tell)?))
+    }
+
     fn color_schemes(&self) -> Option<yapfast_iced::ColorSchemes> {
         Some(crate::color_scheme::changes())
     }

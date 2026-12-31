@@ -173,6 +173,7 @@ pub enum Section {
     Themes,
     Window,
     Games,
+    Overlay,
     ConnectedApps,
     Keybinds,
     /// The plugin system: the plugins installed, and running them.
@@ -198,6 +199,7 @@ impl Section {
             "appearance" => Section::Appearance,
             "themes" => Section::Themes,
             "games" => Section::Games,
+            "overlay" => Section::Overlay,
             "keybinds" => Section::Keybinds,
             "plugins" => Section::Plugins,
             "about" => Section::About,
@@ -230,6 +232,7 @@ impl Section {
             Section::Themes => tr("Themes"),
             Section::Window => tr("Window"),
             Section::Games => tr("Game Activity"),
+            Section::Overlay => tr("Game Overlay"),
             Section::ConnectedApps => tr("Connected Apps"),
             Section::Keybinds => tr("Keybinds"),
             Section::Plugins => tr("Plugins"),
@@ -254,6 +257,7 @@ impl Section {
             Section::Themes => Icon::Brush,
             Section::Window => Icon::Maximize,
             Section::Games => Icon::Play,
+            Section::Overlay => Icon::Gamepad,
             Section::ConnectedApps => Icon::Chain,
             Section::Keybinds => Icon::Keyboard,
             Section::Plugins => Icon::Plugins,
@@ -275,6 +279,7 @@ const GROUPS: [(&str, &[Section]); 4] = [
             Section::Discord,
             Section::ConnectedApps,
             Section::Games,
+            Section::Overlay,
         ],
     ),
     (
@@ -1259,6 +1264,7 @@ impl<'a> Page<'a> {
     fn lists(self, section: Section) -> bool {
         match section {
             Section::Discord | Section::Games | Section::ConnectedApps => !self.cx.state.preview,
+            Section::Overlay => cfg!(target_os = "linux"),
             Section::Profiles => !self.cx.state.preview && self.linked(),
             _ => true,
         }
@@ -1273,6 +1279,12 @@ impl<'a> Page<'a> {
         let themes = self.cx.themes;
         let sounds = themes.has_sounds(themes.chosen_id()).unwrap_or_default();
         let has = match key {
+            Key::Overlay => crate::overlay::supported(),
+            Key::OverlayShortcut
+            | Key::OverlayGamesOnly
+            | Key::OverlayOpacity
+            | Key::OverlaySpeaking
+            | Key::OverlayMessages => crate::overlay::supported() && self.cx.layout.overlay.on,
             Key::ThemeContent => themes.content_phrase(themes.chosen_id()).is_some(),
             Key::ThemeNotificationSounds => sounds.0,
             Key::ThemeInterfaceSounds | Key::ThemeInterfaceVolume => sounds.1,
@@ -1449,6 +1461,7 @@ impl<'a> Page<'a> {
             Section::Themes => self.themes_page(),
             Section::Window => self.window_page(),
             Section::Games => self.games_page(),
+            Section::Overlay => self.overlay_page(),
             Section::ConnectedApps => self.connected_apps_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::Plugins => self.plugins_page(),

@@ -2809,6 +2809,15 @@ impl Api {
             .await
     }
 
+    /// Where the last preview of someone's live stream is, which Discord
+    /// answers with 404 until its streamer's client has sent one.
+    pub async fn stream_preview_url(&self, stream_key: &str) -> Result<String> {
+        let path = format!("/streams/{stream_key}/preview");
+        let found = self.json(self.request(Method::GET, &path)).await?;
+        let url = found["url"].as_str().context("the stream has no preview")?;
+        Ok(url.to_owned())
+    }
+
     /// Discord's own soundboard sounds, which every account may play.
     pub async fn default_soundboard_sounds(&self) -> Result<Vec<crate::soundboard::Sound>> {
         let sounds = self

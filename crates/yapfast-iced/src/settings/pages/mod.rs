@@ -37,6 +37,7 @@ pub use games::{block_game, open_detected_games_menu};
 mod language_time;
 mod messages;
 mod notifications;
+mod overlay;
 mod plugins;
 pub(super) mod profiles;
 mod streamer;
@@ -132,6 +133,14 @@ pub enum Pref {
     SyncReads(bool),
     ShowIdle(bool),
     HideBlocked(bool),
+    /// Game Overlay: on, how solid it is over a game (as dragged, then
+    /// kept), what shows there, and whether a game has it, by its id.
+    Overlay(bool),
+    OverlayOpacity(u8, bool),
+    OverlayGamesOnly(bool),
+    OverlaySpeaking(bool),
+    OverlayMessages(bool),
+    OverlayGame(String, bool),
     CheckUpdates(bool),
     Nightlies(bool),
     OpenOnStartup(bool),
@@ -543,6 +552,40 @@ impl Settings {
                 cx.layout.hide_blocked = on;
                 cx.keep("hide_blocked", on);
                 cx.dispatch(Action::HideBlocked(on));
+            }
+            Pref::Overlay(on) => {
+                cx.layout.overlay.on = on;
+                if on {
+                    crate::overlay::give_shortcut(cx);
+                }
+                cx.request(Request::Changed(Shown::Keybinds));
+                crate::overlay::keep(cx);
+            }
+            Pref::OverlayOpacity(opacity, done) => {
+                cx.layout.overlay.opacity = opacity.clamp(crate::overlay::OPACITY_LEAST, 100);
+                if done {
+                    crate::overlay::keep(cx);
+                }
+            }
+            Pref::OverlayGamesOnly(on) => {
+                cx.layout.overlay.games_only = on;
+                crate::overlay::keep(cx);
+            }
+            Pref::OverlaySpeaking(on) => {
+                cx.layout.overlay.speaking_only = on;
+                crate::overlay::keep(cx);
+            }
+            Pref::OverlayMessages(on) => {
+                cx.layout.overlay.messages = on;
+                crate::overlay::keep(cx);
+            }
+            Pref::OverlayGame(id, on) => {
+                for game in &mut cx.layout.overlay.games {
+                    if game.id == id {
+                        game.off = !on;
+                    }
+                }
+                crate::overlay::keep(cx);
             }
             Pref::CheckUpdates(on) => {
                 prefs.check_for_updates = on;

@@ -61,11 +61,13 @@ pub(crate) fn subscribe_blocked() -> watch::Receiver<Vec<String>> {
 struct Detected {
     generation: u64,
     names: Vec<String>,
+    processes: Vec<u32>,
 }
 
 static DETECTED: std::sync::Mutex<Detected> = std::sync::Mutex::new(Detected {
     generation: 0,
     names: Vec::new(),
+    processes: Vec::new(),
 });
 
 pub(super) struct Detection(u64);
@@ -75,20 +77,22 @@ impl Detection {
         let mut detected = DETECTED.lock().unwrap_or_else(|error| error.into_inner());
         detected.generation = detected.generation.wrapping_add(1);
         detected.names.clear();
+        detected.processes.clear();
         Self(detected.generation)
     }
 
-    pub(super) fn publish(&self, names: Vec<String>) {
+    pub(super) fn publish(&self, names: Vec<String>, processes: Vec<u32>) {
         let mut detected = DETECTED.lock().unwrap_or_else(|error| error.into_inner());
-        if detected.generation == self.0 && detected.names != names {
+        if detected.generation == self.0 {
             detected.names = names;
+            detected.processes = processes;
         }
     }
 }
 
 impl Drop for Detection {
     fn drop(&mut self) {
-        self.publish(Vec::new());
+        self.publish(Vec::new(), Vec::new());
     }
 }
 
@@ -110,6 +114,15 @@ pub fn detected() -> Vec<String> {
         .clone()
 }
 
+/// Whether the last scan took the program `pid` for a game.
+pub fn is_game(pid: u32) -> bool {
+    DETECTED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .processes
+        .contains(&pid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,11 +131,12 @@ mod tests {
     fn only_the_current_detector_can_replace_or_clear_the_menu() {
         let old = Detection::start();
         let new = Detection::start();
-        new.publish(vec!["Current game".into()]);
-        old.publish(vec!["Old game".into()]);
+        new.publish(vec!["Current game".into()], vec![7]);
+        old.publish(vec!["Old game".into()], vec![8]);
         drop(old);
         assert_eq!(detected(), ["Current game"]);
+        assert!(is_game(7) && !is_game(8));
         drop(new);
-        assert!(detected().is_empty());
+        assert!(detected().is_empty() && !is_game(7));
     }
 }

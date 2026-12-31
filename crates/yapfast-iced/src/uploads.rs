@@ -360,14 +360,18 @@ pub fn follow_subscription(app: &App) -> Option<iced::Subscription<Message>> {
 }
 
 /// The system's file dialog, for files to go with the next message.
-pub fn attach(app: &App) -> Task<Message> {
+pub fn attach(app: &mut App) -> Task<Message> {
     if !app.client.state().can_attach() {
         return Task::none();
     }
-    pick_files(
-        |files| Message::Write(Write::Uploads(Event::Chosen(files))),
-        Message::Nothing,
-    )
+    // The file dialog would open under the Game Overlay.
+    Task::batch([
+        crate::overlay::close(app),
+        pick_files(
+            |files| Message::Write(Write::Uploads(Event::Chosen(files))),
+            Message::Nothing,
+        ),
+    ])
 }
 
 /// Makes the previews of staged pictures that have none yet, off the
