@@ -2563,6 +2563,19 @@ fn smooth_scrolling_follows_reduced_motion_until_chosen() {
 }
 
 #[test]
+fn kinetic_scrolling_is_off_until_chosen_and_kept() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Accessibility);
+    assert!(!app.layout.kinetic_scroll);
+    interact(&mut app, |ui| {
+        ui.click("Kinetic scrolling").expect("the switch");
+    });
+    assert!(app.layout.kinetic_scroll);
+    assert_eq!(stored(&folder)["kinetic_scroll"], true);
+    assert!(start(&folder, true).layout.kinetic_scroll, "kept");
+}
+
+#[test]
 fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Themes);
