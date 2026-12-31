@@ -698,6 +698,32 @@ fn a_window_of_older_messages_ends_with_newer_messages_loading_or_failed() {
 }
 
 #[test]
+fn a_click_anywhere_on_the_older_messages_bar_jumps_to_the_present_once() {
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| state.detached = true);
+    for words in ["You're viewing older messages", "Jump to present"] {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let at = starting(&mut ui, words).expect("the bar");
+        // The text's middle, then the bar's edge under it.
+        for y in [0.0, 21.0] {
+            ui.point_at(iced::Point::new(at.x, at.y + y));
+            ui.simulate(click());
+        }
+        let jumps = ui
+            .into_messages()
+            .filter(|message| {
+                matches!(
+                    message,
+                    Message::Timeline(crate::timeline::Event::JumpPresent)
+                )
+            })
+            .count();
+        assert_eq!(jumps, 2, "{words}: once a click");
+    }
+}
+
+#[test]
 fn the_unread_bar_jumps_to_the_new_divider_out_of_view() {
     let (mut app, _folder) = preview();
     let items = long_history(&mut app, 80);
