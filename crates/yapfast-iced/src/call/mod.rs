@@ -48,7 +48,7 @@ pub use details::Tab as LinkTab;
 pub use popups::device_rows;
 #[cfg(test)]
 pub use popups::{Listing, ShareEvent};
-pub use stage::{Focus, speaking};
+pub use stage::{Focus, ring_ink, speaking};
 
 use crate::app::{App, Message};
 

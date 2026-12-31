@@ -52,6 +52,8 @@ pub struct Participant {
     pub speaking_blocked: bool,
     pub server_deafened: bool,
     pub speaking: bool,
+    /// A soundboard sound they played is being heard.
+    pub sounding: bool,
     /// False after this participant's media connection disappeared, for
     /// example when their client crashed. Their membership stays listed until
     /// it expires. A participant who never unmuted shows no media connection.

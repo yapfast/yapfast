@@ -423,7 +423,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             .then_some(said);
             (
                 Tile::new(size, content, Some(ground))
-                    .ring(stage::speaking(person).then_some(theme.live))
+                    .ring(stage::ring_ink(person, theme.live))
                     .chip(app.ctx().cover(
                         crate::privacy::Detail::DisplayNames,
                         tile::chip_in(

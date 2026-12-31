@@ -45,7 +45,7 @@ fn the_own_stream_is_live_in_the_call_once_it_is() {
     let mut state = State::default();
     let cameras = Cameras::start(None);
     let streaming = |state: &State| -> Vec<bool> {
-        discord_participants(&snapshot, "5", "me", state, &[], false, None, &cameras)
+        discord_participants(&snapshot, "5", "me", state, &[], &[], false, None, &cameras)
             .iter()
             .map(|person| person.streaming)
             .collect()

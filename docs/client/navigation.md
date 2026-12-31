@@ -296,7 +296,7 @@ dock sits above the card while this account is in a call (see
 [calls](calls.md)).
 
 In a voice channel someone is in, each person's row shows them speaking
-(a green ring), muted or deafened, and LIVE while they stream, which
+(a green ring, or a blue one while a soundboard sound of theirs plays), muted or deafened, and LIVE while they stream, which
 watches the stream on a click, joining the call first. A click on the
 row opens their card at the pointer, and a right click their voice menu.
 In a narrow sidebar the name gives way first, cut with an ellipsis but

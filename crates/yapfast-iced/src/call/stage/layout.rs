@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use iced::{Point, Rectangle, Size};
+use iced::{Color, Point, Rectangle, Size};
 use yapfast_core::i18n::tr;
 use yapfast_core::voice::{self, Participant, SharePhase};
 
@@ -504,6 +504,16 @@ pub fn speaking(person: &Participant) -> bool {
     person.speaking && !person.muted && person.connected
 }
 
+/// The ring round someone, if any: Discord's blue while a soundboard sound
+/// of theirs plays, muted or not, else `live` while they speak.
+pub fn ring_ink(person: &Participant, live: Color) -> Option<Color> {
+    if person.sounding && person.connected {
+        Some(crate::style::hex(crate::style::BLURPLE))
+    } else {
+        speaking(person).then_some(live)
+    }
+}
+
 /// What this account's sharing is doing, in words.
 pub fn share_status(voice: &voice::State) -> &'static str {
     match voice.sharing.as_ref().map(|sharing| sharing.phase) {
@@ -614,6 +624,7 @@ mod tests {
             speaking_blocked: false,
             server_deafened: false,
             speaking: false,
+            sounding: false,
             connected: true,
             problem: None,
             streaming,

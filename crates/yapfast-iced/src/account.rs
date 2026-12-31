@@ -52,6 +52,8 @@ pub struct Account {
     pub ready: bool,
     /// The microphone carries voice in the call.
     pub speaking: bool,
+    /// A soundboard sound this account played is being heard in the call.
+    pub sounding: bool,
     /// Discord is linked, so the avatar and the name open the status's
     /// popover.
     pub linked: bool,
@@ -218,6 +220,12 @@ pub fn account(state: &AppState) -> Account {
                 .participants
                 .iter()
                 .any(|person| person.local && crate::call::speaking(person)),
+        sounding: state.voice.active()
+            && state
+                .voice
+                .participants
+                .iter()
+                .any(|person| person.local && person.connected && person.sounding),
         linked: state.discord_linked || state.servers.iter().any(|server| server.discord),
         dot: if state.preview {
             Dot::Preview
@@ -673,8 +681,12 @@ fn ring_and_dot<'a>(
     use iced::widget::{Space, pin, stack};
     let theme = ctx.look.theme;
     let mut layers = stack![face];
-    if account.speaking {
-        let ring = theme.live;
+    if account.speaking || account.sounding {
+        let ring = if account.sounding {
+            crate::style::hex(crate::style::BLURPLE)
+        } else {
+            theme.live
+        };
         let side = AVATAR + 6.0;
         layers = layers.push_under(crate::widgets::Overhang::new(
             container(Space::new())

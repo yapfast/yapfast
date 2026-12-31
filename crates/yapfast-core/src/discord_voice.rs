@@ -769,6 +769,7 @@ async fn attempt(
                 &me,
                 state,
                 &hearing.speaking(),
+                &soundboard.sounding(),
                 talking,
                 filming.as_ref().map(|filming| &filming.feed),
                 &cameras,
@@ -797,7 +798,7 @@ async fn attempt(
                     Some(Some(sound)) => {
                         join_sound = None;
                         if !state.deafened && !server_muted {
-                            soundboard.play(discord, &hearing, &sound.id, sound.volume * crate::soundboard::gain(&snapshot));
+                            soundboard.play(discord, &hearing, &sound.id, sound.volume * crate::soundboard::gain(&snapshot), Some(&me));
                             let (discord, channel) = (discord.clone(), channel.clone());
                             tokio::spawn(async move {
                                 if let Err(error) = discord.play_join_sound(&channel).await {
@@ -1007,7 +1008,7 @@ async fn attempt(
                             let found = soundboard.find(&discord_states.borrow(), &me, guild, &channel, &id);
                             if let Some(sound) = found.filter(|_| !state.deafened && !server_muted) {
                                 let gain = crate::soundboard::gain(&discord_states.borrow());
-                                soundboard.play(discord, &hearing, &sound.id, sound.volume * gain);
+                                soundboard.play(discord, &hearing, &sound.id, sound.volume * gain, Some(&me));
                                 let (discord, channel, events) = (discord.clone(), channel.clone(), sound_events.clone());
                                 sending_sounds.retain(|sent| !sent.is_finished());
                                 sending_sounds.push(tokio::spawn(async move {
@@ -1023,7 +1024,7 @@ async fn attempt(
                         Some(Command::PreviewSound(id)) => {
                             let snapshot = discord_states.borrow().clone();
                             if let Some(sound) = soundboard.find(&snapshot, &me, guild, &channel, &id) {
-                                soundboard.play(discord, &hearing, &sound.id, sound.volume * crate::soundboard::gain(&snapshot));
+                                soundboard.play(discord, &hearing, &sound.id, sound.volume * crate::soundboard::gain(&snapshot), None);
                             }
                             continue;
                         }
@@ -1269,7 +1270,7 @@ async fn attempt(
                             && !crate::volume::soundboard_muted(&played.user)
                         {
                             let gain = crate::soundboard::gain(&discord_states.borrow());
-                            soundboard.play(discord, &hearing, &played.sound, played.volume * gain);
+                            soundboard.play(discord, &hearing, &played.sound, played.volume * gain, Some(&played.user));
                         }
                     }
                     // Joined on another client, which takes the call over, as
@@ -1530,6 +1531,7 @@ fn discord_participants(
     me: &str,
     state: &State,
     speaking: &[u64],
+    sounding: &[String],
     talking: bool,
     own: Option<&crate::picture::Feed>,
     cameras: &Cameras,
@@ -1580,6 +1582,7 @@ fn discord_participants(
                             .parse()
                             .is_ok_and(|user: u64| speaking.contains(&user))
                     },
+                sounding: sounding.contains(&member.user_id),
                 connected: true,
                 problem: None,
                 avatar: Some(member.avatar.clone()),
@@ -1618,6 +1621,7 @@ fn discord_participants(
                 speaking_blocked: false,
                 server_deafened: false,
                 speaking: false,
+                sounding: false,
                 connected: false,
                 problem: Some("Calling...".into()),
                 avatar: Some(member.avatar.clone()),

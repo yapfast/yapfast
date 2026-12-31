@@ -29,7 +29,7 @@ use yapfast_core::i18n::{self, later, tr};
 
 mod layout;
 pub use layout::{
-    CORNER, Focus, Pip, Slot, Stage, share_status, shown_at, speaking, status, tiles,
+    CORNER, Focus, Pip, Slot, Stage, ring_ink, share_status, shown_at, speaking, status, tiles,
 };
 
 /// The room a voice channel's stage leaves for the line over it and the
@@ -1104,7 +1104,7 @@ fn stage_tile(
             let note = (person.problem.is_some() || !person.connected).then_some(said);
             // A stream with a tile of its own is LIVE there.
             let live = person.streaming && (person.local || person.video.is_none());
-            let ring = speaking(person).then_some(theme.live);
+            let ring = ring_ink(person, theme.live);
             let full_stream = full && streams_here;
             let mut tile = Tile::new(size, content, Some(ground))
                 .ring(ring.filter(|_| !full_stream))
