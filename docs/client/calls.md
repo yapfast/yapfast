@@ -190,8 +190,8 @@ The call's views and what they do are in `call/`.
   by default), who else is in the call, up to eight rows then "and N more",
   each a click from their card and a right click from their voice menu
   (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
-  while sharing its state with a stop; the soundboard, camera and Go Live
-  buttons; an error with Dismiss. In a narrow sidebar the connection's
+  while sharing its state with a stop; the streamer mode, soundboard,
+  camera and Go Live buttons, in that order; an error with Dismiss. In a narrow sidebar the connection's
   status ends in an ellipsis so the full call time stays visible.
 - More Options (…) switches between Grid View and a large tile, opens
   Voice & Video Settings and toggles the local camera tile and the tiles

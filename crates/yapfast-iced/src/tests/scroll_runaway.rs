@@ -340,3 +340,74 @@ fn a_notch_stops_after_fonts_were_chosen_for_new_characters() {
     rt.apply(Message::FontsLoaded);
     assert_stops(&mut rt, "after fonts were chosen");
 }
+
+/// Someone a little way up a long embed at the end keeps their place
+/// whatever changes: the estimate of a row's height knows nothing of an
+/// embed's text, and a row estimated again took the view to the end.
+#[test]
+fn a_change_does_not_move_someone_reading_a_long_embed_at_the_end() {
+    type Messages = Vec<Arc<yapfast_core::chat::ChatMessage>>;
+    type Change = fn(&mut App);
+    fn edit(messages: &mut Messages, index: usize) {
+        let mut message = (*messages[index]).clone();
+        message.body.push('!');
+        messages[index] = Arc::new(message);
+    }
+    let changes: [(&str, Change); 5] = [
+        ("the read marker", |app| {
+            let state = &mut app.client.app.state;
+            state.seen = state.messages.last().map(|message| message.item.clone());
+        }),
+        ("an edit above", |app| {
+            edit(Arc::make_mut(&mut app.client.app.state.messages), 60);
+        }),
+        ("an edit of the embed's message", |app| {
+            edit(Arc::make_mut(&mut app.client.app.state.messages), 79);
+        }),
+        ("a new message", |app| {
+            let new = super::numbered(app, 80, 81);
+            Arc::make_mut(&mut app.client.app.state.messages).extend(new);
+        }),
+        ("newer messages to load", |app| {
+            app.client.app.state.detached = true;
+        }),
+    ];
+    for (what, change) in changes {
+        for up in [100.0, 600.0] {
+            let (mut app, _folder) = super::preview();
+            long_history(&mut app, 80);
+            let messages = Arc::make_mut(&mut app.client.app.state.messages);
+            let mut last = (*messages[79]).clone();
+            last.embeds = vec![yapfast_core::chat::Embed {
+                title: "Long".into(),
+                description: ["A line of the embed"; 50].join("\n"),
+                ..Default::default()
+            }];
+            messages[79] = Arc::new(last);
+            let _ = app.sync();
+            let mut rt = Runtime::new(app);
+            rt.settle(50);
+            rt.frame(vec![Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Pixels {
+                    x: 0.0,
+                    y: up * crate::widgets::pixel_scale(),
+                },
+            })]);
+            rt.settle(50);
+            assert_eq!(rt.app.timeline.from_end, up, "{what}");
+            let (item, into) = super::at_top(&rt.app);
+
+            change(&mut rt.app);
+            rt.apply(Message::Events(Default::default()));
+            for when in ["at once", "once drawn"] {
+                let (now, now_into) = super::at_top(&rt.app);
+                assert_eq!(now, item, "{what}, {when}, {up} px up");
+                assert!(
+                    (now_into - into).abs() <= 1.0,
+                    "{what}, {when}, {up} px up: from {into} to {now_into} into the row"
+                );
+                rt.settle(50);
+            }
+        }
+    }
+}

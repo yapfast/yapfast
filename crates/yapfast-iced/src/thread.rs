@@ -496,6 +496,7 @@ fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
         },
         edge_changed,
         foot: 0.0,
+        old_foot: 0.0,
     });
     if let Some(aside) = &mut app.aside {
         aside.looks = looks;
