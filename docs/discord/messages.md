@@ -649,7 +649,8 @@ Yapfast is back, rather than showing an error.
   notify unless muted; message requests and spam don't. Apps' answers to
   slash commands and context menu commands notify as people's messages do;
   joins, pins and call notices don't. Nothing notifies while the account's
-  status is Do Not Disturb, and blocked authors never notify. Blocking
+  status is Do Not Disturb, and blocked or ignored authors never notify.
+  Blocking
   someone mid-session hides their messages already in view; unblocking
   shows them again. They show while Yapfast
   isn't in front, titled with who wrote where, and clicking one opens the
