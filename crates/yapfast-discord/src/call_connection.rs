@@ -216,7 +216,7 @@ async fn run(
         // channel on another voice server, which Discord names just after.
         // The call waits a while for the move before it ends.
         if let Ended::Dropped(error) = &ended
-            && closed(error) == Some(4014)
+            && waits_for_move(error)
         {
             ended = tokio::select! {
                 biased;
@@ -322,7 +322,7 @@ async fn run(
                         listener.invalidated();
                         return;
                     }
-                    Err(again) if closed(&again) == Some(4014) => {
+                    Err(again) if waits_for_move(&again) => {
                         interrupted = Some(Ended::Dropped(again));
                     }
                     Err(again) => {
@@ -360,6 +360,11 @@ pub(crate) fn closed(error: &anyhow::Error) -> Option<u16> {
     error
         .downcast_ref::<Closed>()
         .and_then(|closed| closed.code)
+}
+
+/// A kicked or terminated call may have been moved to another assignment.
+fn waits_for_move(error: &anyhow::Error) -> bool {
+    matches!(closed(error), Some(4014 | 4022))
 }
 
 /// A kick, a terminal close or a rate limit ends recovery on this assignment.
