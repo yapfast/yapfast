@@ -3779,6 +3779,10 @@ msgstr "مُخفي بسبب وضع البث"
 msgid "Hide Activity Cards"
 msgstr "إخفاء بطاقات النشاط"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "إخفاء الدردشة"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "إخفاء المؤشر عند مشاركة المحتوى"
