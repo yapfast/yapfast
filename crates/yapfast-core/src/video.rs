@@ -622,6 +622,47 @@ mod tests {
         }
     }
 
+    #[cfg(hwdec)]
+    #[test]
+    #[ignore = "requires H264 hardware decoding"]
+    fn hardware_attachment_timeline_and_seek() {
+        for name in ["video-aac.mp4", "video-hevc-opus.mp4"] {
+            let bytes = fixture(name);
+            let open = || Video::open(std::io::Cursor::new(&bytes), true).unwrap();
+            let expected = timeline(&mut open());
+            let mut video = open();
+            if name == "video-hevc-opus.mp4" {
+                assert!(!video.accelerate(), "tiny HEVC uses software");
+                assert_eq!(timeline(&mut video), expected);
+                continue;
+            }
+            assert!(video.accelerate());
+            for pass in 0..2 {
+                let mut pictures = Vec::new();
+                let mut sound = Vec::new();
+                loop {
+                    match video.decode().unwrap_or_else(|e| {
+                        panic!("{name} pass {pass} frame {}: {e}", pictures.len())
+                    }) {
+                        Next::Picture(Some(time)) => {
+                            assert!(video.surface().is_some());
+                            pictures.push(time);
+                        }
+                        Next::Sound(time) => sound.push(time.unwrap()),
+                        Next::End => break,
+                        _ => panic!("missing presentation time"),
+                    }
+                }
+                assert_eq!(pictures, expected.0);
+                assert_eq!(sound, expected.1);
+                video.seek(0).unwrap();
+            }
+            video.software();
+            video.seek(0).unwrap();
+            assert_eq!(timeline(&mut video).0, expected.0);
+        }
+    }
+
     #[test]
     fn plays_pictures_and_sound_and_moves_back() {
         for (name, rate, channels) in [
@@ -695,5 +736,126 @@ mod tests {
         let mut silent = Video::open(std::io::Cursor::new(&data[..]), false).unwrap();
         assert_eq!(silent.decode_sound().unwrap(), None);
         assert_eq!(timeline(&mut silent).0, pictures);
+    }
+}
+
+#[cfg(hwdec)]
+pub(crate) mod hardware {
+    use super::*;
+    use std::ptr::NonNull;
+
+    unsafe extern "C" {
+        fn yapfast_video_accelerate(video: *mut Raw) -> c_int;
+        fn yapfast_video_software(video: *mut Raw);
+        fn yapfast_video_surface(video: *mut Raw) -> *mut c_void;
+        fn yapfast_surface_free(surface: *mut c_void);
+        fn yapfast_surface_show(
+            state: *mut *mut c_void,
+            frame: *mut c_void,
+            slot: u32,
+            token: u64,
+            width: c_int,
+            height: c_int,
+            pixels: *mut u8,
+        ) -> c_int;
+        fn yapfast_presenter_free(state: *mut c_void);
+    }
+
+    impl Video<'_> {
+        pub(crate) fn accelerate(&mut self) -> bool {
+            // SAFETY: the video is live and exclusively held by this decoder.
+            unsafe { yapfast_video_accelerate(self.raw) != 0 }
+        }
+
+        pub(crate) fn software(&mut self) {
+            // SAFETY: queued surfaces hold their own references to the device.
+            unsafe { yapfast_video_software(self.raw) }
+        }
+
+        pub(crate) fn surface(&mut self) -> Option<Surface> {
+            // SAFETY: the new reference outlives the decoder and is freed by Drop.
+            NonNull::new(unsafe { yapfast_video_surface(self.raw) }).map(Surface)
+        }
+    }
+
+    pub(crate) struct Surface(NonNull<c_void>);
+    // SAFETY: this owns a reference to an immutable decoded picture.
+    // The native presenter serializes immediate-context use with FFmpeg.
+    unsafe impl Send for Surface {}
+
+    impl Drop for Surface {
+        fn drop(&mut self) {
+            // SAFETY: releases our single retained AVFrame reference.
+            unsafe { yapfast_surface_free(self.0.as_ptr()) }
+        }
+    }
+
+    #[derive(Default)]
+    pub(crate) struct Presenter(*mut c_void);
+
+    impl Presenter {
+        pub(crate) fn show(
+            &mut self,
+            frame: &Surface,
+            writer: &mut crate::frames::Writer,
+            width: u32,
+            height: u32,
+            time: u64,
+        ) -> bool {
+            writer.write_surface(width, height, time, |slot, token, pixels| {
+                // SAFETY: both handles are live. A null output requests sharing.
+                // Otherwise the writer provides space for width * height RGBA.
+                unsafe {
+                    yapfast_surface_show(
+                        &mut self.0,
+                        frame.0.as_ptr(),
+                        slot,
+                        token,
+                        width as i32,
+                        height as i32,
+                        pixels,
+                    ) != 0
+                }
+            })
+        }
+    }
+
+    impl Drop for Presenter {
+        fn drop(&mut self) {
+            // SAFETY: the state is exclusively owned here, including when null.
+            unsafe { yapfast_presenter_free(self.0) }
+        }
+    }
+}
+
+#[cfg(all(hwdec, feature = "test-fixtures"))]
+impl Video<'_> {
+    /// Supply the cross-process renderer test with hardware frames. Keep
+    /// the initial references alive through several subsequent decodes.
+    pub fn test_attachment(&mut self, writer: &mut crate::frames::Writer) {
+        use std::time::{Duration, Instant};
+        let mut presenter = hardware::Presenter::default();
+        assert!(self.accelerate());
+        let mut queue = std::collections::VecDeque::new();
+        for i in 0..30 {
+            if i == 15 {
+                queue.clear();
+                self.seek(0).unwrap();
+            }
+            while queue.len() < 8 {
+                let Next::Picture(Some(time)) = self.decode().unwrap() else {
+                    panic!("expected video")
+                };
+                queue.push_back((time, self.surface().unwrap()));
+            }
+            let (time, surface) = queue.pop_front().unwrap();
+            let (w, h) = if i < 15 { (320, 180) } else { (160, 90) };
+            assert!(presenter.show(&surface, writer, w, h, time));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !writer.taken() {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
     }
 }

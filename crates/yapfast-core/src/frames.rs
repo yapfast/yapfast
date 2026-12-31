@@ -33,6 +33,8 @@ const RGBA: u32 = 0;
 const YUV: u32 = 1;
 const SHARED: u32 = 2;
 const OFFER: u32 = 3;
+const FILE_OFFER: u32 = 4;
+const FILE_SHARED: u32 = 5;
 /// How long a frame the UI hasn't taken means it isn't on screen: the UI
 /// takes each frame within a draw or two while it shows them.
 const UNSEEN_AFTER: Duration = Duration::from_millis(250);
@@ -59,10 +61,10 @@ struct Header {
     preview_paused: AtomicU32,
     accepts_yuv: AtomicU32,
     format: [AtomicU32; SLOTS as usize],
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     /// Texture offered by the window for each slot (zero until available).
     targets: [AtomicU64; SLOTS as usize],
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     /// A draw may outlive the front slot. Only pixel writes are safe then.
     busy: [AtomicU32; SLOTS as usize],
 }
@@ -140,7 +142,7 @@ impl Mapping {
 /// A shared texture offer (token zero) or a completed GPU frame. A slot
 /// can circulate again before the renderer finishes sampling its texture.
 /// Keep the texture unavailable to the worker until the last draw retires.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[derive(Debug)]
 pub struct VideoSlot {
     frames: std::sync::Arc<Frames>,
@@ -148,7 +150,7 @@ pub struct VideoSlot {
     pub token: u64,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl VideoSlot {
     /// An unpredictable, session-local resource name, never a process handle.
     #[cfg(feature = "discord")]
@@ -161,7 +163,7 @@ impl VideoSlot {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl Drop for VideoSlot {
     fn drop(&mut self) {
         self.frames.mapping.header().busy[self.index].store(0, Ordering::Release);
@@ -351,18 +353,22 @@ impl Frames {
     }
 
     /// Take a frame and, on Windows, reserve its shared texture while in use.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn take_video<T>(
         self: &std::sync::Arc<Self>,
         show: impl FnOnce(u32, u32, &[u8], Option<std::sync::Arc<VideoSlot>>) -> T,
     ) -> Option<(T, u64)> {
         self.take_slot(|w, h, p, index, format, token| {
-            let slot = matches!(format, SHARED | OFFER).then(|| {
+            let slot = matches!(format, SHARED | OFFER | FILE_OFFER | FILE_SHARED).then(|| {
                 self.mapping.header().busy[index].store(1, Ordering::Release);
                 std::sync::Arc::new(VideoSlot {
                     frames: self.clone(),
                     index,
-                    token: if format == SHARED { token } else { 0 },
+                    token: match format {
+                        SHARED => token,
+                        FILE_SHARED => self.mapping.header().targets[index].load(Ordering::Acquire),
+                        _ => 0,
+                    },
                 })
             });
             show(w, h, p, slot)
@@ -389,7 +395,7 @@ impl Frames {
         );
         let format = header.format[*front as usize].load(Ordering::Relaxed);
         let bytes = match format {
-            SHARED => 0,
+            SHARED | FILE_SHARED => 0,
             YUV | OFFER => width as usize * height as usize * 3 / 2,
             _ => capacity(width, height),
         };
@@ -491,7 +497,7 @@ impl Writer {
         self.write_slot(width, height, 0, if self.offer { OFFER } else { YUV }, fill);
     }
 
-    #[cfg(all(windows, feature = "discord"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "discord"))]
     pub(crate) fn shared_target(&mut self, enabled: bool) -> Option<(u32, u64)> {
         let header = self.mapping.header();
         let slot = self.back as usize;
@@ -501,9 +507,41 @@ impl Writer {
         (self.offer && token != 0).then_some((self.back, token))
     }
 
-    #[cfg(all(windows, feature = "discord"))]
+    #[cfg(all(
+        any(windows, test),
+        feature = "discord",
+        any(windows, target_os = "linux")
+    ))]
     pub(crate) fn write_shared(&mut self, width: u32, height: u32, token: u64) {
         self.publish(width, height, token, SHARED);
+    }
+
+    #[cfg(hwdec)]
+    pub(crate) fn write_surface(
+        &mut self,
+        width: u32,
+        height: u32,
+        time: u64,
+        mut show: impl FnMut(u32, u64, *mut u8) -> bool,
+    ) -> bool {
+        if let Some((slot, token)) = self.shared_target(true)
+            && show(slot, token, std::ptr::null_mut())
+        {
+            self.publish(width, height, time, FILE_SHARED);
+            return true;
+        }
+        assert!(self.fits(width, height));
+        let pixels = self.mapping.slot(self.back);
+        if !show(self.back, 0, pixels) {
+            return false;
+        }
+        self.publish(
+            width,
+            height,
+            time,
+            if self.offer { FILE_OFFER } else { RGBA },
+        );
+        true
     }
 
     fn write_slot(
@@ -551,7 +589,7 @@ impl Writer {
 mod tests {
     use super::*;
 
-    #[cfg(all(windows, feature = "discord"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "discord"))]
     #[test]
     fn shared_texture_stays_reserved_until_the_last_draw_finishes() {
         let frames = std::sync::Arc::new(Frames::create(4, 2).unwrap());

@@ -7,17 +7,19 @@ use std::sync::Arc;
 
 // Yapfast port: sample shared video without uploading pixels.
 /// A video frame already on this renderer's device.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub struct SharedVideo {
+    #[cfg(target_os = "linux")]
+    gl: (wgpu::Texture, wgpu::Texture),
     entry: Entry,
     binding: Arc<wgpu::BindGroup>,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 type Lease = Arc<dyn Send + Sync>;
 
 pub struct Cache {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) shared: FxHashMap<image::Id, (Arc<SharedVideo>, Lease)>,
     sources: FxHashMap<usize, Texture>,
     layout: wgpu::BindGroupLayout,
@@ -35,7 +37,7 @@ struct Texture {
 impl Cache {
     pub fn new(backend: wgpu::Backend, layout: wgpu::BindGroupLayout) -> Self {
         Self {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             shared: FxHashMap::default(),
             sources: FxHashMap::default(),
             layout,
@@ -44,17 +46,35 @@ impl Cache {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) fn bind_shared(
         &self,
         device: &wgpu::Device,
         texture: &wgpu::Texture,
     ) -> SharedVideo {
+        // GLES needs an array sampler for the image pipeline. EGL imports
+        // a single 2D image, so blit to layer zero entirely on the GPU.
+        #[cfg(target_os = "linux")]
+        let array = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("DMA-BUF video array"),
+            size: wgpu::Extent3d { depth_or_array_layers: 2, ..texture.size() },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: texture.format(),
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
         SharedVideo {
+            #[cfg(target_os = "linux")]
+            binding: binding(device, &self.layout, &array),
+            #[cfg(target_os = "linux")]
+            gl: (texture.clone(), array),
             entry: Entry::Contiguous(Allocation::Texture(
                 Size::new(texture.width(), texture.height()),
                 false,
             )),
+            #[cfg(windows)]
             binding: binding(device, &self.layout, texture),
         }
     }
@@ -67,10 +87,16 @@ impl Cache {
         source: usize,
         handle: &image::Handle,
     ) -> Option<(&Entry, &Arc<wgpu::BindGroup>)> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if let Some((frame, lease)) = self.shared.get(&handle.id()) {
             // The worker may reuse the texture only after the last draw
             // sampling it has completed, including offscreen draws.
+            #[cfg(target_os = "linux")]
+            encoder.copy_texture_to_texture(
+                frame.gl.0.as_image_copy(),
+                frame.gl.1.as_image_copy(),
+                frame.gl.0.size(),
+            );
             let lease = Arc::clone(lease);
             encoder.on_submitted_work_done(move || drop(lease));
             return Some((&frame.entry, &frame.binding));

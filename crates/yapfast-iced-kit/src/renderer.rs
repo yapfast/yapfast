@@ -40,3 +40,7 @@ pub fn draw_video(
 
 #[cfg(windows)]
 pub mod shared;
+
+#[cfg(target_os = "linux")]
+#[path = "renderer/dmabuf.rs"]
+pub mod shared;

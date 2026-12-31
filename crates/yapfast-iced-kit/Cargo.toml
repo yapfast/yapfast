@@ -42,6 +42,10 @@ resvg = { version = "0.51", default-features = false }
 # version cosmic-text already builds.
 unicode-segmentation = "1.14"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+glow = "0.16"
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # Use wgpu-hal's windows version to share its native DX12 device.
 windows = { version = "0.58", features = ["Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common", "Win32_Security"] }

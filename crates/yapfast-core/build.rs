@@ -24,6 +24,9 @@ fn main() {
         "hwenc.c",
         "hwdec.c",
         "shared_video.h",
+        "file_gpu.h",
+        "file_output.h",
+        "file_vaapi.h",
         "nvdec.c",
         "hevc.c",
         "video_hevc.c",
@@ -179,7 +182,9 @@ fn main() {
     };
     let mut codecs = cc::Build::new();
     if std::env::var("DEP_FFMPEG_ENCODERS").as_deref() == Ok("1") {
-        codecs.define("YAPFAST_FILE_HEVC", None);
+        codecs
+            .define("YAPFAST_FILE_HEVC", None)
+            .define("YAPFAST_FILE_GPU", None);
     }
     codecs
         .file("native/vp8.c")

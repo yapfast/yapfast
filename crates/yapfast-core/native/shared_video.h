@@ -19,6 +19,7 @@ struct video_processor {
     ID3D11VideoProcessorInputView* inputs[64];
     struct video_output outputs[3];
     unsigned width, height, input_width, input_height;
+    int bt709, full_range;
 };
 
 static void clear_inputs(struct video_processor* p) {
@@ -43,12 +44,14 @@ static void close_processor(struct video_processor* p) {
 }
 
 static int configure_processor(struct video_processor* p, AVD3D11VADeviceContext* device,
-                               const struct shared_target* t) {
-    if (p->width == t->width && p->height == t->height &&
+                               const struct shared_target* t, int bt709, int full_range) {
+    if (p->bt709 == bt709 && p->full_range == full_range && p->width == t->width && p->height == t->height &&
         p->input_width == t->input_width && p->input_height == t->input_height)
         return p->processor != NULL;
 
     close_processor(p);
+    p->bt709 = bt709;
+    p->full_range = full_range;
     p->width = t->width;
     p->height = t->height;
     p->input_width = t->input_width;
@@ -69,7 +72,11 @@ static int configure_processor(struct video_processor* p, AVD3D11VADeviceContext
 
     ID3D11VideoContext* context = device->video_context;
     /* The window's packed YUV shader uses limited-range BT.601. */
-    D3D11_VIDEO_PROCESSOR_COLOR_SPACE input = {.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235};
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE input = {
+        .YCbCr_Matrix = bt709,
+        .Nominal_Range = full_range ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
+                                    : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235,
+    };
     D3D11_VIDEO_PROCESSOR_COLOR_SPACE output = {.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255};
     ID3D11VideoContext_VideoProcessorSetStreamColorSpace(context, p->processor, 0, &input);
     ID3D11VideoContext_VideoProcessorSetOutputColorSpace(context, p->processor, &output);
@@ -116,9 +123,9 @@ static ID3D11VideoProcessorOutputView* open_output(struct video_processor* p,
 }
 
 static int present_video(struct video_processor* p, AVD3D11VADeviceContext* device,
-                         AVFrame* frame, const struct shared_target* t) {
+                         AVFrame* frame, const struct shared_target* t, int bt709, int full_range) {
     if (!t || !t->token || t->slot >= 3 || t->input_width != (unsigned)frame->width ||
-        t->input_height != (unsigned)frame->height || !configure_processor(p, device, t))
+        t->input_height != (unsigned)frame->height || !configure_processor(p, device, t, bt709, full_range))
         return 0;
     ID3D11VideoProcessorOutputView* out = open_output(p, device, t);
     if (!out)

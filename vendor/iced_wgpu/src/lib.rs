@@ -57,7 +57,7 @@ pub use iced_graphics::core;
 
 pub use wgpu;
 
-#[cfg(all(windows, feature = "image"))]
+#[cfg(all(any(windows, target_os = "linux"), feature = "image"))]
 pub use image::video::SharedVideo;
 
 pub use engine::Engine;
@@ -143,18 +143,18 @@ impl Renderer {
         }
     }
 
-    #[cfg(all(windows, feature = "image"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "image"))]
     pub fn video_device(&self) -> &wgpu::Device {
         &self.engine.device
     }
 
-    #[cfg(all(windows, feature = "image"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "image"))]
     pub fn bind_video(&self, texture: &wgpu::Texture) -> std::sync::Arc<SharedVideo> {
         let cache = self.image_cache.borrow();
         std::sync::Arc::new(cache.video.bind_shared(&self.engine.device, texture))
     }
 
-    #[cfg(all(windows, feature = "image"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "image"))]
     pub fn use_shared_video(
         &mut self,
         id: core::image::Id,
@@ -774,7 +774,7 @@ impl core::Renderer for Renderer {
     fn reset(&mut self, new_bounds: Rectangle) {
         #[cfg(feature = "image")]
         self.video_sources.clear();
-        #[cfg(all(windows, feature = "image"))]
+        #[cfg(all(any(windows, target_os = "linux"), feature = "image"))]
         self.image_cache.borrow_mut().video.shared.clear();
         self.layers.reset(new_bounds);
     }

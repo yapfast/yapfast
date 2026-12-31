@@ -254,11 +254,17 @@ impl Clock {
     }
 }
 
+enum Image {
+    Rgba(Vec<u8>),
+    #[cfg(hwdec)]
+    Surface(crate::video::hardware::Surface),
+}
+
 struct Picture {
     time: u64,
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
+    image: Image,
 }
 
 /// Sound at [`RATE`] in [`CHANNELS`], from `time`; `at` frames of it played.
@@ -290,6 +296,8 @@ struct Opened {
 struct State {
     /// Bumped by each move, so what was queued before it goes.
     generation: u64,
+    #[cfg(hwdec)]
+    software: bool,
     pictures: VecDeque<Picture>,
     sound: VecDeque<Sound>,
     /// Frames of sound queued.
@@ -323,6 +331,8 @@ impl Shared {
         Self {
             state: Mutex::new(State {
                 generation: 0,
+                #[cfg(hwdec)]
+                software: false,
                 pictures: VecDeque::new(),
                 sound: VecDeque::new(),
                 sound_frames: 0,
@@ -462,6 +472,8 @@ fn show(
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
+    #[cfg(hwdec)]
+    let mut presenter = crate::video::hardware::Presenter::default();
     let mut opened = false;
     let mut finished = false;
     // The sound file's time last reported.
@@ -531,11 +543,33 @@ fn show(
             let picture = state.pictures.pop_front().expect("a picture");
             shown = true;
             if !late && writer.fits(picture.width, picture.height) {
+                match picture.image {
+                    Image::Rgba(bytes) => {
+                        writer.write_timed(picture.width, picture.height, picture.time, |pixels| {
+                            pixels.copy_from_slice(&bytes)
+                        })
+                    }
+                    #[cfg(hwdec)]
+                    Image::Surface(surface) => {
+                        // The audio thread also takes this lock. Don't pin it during GPU work.
+                        drop(state);
+                        let ok = presenter.show(
+                            &surface,
+                            writer,
+                            picture.width,
+                            picture.height,
+                            picture.time,
+                        );
+                        state = shared.lock();
+                        if !ok {
+                            state.software = true;
+                            move_to(shared, &mut state, picture.time);
+                            break;
+                        }
+                    }
+                }
                 state.show_next = false;
                 state.shown = Some(picture.time);
-                writer.write_timed(picture.width, picture.height, picture.time, |pixels| {
-                    pixels.copy_from_slice(&picture.rgba);
-                });
             }
         }
         if shown {
@@ -629,6 +663,8 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
         }
         return;
     };
+    #[cfg(hwdec)]
+    let mut accelerated = !audio && video.accelerate();
     let mut resampler = video
         .sound
         .map(|(rate, channels)| Resampler::new(rate, channels));
@@ -654,6 +690,11 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
             let sound_only = loop {
                 if state.stop {
                     return;
+                }
+                #[cfg(hwdec)]
+                if accelerated && state.software {
+                    video.software();
+                    accelerated = false;
                 }
                 if let Some(time_ms) = state.seek.take() {
                     drop(state);
@@ -724,6 +765,25 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
                 queued = true;
                 drop(state);
                 let (width, height) = fit(video.width, video.height, size.0, size.1);
+                #[cfg(hwdec)]
+                if accelerated {
+                    let surface = video.surface();
+                    let mut state = shared.lock();
+                    if state.generation == generation {
+                        if let Some(surface) = surface {
+                            state.pictures.push_back(Picture {
+                                time,
+                                width,
+                                height,
+                                image: Image::Surface(surface),
+                            });
+                        } else {
+                            state.software = true;
+                            move_to(shared, &mut state, time);
+                        }
+                    }
+                    continue;
+                }
                 let mut rgba = vec![0; width as usize * height as usize * 4];
                 if let Err(error) = video.picture(&mut rgba, width, height) {
                     tracing::debug!(
@@ -738,7 +798,7 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
                         time,
                         width,
                         height,
-                        rgba,
+                        image: Image::Rgba(rgba),
                     });
                 }
             }
@@ -771,6 +831,12 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
             Ok(Next::End) => state.ended = true,
             // A read a move or stop interrupted; the loop takes the move.
             Err(_) if shared.interrupt.load(Ordering::Relaxed) => {}
+            #[cfg(hwdec)]
+            Err(_) if accelerated => {
+                state.software = true;
+                let position = state.clock.now().max(skip_until);
+                move_to(shared, &mut state, position);
+            }
             Err(error) => {
                 tracing::debug!(error = format!("{error:#}"), "the video stopped decoding");
                 state.ended = true;

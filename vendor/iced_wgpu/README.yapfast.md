@@ -32,7 +32,8 @@ Changes, marked `Yapfast port` in the source:
   freed. Unseen draw requests are cancelled; layout-only requests and
   accepted explicit allocation callbacks can complete.
 - On Windows, `Renderer::bind_video` and `use_shared_video` let the window
-  sample a shared DX12 texture directly. The video cache holds a lease
+  sample a shared DX12 texture directly. Linux GL copies an imported
+  DMA-BUF image into the array texture on the GPU. The video cache holds a lease
   through command completion so the worker cannot overwrite it mid-draw.
 - `src/image/video.rs`, `Renderer::draw_video`: video sources upload into
   reusable textures outside the image atlas. The image pipeline still

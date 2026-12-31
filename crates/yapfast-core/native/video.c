@@ -23,6 +23,9 @@
 #include "vpx/vpx_decoder.h"
 
 #include "video_hevc.h"
+#ifdef YAPFAST_FILE_GPU
+#include "file_gpu.h"
+#endif
 #ifdef YAPFAST_MACOS_CODECS
 #include "file-audio-macos.h"
 #endif
@@ -89,6 +92,9 @@ struct yapfast_video {
     int64_t start;
     int stream;
     int decoder;
+#ifdef YAPFAST_FILE_GPU
+    struct yapfast_hwdec* gpu;
+#endif
     AVCodecContext* context;
     AVFrame* frame;
 #ifdef YAPFAST_FILE_HEVC
@@ -175,6 +181,9 @@ void yapfast_video_free(struct yapfast_video* video) {
     if (!video)
         return;
     drop_held(video);
+#ifdef YAPFAST_FILE_GPU
+    yapfast_hwdec_free(video->gpu);
+#endif
     avformat_close_input(&video->format);
     if (video->io)
         av_freep(&video->io->buffer);
@@ -467,6 +476,15 @@ static int receive_picture(struct yapfast_video* video, int64_t* time_ms) {
     struct planes* planes = &video->planes;
     /* Until a new picture comes, there's none: the last may be freed. */
     *planes = (struct planes){0};
+#ifdef YAPFAST_FILE_GPU
+    if (video->gpu) {
+        int64_t timestamp;
+        int got = yapfast_file_gpu_receive(video->gpu, &timestamp);
+        if (got > 0)
+            *time_ms = milliseconds(video, video->stream, timestamp);
+        return got;
+    }
+#endif
     switch (video->decoder) {
 #ifdef YAPFAST_FILE_HEVC
         case DECODER_HEVC: {
@@ -749,6 +767,10 @@ static int feed(struct yapfast_video* video) {
         video->held_count--;
     } else if (video->read_all) {
         video->sent_all = 1;
+#ifdef YAPFAST_FILE_GPU
+        if (video->gpu)
+            return yapfast_file_gpu_send(video->gpu, NULL, 0, 0, 0, 0);
+#endif
         if (video->decoder == DECODER_AVCODEC)
             avcodec_send_packet(video->context, NULL);
 #ifdef YAPFAST_FILE_HEVC
@@ -761,6 +783,14 @@ static int feed(struct yapfast_video* video) {
         if (read <= 0)
             return read;
     }
+#ifdef YAPFAST_FILE_GPU
+    if (video->gpu) {
+        int sent = yapfast_file_gpu_send(video->gpu, packet->data, packet->size, packet->pts,
+                                         packet->dts, packet->duration);
+        av_packet_unref(packet);
+        return sent;
+    }
+#endif
     int result = 0;
     switch (video->decoder) {
 #ifdef YAPFAST_FILE_HEVC
@@ -835,6 +865,10 @@ int yapfast_video_next(struct yapfast_video* video, int64_t* time_ms, int pictur
             if (got < 0)
                 return got;
             if (got) {
+#ifdef YAPFAST_FILE_GPU
+                if (video->gpu)
+                    return PICTURE;
+#endif
                 if (!drawable(&video->planes))
                     return UNSUPPORTED;
                 if (video->planes.width <= 0 || video->planes.height <= 0 || video->planes.width > MAX_SIDE ||
@@ -1006,6 +1040,10 @@ int yapfast_video_seek(struct yapfast_video* video, int64_t time_ms) {
     int64_t target = video->start + time_ms * (AV_TIME_BASE / 1000);
     if (avformat_seek_file(video->format, -1, INT64_MIN, target, target, 0) < 0)
         return FAILED;
+#ifdef YAPFAST_FILE_GPU
+    if (video->gpu)
+        yapfast_file_gpu_flush(video->gpu);
+#endif
     if (video->context)
         avcodec_flush_buffers(video->context);
 #ifdef YAPFAST_FILE_HEVC
@@ -1034,3 +1072,61 @@ int yapfast_video_seek(struct yapfast_video* video, int64_t time_ms) {
     video->sent_all = 0;
     return 0;
 }
+
+#ifdef YAPFAST_FILE_GPU
+/* The software decoder stays at its initial keyframe until fallback.
+ * Animation extraction and thumbnails never opt in. */
+int yapfast_video_accelerate(struct yapfast_video* video) {
+    if (video->stream < 0 || video->xx != 1 || video->yy != 1 || video->gpu)
+        return 0;
+    const AVCodecParameters* p = video->format->streams[video->stream]->codecpar;
+    int codec = p->codec_id == AV_CODEC_ID_H264 ? 0 : p->codec_id == AV_CODEC_ID_HEVC ? 1 :
+                p->codec_id == AV_CODEC_ID_AV1 ? 2 : -1;
+    /* Small HEVC surfaces can fail D3D11 decoder initialization after
+     * the demuxer has already consumed packets. Keep tiny clips on CPU. */
+    if (codec == 1 && (p->width < 128 || p->height < 128))
+        return 0;
+    if (codec < 0 || (p->format != AV_PIX_FMT_NONE && p->format != AV_PIX_FMT_YUV420P &&
+                      p->format != AV_PIX_FMT_YUVJ420P))
+        return 0;
+    video->gpu = yapfast_file_gpu_new(codec, p->extradata, p->extradata_size);
+    return video->gpu != NULL;
+}
+
+void* yapfast_video_surface(struct yapfast_video* video) {
+    return video->gpu ? yapfast_file_gpu_retain(video->gpu) : NULL;
+}
+
+void yapfast_video_software(struct yapfast_video* video) {
+    yapfast_hwdec_free(video->gpu);
+    video->gpu = NULL;
+}
+
+/* Convert readback into the writer's slot using the file player's matrix and scaler. */
+int yapfast_file_rgba(const uint8_t* y, int ys, const uint8_t* uv, int uvs, int w, int h,
+                      int hd, int full, uint8_t* out, int width, int height) {
+    uint8_t* scaled = NULL;
+    if (w != width || h != height) {
+        size_t luma = (size_t)width * height;
+        int stride = ((width + 1) / 2) * 2;
+        scaled = malloc(luma + (size_t)stride * ((height + 1) / 2));
+        if (!scaled)
+            return 0;
+        if (NV12Scale(y, ys, uv, uvs, w, h, scaled, width, scaled + luma, stride,
+                      width, height, kFilterBilinear)) {
+            free(scaled);
+            return 0;
+        }
+        y = scaled;
+        uv = scaled + luma;
+        ys = width;
+        uvs = stride;
+    }
+    /* Reverse U/V in both the matrix and the converter to produce RGBA. */
+    const struct YuvConstants* matrix = hd ? (full ? &kYvuF709Constants : &kYvuH709Constants)
+                                           : (full ? &kYvuJPEGConstants : &kYvuI601Constants);
+    int ok = !NV21ToARGBMatrix(y, ys, uv, uvs, out, width * 4, matrix, width, height);
+    free(scaled);
+    return ok;
+}
+#endif

@@ -127,7 +127,7 @@ static int output_frame(struct yapfast_hwdec* decoder, AVFrame* frame, struct ya
             return -2;
     }
 
-    if (present_video(&decoder->video, device, frame, target)) {
+    if (present_video(&decoder->video, device, frame, target, 0, 0)) {
         /* Publish only after the processor has finished writing. */
         ID3D11DeviceContext3_Flush1(r->context, D3D11_CONTEXT_TYPE_ALL, r->ready);
         if (WaitForSingleObject(r->ready, 100) != WAIT_OBJECT_0)
@@ -262,7 +262,7 @@ void yapfast_hwdec_free(struct yapfast_hwdec* decoder) {
     free(decoder);
 }
 
-struct yapfast_hwdec* yapfast_hwdec_new(int codec_id) {
+static struct yapfast_hwdec* open_hwdec(int codec_id, const uint8_t* extra, int size, int file) {
     /* The caller reports decode errors through Yapfast's logger. */
     av_log_set_level(AV_LOG_QUIET);
     enum AVCodecID av_id = to_av_codec(codec_id);
@@ -332,7 +332,23 @@ struct yapfast_hwdec* yapfast_hwdec_new(int codec_id) {
      * keeps latency minimal and avoids frame-threading issues with VA-API drivers. */
     decoder->context->thread_count = 1;
     decoder->context->max_pixels = (int64_t)MAX_SIDE * MAX_SIDE;
-    decoder->context->flags |= AV_CODEC_FLAG_LOW_DELAY;
+    if (file) {
+        /* The player may keep eight reordered pictures and the caller
+         * may still be presenting one when the decoder resumes. */
+        decoder->context->extra_hw_frames = 9;
+        if (size > 0) {
+            uint8_t* padded = av_mallocz((size_t)size + AV_INPUT_BUFFER_PADDING_SIZE);
+            if (!padded) {
+                yapfast_hwdec_free(decoder);
+                return NULL;
+            }
+            memcpy(padded, extra, size);
+            decoder->context->extradata = padded;
+            decoder->context->extradata_size = size;
+        }
+    } else {
+        decoder->context->flags |= AV_CODEC_FLAG_LOW_DELAY;
+    }
 
     if (avcodec_open2(decoder->context, codec, NULL) < 0) {
         yapfast_hwdec_free(decoder);
@@ -340,6 +356,12 @@ struct yapfast_hwdec* yapfast_hwdec_new(int codec_id) {
     }
     return decoder;
 }
+
+struct yapfast_hwdec* yapfast_hwdec_new(int codec_id) {
+    return open_hwdec(codec_id, NULL, 0, 0);
+}
+
+#include "file_output.h"
 
 static int is_fatal_hw_err(int err) {
     return err == AVERROR(ENOSYS) || err == AVERROR(ENODEV)
