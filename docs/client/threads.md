@@ -32,10 +32,13 @@ A post opened in place has its bar under the header (`post_bar_view`):
 React to post, opening the picker under itself for the post's first
 message once that has loaded, then at the right Follow or Following,
 which joins or leaves it where the core says it may
-(`Application::thread_followed`), and a button that copies its link.
+(`Application::thread_followed`), and Jump to top, which goes to the
+post's first message, loading it if needed. Copy link is in the More menu.
 What the bar shows is kept as the window syncs (`Post::bar`): a room
 that isn't a post costs one look, and a post changes it in place.
 Its member list shows the participants of that post.
+A post opened beside the forum also has Jump to top in its
+header, loading earlier pages until the start without closing the panel.
 
 ## Threads
 

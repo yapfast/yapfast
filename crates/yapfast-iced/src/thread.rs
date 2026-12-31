@@ -78,6 +78,8 @@ pub struct Aside {
     /// A report held back by the throttle is due: the view as it is then
     /// goes, so where a scroll stopped is told.
     report_due: bool,
+    /// A request to reach the beginning, even across unloaded pages.
+    jumping_to_top: bool,
 }
 
 impl Aside {
@@ -100,6 +102,7 @@ impl Aside {
             shown: false,
             reported: None,
             report_due: false,
+            jumping_to_top: false,
         }
     }
 
@@ -173,6 +176,7 @@ pub enum Event {
     Report,
     Measured(Vec<(u64, f32)>),
     Earlier,
+    JumpToTop,
     Close,
     Expand,
     More,
@@ -225,6 +229,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Earlier => {
             app.client.dispatch(Action::AsideEarlier);
+            app.sync()
+        }
+        Event::JumpToTop => {
+            let Some(aside) = &mut app.aside else {
+                return Task::none();
+            };
+            aside.jumping_to_top = true;
+            if aside.failed {
+                app.client.dispatch(Action::AsideEarlier);
+                return app.sync();
+            }
             app.sync()
         }
         Event::Close => {
@@ -426,7 +441,8 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
         app.seen_aside = seen;
         measure_aside(app, &old, edge_changed);
     }
-    if rows_changed || visibility_changed {
+    let jump = aside_jump_to_top(app);
+    if rows_changed || visibility_changed || jump.is_some() {
         // The rows in view are told as they change, as the timeline's are:
         // a thread whose rows all fit never scrolls, so its scrollable
         // never reports a viewport, and without this its pictures wouldn't
@@ -435,7 +451,34 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
             due = task;
         }
     }
-    Task::batch([due, aside_earlier(app), new_thread_sync(app)])
+    Task::batch([
+        due,
+        jump.unwrap_or_else(Task::none),
+        aside_earlier(app),
+        new_thread_sync(app),
+    ])
+}
+
+/// Finish a jump once history reaches the first message. Until then, reuse
+/// the aside's earlier-page requests, without switching the main room.
+fn aside_jump_to_top(app: &mut App) -> Option<Task<Message>> {
+    let aside = app.aside.as_mut()?;
+    if !aside.jumping_to_top || !aside.ready || aside.loading {
+        return None;
+    }
+    if aside.failed {
+        aside.jumping_to_top = false;
+        return None;
+    }
+    if !aside.start {
+        return None;
+    }
+    aside.jumping_to_top = false;
+    aside.from_end = (aside.total_height() - aside.height).max(0.0);
+    Some(operation::snap_to(
+        Id::new(LIST),
+        scrollable::RelativeOffset::END,
+    ))
 }
 
 /// The New Thread form's first message follows the core's.
@@ -558,7 +601,7 @@ fn aside_earlier(app: &mut App) -> Task<Message> {
         && !aside.loading
         && !aside.start
         && !aside.failed
-        && aside.view_top() < aside.height;
+        && (aside.jumping_to_top || aside.view_top() < aside.height);
     if wants {
         app.client.dispatch(Action::AsideEarlier);
     }
@@ -917,7 +960,8 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     // A channel or DM a plugin shows beside the open room has its own icon
     // and is closed as a pane, not a thread.
     let split = ctx.state.aside.as_ref().is_some_and(|core| core.split);
-    let icon = match ctx.state.aside_room() {
+    let room = ctx.state.aside_room();
+    let icon = match room {
         Some(room) if split => crate::sidebar::room_icon(room),
         _ => Icon::Thread,
     };
@@ -959,6 +1003,17 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     // the pane's own, as the owner's split view has Swap sides there.
     if split && let Some(buttons) = header_buttons(ctx, &aside.room) {
         head = head.push(buttons);
+    }
+    if room.is_some_and(|room| crate::forum::is_post(ctx.state, room)) {
+        head = head.push(
+            ctx.look
+                .icon_button(
+                    Icon::Link,
+                    tr("Jump to top"),
+                    Message::Thread(Event::JumpToTop),
+                )
+                .below(),
+        );
     }
     let head = head.extend([
         ctx.look

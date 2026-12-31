@@ -93,7 +93,7 @@ pub struct Post {
 
 /// A forum post's bar, as Discord's client shows it under the header: React
 /// to post (for its first message, while that has loaded), Follow or
-/// Following (where its menu joins or leaves it), and Copy link.
+/// Following (where its menu joins or leaves it), and Jump to top.
 #[derive(Debug, PartialEq)]
 struct PostBar {
     room: String,
@@ -147,12 +147,22 @@ pub enum Event {
     Stay,
     /// The post bar's buttons, for the post open in place.
     ReactToPost,
+    JumpToTop,
     Follow(bool),
-    CopyLink,
 }
 
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
+        Event::JumpToTop => {
+            if let Some(item) = app
+                .forum_post
+                .bar
+                .as_ref()
+                .and_then(|bar| post_item(&bar.room))
+            {
+                app.client.dispatch(Action::Jump(item));
+            }
+        }
         Event::ReactToPost => {
             let Some(item) = app
                 .forum_post
@@ -182,12 +192,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 MenuChoice::LeaveThread
             };
             return crate::place_menus::choose_place(app, room, choice);
-        }
-        Event::CopyLink => {
-            let Some(room) = app.forum_post.bar.as_ref().map(|bar| bar.room.clone()) else {
-                return Task::none();
-            };
-            return crate::place_menus::choose_place(app, room, MenuChoice::CopyLink);
         }
         Event::Query(query) => {
             let cleared = query.is_empty() && !app.forum_post.query.is_empty();
@@ -384,20 +388,25 @@ fn post_item(room: &str) -> Option<String> {
     Some(format!("d:{}", room.rsplit(':').next()?))
 }
 
+pub(crate) fn is_post(
+    state: &yapfast_core::application::AppState,
+    room: &yapfast_core::chat::ChatRoom,
+) -> bool {
+    room.network == Network::Discord
+        && !room.forum
+        && room.parent.as_deref().is_some_and(|parent| {
+            state
+                .rooms
+                .iter()
+                .any(|listed| listed.id == parent && listed.forum)
+        })
+}
+
 /// Keeps the bar of the open room, when it's a Discord forum's post. A room
 /// without a parent, as most are, costs one look.
 fn post_bar(app: &yapfast_core::application::Application, bar: &mut Option<PostBar>) {
     let state = &app.state;
-    let post = state.selected_room().filter(|room| {
-        room.network == Network::Discord
-            && !room.forum
-            && room.parent.as_deref().is_some_and(|parent| {
-                state
-                    .rooms
-                    .iter()
-                    .any(|listed| listed.id == parent && listed.forum)
-            })
-    });
+    let post = state.selected_room().filter(|room| is_post(state, room));
     let Some(room) = post else {
         *bar = None;
         return;
@@ -429,14 +438,14 @@ fn post_bar(app: &yapfast_core::application::Application, bar: &mut Option<PostB
 pub fn post_bar_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let bar = ctx.forum_post.bar.as_ref()?;
     let theme = ctx.look.theme;
-    let pill = |icon: Icon, words: Option<&'static str>, gap: u32, message: Event| {
-        let mut face = row![ctx.look.glyph(icon, 18, theme.text)].spacing(gap);
-        if let Some(words) = words {
-            face = face.push(text(words).size(14).font(SEMIBOLD).color(theme.text));
-        }
-        let padding = if words.is_some() { 12 } else { 7 };
+    let pill = |icon: Icon, words: &'static str, gap: u32, message: Event| {
+        let face = row![
+            ctx.look.glyph(icon, 18, theme.text),
+            text(words).size(14).font(SEMIBOLD).color(theme.text),
+        ]
+        .spacing(gap);
         button(face.align_y(Alignment::Center).height(Length::Fill))
-            .padding([0, padding])
+            .padding([0, 12])
             .height(POST_BUTTON)
             .style(controls::lit_style(Some(theme.raised), theme.field, 8.0))
             .on_press(Message::Forum(message))
@@ -444,24 +453,31 @@ pub fn post_bar_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message
     let mut buttons = row![].spacing(4).align_y(Alignment::Center);
     if bar.first {
         buttons = buttons.push(crate::widgets::Spot::new(
-            pill(
-                Icon::Smile,
-                Some(tr("React to post")),
-                8,
-                Event::ReactToPost,
-            ),
+            pill(Icon::Smile, tr("React to post"), 8, Event::ReactToPost),
             &ctx.forum_post.react_spot,
         ));
     }
     buttons = buttons.push(Space::new().width(Length::Fill));
     if let Some(following) = bar.following {
         buttons = buttons.push(if following {
-            pill(Icon::Check, Some(tr("Following")), 6, Event::Follow(false))
+            pill(Icon::Check, tr("Following"), 6, Event::Follow(false))
         } else {
-            pill(Icon::Plus, Some(tr("Follow")), 6, Event::Follow(true))
+            pill(Icon::Plus, tr("Follow"), 6, Event::Follow(true))
         });
     }
-    buttons = buttons.push(pill(Icon::Link, None, 0, Event::CopyLink));
+    buttons = buttons.push(
+        ctx.look
+            .icon_button(
+                Icon::Link,
+                tr("Jump to top"),
+                Message::Forum(Event::JumpToTop),
+            )
+            .size(POST_BUTTON, 18)
+            .fill(theme.raised)
+            .ink(theme.text)
+            .radius(8.0)
+            .below(),
+    );
     let (ground, line) = (theme.chat, theme.outline_chat);
     Some(
         column![
