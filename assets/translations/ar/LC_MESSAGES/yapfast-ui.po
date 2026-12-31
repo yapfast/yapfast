@@ -4555,6 +4555,10 @@ msgstr "جارٍ تحميل الرسائل المثبتة…"
 msgid "Loading posts..."
 msgstr "تحميل المنشورات..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "تحميل السيرفرات العامة..."
@@ -5439,6 +5443,10 @@ msgstr "لم يتم العثور على صلاحيات"
 msgid "No posts match the selected tags."
 msgstr "لم يتم العثور على منشورات تطابق العلامات المختارة."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "لم يُقدَّم سبب"
@@ -6132,6 +6140,10 @@ msgstr "في التصفح"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "تكرار صوتك الجميل"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

@@ -4543,6 +4543,10 @@ msgstr ""
 msgid "Loading posts..."
 msgstr ""
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr ""
@@ -5427,6 +5431,10 @@ msgstr "Ніякіх дазволаў не знайшлі"
 msgid "No posts match the selected tags."
 msgstr ""
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr ""
@@ -6117,6 +6125,10 @@ msgstr "Гуляць"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "Гуляючы назад твой цудоўны голас"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

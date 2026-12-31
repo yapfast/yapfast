@@ -8,11 +8,13 @@
 //! from what's under it too; a press
 //! outside both says so, for a popup that closes then, and goes no further.
 
+use std::time::{Duration, Instant};
+
 use iced::{
     Element, Length, Point, Rectangle, Size, Theme, Vector,
     advanced::{
         Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
-        widget::{Operation, Tree},
+        widget::{Operation, Tree, tree},
     },
 };
 
@@ -26,6 +28,8 @@ pub enum Side {
     Above,
     /// Under it, unless there's more room over it.
     Below,
+    /// Right of it, centred on its height; left of it if there's no room.
+    Beside,
 }
 
 /// How wide the popup is.
@@ -43,6 +47,14 @@ pub enum Width {
 
 /// The space kept between a popup and the window's edges.
 const MARGIN: f32 = 8.0;
+
+/// How long the pointer may take from the widget to a popup beside it,
+/// over what lies between.
+const CROSSING: Duration = Duration::from_millis(500);
+
+/// Where the pointer was last on the widget, from its corner, and when.
+#[derive(Default)]
+struct Last(Option<(Vector, Instant)>);
 
 pub struct Popover<'a, M> {
     base: Element<'a, M>,
@@ -118,6 +130,14 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Popover<'_, M> {
         self.base.as_widget().size_hint()
     }
 
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Last>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Last::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         let mut children = vec![Tree::new(&self.base)];
         if let Some(popup) = &self.popup {
@@ -167,6 +187,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Popover<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        if let Some(at) = cursor.position_over(layout.bounds()) {
+            tree.state.downcast_mut::<Last>().0 =
+                Some((at - layout.bounds().position(), Instant::now()));
+        }
         self.base.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -225,6 +249,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Popover<'_, M> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let last = tree.state.downcast_ref::<Last>().0;
         let (base_tree, rest) = tree.children.split_first_mut()?;
         let inner =
             self.base
@@ -235,6 +260,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Popover<'_, M> {
                 popup,
                 tree,
                 base: layout.bounds() + translation,
+                last,
                 side: self.side,
                 width: self.width,
                 gap: self.gap,
@@ -267,6 +293,7 @@ struct Open<'a, 'b, M> {
     tree: &'b mut Tree,
     /// The widget's bounds in the window.
     base: Rectangle,
+    last: Option<(Vector, Instant)>,
     side: Side,
     width: Width,
     gap: f32,
@@ -276,8 +303,8 @@ struct Open<'a, 'b, M> {
     on_leave: Option<M>,
 }
 
-/// The vertical strip between the widget and its popup, across the wider of
-/// the two, so crossing the gap from widget to popup doesn't close it.
+/// The strip between the widget and its popup, across the larger of the
+/// two, so crossing the gap from widget to popup doesn't close it.
 fn bridge(base: Rectangle, popup: Rectangle) -> Rectangle {
     let x = base.x.min(popup.x);
     let right = (base.x + base.width).max(popup.x + popup.width);
@@ -296,7 +323,51 @@ fn bridge(base: Rectangle, popup: Rectangle) -> Rectangle {
             height: popup.y - (base.y + base.height),
         }
     } else {
-        Rectangle::default()
+        // Side by side.
+        let y = base.y.min(popup.y);
+        let foot = (base.y + base.height).max(popup.y + popup.height);
+        let (from, to) = if popup.x >= base.x + base.width {
+            (base.x + base.width, popup.x)
+        } else {
+            (popup.x + popup.width, base.x)
+        };
+        Rectangle {
+            x: from,
+            y,
+            width: (to - from).max(0.0),
+            height: foot - y,
+        }
+    }
+}
+
+/// Whether `at` is on the way from `from` to a popup beside it: between the
+/// lines to the ends of the popup's near edge, give or take a few pixels.
+fn heading(from: Point, at: Point, popup: Rectangle) -> bool {
+    const SLACK: f32 = 4.0;
+    let edge = if from.x < popup.x {
+        popup.x
+    } else {
+        popup.x + popup.width
+    };
+    let way = (at.x - from.x) / (edge - from.x);
+    let top = from.y + (popup.y - from.y) * way;
+    let foot = from.y + (popup.y + popup.height - from.y) * way;
+    (0.0..=1.0).contains(&way) && at.y >= top - SLACK && at.y <= foot + SLACK
+}
+
+impl<M> Open<'_, '_, M> {
+    /// Whether the pointer is between the widget and its popup: in the gap,
+    /// or, for a popup beside it, lately off the widget and on its way.
+    fn crossing(&self, cursor: mouse::Cursor, popup: Rectangle) -> bool {
+        let gap = bridge(self.base, popup);
+        (gap.height > 0.0 && cursor.is_over(gap))
+            || (self.side == Side::Beside
+                && self
+                    .last
+                    .zip(cursor.position())
+                    .is_some_and(|((from, when), at)| {
+                        when.elapsed() < CROSSING && heading(self.base.position() + from, at, popup)
+                    }))
     }
 }
 
@@ -308,8 +379,14 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
         let over = match self.side {
             Side::Above => above >= below.min(120.0),
             Side::Below => below < 120.0 && above > below,
+            Side::Beside => false,
         };
-        let room = if over { above } else { below }.max(0.0);
+        let room = match self.side {
+            Side::Beside => bounds.height - 2.0 * MARGIN,
+            _ if over => above,
+            _ => below,
+        }
+        .max(0.0);
         let (min, max) = match self.width {
             Width::Same => (base.width, base.width),
             Width::Own(width) => (0.0, width.min(bounds.width - 2.0 * MARGIN)),
@@ -324,6 +401,18 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
         let size = node.size();
+        if self.side == Side::Beside {
+            let right = base.x + base.width + self.gap;
+            let x = if right + size.width <= bounds.width - MARGIN {
+                right
+            } else {
+                (base.x - self.gap - size.width).max(MARGIN)
+            };
+            let y = (base.y + (base.height - size.height) / 2.0)
+                .min(bounds.height - MARGIN - size.height)
+                .max(MARGIN);
+            return node.move_to(Point::new(x, y));
+        }
         let x = if self.centred {
             base.x + (base.width - size.width) / 2.0
         } else if self.right {
@@ -375,9 +464,10 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
         if let Some(leave) = &self.on_leave {
             match event {
                 iced::Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
-                    let gap = bridge(self.base, bounds);
-                    let over_gap = gap.height > 0.0 && cursor.is_over(gap);
-                    if !cursor.is_over(self.base) && !cursor.is_over(bounds) && !over_gap {
+                    if !cursor.is_over(self.base)
+                        && !cursor.is_over(bounds)
+                        && !self.crossing(cursor, bounds)
+                    {
                         shell.publish(leave.clone());
                         return;
                     }
@@ -429,10 +519,9 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
         // would light up and show its tooltip.
         if interaction == mouse::Interaction::None
             && (cursor.is_over(bounds)
-                || (self.on_leave.is_some() && {
-                    let gap = bridge(self.base, bounds);
-                    gap.height > 0.0 && cursor.is_over(gap)
-                }))
+                || (self.on_leave.is_some()
+                    && !cursor.is_over(self.base)
+                    && self.crossing(cursor, bounds)))
         {
             mouse::Interaction::Idle
         } else {
@@ -588,6 +677,58 @@ mod tests {
                 .any(|message| matches!(message, Message::Copied(_))),
             "scrolling off the popup closes it"
         );
+    }
+
+    #[test]
+    fn beside_its_base_a_popup_stays_open_across_the_gap() {
+        install_fonts();
+        // The base 20 px square at (x, 90), its popup 60 by 100 beside it.
+        let left = |x: f32, at: Point| {
+            let base = Popover::new(
+                Space::new().width(20).height(20),
+                Some(container(Space::new().width(60).height(100)).into()),
+                Side::Beside,
+            )
+            .width(Width::Own(60.0))
+            .on_leave(Message::Copied("left".into()));
+            let view: iced::Element<'static, Message> = container(base)
+                .padding(iced::Padding {
+                    top: 90.0,
+                    left: x,
+                    ..iced::Padding::ZERO
+                })
+                .into();
+            let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 200.0), view);
+            ui.point_at(at);
+            ui.simulate([Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: at,
+            })]);
+            ui.into_messages().count() > 0
+        };
+        assert!(!left(20.0, Point::new(30.0, 100.0)), "on the base");
+        assert!(!left(20.0, Point::new(44.0, 60.0)), "in the gap");
+        assert!(!left(20.0, Point::new(100.0, 60.0)), "on the popup");
+        assert!(left(20.0, Point::new(30.0, 60.0)), "over the base");
+        assert!(left(20.0, Point::new(120.0, 100.0)), "past the popup");
+        // No room at the right: the popup is at its left, from 72 to 132.
+        assert!(!left(140.0, Point::new(100.0, 60.0)), "on the popup");
+        assert!(!left(140.0, Point::new(136.0, 60.0)), "in the gap");
+    }
+
+    #[test]
+    fn the_way_to_a_popup_beside_is_between_its_near_corners() {
+        let popup = iced::Rectangle::new(Point::new(100.0, 0.0), Size::new(60.0, 100.0));
+        let from = Point::new(20.0, 50.0);
+        let on_way = |x, y| super::heading(from, Point::new(x, y), popup);
+        assert!(on_way(60.0, 30.0) && on_way(60.0, 70.0), "slanting to it");
+        assert!(on_way(20.0, 47.0), "a slow start");
+        assert!(!on_way(24.0, 80.0), "down, to the next row");
+        assert!(!on_way(5.0, 50.0), "away from it");
+        // At the left of where the pointer was.
+        let at_left = iced::Rectangle::new(Point::new(0.0, 0.0), Size::new(60.0, 100.0));
+        let from = Point::new(140.0, 50.0);
+        assert!(super::heading(from, Point::new(100.0, 30.0), at_left));
+        assert!(!super::heading(from, Point::new(150.0, 50.0), at_left));
     }
 
     #[test]

@@ -752,6 +752,8 @@ impl App {
                 for event in events {
                     self.client.apply(event);
                 }
+                // Whoever is pointed at may have just gone live.
+                crate::sidebar::ask_stream_preview(self);
                 self.sync_after_events(pictures_only)
             }
             Message::Stopped => {

@@ -53,6 +53,12 @@ the voice panel; a click on it returns to the call. This account's
 own stream has a tile of its own, which opens large as others' do, without
 watching it through Discord: it shows the worker's preview.
 
+Pointing at someone streaming in the channel list asks
+`GET /streams/{key}/preview` for the address of the picture Discord keeps of
+their stream, downloads it (up to 4 MiB) and shows it in a card, scaled to
+fit 512x288. The game comes from their presence. Only the last stream's
+picture is kept, and it is asked for again after 30 s.
+
 Capture runs in a worker process, `yapfast --stream-worker`, so its buffers take
 memory only while sharing; the process exits when sharing stops. Playing a
 video file runs there too (`Job::Play`, `video_player`), which also keeps

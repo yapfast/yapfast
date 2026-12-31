@@ -4535,6 +4535,10 @@ msgstr "Đang tải các tin nhắn được cố định..."
 msgid "Loading posts..."
 msgstr "Đang tải bài viết..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "Đang tải các máy chủ công khai..."
@@ -5419,6 +5423,10 @@ msgstr "Không tìm thấy quyền nào"
 msgid "No posts match the selected tags."
 msgstr "Không có bài viết nào phù hợp với các nhãn đã chọn."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "Chưa cung cấp lý do"
@@ -6107,6 +6115,10 @@ msgstr "Đang chơi"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "Đang phát lại giọng nói ngọt ngào của bạn đó"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

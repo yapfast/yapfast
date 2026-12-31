@@ -4535,6 +4535,10 @@ msgstr "Memuat pesan yang disematkan…"
 msgid "Loading posts..."
 msgstr "Memuat postingan..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "Memuat server umum..."
@@ -5419,6 +5423,10 @@ msgstr "Tidak ditemukan izin"
 msgid "No posts match the selected tags."
 msgstr "Tidak ada postingan yang sesuai dengan tag yang dipilih."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "Alasan tidak diberikan"
@@ -6107,6 +6115,10 @@ msgstr "Sedang bermain"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "Memutar kembali suara indah Anda"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."
