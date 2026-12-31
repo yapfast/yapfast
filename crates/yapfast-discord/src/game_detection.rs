@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 mod catalog;
 pub mod custom_games;
+mod fallback;
 mod steam;
 use catalog::{Catalog, GameInfo};
 
@@ -571,6 +572,7 @@ impl Detector {
                     .filter(|path| !ignored(path))
                     .map(|path| (path, *wine || windows))
             }));
+        let library = std::cell::LazyCell::new(fallback::library);
         for (pid, started, fingerprint, wine, path) in due {
             let Some(process) = system.process(pid) else {
                 continue;
@@ -586,6 +588,16 @@ impl Detector {
                         .or_else(|| {
                             let cwd = process.cwd().filter(|_| wine)?;
                             self.steam.matches(&cwd.to_string_lossy())
+                        })
+                        .or_else(|| {
+                            let names = fallback::candidates(
+                                pid.as_u32(),
+                                &path,
+                                process.cwd(),
+                                wine,
+                                &library,
+                            );
+                            self.catalog.named(&names)
                         })
                 });
                 // What the device never shows isn't a game, whatever matched.
