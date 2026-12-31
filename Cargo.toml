@@ -50,13 +50,12 @@ workspace = true
 [features]
 # The release's features: the window, with Discord. Matrix is optional beside
 # it; scripts/check --matrix checks the builds with Matrix.
-default = ["desktop", "discord", "plugins"]
+default = ["desktop", "discord", "plugins", "deep-filter"]
 matrix = ["yapfast-core/matrix", "yapfast-iced?/matrix"]
-# yapfast-core/default too, though it adds only discord: --workspace selects
-# yapfast-core with its default features, and without them here a plain
-# cargo build would have a feature set of its own and compile yapfast-core,
-# the window and the binary again beside scripts/check's build.
-discord = ["yapfast-core/discord", "yapfast-core/default"]
+discord = ["yapfast-core/discord"]
+# Match the core's default feature set in --workspace builds. Local builds
+# with just desktop,plugins use RNNoise without pulling in Tract.
+deep-filter = ["discord", "yapfast-core/default"]
 # The window (crates/yapfast-iced, which shows Discord in every build) and
 # what the desktop gives it: the tray, notifications, the single instance,
 # links, starting at sign-in, updates, the icon, pasted and copied pictures
@@ -100,7 +99,7 @@ resvg = { version = "0.51", default-features = false, optional = true }
 # Desktop notifications through the freedesktop service, on the session bus
 # the keyring already uses.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"], optional = true }
+zbus = { version = "5.19.2", default-features = false, features = ["async-io", "blocking-api"], optional = true }
 # Pasted pictures as their copied bytes, through Wayland's data-control protocol.
 wl-clipboard-rs = { version = "0.9.5", optional = true }
 # Join Iced's Wayland clipboard device to file drops on the window.
@@ -134,6 +133,9 @@ windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications"], o
 [dev-dependencies]
 yapfast-core = { path = "crates/yapfast-core", default-features = false, features = ["test-fixtures"] }
 tempfile.workspace = true
+
+[build-dependencies]
+cc = "1"
 
 [workspace.dependencies]
 anyhow = "1"

@@ -85,10 +85,12 @@ pub struct Measuring<'a> {
     pub marks: timeline::Marks<'a>,
     pub width: f32,
     /// The history's edge's height over the first row, and whether it
-    /// changed since; and the newer messages' under the last.
+    /// changed since; and the newer messages' under the last, now and as
+    /// the old heights have it.
     pub edge: f32,
     pub edge_changed: bool,
     pub foot: f32,
+    pub old_foot: f32,
 }
 
 /// Whether a row's code blocks still show the tones the plugins answer for
@@ -841,6 +843,7 @@ impl App {
             seen: state.seen.as_deref(),
             first_unread: state.first_unread.as_deref(),
         };
+        let foot = self.timeline.edge.foot();
         let (looks, heights) = self.measured_rows(Measuring {
             old,
             old_looks: &self.timeline.looks,
@@ -850,8 +853,10 @@ impl App {
             width: self.timeline.width,
             edge: self.timeline.edge_height(),
             edge_changed,
-            foot: self.timeline.edge.foot(),
+            foot,
+            old_foot: self.timeline.foot,
         });
+        self.timeline.foot = foot;
         self.timeline.looks = looks;
         self.timeline.heights = heights;
         self.timeline.clocks.polls = crate::polls::open_poll(&self.timeline.messages, self.minute);
@@ -871,6 +876,7 @@ impl App {
             edge,
             edge_changed,
             foot,
+            old_foot,
         } = rows;
         // Where the old rows are among the new: earlier history goes in
         // above them, and the oldest go as the newest come. The core makes
@@ -992,30 +998,49 @@ impl App {
             .iter()
             .enumerate()
             .map(|(index, look)| {
-                // The last row is measured each time, as it may carry the
-                // newer messages' edge, or have carried it.
-                let last = index + 1 == looks.len();
-                let same = old_at(index).filter(|&before| {
-                    before < old_heights.len()
-                        && old_looks[before].same_place(look)
-                        && (before == 0) == (index == 0)
-                        && !(index == 0 && edge_changed)
-                        && !last
-                        && before + 1 != old_heights.len()
-                });
-                match same {
-                    Some(before) => old_heights[before],
-                    None => {
-                        row_height(
-                            &messages[index],
-                            look,
-                            width,
-                            if index == 0 { edge } else { 0.0 },
-                            spacing,
-                            irc,
-                        ) + if last { foot } else { 0.0 }
+                let foot = if index + 1 == looks.len() { foot } else { 0.0 };
+                let edge = if index == 0 { edge } else { 0.0 };
+                let estimate = |message, look| row_height(message, look, width, edge, spacing, irc);
+                // The row's height before, without the newer messages'
+                // edge, which the last row may carry or have carried. The
+                // history's is in row 0's, so that one's must be the same.
+                let known = before(index)
+                    .filter(|&before| {
+                        before < old_heights.len()
+                            && (before == 0) == (index == 0)
+                            && !(index == 0 && edge_changed)
+                    })
+                    .map(|before| {
+                        let carried = if before + 1 == old_heights.len() {
+                            old_foot
+                        } else {
+                            0.0
+                        };
+                        (before, old_heights[before] - carried)
+                    });
+                let height = match known {
+                    Some((before, height))
+                        if old_at(index).is_some() && old_looks[before].same_place(look) =>
+                    {
+                        height
                     }
-                }
+                    // It changed, or its place did (a message came under the
+                    // last): what the estimate missed, such as a long embed's
+                    // text, it most likely misses still. Without that a tall
+                    // row shrank until it was drawn, and took the view of
+                    // someone reading it to the end.
+                    Some((before, height))
+                        if timeline::same_parts(
+                            (&old[before], &old_looks[before]),
+                            (&messages[index], look),
+                        ) =>
+                    {
+                        let missed = height - estimate(&old[before], &old_looks[before]);
+                        (estimate(&messages[index], look) + missed).max(1.0)
+                    }
+                    _ => estimate(&messages[index], look),
+                };
+                height + foot
             })
             .collect();
         (looks, heights)
@@ -1150,7 +1175,18 @@ impl App {
         };
         // A folded folder may omit the open server from its preview.
         want(crate::window_bar::server_icon(self));
-        for item in &self.rail.items {
+        // A closed folder previews at most four servers. Ask for the
+        // column's servers too. Custom tiles go through the plugin's
+        // picture permissions via Slots::surface_pictures.
+        #[cfg(feature = "plugins")]
+        let column_items = self
+            .plugin_column
+            .items
+            .iter()
+            .filter(|item| !item.id.starts_with(crate::rail::PLUGIN_ITEM));
+        #[cfg(not(feature = "plugins"))]
+        let column_items = std::iter::empty::<&crate::rail::RailItem>();
+        for item in self.rail.items.iter().chain(column_items) {
             want(item.icon.as_deref());
             if let Some(crate::pictures::GroupIcon::Pair(pair)) = &item.group_icon {
                 for member in pair {
@@ -1464,7 +1500,7 @@ impl App {
             }
         }
         #[cfg(feature = "plugins")]
-        for url in crate::settings::marketplace_pictures(self) {
+        for url in crate::settings::page_pictures(self) {
             want(Some(&url));
         }
         let server_settings = self

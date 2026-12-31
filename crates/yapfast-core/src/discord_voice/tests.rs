@@ -888,6 +888,22 @@ async fn a_stages_audience_opens_no_microphone() {
         assert!(!states.borrow().muted);
         assert_eq!(microphones(), opened);
 
+        // A redundant unmute must not wait for the running capture to finish.
+        // A subsequent mute must be processed before the microphone's open
+        // timeout, and no more audio may reach the voice server afterward.
+        let opened = microphones().0;
+        for _ in 0..8 {
+            send(Command::Mute(false));
+        }
+        send(Command::Mute(true));
+        tokio::time::timeout(Duration::from_secs(2), states.wait_for(|state| state.muted))
+            .await
+            .expect("redundant unmute must not block the subsequent mute")
+            .unwrap();
+        closed(opened, "after redundant unmute requests").await;
+        send(Command::Mute(false));
+        heard("after unmuting again").await;
+
         // Moved from the audience to a voice channel it opens, and moved back
         // it closes. The fake has one voice server to move to, so nothing
         // could be sent after the second move, but the microphones count.
@@ -898,6 +914,26 @@ async fn a_stages_audience_opens_no_microphone() {
         control(&format!("/_control/voice-move?channel={LOUNGE}")).await;
         shows(states, "in the Lounge", speaker).await;
         heard("in the Lounge").await;
+
+        // Quickly toggling mute in a voice channel must leave the final
+        // muted state silent, and a later unmute must restore audio.
+        for _ in 0..8 {
+            send(Command::Mute(true));
+            send(Command::Mute(false));
+        }
+        send(Command::Mute(true));
+        // Changing the speaker gives us a distinct acknowledgement after
+        // the queued mute requests, without touching the microphone.
+        send(Command::Speaker(Some("mute-race-test".into())));
+        shows(states, "after toggling mute", |state| {
+            state.muted && state.speaker.as_deref() == Some("mute-race-test")
+        })
+        .await;
+        let opened = microphones().0;
+        closed(opened, "after toggling mute in the Lounge").await;
+        send(Command::Mute(false));
+        heard("after toggling mute and unmuting again").await;
+
         let opened = microphones().0;
         control(&format!("/_control/voice-move?channel={STAGE}")).await;
         shows(states, "moved to the audience", blocked).await;

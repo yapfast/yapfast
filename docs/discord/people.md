@@ -1221,7 +1221,13 @@ tabs, the server list, another section, Close or Escape while it shows
 shakes it instead, as Discord's does, until Save Changes or Reset. What
 Nitro takes shows locked, and its button opens Discord's offer. The main
 profile's tab leaves the name style, server tag, profile effect and avatar
-decoration to the card's Edit Profile, which is unchanged.
+decoration to the card's Edit Profile.
+
+The card's Edit Profile has a dropdown in place of its Main Profile
+heading, as Discord's card editor does: Main Profile and each Discord
+server, with its icon, switch the card between the main profile and that
+server's. With unsaved changes, choosing another profile shakes the bar
+instead, until Save Changes or Reset.
 
 The preview shows the profile as the server will, the main profile's name,
 pronouns, bio, avatar and banner standing in for each field left empty,
@@ -1287,12 +1293,11 @@ as its file chooser would.
 
 ## Rich Presence
 
-Games and tools on Linux and Windows tell Discord what they're doing through
+Games and tools on Linux, Windows and macOS tell Discord what they're doing through
 its local RPC socket or named pipe, which the discord-rpc library and
 Discord's game SDK use. Yapfast serves that IPC endpoint itself, so no bridge
 such as arRPC needs to run, and shows what they say while the account shares
-its game ([game detection](#game-detection)). The macOS socket isn't served
-yet.
+its game ([game detection](#game-detection)).
 
 On Windows, Yapfast serves the first free `\\.\pipe\discord-ipc-0` to
 `\\.\pipe\discord-ipc-9` in byte mode and rejects remote clients. It reserves
@@ -1303,14 +1308,14 @@ can publish their current track as a Listening activity through this pipe.
 Apps such as DAWPresence that parse one response per pipe read receive the
 frame header and JSON payload together in a single write.
 
-On Linux, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
+On Linux and macOS, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
 `XDG_RUNTIME_DIR`, or else in `TMPDIR`, `TMP`, `TEMP` or `/tmp`. A socket
 another program serves, such as Discord's own app, stays that program's, and
 a game that only tries `discord-ipc-0` talks to it instead. A socket left by
 an ended program of the same user is taken over. The socket has mode `0600`
 and takes only that user's programs. It stays while the account doesn't share
 its game, as apps do more over it. `YAPFAST_DISCORD_RPC=0` turns RPC off on
-both platforms. On Linux, `YAPFAST_DISCORD_RPC_DIR` puts it in another
+every supported platform. `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 

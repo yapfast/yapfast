@@ -51,11 +51,13 @@ pub(super) use plugins::PluginPage;
 #[cfg(feature = "plugins")]
 pub use plugins::Tab;
 #[cfg(feature = "plugins")]
+pub(in crate::settings) use plugins::URL_FIELD as PLUGIN_URL_FIELD;
+#[cfg(feature = "plugins")]
 pub(in crate::settings) use plugins::plugin_dialog;
 #[cfg(feature = "plugins")]
-pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
-#[cfg(feature = "plugins")]
 pub use plugins::{found_row, found_settings, reveal as reveal_setting};
+#[cfg(feature = "plugins")]
+pub use plugins::{page_pictures, search_field};
 pub(super) mod sounds;
 mod window;
 pub use sounds::entrance_pictures;
@@ -118,6 +120,7 @@ pub enum Pref {
     EachSound(usize, u32, bool),
     GpuRendering(bool),
     GpuEncoding(bool),
+    GpuDecoding(bool),
     EnhancedLivePreview(bool),
     HideShareCursor(bool),
     CloseToTray(bool),
@@ -489,6 +492,11 @@ impl Settings {
                 yapfast_core::stream_worker::set_hardware_encoding(on);
                 cx.keep("gpu_encoding", on);
             }
+            Pref::GpuDecoding(on) => {
+                cx.layout.voice.gpu_decoding = Some(on);
+                yapfast_core::stream_worker::set_hardware_decoding(on);
+                cx.keep("gpu_decoding", on);
+            }
             Pref::EnhancedLivePreview(on) => {
                 cx.layout.voice.enhanced_live_preview = on;
                 yapfast_core::stream_worker::set_enhanced_preview(on);
@@ -568,7 +576,12 @@ impl Settings {
             Pref::DiscordLinks(on) => {
                 let root = cx.client.root();
                 match crate::desktop::desktop().set_discord_links(root, on) {
-                    Ok(()) => tracing::info!(discord_links = on, "Discord link handling changed"),
+                    Ok(()) => {
+                        tracing::info!(
+                            discord_links = on,
+                            "requested Discord link handling change"
+                        );
+                    }
                     Err(error) => tracing::warn!(%error, "could not change Discord link handling"),
                 }
                 self.read_platform_choices(cx);

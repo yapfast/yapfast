@@ -37,8 +37,9 @@ rquickjs = { version = "0.15.0", features = ["parallel"] }
 # it.
 gix.workspace = true
 
-# Landlock and seccomp for `run`'s sandbox, through raw syscalls.
-[target.'cfg(target_os = "linux")'.dependencies]
+# Landlock and seccomp for `run`'s sandbox, through raw syscalls; a thread's own
+# clock (scheduler.rs) and the sandbox check's probes on macOS too.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2.192"
 
 # The job object and token the helper reads back, what it does to its own token,

@@ -30,8 +30,8 @@ mod shapes;
 mod topics;
 use control::{Control, Frame};
 
-#[cfg(target_os = "linux")]
-#[path = "rpc/linux.rs"]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "rpc/unix.rs"]
 mod transport;
 #[cfg(windows)]
 #[path = "rpc/windows.rs"]
@@ -785,29 +785,34 @@ mod tests {
     use super::*;
     use crate::own_activity::merge;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     use {crate::service::Snapshot, std::os::unix::fs::PermissionsExt, tokio::net::UnixListener};
 
-    #[cfg(target_os = "linux")]
-    struct Directory(PathBuf);
-    #[cfg(target_os = "linux")]
-    impl Directory {
-        fn new() -> Self {
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let path = std::env::temp_dir().join(format!(
-                "yapfast-rpc-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&path).unwrap();
-            Self(path)
-        }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn directory() -> tempfile::TempDir {
+        // Keep the full socket path below Darwin's sockaddr_un limit.
+        tempfile::Builder::new()
+            .prefix("yapfast-rpc")
+            .tempdir_in("/tmp")
+            .unwrap()
     }
-    #[cfg(target_os = "linux")]
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Reads an HTTP request and gives its head. Closing the connection with
+    /// the body unread would reset it, and the answer could be lost.
+    async fn request(stream: &mut tokio::net::TcpStream) -> String {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
         }
+        let head = String::from_utf8(head).unwrap();
+        let length = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .map_or(0, |(_, length)| length.trim().parse().unwrap());
+        stream.read_exact(&mut vec![0; length]).await.unwrap();
+        head
     }
 
     #[test]
@@ -992,35 +997,35 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn leaves_live_sockets_alone_and_reclaims_stale_ones() {
-        let directory = Directory::new();
-        let existing = UnixListener::bind(directory.0.join("discord-ipc-0")).unwrap();
-        let first = Socket::bind(&directory.0).await.unwrap();
+        let directory = directory();
+        let existing = UnixListener::bind(directory.path().join("discord-ipc-0")).unwrap();
+        let first = Socket::bind(directory.path()).await.unwrap();
         assert!(first.path.ends_with("discord-ipc-1"));
-        let second = Socket::bind(&directory.0).await.unwrap();
+        let second = Socket::bind(directory.path()).await.unwrap();
         assert!(second.path.ends_with("discord-ipc-2"));
         assert_eq!(
             std::fs::metadata(&first.path).unwrap().permissions().mode() & 0o777,
             0o600
         );
         drop(first);
-        assert!(!directory.0.join("discord-ipc-1").exists());
+        assert!(!directory.path().join("discord-ipc-1").exists());
         drop(existing);
-        let reclaimed = Socket::bind(&directory.0).await.unwrap();
+        let reclaimed = Socket::bind(directory.path()).await.unwrap();
         assert!(reclaimed.path.ends_with("discord-ipc-0"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn does_not_remove_a_replacement_or_follow_a_lock_symlink() {
-        let directory = Directory::new();
-        let target = directory.0.join("keep");
+        let directory = directory();
+        let target = directory.path().join("keep");
         std::fs::write(&target, b"keep me").unwrap();
-        std::os::unix::fs::symlink(&target, directory.0.join("yapfast-discord-ipc-0.lock"))
+        std::os::unix::fs::symlink(&target, directory.path().join("yapfast-discord-ipc-0.lock"))
             .unwrap();
-        let socket = Socket::bind(&directory.0).await.unwrap();
+        let socket = Socket::bind(directory.path()).await.unwrap();
         assert!(socket.path.ends_with("discord-ipc-1"));
         std::fs::remove_file(&socket.path).unwrap();
         std::fs::write(&socket.path, b"replacement").unwrap();
@@ -1071,7 +1076,7 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn newer_activity_supersedes_a_pending_image_lookup() {
         use tokio::net::{TcpListener, UnixStream};
@@ -1084,11 +1089,8 @@ mod tests {
         let http_worker = tokio::spawn(async move {
             loop {
                 let (mut stream, _) = http.accept().await.unwrap();
-                let mut request = Vec::new();
-                while !request.ends_with(b"\r\n\r\n") {
-                    request.push(stream.read_u8().await.unwrap());
-                }
-                let body = if request.starts_with(b"POST /applications/22/external-assets ") {
+                let request = request(&mut stream).await;
+                let body = if request.starts_with("POST /applications/22/external-assets ") {
                     // Discord holds the image lookup back, as behind a rate limit.
                     looking_up.send_replace(true);
                     released.clone().wait_for(|go| *go).await.unwrap();
@@ -1195,7 +1197,7 @@ mod tests {
 
     /// Discord's API, answering each request by its first line with a status
     /// and a body, and the first lines asked.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     async fn fake_api(
         reply: impl Fn(&str) -> (u16, &'static str) + Send + 'static,
     ) -> (
@@ -1210,11 +1212,7 @@ mod tests {
         let worker = tokio::spawn(async move {
             loop {
                 let (mut stream, _) = http.accept().await.unwrap();
-                let mut request = Vec::new();
-                while !request.ends_with(b"\r\n\r\n") {
-                    request.push(stream.read_u8().await.unwrap());
-                }
-                let request = String::from_utf8(request).unwrap();
+                let request = request(&mut stream).await;
                 let line = request.lines().next().unwrap().to_owned();
                 let (status, body) = reply(&line);
                 asked.send(line).unwrap();
@@ -1230,7 +1228,7 @@ mod tests {
         (api, asks, worker)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn online() -> (watch::Sender<Arc<Snapshot>>, watch::Receiver<Arc<Snapshot>>) {
         watch::channel(Arc::new(Snapshot {
             status: Status::Online,
@@ -1239,7 +1237,7 @@ mod tests {
         }))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     async fn answer(app: &mut tokio::net::UnixStream) -> Value {
         let (_, payload) = tokio::time::timeout(Duration::from_secs(2), read(app))
             .await
@@ -1248,14 +1246,14 @@ mod tests {
         serde_json::from_slice(&payload).unwrap()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn set_activity(nonce: &str, activity: Value) -> Vec<u8> {
         serde_json::to_vec(&json!({"cmd":"SET_ACTIVITY","nonce":nonce,
             "args":{"pid":2,"activity":activity}}))
         .unwrap()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn a_hidden_game_is_named_to_discord_only_once_it_shows() {
         use tokio::net::UnixStream;
@@ -1313,7 +1311,7 @@ mod tests {
         http_worker.abort();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn a_game_discord_cant_name_is_asked_about_again_with_its_next_activity() {
         use tokio::net::UnixStream;
@@ -1385,7 +1383,7 @@ mod tests {
         http_worker.abort();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn hiding_the_game_drops_its_lookups_until_it_shows_again() {
         use tokio::net::{TcpListener, UnixStream};
@@ -1401,16 +1399,8 @@ mod tests {
             let mut held = HashSet::new();
             loop {
                 let (mut stream, _) = http.accept().await.unwrap();
-                let mut request = Vec::new();
-                while !request.ends_with(b"\r\n\r\n") {
-                    request.push(stream.read_u8().await.unwrap());
-                }
-                let line = String::from_utf8(request)
-                    .unwrap()
-                    .lines()
-                    .next()
-                    .unwrap()
-                    .to_owned();
+                let request = request(&mut stream).await;
+                let line = request.lines().next().unwrap().to_owned();
                 asked.send(line.clone()).unwrap();
                 if held.insert(line.clone()) {
                     let dropped = dropped.clone();
@@ -1484,7 +1474,7 @@ mod tests {
         http_worker.abort();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn a_game_updating_while_discord_names_it_shows_its_newest_activity() {
         use tokio::net::{TcpListener, UnixStream};
@@ -1500,11 +1490,7 @@ mod tests {
                 let (mut stream, _) = http.accept().await.unwrap();
                 let (asked, mut released) = (asked.clone(), released.clone());
                 tokio::spawn(async move {
-                    let mut request = Vec::new();
-                    while !request.ends_with(b"\r\n\r\n") {
-                        request.push(stream.read_u8().await.unwrap());
-                    }
-                    let _ = asked.send(String::from_utf8(request).unwrap());
+                    let _ = asked.send(request(&mut stream).await);
                     released.wait_for(|go| *go).await.unwrap();
                     let body = r#"{"name":"Fixture"}"#;
                     let head = format!(
@@ -1556,16 +1542,16 @@ mod tests {
         http_worker.abort();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn a_stopped_account_ends_its_server_while_the_host_lives() {
         use tokio::net::UnixStream;
 
-        let directory = Directory::new();
+        let directory = directory();
         let (_snapshots, snapshots) = online();
         let host = Arc::new(Host::fixture(Api::anonymous().unwrap(), snapshots));
         let (_share, shown) = watch::channel(false);
-        let socket = Socket::bind(&directory.0).await.unwrap();
+        let socket = Socket::bind(directory.path()).await.unwrap();
         let path = socket.path.clone();
         let listener = tokio::spawn({
             let host = host.clone();
@@ -1589,16 +1575,16 @@ mod tests {
             .expect("the server ends")
             .unwrap();
         // The next account's server takes the same place.
-        let next = Socket::bind(&directory.0).await.unwrap();
+        let next = Socket::bind(directory.path()).await.unwrap();
         assert_eq!(next.path, path);
     }
 
     /// The clients of the voice settings' asks.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[derive(Default)]
     struct Asks(std::sync::Mutex<Vec<u64>>);
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     impl crate::rpc_client::Application for Asks {
         fn voice(&self) -> crate::rpc_client::Voice {
             crate::rpc_client::Voice::default()
@@ -1636,7 +1622,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn another_listener_numbers_its_clients_apart() {
         use tokio::net::UnixStream;
@@ -1646,10 +1632,10 @@ mod tests {
         let asks = Arc::new(Asks::default());
         let _ = host.application.set(asks.clone());
         let (_share, shown) = watch::channel(false);
-        let directories = [Directory::new(), Directory::new()];
+        let directories = [directory(), directory()];
         let mut listeners = Vec::new();
         for directory in &directories {
-            let socket = Socket::bind(&directory.0).await.unwrap();
+            let socket = Socket::bind(directory.path()).await.unwrap();
             let path = socket.path.clone();
             let (host, shown) = (host.clone(), shown.clone());
             let listener = tokio::spawn(async move {

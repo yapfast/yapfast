@@ -104,7 +104,7 @@ pub enum Action {
         allow: bool,
         folder: Option<std::path::PathBuf>,
     },
-    /// The switch in Advanced that lets any plugin use a powerful capability.
+    /// The switch in Options that lets any plugin use a powerful capability.
     SetPowerful(bool),
     /// Stop that plugin sending as an agent: the indicator's own button, which
     /// takes `messages.send.agent` back.

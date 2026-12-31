@@ -115,7 +115,7 @@ their own, and every one of them is behind four things at once:
    choose*, *This plugin can send your data to any website* — in a red box the
    person has to tick, *I understand what this plugin can do*,
    before Install does anything.
-2. **A switch in Settings → Plugins → Advanced**, *Allow powerful plugins*, off
+2. **A switch in Settings → Plugins → Options**, *Allow powerful plugins*, off
    until the person turns it on. While it is off every powerful call is refused
    with a sentence saying where the switch is. Turning it off closes all
    outgoing plugin sockets and local endpoints, even if a plugin only has
@@ -222,7 +222,9 @@ is part of the tier's line:
 - 64 connections a plugin at once (`limits::MAX_SOCKETS`), each a task and a
   buffer in Yapfast; 48 KiB a piece and 512 KiB a WebSocket message, so a piece
   fits one answer on the pipe; 30 seconds to open, after which its task is let
-  go.
+  go; 64 sends waiting on a connection that hasn't written them
+  (`limits::MAX_SOCKET_QUEUED_SENDS`), after which `net.send` is answered with
+  an error until one is written, while `net.close` always gets through.
 
 Turning the plugin off, revoking `net.socket`, or turning powerful plugins off
 closes every connection it holds.

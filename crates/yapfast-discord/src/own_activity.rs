@@ -42,9 +42,9 @@ pub(crate) fn start(
     let (activity, receiver) = watch::channel(None);
     tokio::spawn(async move {
         // Apps do more over it than show a game.
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let rpc = crate::rpc::start(host.clone(), shown.clone());
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         let rpc = watch::channel(None).1;
         loop {
             if *shown.borrow_and_update() {

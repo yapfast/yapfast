@@ -44,15 +44,11 @@ pub(in crate::call) fn person_volume(app: &mut App, kind: Kind, value: u32, done
     };
     let value = value.min(u32::from(MAX_PERCENT));
     row.act = MenuAct::Volume(kind, value);
-    let gain = gain_of(kind, value);
-    volume::set(kind, person, gain);
     let person = person.clone();
     if kind == Kind::Voice {
         voice_chosen(app, person.clone(), Some(value as u16), None);
     }
-    if done {
-        keep_volume(app, kind, person, gain);
-    }
+    set_volume(app, kind, person, value, done);
 }
 
 /// The person themselves set how someone's voice plays, for the core to know.
@@ -70,6 +66,21 @@ fn voice_chosen(app: &mut App, person: String, volume: Option<u16>, muted: Optio
         .dispatch(yapfast_core::application::Action::VoiceChosen(Box::new(
             chosen,
         )));
+}
+
+/// Plays someone's voice or stream at a slider's `value`, kept once `done`.
+pub(in crate::call) fn set_volume(
+    app: &mut App,
+    kind: Kind,
+    person: String,
+    value: u32,
+    done: bool,
+) {
+    let gain = gain_of(kind, value);
+    volume::set(kind, &person, gain);
+    if done {
+        keep_volume(app, kind, person, gain);
+    }
 }
 
 fn gain_of(kind: Kind, value: u32) -> f32 {

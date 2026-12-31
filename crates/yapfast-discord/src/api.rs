@@ -680,7 +680,7 @@ impl Api {
 
     /// The application a game's Rich Presence names, for its name, as the
     /// desktop client asks when a game connects.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) async fn rpc_application(&self, id: &str) -> Result<Value> {
         let path = format!("/oauth2/applications/{id}/rpc");
         self.json(self.request(Method::GET, &path)).await
@@ -689,7 +689,7 @@ impl Api {
     /// What an application's access token lets it do, asked with that token:
     /// [`Self::execute`] would send this account's login in its place. None
     /// for a token Discord doesn't take.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) async fn authorization(&self, token: &str) -> Result<Option<Value>> {
         const ROUTE: &str = "GET /oauth2/@me";
         if self.refusals.wait().is_some() {
@@ -726,7 +726,7 @@ impl Api {
 
     /// Invites whoever reads `channel` to join the `party` this account's
     /// gateway `session` shows in the game `application`.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) async fn send_game_invite(
         &self,
         channel: &str,

@@ -5,7 +5,7 @@ use super::*;
 /// A real SDK-shaped IPC exchange all the way to the fake Gateway, while
 /// Alice has a custom status. The normal service runner opts in with a private
 /// directory so this test never takes the desktop's Discord IPC socket.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn plays_through_rpc(discord: &Discord, server: &str, directory: &std::path::Path) {
     use serde_json::{Value, json};
     use tokio::{
@@ -327,7 +327,7 @@ async fn shows_status_and_games() {
         presence["activities"][0]["state"] == "Testing Yapfast"
     })
     .await;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(directory) = std::env::var_os("YAPFAST_DISCORD_RPC_DIR") {
         plays_through_rpc(&discord, server, std::path::Path::new(&directory)).await;
     }
@@ -854,7 +854,7 @@ async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
     assert!(LinkedSession::confirm_pasted("invalid").await.is_err());
     assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
     let candidate = client::TEST_SECOND_TOKEN;
-    // A REST success isn't sufficient to replace Alice with Bea.
+    // Do not send an authenticated REST request for Bea if IDENTIFY fails.
     post_control(server, "/_control/reject-identify", "");
     let error = LinkedSession::confirm_pasted(candidate)
         .await
@@ -869,8 +869,16 @@ async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
     );
     assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
     assert_eq!(discord.snapshots().borrow().status, Status::Online);
+    let reads = || {
+        let counts: serde_json::Value =
+            serde_json::from_str(&control(server, "GET", "/_control/current-user-reads", ""))
+                .unwrap();
+        counts["bea"].as_u64().unwrap()
+    };
+    assert_eq!(reads(), 0);
 
     let linked = LinkedSession::confirm_pasted(candidate).await.unwrap();
+    assert_eq!(reads(), 1, "confirm the user over REST after READY");
     assert_eq!(token::origin(), token::Origin::Pasted);
     let sessions = || control(server, "GET", "/_control/sessions", "");
     let before = sessions();
@@ -881,6 +889,7 @@ async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
     assert_eq!(token::load().unwrap(), candidate);
     assert!(!account.sign_out(token::origin()).await.unwrap());
     assert_eq!(control(server, "GET", "/_control/logouts", ""), "0");
+    assert!(Api::new(candidate.into()).unwrap().me().await.is_ok());
     drop(account);
     let linked = LinkedSession::confirm_qr(candidate.into()).await.unwrap();
     assert_eq!(token::origin(), token::Origin::Qr);

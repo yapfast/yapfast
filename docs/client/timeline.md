@@ -67,7 +67,9 @@ out as the history appears. A short history is held down over the composer
 using the row heights from the current layout. A view within the 8 px
 padding below the last message follows the bottom as messages arrive.
 The timeline reports leaving that padding immediately, so a new message
-or a read marker update can't pull the view back down. While the "New" divider is
+or a read marker update can't pull the view back down. A drawn row that
+changes, or gets a message under it, keeps what its estimated height had
+missed (a long embed's text), so the view stays where it is. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
 of older messages has the bar back to the present, and its last row ends
 with "Newer messages" (loading, or failed with a retry). A mouse press or
@@ -273,7 +275,9 @@ slash command, where one may write, is written in the composer
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
   A double left click selects a word and a triple left click selects a
   line of text. Dragging with the left button selects across messages,
-  and the selection highlight shows over inline code. Copy selection and
+  and the selection highlight shows over inline code. App cards share the
+  same selection order across their text rows and cards. Side-by-side embed
+  fields respond to a drag within their own width. Copy selection and
   Ctrl+C also copy selected text from visible embed descriptions and fields.
   A message picture between the selection's ends copies as `[Picture]`.
   A right click on a link in its text adds Copy Link and Open Link, with

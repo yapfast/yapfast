@@ -427,6 +427,14 @@ fn kept_in_tile(offset: Vector, scale: f32) -> Vector {
     Vector::new(offset.x.clamp(-most, most), offset.y.clamp(-most, most))
 }
 
+/// How many notches the wheel turned, up counting as more.
+pub fn notches(delta: mouse::ScrollDelta) -> f32 {
+    match delta {
+        mouse::ScrollDelta::Lines { y, .. } => y,
+        mouse::ScrollDelta::Pixels { y, .. } => y / crate::widgets::pixel_scale() / NOTCH,
+    }
+}
+
 struct StreamArea<'a, M> {
     zoomed: bool,
     wheel: Box<dyn Fn(f32, Vector) -> M + 'a>,
@@ -489,12 +497,7 @@ impl<M: Clone> Hooks<M> for StreamArea<'_, M> {
                 let Some(point) = at.cursor.position_over(at.bounds) else {
                     return;
                 };
-                let notches = match *delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y,
-                    mouse::ScrollDelta::Pixels { y, .. } => {
-                        y / crate::widgets::pixel_scale() / NOTCH
-                    }
-                };
+                let notches = notches(*delta);
                 if notches != 0.0 {
                     shell.publish((self.wheel)(notches, part(point - at.bounds.center())));
                 }

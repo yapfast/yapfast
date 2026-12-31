@@ -206,7 +206,11 @@ catalog! {
         later("Off, you join muted and unmute when you're ready."), "", "mute";
     NoiseSuppression in Processing: later("Noise suppression"),
         later("Takes background noise out of your microphone."),
-        later("DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away."),
+        if Suppressor::choices().len() == 3 {
+            later("DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.")
+        } else {
+            ""
+        },
         "deepfilternet rnnoise krisp background";
     NoiseStrength in Processing: later("Noise suppression strength"),
         later("How much of the noise it takes out."),
@@ -226,6 +230,10 @@ catalog! {
         later("Screen sharing uses the graphics card's video encoder."),
         later("It takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor."),
         "hardware acceleration nvenc vaapi amf go live screen share";
+    GpuDecoding in Video: later("Decode streams with the GPU"),
+        later("Watching a stream uses the graphics card's video decoder."),
+        later("It takes much less processor time. Off, or where the card can't decode a stream, Yapfast decodes on the processor. Applies to the next stream you watch."),
+        "hardware acceleration vaapi nvdec go live watch";
     LivePreview in Video: later("Enhanced live preview quality"),
         later("Shows your own stream's preview at its resolution and frame rate."),
         later("Uses more resources and applies to the next stream."),
@@ -794,7 +802,9 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
             call(Voice::TalkDelay(DEFAULT_RELEASE_DELAY, true))
         }
         Key::UnmuteOnJoin if !on(layout.unmute_on_join) => call(Voice::UnmuteOnJoin(true)),
-        Key::NoiseSuppression if voice.noise_suppression != Suppressor::default() => {
+        Key::NoiseSuppression
+            if voice.noise_suppression.effective() != Suppressor::default().effective() =>
+        {
             call(Voice::Noise(0))
         }
         Key::NoiseStrength if voice.noise_strength != Strength::default() => {
@@ -803,6 +813,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::LevelVoice if !on(voice.level_voice) => call(Voice::LevelVoice(true)),
         Key::RoomEcho if voice.reduce_room_echo => call(Voice::Dereverb(false)),
         Key::GpuEncoding => back_on(voice.gpu_encoding, Pref::GpuEncoding),
+        Key::GpuDecoding => back_on(voice.gpu_decoding, Pref::GpuDecoding),
         Key::LivePreview => back_off(voice.enhanced_live_preview, Pref::EnhancedLivePreview),
         Key::HideShareCursor => back_off(voice.hide_share_cursor, Pref::HideShareCursor),
         Key::RawMicrophone if modules.raw => call(Voice::RawMicrophone(false)),

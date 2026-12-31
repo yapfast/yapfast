@@ -662,7 +662,11 @@ async fn an_app_over_rpc_hears_what_a_new_session_brought_once_its_token_holds()
             assert_eq!(frame["code"], 4003, "{frame}");
             break;
         }
-        assert_ne!(frame["evt"], "RELATIONSHIP_UPDATE", "{frame}");
+        // Her status, as a friend still, may be on its way from before.
+        assert!(
+            frame["evt"] != "RELATIONSHIP_UPDATE" || frame["data"]["type"] == 1,
+            "{frame}"
+        );
     }
 }
 

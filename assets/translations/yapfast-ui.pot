@@ -3840,10 +3840,6 @@ msgstr ""
 msgid "HOMESERVER"
 msgstr ""
 
-#: crates/yapfast-iced/src/settings/pages/plugins.rs
-msgid "HOOK ORDER"
-msgstr ""
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr ""
@@ -8884,6 +8880,10 @@ msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update AutoMod Rule"
+msgstr ""
+
+#: crates/yapfast-iced/src/window_bar.rs
+msgid "Update available"
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs

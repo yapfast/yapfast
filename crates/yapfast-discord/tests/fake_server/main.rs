@@ -34,7 +34,7 @@ mod links;
 mod messages;
 mod network;
 mod profiles;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod rpc;
 mod servers;
 mod threads;

@@ -344,12 +344,12 @@ impl PluginState {
 
     /// Takes a host back from a plugin: the gate refuses its next request for
     /// it, and the requests already waiting about it are refused now.
-    /// Whether powerful plugins are allowed, the switch in Advanced.
+    /// Whether powerful plugins are allowed, the switch in Options.
     pub fn powerful_enabled(&self) -> bool {
         self.bridge.powerful_enabled()
     }
 
-    /// Turns the switch in Advanced on or off.
+    /// Turns the switch in Options on or off.
     pub fn set_powerful_enabled(&mut self, enabled: bool) -> anyhow::Result<()> {
         self.bridge.set_powerful_enabled(enabled)
     }

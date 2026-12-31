@@ -605,10 +605,13 @@ impl Indexed {
         snapshot: &'a Snapshot,
         server: &yapfast_discord::ready::Server,
     ) -> Option<&'a (String, u64)> {
-        snapshot
-            .listed
-            .as_ref()
-            .filter(|(channel, _)| server.text_channels.iter().any(|text| &text.id == channel))
+        snapshot.listed.as_ref().filter(|(channel, _)| {
+            server
+                .text_channels
+                .iter()
+                .chain(server.threads.iter())
+                .any(|text| &text.id == channel)
+        })
     }
 
     fn viewing(snapshot: &Snapshot, server: &yapfast_discord::ready::Server) -> Vec<String> {
@@ -1255,7 +1258,12 @@ fn server_rooms(
         // Each thread's channel is the room listed before the first of them.
         let parent = rooms.len() - 1;
         for thread in threads.remove(channel.id.as_str()).into_iter().flatten() {
-            let room = thread_room(server, thread, &rooms[parent], me, premium);
+            let members = snapshot
+                .listed
+                .as_ref()
+                .filter(|(listed, _)| rooms[parent].forum && *listed == thread.id)
+                .map_or(0, |(_, count)| *count);
+            let room = thread_room(server, thread, &rooms[parent], me, premium, members);
             channels.push(room.id.clone());
             rooms.push(room);
         }
@@ -1377,6 +1385,7 @@ fn thread_room(
     parent: &ChatRoom,
     me: &str,
     premium: u8,
+    members: u64,
 ) -> ChatRoom {
     ChatRoom {
         id: room_id(&server.id, &thread.id),
@@ -1386,8 +1395,7 @@ fn thread_room(
         direct: false,
         voice: false,
         encrypted: false,
-        // Its member list is its channel's.
-        members: 0,
+        members,
         unread: u64::from(thread.marks.unread),
         mentions: thread.marks.mentions,
         mention_kinds: thread.marks.mention_kinds().into(),
@@ -2751,6 +2759,66 @@ mod tests {
             ("thread 40", parent("22"))
         );
         assert!((rooms, servers) == index(&viewing, false));
+    }
+
+    #[test]
+    fn a_forum_posts_member_count_follows_its_own_list() {
+        let server = with_threads(
+            Server {
+                id: "10".into(),
+                text_channels: vec![Channel {
+                    id: "21".into(),
+                    forum: Some(Box::default()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            vec![(
+                Channel {
+                    id: "44".into(),
+                    parent: Some("21".into()),
+                    thread: Some(Box::default()),
+                    ..Default::default()
+                },
+                ChannelMarks {
+                    access: Access::Join,
+                    ..Default::default()
+                },
+            )],
+        );
+        let mut snapshot = Snapshot {
+            servers: vec![server],
+            viewing: vec!["44".into()],
+            ..Default::default()
+        };
+        let mut index = Index::default();
+        index.update(&snapshot, false);
+        assert_eq!(
+            index
+                .rooms()
+                .find(|room| room.id == room_id("10", "44"))
+                .unwrap()
+                .members,
+            0
+        );
+        snapshot.listed = Some(("44".into(), 70));
+        index.update(&snapshot, false);
+        assert_eq!(
+            index
+                .rooms()
+                .find(|room| room.id == room_id("10", "44"))
+                .unwrap()
+                .members,
+            70
+        );
+        assert_eq!(
+            index
+                .rooms()
+                .find(|room| room.id == room_id("10", "21"))
+                .unwrap()
+                .members,
+            0
+        );
     }
 
     #[test]

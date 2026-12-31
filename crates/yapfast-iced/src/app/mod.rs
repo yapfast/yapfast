@@ -93,6 +93,8 @@ pub struct App {
     /// A look at the releases nobody asked for is under way, whose newer
     /// release a notification tells of (`settings/updates.rs`).
     pub announce_updates: bool,
+    /// A newer release is available and has not been skipped.
+    pub update_available: bool,
     /// What lives only as long as the window, torn down with it.
     pub win: Window,
     /// What's under the pointer, part by part.
@@ -403,6 +405,7 @@ impl App {
             mentions_seen: Default::default(),
             bar_drag: Default::default(),
             announce_updates: false,
+            update_available: false,
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),
             pointed: Pointed::default(),
             privacy: crate::privacy::Privacy::at_start(&layout.streamer_mode),
@@ -1071,17 +1074,17 @@ impl App {
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
-            // On Settings → Plugins → Installed, Ctrl+F searches the
-            // plugins installed rather than the conversation.
+            // On Settings → Plugins, Ctrl+F searches the plugins listed
+            // rather than the conversation.
             #[cfg(feature = "plugins")]
             Message::Search(crate::search::Event::Focus { .. })
-                if self
+                if let Some(field) = self
                     .win
                     .settings
                     .get()
-                    .is_some_and(crate::settings::searches_installed) =>
+                    .and_then(crate::settings::search_field) =>
             {
-                operation::focus(crate::settings::PLUGIN_SEARCH)
+                operation::focus(field)
             }
             Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {

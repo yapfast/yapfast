@@ -408,7 +408,7 @@ impl Application {
         // The loan notes the suppressor too, which turning noise suppression
         // off forgets.
         if held.suppress_noise.is_none() && change.noise_suppression.is_some() {
-            let suppressor = crate::noise::chosen();
+            let suppressor = crate::noise::saved();
             held.suppressor = (suppressor != Suppressor::Off).then_some(suppressor);
         }
         lend(

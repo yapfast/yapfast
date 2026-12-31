@@ -193,7 +193,7 @@ is what the next run starts with.
 An instance is evicted in three cases:
 
 - after the idle timeout with no calls — five minutes unless the person chose
-  another step in Advanced;
+  another step in Options;
 - at once when the window closes to the tray, as the rest of Yapfast gives memory
   back there;
 - under the memory budget, least recently used first.
@@ -248,6 +248,19 @@ On Linux (the helper confines itself):
 - **seccomp** answers `EPERM` to `socket`, `ptrace`, `process_vm_readv`,
   `process_vm_writev`, `execve`, `execveat` and the io_uring calls, and kills
   the process on a syscall from a foreign architecture (`int 0x80`, x32).
+
+On macOS (the helper confines itself):
+
+- **Seatbelt** (`sandbox_init`) refuses everything but reading `--store`,
+  `--dev` and local time: no other file opens, no folder is writable, and there
+  is no Mach service, new process or signal to another one. Sockets can be
+  created, but connect, bind, listen and send are refused. Another process's
+  arguments, environment and details are denied. Names and sizes of other files
+  stay visible, as under Landlock. A store path that can't be resolved is left
+  out of the profile. macOS sets no memory ceiling on the helper; QuickJS's own
+  limit applies. Apple marks the call deprecated, and nothing else lets a
+  helper have less access than its app. If macOS refuses it, the report says
+  so.
 
 On Windows the strong walls are the parent's, since no call confines the
 calling process. `yapfast-plugins`' `spawn` starts the helper created
@@ -313,7 +326,7 @@ suspended, puts it in its walls, then resumes it:
 What is on travels in `Ready` as `sandbox: { applied, missing }`. On Windows the
 helper reads the job and the token back from the kernel for it, so the report
 is what is really on, not what the parent meant. Each missing part is a warning
-in the log, and once such a helper has started, the Plugins page's Advanced tab
+in the log, and once such a helper has started, the Plugins page's Options tab
 says the OS sandbox is unavailable. `yapfast-plugins sandbox-check STORE CACHE
 OUTSIDE` applies the helper's own part of the sandbox and prints what the
 process can still reach; the tests run it, on Windows through the parent's
@@ -324,7 +337,7 @@ sandbox-diag STORE CACHE` changes nothing and prints the token, the folders'
 security, whether this token could label the cache, and whether the store
 reads with each token step tried on a copy; `tests/sandbox_check_text.rs`
 (`--ignored`, `YAPFAST_TEST_DATA_DIR`) prints the Sandbox check text for a
-real start without the app. macOS isn't supported.
+real start without the app.
 
 ## Loading a bundle
 
@@ -334,7 +347,8 @@ worker reports syntax errors at activation. Neither installer invokes QuickJS.
 After checking the pinned digest, `verify-entry` pipes those same bytes to a
 separate `check-script` process with an empty environment. It has ten seconds
 to compile the bundle under its declared memory limit and never executes it.
-On Linux it requires Landlock and seccomp and has no plugin directories. On
+On Linux it requires Landlock and seccomp, on macOS Seatbelt, and it has no
+plugin directories. On
 Windows it requires Low integrity or an AppContainer and the privilege
 restrictions. The standalone checker lacks the app launcher's job and
 AppContainer setup. If confinement fails, the catalog check fails.
