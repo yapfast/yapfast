@@ -751,7 +751,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, windows, feature = "desktop"))]
+#[cfg(all(test, feature = "desktop"))]
 mod windows_overlay_tests {
     use super::*;
 
