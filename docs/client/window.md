@@ -180,22 +180,21 @@ clipboard worker.
   0%, the default, the window is made solid as before; above it, it's made
   transparent, so turning it on or off makes the window again (X11 picks a
   window's visual as it's made). It needs the GPU: the CPU renderer's
-  buffer has no alpha, and the slider gives way to a note there. It's
-  hidden the same way on Windows for now (`see_through::AVAILABLE`):
-  wgpu 27 makes the Direct3D 12 surface from the window's HWND, iced_wgpu's
-  default `Dx12SwapchainKind::DxgiFromHwnd`, and that swapchain is only
-  ever opaque, so the faded grounds would show without their alpha rather
-  than the desktop. A swapchain from a DirectComposition visual
-  (`DxgiFromVisual`) takes alpha; once that is tried on real Windows, and
-  the backdrop below with it, See-through can come back there. Clear
+  buffer has no alpha, and the slider gives way to a note there. On
+  Windows, iced_wgpu uses a DirectComposition visual for Direct3D 12
+  (`DxgiFromVisual`) with premultiplied alpha, including when starting
+  at 0% so the compositor can draw a transparent window later. Clear
   shows the desktop as it is; Blurred and Frosted glass ask the desktop to
   blur it (`Desktop::blur_behind`, `src/blur.rs`): on Wayland through
   `ext-background-effect-v1`, or KDE's `org_kde_kwin_blur`, which winit asks
   for the window's blur flag; on X11 through KWin's
   `_KDE_NET_WM_BLUR_BEHIND_REGION` where the window manager lists it; on
-  Windows 11 through the system backdrop, Acrylic, Mica or Mica Alt,
-  which is the only blur setting a system lets an app choose (written,
-  and built, but unused while See-through is hidden there). Where none
+  Windows 11 22H2 and later through the system backdrop. Acrylic blurs
+  windows behind the active window. Mica and Mica Alt use the wallpaper.
+  Windows can replace Acrylic with a solid colour when the window loses
+  focus. If Windows reports a different backdrop than requested, check
+  window customization tools. For example, exclude Yapfast from the
+  Translucent Windows mod in Windhawk and restart Yapfast. Where none
   answers, the setting says so and the frost shows alone. Frosted glass
   lays, as themes' glass panes do, a light wash (Frost) and still grain
   under each pane's content and a highlight, inset and rim over its edges,

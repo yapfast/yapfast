@@ -58,6 +58,17 @@ impl Compositor {
         let instance = wgpu::util::new_instance_with_webgpu_detection(
             &wgpu::InstanceDescriptor {
                 backends: settings.backends,
+                // The compositor outlives window changes. Use a visual even
+                // at 0% so a later transparent window can carry alpha.
+                #[cfg(windows)]
+                backend_options: wgpu::BackendOptions {
+                    dx12: wgpu::Dx12BackendOptions {
+                        presentation_system:
+                            wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
                 flags: if cfg!(feature = "strict-assertions") {
                     wgpu::InstanceFlags::debugging()
                 } else {
@@ -127,7 +138,14 @@ impl Compositor {
 
                 log::info!("Available alpha modes: {alpha_modes:#?}");
 
-                let preferred_alpha = if alpha_modes
+                // DirectComposition takes the premultiplied result of
+                // blending the layers over transparent black.
+                let preferred_alpha = if cfg!(windows)
+                    && alpha_modes
+                        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+                {
+                    wgpu::CompositeAlphaMode::PreMultiplied
+                } else if alpha_modes
                     .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
                 {
                     wgpu::CompositeAlphaMode::PostMultiplied

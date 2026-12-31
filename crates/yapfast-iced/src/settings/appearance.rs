@@ -1620,18 +1620,16 @@ impl<'a> Page<'a> {
         let message =
             |change: See| crate::app::settings(SettingsEvent::Pref(Pref::SeeThrough(change)));
         let card = self.card(Card::SeeThrough);
-        let rests = if !crate::see_through::AVAILABLE {
-            Some(tr("The window can't be see-through on Windows yet."))
-        } else if !crate::renderer::gpu() {
-            Some(tr(
+        if !crate::renderer::gpu() {
+            let reason = tr(
                 "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced.",
-            ))
-        } else {
-            None
-        };
-        if rests.is_some() {
+            );
             return card
-                .push(self.row(Key::SeeThrough).off(rests).view(self.cx.look))
+                .push(
+                    self.row(Key::SeeThrough)
+                        .off(Some(reason))
+                        .view(self.cx.look),
+                )
                 .view(self.cx.look);
         }
         let mut rows: Vec<Element<'a, Message>> = Vec::new();
@@ -1700,6 +1698,11 @@ impl<'a> Page<'a> {
         ));
         if see.look.blurs() {
             match crate::see_through::blur_supported() {
+                #[cfg(windows)]
+                None if see.on() => rows.push(form::note(
+                    theme,
+                    tr("Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."),
+                )),
                 Some(false) => rows.push(form::note(
                     theme,
                     tr("Your system doesn't support blur behind windows, so this is tint only."),
