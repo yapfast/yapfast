@@ -136,9 +136,10 @@ impl<'a> super::View<'a> {
         let avatar = self
             .cx
             .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);
-        // The ring of someone speaking, round the avatar, outside it.
-        let avatar: Element<'a, Message> = if speaking {
-            let ring = theme.live;
+        // The ring of someone speaking or playing a sound, round the
+        // avatar, outside it.
+        let ring = live.and_then(|live| crate::call::ring_ink(live, theme.live));
+        let avatar: Element<'a, Message> = if let Some(ring) = ring {
             iced::widget::stack![
                 avatar,
                 crate::widgets::Overhang::new(

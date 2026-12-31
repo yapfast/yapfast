@@ -29,6 +29,7 @@ fn in_a_call() -> Application {
             speaking_blocked: false,
             server_deafened: false,
             speaking: false,
+            sounding: false,
             connected: true,
             problem: None,
             streaming: false,

@@ -417,6 +417,7 @@ async fn connected(
                     speaking_blocked: false,
                     server_deafened: false,
                     speaking: speaking.contains(&person.member_id),
+                    sounding: false,
                     connected,
                     problem: problem.map(str::to_owned),
                     avatar: None,

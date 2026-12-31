@@ -537,11 +537,7 @@ fn person_row<'a>(
     } else {
         theme.secondary
     };
-    let ring = if speaking {
-        theme.live
-    } else {
-        Color::TRANSPARENT
-    };
+    let ring = super::ring_ink(person, theme.live).unwrap_or(Color::TRANSPARENT);
     let avatar = container(ctx.avatar_animated(
         person.avatar.as_deref(),
         &person.user,

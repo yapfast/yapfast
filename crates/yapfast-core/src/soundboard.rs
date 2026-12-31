@@ -9,6 +9,7 @@ use std::{
     collections::{HashMap, VecDeque},
     io::Cursor,
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
@@ -103,6 +104,8 @@ pub(crate) struct Soundboard {
     /// runs, and again once the sounds change.
     shown: Option<Option<Allowed>>,
     files: Arc<Mutex<Files>>,
+    /// Until when each person's latest sound plays, by user id.
+    playing: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 /// Which sounds this account may play in the call.
@@ -136,6 +139,7 @@ impl Soundboard {
             favorites: Vec::new(),
             shown: None,
             files: Arc::default(),
+            playing: Arc::default(),
         }
     }
 
@@ -246,8 +250,17 @@ impl Soundboard {
     }
 
     /// Plays the sound `id` into the call at its own `volume`, downloading
-    /// it unless this call played it already.
-    pub(crate) fn play(&self, discord: &Discord, hearing: &Arc<Hearing>, id: &str, volume: f32) {
+    /// it unless this call played it already. `by` is who the call shows
+    /// playing it meanwhile; none for one only heard here.
+    pub(crate) fn play(
+        &self,
+        discord: &Discord,
+        hearing: &Arc<Hearing>,
+        id: &str,
+        volume: f32,
+        by: Option<&str>,
+    ) {
+        let (playing, by) = (self.playing.clone(), by.map(str::to_owned));
         let (discord, hearing, files, id) = (
             discord.clone(),
             hearing.clone(),
@@ -266,6 +279,12 @@ impl Soundboard {
                     }
                 };
                 let samples = tokio::task::spawn_blocking(move || decode(&data)).await??;
+                if let Some(by) = by {
+                    let until = Instant::now() + length(samples.len());
+                    let mut playing = playing.lock().unwrap();
+                    let last = playing.entry(by).or_insert(until);
+                    *last = until.max(*last);
+                }
                 hearing.play(samples, volume);
                 anyhow::Ok(())
             };
@@ -278,6 +297,22 @@ impl Soundboard {
             }
         });
     }
+
+    /// Who has a sound playing now, by user id.
+    pub(crate) fn sounding(&self) -> Vec<String> {
+        still_playing(&mut self.playing.lock().unwrap(), Instant::now())
+    }
+}
+
+/// How long so many samples of 48 kHz stereo play.
+fn length(samples: usize) -> Duration {
+    Duration::from_secs_f64(samples as f64 / 2.0 / f64::from(crate::audio_io::RATE))
+}
+
+/// Forgets those whose sound ended by `now`, and names the rest.
+fn still_playing(playing: &mut HashMap<String, Instant>, now: Instant) -> Vec<String> {
+    playing.retain(|_, until| *until > now);
+    playing.keys().cloned().collect()
 }
 
 /// The sounds `fits` lets through, in groups as Discord's picker lists them:
@@ -512,6 +547,17 @@ mod tests {
             assert!(loudest > 3000, "{name} peaks at {loudest}");
         }
         assert!(decode(b"not a sound").is_err());
+    }
+
+    #[test]
+    fn someone_sounds_until_their_sound_ends() {
+        let start = Instant::now();
+        let second = length(crate::audio_io::RATE as usize * 2);
+        assert_eq!(second, Duration::from_secs(1));
+        let mut playing = HashMap::from([("1".to_owned(), start + second)]);
+        assert_eq!(still_playing(&mut playing, start + second / 2), ["1"]);
+        assert!(still_playing(&mut playing, start + second).is_empty());
+        assert!(playing.is_empty(), "forgotten once over");
     }
 
     #[test]
