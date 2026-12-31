@@ -121,6 +121,7 @@ pub fn save(root: &Path, target: IconTarget, png: &[u8]) -> Result<(), String> {
 pub enum Artwork {
     Default,
     Theme(&'static Theme),
+    Monochrome,
     Custom(RgbaImage),
 }
 
@@ -128,6 +129,7 @@ impl Artwork {
     pub fn load(root: &Path, target: IconTarget, choice: &IconChoice) -> Self {
         match choice {
             IconChoice::Default => Self::Default,
+            IconChoice::Monochrome => Self::Monochrome,
             IconChoice::Theme(id) => {
                 theme::find(id).map_or(Self::Default, |preset| Self::Theme(&preset.theme))
             }
@@ -154,6 +156,12 @@ impl Artwork {
                 let svg = svg
                     .replace("#ffbf47", &format!("#{:06x}", theme.accent.rgb_part()))
                     .replace("#1d1607", &format!("#{:06x}", theme.on_accent.rgb_part()));
+                rasterize(svg.as_bytes(), size)
+            }
+            Self::Monochrome => {
+                let svg = svg
+                    .replace("#ffbf47", "#fcfcfc")
+                    .replace("#1d1607", "#232629");
                 rasterize(svg.as_bytes(), size)
             }
             Self::Custom(image) => Some(rgba(scale(image, size))),
@@ -205,6 +213,7 @@ impl Artwork {
         let accent = match self {
             Self::Default => 0xffbf47,
             Self::Theme(theme) => theme.accent.rgb_part(),
+            Self::Monochrome => 0xfcfcfc,
             Self::Custom(image) => {
                 let mut pixels = scale(image, size);
                 if unread {
