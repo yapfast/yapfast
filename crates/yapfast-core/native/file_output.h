@@ -128,8 +128,9 @@ int yapfast_surface_show(struct presenter** state, AVFrame* frame, unsigned slot
      * context calls with FFmpeg, never hold its lock during the wait. */
     device->lock(device->lock_ctx);
     int sent = present_video(&p->processor, device, frame, &target, hd, full);
+    /* The video processor writes this slot. Wait only for video commands. */
     if (sent)
-        ID3D11DeviceContext3_Flush1(sync->context, D3D11_CONTEXT_TYPE_ALL, sync->ready);
+        ID3D11DeviceContext3_Flush1(sync->context, D3D11_CONTEXT_TYPE_VIDEO, sync->ready);
     device->unlock(device->lock_ctx);
     if (sent && WaitForSingleObject(sync->ready, 100) != WAIT_OBJECT_0) {
         CloseHandle(sync->ready);

@@ -802,7 +802,22 @@ pub(crate) mod hardware {
             height: u32,
             time: u64,
         ) -> bool {
-            writer.write_surface(width, height, time, |slot, token, pixels| {
+            let Some(ready) = self.prepare(frame, writer, width, height, time) else {
+                return false;
+            };
+            writer.publish_surface(ready);
+            true
+        }
+
+        pub(crate) fn prepare(
+            &mut self,
+            frame: &Surface,
+            writer: &mut crate::frames::Writer,
+            width: u32,
+            height: u32,
+            time: u64,
+        ) -> Option<crate::frames::Prepared> {
+            writer.prepare_surface(width, height, time, |slot, token, pixels| {
                 // SAFETY: both handles are live. A null output requests sharing.
                 // Otherwise the writer provides space for width * height RGBA.
                 unsafe {

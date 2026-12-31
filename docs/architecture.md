@@ -63,7 +63,15 @@ the conversation view, which `video_player.rs` plays in the stream worker.
 For upright 8-bit 4:2:0 H.264, HEVC and AV1 attachments the worker tries
 D3D11VA on Windows and VA-API on Linux where the hardware codecs are built.
 The decoder keeps references to up to eight pictures in presentation order.
-The presentation thread releases late pictures without converting them.
+While the clock runs, the presentation thread prepares the next hardware
+picture in the writer's back slot before its deadline. The slot stays
+private until playback reaches its timestamp. Seeking or skipping the
+picture discards that preparation without a slot exchange. The thread
+releases the playback lock during GPU work. Windows waits for a D3D11
+video completion event before publishing shared output. For a scheduled
+picture, the Windows player sleeps for the remaining time on the playback
+clock, up to 20 ms, checking for controls before and after the wait.
+Paused and buffering playback still wait on the control channel.
 A hardware decode failure restarts the software decoder at the preceding
 keyframe and skips forward to the playback position. HEVC clips narrower
 than 128 pixels or shorter than 128 rows stay on software. Still images and GIF

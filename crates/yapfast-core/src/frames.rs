@@ -411,6 +411,17 @@ impl Frames {
     }
 }
 
+/// A completed attachment in the writer's unpublished back slot.
+/// Discarding it on seek or a missed deadline requires no slot exchange.
+#[cfg(hwdec)]
+pub(crate) struct Prepared {
+    back: u32,
+    width: u32,
+    height: u32,
+    time: u64,
+    format: u32,
+}
+
 /// The worker's side: it fills frames.
 pub struct Writer {
     mapping: Mapping,
@@ -517,31 +528,37 @@ impl Writer {
     }
 
     #[cfg(hwdec)]
-    pub(crate) fn write_surface(
+    pub(crate) fn prepare_surface(
         &mut self,
         width: u32,
         height: u32,
         time: u64,
         mut show: impl FnMut(u32, u64, *mut u8) -> bool,
-    ) -> bool {
-        if let Some((slot, token)) = self.shared_target(true)
+    ) -> Option<Prepared> {
+        assert!(self.fits(width, height));
+        let format = if let Some((slot, token)) = self.shared_target(true)
             && show(slot, token, std::ptr::null_mut())
         {
-            self.publish(width, height, time, FILE_SHARED);
-            return true;
-        }
-        assert!(self.fits(width, height));
-        let pixels = self.mapping.slot(self.back);
-        if !show(self.back, 0, pixels) {
-            return false;
-        }
-        self.publish(
+            FILE_SHARED
+        } else {
+            if !show(self.back, 0, self.mapping.slot(self.back)) {
+                return None;
+            }
+            if self.offer { FILE_OFFER } else { RGBA }
+        };
+        Some(Prepared {
+            back: self.back,
             width,
             height,
             time,
-            if self.offer { FILE_OFFER } else { RGBA },
-        );
-        true
+            format,
+        })
+    }
+
+    #[cfg(hwdec)]
+    pub(crate) fn publish_surface(&mut self, frame: Prepared) {
+        assert_eq!(self.back, frame.back);
+        self.publish(frame.width, frame.height, frame.time, frame.format);
     }
 
     fn write_slot(
@@ -630,6 +647,38 @@ mod tests {
         drop(pending);
         assert_eq!(writer.shared_target(true), Some((index, token)));
         assert!(writer.shared_target(false).is_none());
+    }
+
+    #[cfg(hwdec)]
+    #[test]
+    fn prepared_attachment_stays_private_until_publication() {
+        let frames = std::sync::Arc::new(Frames::create(4, 2).unwrap());
+        let mut writer = Writer::open(&frames.path().unwrap()).unwrap();
+        frames.accept_yuv();
+        let slot = writer.back as usize;
+        frames.mapping.header().targets[slot].store(42, Ordering::Release);
+        let draw = |_: u32, token: u64, pixels: *mut u8| {
+            assert_eq!(token, 42);
+            assert!(pixels.is_null());
+            true
+        };
+        // Seeking discards the prepared frame. The next draw can reuse
+        // the same slot without exposing the discarded timestamp.
+        let _ = writer.prepare_surface(4, 2, 800, draw).unwrap();
+        assert!(frames.take_video(|_, _, _, _| ()).is_none());
+        assert!(writer.taken());
+        let ready = writer.prepare_surface(4, 2, 120, draw).unwrap();
+        assert!(frames.take_video(|_, _, _, _| ()).is_none());
+        writer.publish_surface(ready);
+        let (lease, time) = frames
+            .take_video(|_, _, pixels, ticket| {
+                assert!(pixels.is_empty());
+                ticket.unwrap()
+            })
+            .unwrap();
+        assert_eq!(time, 120);
+        assert_eq!(lease.index, slot);
+        assert_eq!(lease.token, 42);
     }
 
     #[test]
