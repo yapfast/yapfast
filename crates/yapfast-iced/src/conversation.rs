@@ -639,14 +639,22 @@ pub fn conversation_left(app: &App) -> f32 {
         }
 }
 
-/// Leave enough room for both the call controls and the message composer.
-/// On narrow windows the call goes above the messages instead.
+/// The least the stage takes beside the chat: its row of controls.
+pub const STAGE_LEAST: f32 = 480.0;
+/// The chat beside the stage: at least what its composer needs to write in
+/// beside its buttons, and at most the width Discord's opens at.
+pub const SIDE_CHAT_LEAST: f32 = 340.0;
+const SIDE_CHAT_MOST: f32 = 480.0;
+
+/// The stage's width beside the chat, or `None` where the two don't fit
+/// side by side and the call goes above the messages instead.
 pub fn stream_stage_width(app: &App) -> Option<f32> {
     if !stage::stream_chat(app.client.state(), &app.call) {
         return None;
     }
     let available = chat_right(app) - conversation_left(app) - 1.0;
-    (available >= 800.0).then(|| available - (available * 0.35).clamp(260.0, 420.0))
+    (available >= STAGE_LEAST + SIDE_CHAT_LEAST)
+        .then(|| available - (available * 0.35).clamp(SIDE_CHAT_LEAST, SIDE_CHAT_MOST))
 }
 
 /// The conversation column's right edge: the member list's left.

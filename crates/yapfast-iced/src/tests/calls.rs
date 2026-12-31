@@ -139,6 +139,23 @@ fn a_watched_stream_shares_its_voice_channels_chat() {
     assert!(stream_chat(&app), "the returned stream is beside the chat");
     assert!(app.video.looks_at(&key));
 
+    // Beside each other, both have room for their controls.
+    for width in (1000..2000).step_by(10) {
+        app.shell.frame = Size::new(width as f32, 900.0);
+        crate::window_bar::fit_window(&mut app);
+        if let Some(stage) = crate::conversation::stream_stage_width(&app) {
+            let chat = crate::conversation::chat_right(&app) - crate::conversation::chat_left(&app);
+            assert!(
+                stage >= crate::conversation::STAGE_LEAST,
+                "{width}: {stage}"
+            );
+            assert!(
+                chat >= crate::conversation::SIDE_CHAT_LEAST,
+                "{width}: {chat}"
+            );
+        }
+    }
+
     app.shell.frame = Size::new(800.0, 560.0);
     crate::window_bar::fit_window(&mut app);
     assert!(crate::conversation::stream_stage_width(&app).is_none());
