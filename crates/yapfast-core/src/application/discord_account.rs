@@ -779,15 +779,14 @@ impl Application {
                 })
                 .collect();
             self.state.people_changed();
-            if self.state.hide_blocked {
-                let all = match self.with_blocked.take() {
-                    Some((all, shown)) if std::sync::Arc::ptr_eq(&shown, &self.state.messages) => {
-                        all
-                    }
-                    _ => self.state.messages.clone(),
-                };
-                self.state.messages = self.without_blocked(all);
-            }
+            // The open timeline was republished before this snapshot, its
+            // flags read against the list it replaces: read them again,
+            // hidden or only collapsed.
+            let all = match self.with_blocked.take() {
+                Some((all, shown)) if std::sync::Arc::ptr_eq(&shown, &self.state.messages) => all,
+                _ => self.state.messages.clone(),
+            };
+            self.state.messages = self.without_blocked(all);
         }
         if changed(|a, b| Arc::ptr_eq(&a.ignored_list, &b.ignored_list)) {
             self.state.discord_ignored_list = snapshot
