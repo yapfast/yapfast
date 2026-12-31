@@ -1,6 +1,8 @@
 //! How the overlay looks: its widgets, the bar each is dragged by, the bar
 //! of actions and new messages, in Yapfast's theme.
 
+use std::sync::Arc;
+
 use iced::{
     Alignment, Color, Element, Length, Point, Rectangle, Size,
     widget::{
@@ -14,8 +16,8 @@ use yapfast_core::{
 };
 
 use super::{
-    Event, FIELD, Part, Toast, marked_corner, offers, over_game, parts, pinned, place, place_of,
-    recent, recent::Recent,
+    CHAT_SEARCH, Event, FIELD, Part, Toast, marked_corner, offers, over_game, parts, pinned, place,
+    place_of, recent, recent::Recent,
 };
 use crate::{
     app::{App, Message},
@@ -92,7 +94,7 @@ fn board(app: &App, monitor: Size, open: bool) -> Element<'_, Message> {
     let shown = parts(app).into_iter();
     for part in shown.filter(|part| open || pinned(app, *part)) {
         let place = place_of(app, part, monitor);
-        let mut shown = widget(app, part, place.size());
+        let mut shown = widget(app, part, place, monitor);
         if open {
             // What nothing in it takes a press on drags it, as its header does.
             shown = mouse_area(container(shown).width(Length::Fill).height(Length::Fill))
@@ -359,10 +361,11 @@ fn grip(app: &App, part: Part, corner: Corner, marked: bool) -> Element<'_, Mess
     .into()
 }
 
-fn widget(app: &App, part: Part, size: Size) -> Element<'_, Message> {
+fn widget(app: &App, part: Part, place: Rectangle, monitor: Size) -> Element<'_, Message> {
     let open = app.overlay.open;
+    let size = place.size();
     let filled = match part {
-        Part::Voice if app.client.state().voice.active() => return people(app, size.width),
+        Part::Voice if app.client.state().voice.active() => return people(app, place, monitor),
         Part::Voice => channels(app),
         Part::Chat => chat(app, size.width),
         Part::Friends => super::friends::view(app, size),
@@ -460,38 +463,80 @@ fn dashes(renderer: &mut crate::widgets::Renderer, bounds: Rectangle, ink: Color
     }
 }
 
+/// Whether a placed widget sits in the bottom half of the monitor.
+pub(crate) fn voice_bottom(place: Rectangle, monitor: Size) -> bool {
+    place.y + place.height / 2.0 > monitor.height / 2.0
+}
+
+/// Whether a placed widget sits in the right half of the monitor.
+pub(crate) fn voice_right(place: Rectangle, monitor: Size) -> bool {
+    place.x + place.width / 2.0 > monitor.width / 2.0
+}
+
+/// Scaled row height for one person in the voice list.
+fn person_row_height(scale: f32) -> f32 {
+    (PERSON * scale).round().max(22.0)
+}
+
 /// Who is in the call: over a game, and framed by dashes with the overlay
-/// open.
-fn people(app: &App, width: f32) -> Element<'_, Message> {
+/// open. Anchors to the bottom when placed in the bottom half of the screen
+/// (growing upward from bottom to top while closed), and flips avatar/name
+/// order when placed in the right half.
+fn people(app: &App, place: Rectangle, monitor: Size) -> Element<'_, Message> {
     let open = app.overlay.open;
     let voice = &app.client.state().voice;
     let speaking_only = app.layout.overlay.speaking_only && !open;
+    let bottom = voice_bottom(place, monitor);
+    let right = voice_right(place, monitor);
+    let mut visible: Vec<&voice::Participant> = voice
+        .participants
+        .iter()
+        .filter(|person| !speaking_only || stage::speaking(person))
+        .collect();
+    if bottom && speaking_only {
+        visible.reverse();
+    }
     let mut list = column![].padding(FRAME).width(Length::Fill);
-    for person in &voice.participants {
-        if speaking_only && !stage::speaking(person) {
-            continue;
-        }
-        list = list.push(person_row(app, voice, person, width - FRAME * 2.0));
+    for person in visible {
+        list = list.push(person_row(
+            app,
+            voice,
+            person,
+            place.width - FRAME * 2.0,
+            right,
+        ));
     }
     if open {
         let list = crate::widgets::scroll_view(list).height(Length::Fill);
         return framed(app, list.into());
     }
-    list.into()
+    container(list)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_y(if bottom {
+            Alignment::End
+        } else {
+            Alignment::Start
+        })
+        .into()
 }
 
 /// How tall the list of people in a call is.
-pub fn people_height(people: &[voice::Participant]) -> f32 {
-    people.len().max(1) as f32 * PERSON + FRAME * 2.0
+pub fn people_height(people: &[voice::Participant], scale: f32) -> f32 {
+    people.len().max(1) as f32 * person_row_height(scale) + FRAME * 2.0
 }
 
-/// The pictures of server tags beside names in the call and on the cards of
-/// streams, by address.
+/// The pictures of server tags beside names in the call, server icons on the
+/// chat strip, and blurred avatars on stream cards, by address.
 pub fn wanted(app: &App) -> Vec<String> {
     let state = app.client.state();
     let people = &state.voice.participants;
     let tags = people.iter().filter_map(|person| tag(app, person));
     let tags = tags.filter_map(|tag| tag.badge.as_deref().map(str::to_owned));
+    let servers = state
+        .servers
+        .iter()
+        .filter_map(|server| server.icon.clone());
     let tiles = &app.overlay.tiles;
     let cards = tiles
         .iter()
@@ -500,7 +545,7 @@ pub fn wanted(app: &App) -> Vec<String> {
             Focus::Stream(user) => previews::blurred_avatar(person(app, user)?),
             _ => None,
         });
-    tags.chain(cards).collect()
+    tags.chain(servers).chain(cards).collect()
 }
 
 /// The server tag someone in the call wears.
@@ -551,40 +596,237 @@ pub fn channels(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-/// The conversations to answer in: DMs, and channels with something unread.
+/// The conversations to answer in: searchable across all DMs and every
+/// server's channels, with server browsing when no search term is entered.
 pub fn conversations(app: &App) -> Element<'_, Message> {
+    let theme = &app.theme;
     let state = app.client.state();
-    let mut list = column![].spacing(2).width(Length::Fill).padding(6);
-    let shown = state
-        .rooms
-        .iter()
-        .filter(|room| !room.locked && !room.forum && !room.request)
-        .filter(|room| {
-            let called = state.voice.room.as_ref() == Some(&room.id);
-            room.direct || called || room.mentions > 0 || (room.unread > 0 && !room.muted)
-        });
-    for room in shown.take(CONVERSATIONS) {
-        let icon = if room.direct {
+    let query = app.overlay.chat_filter.trim().to_ascii_lowercase();
+    let search = controls::field(
+        theme,
+        CHAT_SEARCH,
+        tr("Search servers, channels, DMs"),
+        &app.overlay.chat_filter,
+        false,
+        true,
+    )
+    .size(13)
+    .on_input(|text| send(Event::ChatFilter(text)));
+    let mut list = column![].spacing(2).width(Length::Fill).padding([0, 6]);
+    let room_icon = |room: &yapfast_core::chat::ChatRoom| {
+        if room.direct {
             Icon::MessageCircle
         } else if room.voice {
             Icon::Volume
         } else {
             Icon::Hash
-        };
-        let server = crate::window_bar::server_of(&room.id).and_then(|id| {
-            let server = state.servers.iter().find(|server| server.id == id)?;
-            Some(server.name.clone())
+        }
+    };
+    let server_name = |room_id: &str| {
+        crate::window_bar::server_of(room_id)
+            .and_then(|id| state.servers.iter().find(|server| server.id == id))
+            .or_else(|| {
+                state
+                    .servers
+                    .iter()
+                    .find(|server| server.channels.iter().any(|ch| ch == room_id))
+            })
+            .map(|server| server.name.clone())
+    };
+    let accessible =
+        |room: &&Arc<yapfast_core::chat::ChatRoom>| !room.locked && !room.forum && !room.request;
+    if !query.is_empty() {
+        let mut count = 0usize;
+        for room in state.rooms.iter().filter(accessible) {
+            let server = server_name(&room.id);
+            let matches_name = room.name.to_ascii_lowercase().contains(&query);
+            let matches_server = server
+                .as_deref()
+                .is_some_and(|name| name.to_ascii_lowercase().contains(&query));
+            if !matches_name && !matches_server {
+                continue;
+            }
+            list = list.push(place_row(
+                app,
+                room_icon(room),
+                room,
+                server,
+                Event::Chosen(room.id.clone()),
+            ));
+            count += 1;
+            if count >= CONVERSATIONS {
+                break;
+            }
+        }
+        if count == 0 {
+            list = list.push(note(theme, tr("No conversations match.")));
+        }
+    } else if let Some(server_id) = app.overlay.chat_server.as_deref()
+        && let Some(server) = state.servers.iter().find(|server| server.id == server_id)
+    {
+        let hover = theme.hover;
+        let back = button(
+            row![
+                app.look().glyph(Icon::ChevronLeft, 16, theme.muted),
+                text(tr("All conversations"))
+                    .size(13)
+                    .font(SEMIBOLD)
+                    .color(theme.secondary),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([5, 8])
+        .width(Length::Fill)
+        .on_press(send(Event::Server(None)))
+        .style(move |_, status| button::Style {
+            background: lights(status).then(|| hover.into()),
+            border: style::round(6.0),
+            ..Default::default()
         });
-        list = list.push(place_row(
-            app,
-            icon,
-            room,
-            server,
-            Event::Chosen(room.id.clone()),
-        ));
+        list = list.push(back).push(
+            container(
+                app.ctx().cover(
+                    Detail::Servers,
+                    elide(server.name.as_str())
+                        .size(12)
+                        .font(SEMIBOLD)
+                        .color(theme.muted),
+                ),
+            )
+            .padding(iced::Padding {
+                top: 6.0,
+                right: 8.0,
+                bottom: 2.0,
+                left: 8.0,
+            }),
+        );
+        let mut any = false;
+        for channel_id in &server.channels {
+            let Some(room) = state
+                .rooms
+                .iter()
+                .find(|room| &room.id == channel_id && accessible(room))
+            else {
+                continue;
+            };
+            any = true;
+            list = list.push(place_row(
+                app,
+                room_icon(room),
+                room,
+                None,
+                Event::Chosen(room.id.clone()),
+            ));
+        }
+        if !any {
+            list = list.push(note(theme, tr("No channels available.")));
+        }
+    } else {
+        let shown = state.rooms.iter().filter(accessible).filter(|room| {
+            let called = state.voice.room.as_ref() == Some(&room.id);
+            room.direct || called || room.mentions > 0 || (room.unread > 0 && !room.muted)
+        });
+        for room in shown.take(CONVERSATIONS) {
+            list = list.push(place_row(
+                app,
+                room_icon(room),
+                room,
+                server_name(&room.id),
+                Event::Chosen(room.id.clone()),
+            ));
+        }
+        if !state.servers.is_empty() {
+            list = list.push(
+                container(
+                    text(tr("Servers"))
+                        .size(12)
+                        .font(SEMIBOLD)
+                        .color(theme.muted),
+                )
+                .padding(iced::Padding {
+                    top: 8.0,
+                    right: 8.0,
+                    bottom: 2.0,
+                    left: 8.0,
+                }),
+            );
+            for server in &state.servers {
+                list = list.push(server_row(app, server));
+            }
+        }
     }
-    crate::widgets::scroll_view(list)
-        .height(Length::Fill)
+    column![
+        container(search).padding(iced::Padding {
+            top: 6.0,
+            right: 6.0,
+            bottom: 4.0,
+            left: 6.0,
+        }),
+        crate::widgets::scroll_view(list).height(Length::Fill),
+    ]
+    .height(Length::Fill)
+    .into()
+}
+
+/// A server row in the conversation chooser; clicking it lists all its channels.
+fn server_row<'a>(
+    app: &'a App,
+    server: &'a yapfast_core::chat::ChatServer,
+) -> Element<'a, Message> {
+    let theme = &app.theme;
+    let state = app.client.state();
+    let mentions: u64 = server
+        .channels
+        .iter()
+        .filter_map(|id| state.rooms.iter().find(|room| &room.id == id))
+        .map(|room| room.mentions)
+        .sum();
+    let unread = mentions > 0
+        || server.channels.iter().any(|id| {
+            state
+                .rooms
+                .iter()
+                .find(|room| &room.id == id)
+                .is_some_and(|room| room.unread > 0 && !room.muted)
+        });
+    let ctx = app.ctx();
+    let face = ctx.avatar(server.icon.as_deref(), &server.name, 22.0, 6.0, 1.0);
+    let face = ctx.private_shape(Detail::Servers, face, 6.0);
+    let name = ctx.cover(
+        Detail::Servers,
+        elide(server.name.as_str())
+            .size(14)
+            .font(if unread { SEMIBOLD } else { MEDIUM })
+            .color(if unread { theme.text } else { theme.secondary }),
+    );
+    let mut line = row![face, container(name).width(Length::Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if mentions > 0 {
+        let ground = theme.danger;
+        line = line.push(
+            container(
+                text(mentions.to_string())
+                    .size(12)
+                    .font(BOLD)
+                    .color(Color::WHITE),
+            )
+            .padding([1, 6])
+            .style(move |_| style::rounded(ground, 9.0)),
+        );
+    }
+    line = line.push(app.look().glyph(Icon::ChevronRight, 14, theme.muted));
+    let hover = theme.hover;
+    button(line)
+        .padding([6, 8])
+        .width(Length::Fill)
+        .on_press(send(Event::Server(Some(server.id.clone()))))
+        .style(move |_, status| button::Style {
+            background: lights(status).then(|| hover.into()),
+            border: style::round(6.0),
+            ..Default::default()
+        })
         .into()
 }
 
@@ -664,10 +906,22 @@ fn person_row<'a>(
     voice: &'a voice::State,
     person: &'a voice::Participant,
     width: f32,
+    right: bool,
 ) -> Element<'a, Message> {
     let theme = &app.theme;
     let look = app.look();
     let open = app.overlay.open;
+    let scale = app.layout.overlay.voice_scale();
+    let face = (FACE * scale).round().max(18.0);
+    let row_h = person_row_height(scale);
+    let ring_w = if scale < 0.75 { 1.5 } else { 2.0 };
+    let font_size = (14.0 * scale).round().max(10.0);
+    let pill_h = (28.0 * scale).round().max(16.0);
+    let pad_x = (11.0 * scale).round().max(6.0);
+    let gap = (6.0 * scale).round().max(3.0);
+    let icon_size = (16.0 * scale).round().max(10.0) as u32;
+    let tag_size = (12.0 * scale).round().max(9.0);
+    let tag_h = (18.0 * scale).round().max(13.0);
     let speaking = stage::speaking(person);
     let opacity = if person.connected { 1.0 } else { 0.5 };
     let name = shown_name(app, person);
@@ -676,20 +930,21 @@ fn person_row<'a>(
     } else {
         Color::TRANSPARENT
     };
+    let inner = (face - ring_w * 2.0).max(12.0);
     let avatar = container(app.ctx().avatar_animated(
         person.avatar.as_deref(),
         name,
-        FACE - 4.0,
-        FACE / 2.0 - 2.0,
+        inner,
+        inner / 2.0,
         opacity,
         speaking,
     ))
-    .padding(2)
+    .padding(ring_w)
     .style(move |_| container::Style {
         border: iced::Border {
             color: ring,
-            width: 2.0,
-            radius: (FACE / 2.0).into(),
+            width: ring_w,
+            radius: (face / 2.0).into(),
         },
         ..Default::default()
     });
@@ -702,23 +957,25 @@ fn person_row<'a>(
         Detail::DisplayNames,
         elide(name)
             .shrink()
-            .size(14)
+            .size(font_size)
             .font(if speaking { BOLD } else { MEDIUM })
             .color(faded(ink, opacity)),
     );
-    let mut marks = row![].spacing(6).align_y(Alignment::Center);
+    let mut marks = row![].spacing(gap).align_y(Alignment::Center);
+    let mut has_marks = false;
     // What the marks and the buttons leave the name.
-    let mut left = width - FACE - 34.0;
+    let mut left = width - face - (pad_x * 2.0 + 12.0);
     if let Some(tag) = tag(app, person) {
-        left -= 18.0 + 9.0 * tag.text.chars().count() as f32 + 16.0;
+        has_marks = true;
+        left -= (18.0 + 9.0 * tag.text.chars().count() as f32 + 16.0) * scale;
         marks = marks.push(app.ctx().tag_chip(
             &tag.text,
             tag.badge.as_deref(),
             crate::looks::Chip {
-                size: 12.0,
+                size: tag_size,
                 font: SEMIBOLD,
-                height: 18.0,
-                pad: 4.0,
+                height: tag_h,
+                pad: (4.0 * scale).round().max(2.0),
                 radius: 4.0,
                 fill: style::CHIP,
                 ink: theme.text,
@@ -727,8 +984,9 @@ fn person_row<'a>(
         ));
     }
     let mut mark = |marks: iced::widget::Row<'a, Message>, icon, ink| {
-        left -= 22.0;
-        marks.push(look.glyph(icon, 16, ink))
+        has_marks = true;
+        left -= icon_size as f32 + gap;
+        marks.push(look.glyph(icon, icon_size, ink))
     };
     if person.muted || person.deafened || person.speaking_blocked {
         let ink = if person.server_muted || person.speaking_blocked {
@@ -754,32 +1012,52 @@ fn person_row<'a>(
         marks = mark(marks, Icon::Eye, theme.muted);
     }
     if person.streaming {
-        left -= 44.0;
+        has_marks = true;
+        left -= 44.0 * scale;
         marks = marks.push(controls::live_pill(theme, None));
     }
     let (ground, edge) = (
         faded(theme.panel, solid(app)),
         faded(theme.line, solid(app)),
     );
-    let words = container(
-        row![container(label).max_width(left.max(40.0)), marks]
-            .spacing(6)
-            .align_y(Alignment::Center),
-    )
-    .height(28)
-    .padding([0, 11])
-    .align_y(Alignment::Center)
-    .style(move |_| container::Style {
-        background: Some(ground.into()),
-        border: iced::Border {
-            color: edge,
-            width: 1.0,
-            radius: 14.0.into(),
-        },
-        ..Default::default()
-    });
-    let line = container(row![avatar, words].spacing(4).align_y(Alignment::Center))
-        .height(PERSON)
+    let label_box = container(label).max_width(left.max(40.0));
+    let pill_inner: Element<'a, Message> = match (right, has_marks) {
+        (_, false) => label_box.into(),
+        (false, true) => row![label_box, marks]
+            .spacing(gap)
+            .align_y(Alignment::Center)
+            .into(),
+        (true, true) => row![marks, label_box]
+            .spacing(gap)
+            .align_y(Alignment::Center)
+            .into(),
+    };
+    let words = container(pill_inner)
+        .height(pill_h)
+        .padding([0.0, pad_x])
+        .align_y(Alignment::Center)
+        .style(move |_| container::Style {
+            background: Some(ground.into()),
+            border: iced::Border {
+                color: edge,
+                width: 1.0,
+                radius: (pill_h / 2.0).into(),
+            },
+            ..Default::default()
+        });
+    let pair = if right {
+        row![words, avatar].spacing(4).align_y(Alignment::Center)
+    } else {
+        row![avatar, words].spacing(4).align_y(Alignment::Center)
+    };
+    let line = container(pair)
+        .width(Length::Fill)
+        .height(row_h)
+        .align_x(if right {
+            Alignment::End
+        } else {
+            Alignment::Start
+        })
         .align_y(Alignment::Center);
     if !open {
         return line.into();
@@ -1004,9 +1282,94 @@ fn strip(app: &App) -> Element<'_, Message> {
         };
         list = list.push(strip_tile(app, room, &server.name, face, Some(mark)));
     }
+    if !state.servers.is_empty() {
+        list = list.push(container(controls::separator(theme)).padding([0, 14]));
+        for server in &state.servers {
+            list = list.push(strip_server_tile(app, server));
+        }
+    }
     container(crate::widgets::scroll_view(list).height(Length::Fill))
         .width(STRIP)
         .into()
+}
+
+/// A server icon on the strip; clicking it opens all of that server's channels
+/// in the conversation chooser.
+fn strip_server_tile<'a>(
+    app: &'a App,
+    server: &'a yapfast_core::chat::ChatServer,
+) -> Element<'a, Message> {
+    let theme = &app.theme;
+    let state = app.client.state();
+    let selected = app.overlay.choosing && app.overlay.chat_server.as_deref() == Some(&server.id);
+    let mentions: u64 = server
+        .channels
+        .iter()
+        .filter_map(|id| state.rooms.iter().find(|room| &room.id == id))
+        .map(|room| room.mentions)
+        .sum();
+    let unread = mentions > 0
+        || server.channels.iter().any(|id| {
+            state
+                .rooms
+                .iter()
+                .find(|room| &room.id == id)
+                .is_some_and(|room| room.unread > 0 && !room.muted)
+        });
+    let high = match (selected, unread) {
+        (true, _) => TILE - 6.0,
+        (false, true) => 8.0,
+        (false, false) => 0.0,
+    };
+    let ink = theme.text;
+    let edge = container(Space::new())
+        .width(4)
+        .height(high)
+        .style(move |_| style::rounded(ink, style::corners([0.0, 3.0, 3.0, 0.0])));
+    let ctx = app.ctx();
+    let face = ctx.avatar(server.icon.as_deref(), &server.name, TILE, 12.0, 1.0);
+    let face = ctx.private_shape(Detail::Servers, face, 12.0);
+    let mut layers = stack![
+        container(edge)
+            .width(STRIP)
+            .height(TILE + 4.0)
+            .align_y(Alignment::Center),
+        container(face).center_x(STRIP).center_y(TILE + 4.0),
+    ];
+    if mentions > 0 {
+        let ground = theme.panel;
+        let badge = container(
+            text(mentions.to_string())
+                .size(11)
+                .font(BOLD)
+                .color(Color::WHITE),
+        )
+        .padding([1, 5])
+        .style(move |_| container::Style {
+            background: Some(theme.danger.into()),
+            border: iced::Border {
+                color: ground,
+                width: 2.0,
+                radius: 9.0.into(),
+            },
+            ..Default::default()
+        });
+        layers = layers.push(pin(badge).x(34).y(0));
+    }
+    let tile = button(layers)
+        .padding(0)
+        .on_press(send(Event::Server(Some(server.id.clone()))))
+        .style(|_, _| button::Style::default());
+    if crate::privacy::shown(app).covers(Detail::Servers) {
+        return tile.into();
+    }
+    tooltip(
+        tile,
+        controls::tip(theme, server.name.clone()),
+        tooltip::Position::Right,
+    )
+    .gap(4)
+    .into()
 }
 
 fn emoji(first: char) -> bool {

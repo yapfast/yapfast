@@ -651,3 +651,99 @@ fn the_accounts_banner_moves_only_while_the_overlay_is_open() {
     send(&mut app, Event::Toggle);
     assert!(!overlay::wanted(&app).contains(&moving));
 }
+
+#[test]
+fn voice_scale_resizes_the_voice_list_and_clamps() {
+    let (mut app, _folder) = playing();
+    super::settings::open(&mut app, crate::settings::Section::Overlay);
+    let base = overlay::place_of_for_test(&app, Part::Voice, MONITOR).height;
+    let _ = app.update(crate::app::settings(crate::settings::Event::Pref(
+        crate::settings::Pref::OverlayVoiceScale(60, true),
+    )));
+    assert_eq!(app.layout.overlay.voice_scale, 60);
+    let smaller = overlay::place_of_for_test(&app, Part::Voice, MONITOR).height;
+    assert!(smaller < base, "{smaller} should be smaller than {base}");
+    let _ = app.update(crate::app::settings(crate::settings::Event::Pref(
+        crate::settings::Pref::OverlayVoiceScale(10, true),
+    )));
+    assert_eq!(app.layout.overlay.voice_scale, overlay::VOICE_SCALE_LEAST);
+    let _ = app.update(crate::app::settings(crate::settings::Event::Pref(
+        crate::settings::Pref::OverlayVoiceScale(250, true),
+    )));
+    assert_eq!(app.layout.overlay.voice_scale, overlay::VOICE_SCALE_MOST);
+}
+
+#[test]
+fn voice_anchoring_follows_top_bottom_and_left_right_placement() {
+    let top_left = iced::Rectangle::new(Point::new(16.0, 40.0), Size::new(260.0, 120.0));
+    let bottom_right = iced::Rectangle::new(Point::new(1600.0, 900.0), Size::new(260.0, 120.0));
+    assert!(!overlay::voice_bottom_for_test(top_left, MONITOR));
+    assert!(!overlay::voice_right_for_test(top_left, MONITOR));
+    assert!(overlay::voice_bottom_for_test(bottom_right, MONITOR));
+    assert!(overlay::voice_right_for_test(bottom_right, MONITOR));
+
+    // Bottom-placed speaking-only list renders cleanly over a game.
+    let (mut app, _folder) = playing();
+    app.layout.overlay.speaking_only = true;
+    app.layout.overlay.places.insert(
+        "1920x1080".into(),
+        std::collections::BTreeMap::from([("voice".into(), [1600.0, 900.0, 260.0, 120.0])]),
+    );
+    super::change(&mut app, |state| {
+        if let Some(first) = state.voice.participants.first_mut() {
+            first.speaking = true;
+        }
+    });
+    let name = someone(&app);
+    assert!(has(&mut app, &name));
+}
+
+#[test]
+fn chat_chooser_browses_every_server_and_searches_all_channels() {
+    let (mut app, _folder) = playing();
+    let (server_id, server_name, read_channel_id, read_channel_name) = {
+        let state = app.client.state();
+        let server = &state.servers[0];
+        let channel = server
+            .channels
+            .iter()
+            .filter_map(|id| state.rooms.iter().find(|r| &r.id == id))
+            .find(|room| !room.locked && !room.forum && !room.request)
+            .unwrap();
+        (
+            server.id.clone(),
+            server.name.clone(),
+            channel.id.clone(),
+            channel.name.clone(),
+        )
+    };
+    // Mark channel completely read and unmentioned.
+    super::change(&mut app, |state| {
+        let rooms = state.rooms.iter().map(|room| {
+            let mut copy = (**room).clone();
+            if copy.id == read_channel_id {
+                copy.unread = 0;
+                copy.mentions = 0;
+            }
+            std::sync::Arc::new(copy)
+        });
+        state.rooms = rooms.collect();
+    });
+    send(&mut app, Event::Toggle);
+    send(&mut app, Event::Choose);
+    assert!(has(&mut app, &server_name), "all servers listed in chooser");
+    send(&mut app, Event::Server(Some(server_id)));
+    assert!(
+        has(&mut app, &read_channel_name),
+        "browsing a server shows its read channels too"
+    );
+    send(&mut app, Event::Server(None));
+    send(&mut app, Event::ChatFilter(read_channel_name.clone()));
+    assert!(
+        has(&mut app, &read_channel_name),
+        "searching finds read server channels"
+    );
+    send(&mut app, Event::Chosen(read_channel_id.clone()));
+    assert_eq!(app.client.state().selected, Some(read_channel_id));
+    assert!(!app.overlay.choosing);
+}

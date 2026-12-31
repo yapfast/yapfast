@@ -58,6 +58,8 @@ pub use widgets::view;
 pub const APP_ID: &str = "yapfast-overlay";
 /// The message field's id.
 const FIELD: &str = "overlay-message";
+/// The conversation chooser's search field id.
+const CHAT_SEARCH: &str = "overlay-chat-search";
 /// The friends' search field's id.
 const SEARCH: &str = "overlay-friends";
 /// How long a new message shows, and the most shown at once.
@@ -205,6 +207,8 @@ pub struct Kept {
     pub on: bool,
     /// How solid the widgets' grounds are over a game, in percent.
     pub opacity: u8,
+    /// Size of the voice list (avatars and names), in percent.
+    pub voice_scale: u8,
     /// New messages show over the game.
     pub messages: bool,
     /// Only those speaking show while the overlay is closed.
@@ -223,12 +227,17 @@ pub struct Kept {
 /// The least and the usual opacity.
 pub const OPACITY_LEAST: u8 = 20;
 pub const OPACITY: u8 = 80;
+/// Voice list size bounds and default, in percent.
+pub const VOICE_SCALE_LEAST: u8 = 50;
+pub const VOICE_SCALE_MOST: u8 = 125;
+pub const VOICE_SCALE: u8 = 100;
 
 impl Default for Kept {
     fn default() -> Self {
         Self {
             on: false,
             opacity: OPACITY,
+            voice_scale: VOICE_SCALE,
             messages: true,
             speaking_only: false,
             games_only: true,
@@ -256,6 +265,10 @@ impl Default for Kept {
 }
 
 impl Kept {
+    pub fn voice_scale(&self) -> f32 {
+        f32::from(self.voice_scale.clamp(VOICE_SCALE_LEAST, VOICE_SCALE_MOST)) / 100.0
+    }
+
     pub fn left(&self, part: Part) -> Left {
         self.parts.get(&part.key()).copied().unwrap_or_default()
     }
@@ -351,6 +364,10 @@ pub struct Overlay {
     pub draft: String,
     /// The conversations to choose from show in place of the messages.
     pub choosing: bool,
+    /// Filter typed in the conversation chooser.
+    pub chat_filter: String,
+    /// Server currently browsed in the conversation chooser, if any.
+    pub chat_server: Option<String>,
     /// Its surface is away while the desktop's own dialog asks what to
     /// share, which would open under it; and whether that was seen to.
     away: bool,
@@ -389,6 +406,8 @@ pub enum Event {
     Send,
     /// The conversations to choose from, and one chosen.
     Choose,
+    ChatFilter(String),
+    Server(Option<String>),
     Chosen(String),
     /// The next of the strip's conversations, or the one before.
     Cycle {
@@ -609,7 +628,8 @@ fn marked_corner(app: &App, part: Part, place: Rectangle, monitor: Size) -> Corn
 /// call.
 fn own_height(app: &App, part: Part) -> Option<f32> {
     let voice = &app.client.state().voice;
-    (part == Part::Voice && voice.active()).then(|| widgets::people_height(&voice.participants))
+    (part == Part::Voice && voice.active())
+        .then(|| widgets::people_height(&voice.participants, app.layout.overlay.voice_scale()))
 }
 
 fn pinned(app: &App, part: Part) -> bool {
@@ -792,7 +812,23 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 return app.sync();
             }
         }
-        Event::Choose => app.overlay.choosing = !app.overlay.choosing,
+        Event::Choose => {
+            app.overlay.choosing = !app.overlay.choosing;
+            app.overlay.chat_filter.clear();
+            app.overlay.chat_server = None;
+            if app.overlay.choosing {
+                return operation::focus(CHAT_SEARCH);
+            }
+        }
+        Event::ChatFilter(filter) => {
+            app.overlay.chat_filter = filter;
+        }
+        Event::Server(server) => {
+            app.overlay.choosing = true;
+            app.overlay.chat_server = server;
+            app.overlay.chat_filter.clear();
+            return show_chat(app);
+        }
         Event::Chosen(room) => {
             return choose(app, room);
         }
@@ -864,6 +900,8 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
     app.client.dispatch(Action::MoveOwnBanner(open));
     app.overlay.drag = None;
     app.overlay.choosing = false;
+    app.overlay.chat_filter.clear();
+    app.overlay.chat_server = None;
     app.overlay.statuses = false;
     app.overlay.filter.clear();
     close_menu(app);
@@ -887,6 +925,8 @@ fn set_open(app: &mut App, open: bool) -> Task<Message> {
 /// A conversation opens in the chat.
 fn choose(app: &mut App, room: String) -> Task<Message> {
     app.overlay.choosing = false;
+    app.overlay.chat_filter.clear();
+    app.overlay.chat_server = None;
     if app.client.state().selected.as_ref() != Some(&room) {
         app.overlay.draft.clear();
         app.client.dispatch(Action::OpenChat(room));
@@ -1313,6 +1353,21 @@ pub(crate) fn laid_out(app: &mut App, size: Size) -> window::Id {
     let id = app.overlay.window.expect("the overlay has a surface");
     let _ = app.update(Message::Overlay(Event::Sized(id, size)));
     id
+}
+
+#[cfg(test)]
+pub(crate) fn place_of_for_test(app: &App, part: Part, monitor: Size) -> Rectangle {
+    place_of(app, part, monitor)
+}
+
+#[cfg(test)]
+pub(crate) fn voice_bottom_for_test(place: Rectangle, monitor: Size) -> bool {
+    widgets::voice_bottom(place, monitor)
+}
+
+#[cfg(test)]
+pub(crate) fn voice_right_for_test(place: Rectangle, monitor: Size) -> bool {
+    widgets::voice_right(place, monitor)
 }
 
 /// The desktop closed the surface: its monitor went.

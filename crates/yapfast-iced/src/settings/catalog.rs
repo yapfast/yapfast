@@ -502,6 +502,8 @@ catalog! {
         "desktop focus window";
     OverlayOpacity in OverlayDisplay: later("Background opacity"),
         later("How solid pinned widgets are while you play."), "", "transparency";
+    OverlayVoiceScale in OverlayDisplay: later("Voice list size"),
+        later("Scale the avatars and names in the call overlay."), "", "scale compact small large";
     OverlaySpeaking in OverlayDisplay: later("Only show people speaking"),
         later("Opening the overlay still shows everyone in the call."), "", "voice list names";
     OverlayMessages in OverlayDisplay: later("Show new messages"),

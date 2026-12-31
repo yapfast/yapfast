@@ -136,6 +136,7 @@ pub enum Pref {
     /// kept), what shows there, and whether a game has it, by its id.
     Overlay(bool),
     OverlayOpacity(u8, bool),
+    OverlayVoiceScale(u8, bool),
     OverlayGamesOnly(bool),
     OverlaySpeaking(bool),
     OverlayMessages(bool),
@@ -558,6 +559,15 @@ impl Settings {
             }
             Pref::OverlayOpacity(opacity, done) => {
                 cx.layout.overlay.opacity = opacity.clamp(crate::overlay::OPACITY_LEAST, 100);
+                if done {
+                    crate::overlay::keep(cx);
+                }
+            }
+            Pref::OverlayVoiceScale(scale, done) => {
+                cx.layout.overlay.voice_scale = scale.clamp(
+                    crate::overlay::VOICE_SCALE_LEAST,
+                    crate::overlay::VOICE_SCALE_MOST,
+                );
                 if done {
                     crate::overlay::keep(cx);
                 }

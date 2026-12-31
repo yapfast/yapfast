@@ -12,7 +12,7 @@ use crate::{
     app::Message,
     controls::{Kind, action, slider},
     form,
-    overlay::OPACITY_LEAST,
+    overlay::{OPACITY_LEAST, VOICE_SCALE_LEAST, VOICE_SCALE_MOST},
     settings::{Card, Event, Key, Page, Section},
 };
 
@@ -57,6 +57,9 @@ impl<'a> Page<'a> {
         );
         let least = u32::from(OPACITY_LEAST);
         let opacity = u32::from(kept.opacity).max(least);
+        let scale_least = u32::from(VOICE_SCALE_LEAST);
+        let scale_most = u32::from(VOICE_SCALE_MOST);
+        let voice_scale = u32::from(kept.voice_scale).clamp(scale_least, scale_most);
         let display = self
             .card(Card::OverlayDisplay)
             .push(
@@ -71,6 +74,25 @@ impl<'a> Page<'a> {
                         .step(5)
                         .on_release(pref(Pref::OverlayOpacity(opacity as u8, true)))
                         .shown(format!("{opacity}%"))
+                        .inline()
+                        .view(theme),
+                    )
+                    .view(look),
+            )
+            .push(
+                self.row(Key::OverlayVoiceScale)
+                    .below(
+                        slider(
+                            tr("Voice list size"),
+                            voice_scale - scale_least,
+                            scale_most - scale_least,
+                            move |value| {
+                                pref(Pref::OverlayVoiceScale((value + scale_least) as u8, false))
+                            },
+                        )
+                        .step(5)
+                        .on_release(pref(Pref::OverlayVoiceScale(voice_scale as u8, true)))
+                        .shown(format!("{voice_scale}%"))
                         .inline()
                         .view(theme),
                     )

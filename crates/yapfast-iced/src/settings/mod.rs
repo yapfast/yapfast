@@ -1283,6 +1283,7 @@ impl<'a> Page<'a> {
             Key::OverlayShortcut
             | Key::OverlayGamesOnly
             | Key::OverlayOpacity
+            | Key::OverlayVoiceScale
             | Key::OverlaySpeaking
             | Key::OverlayMessages => crate::overlay::supported() && self.cx.layout.overlay.on,
             Key::ThemeContent => themes.content_phrase(themes.chosen_id()).is_some(),
