@@ -6931,6 +6931,12 @@ impl Application {
                 }
             }
             Event::Saved { room, name, result } => {
+                match &result {
+                    Ok(()) => tracing::info!(name = %name, "attachment saved"),
+                    Err(error) => {
+                        tracing::warn!(name = %name, error = %error, "attachment save failed");
+                    }
+                }
                 if self.state.selected.as_ref() == Some(&room) {
                     self.state.notice = Some(match result {
                         Ok(()) => format!("Saved {name}."),
