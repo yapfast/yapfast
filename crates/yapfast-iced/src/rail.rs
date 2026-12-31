@@ -1271,19 +1271,37 @@ impl<'a> View<'a> {
         let theme = &self.cx.look.theme.id;
         self.tiles().is_none()
             && !self.top_rail()
-            // A channel tree has no rail: a column stands at the window's edge.
-            && self
-                .cx
-                .themes
-                .package_layout(theme)
-                .and_then(|layout| layout.rail)
-                != Some(yapfast_core::themes::layout::RailSide::Tree)
+            // Without a rail (a channel tree, a theme's own bar, or a plugin
+            // hiding it), a column stands at the window's edge.
+            && !matches!(
+                self.cx
+                    .themes
+                    .package_layout(theme)
+                    .and_then(|layout| layout.rail),
+                Some(
+                    yapfast_core::themes::layout::RailSide::Tree
+                        | yapfast_core::themes::layout::RailSide::Hidden
+                )
+            )
+            && !self.rail_hidden_by_plugin()
             && !crate::conversation::navigation_right(self.cx.themes.package_layout(theme))
             && !self
                 .cx
                 .themes
                 .chrome(theme)
                 .is_some_and(yapfast_core::themes::chrome::Chrome::rail_text)
+    }
+
+    /// Whether a plugin hides the rail (`ui.hide_parts`).
+    fn rail_hidden_by_plugin(self) -> bool {
+        #[cfg(feature = "plugins")]
+        {
+            crate::plugins_ui::hides(self.cx.plugins_ui, yapfast_core::plugins::ui::Part::Rail)
+        }
+        #[cfg(not(feature = "plugins"))]
+        {
+            false
+        }
     }
 
     fn destination(self) -> Option<Destination<'a>> {
