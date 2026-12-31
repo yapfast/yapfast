@@ -1302,7 +1302,7 @@ pub(super) fn present_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
     .align_y(Alignment::Center);
     let border = theme.surface_border("toast", 16.0, 1.0, edge);
     let shadow = theme.surface_shadow("toast", crate::style::pill_shadow());
-    container(face)
+    let bar = container(face)
         .padding(Padding {
             left: 17.0,
             right: 13.0,
@@ -1316,7 +1316,11 @@ pub(super) fn present_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
             border,
             shadow,
             ..container::Style::default()
-        })
+        });
+    // A click anywhere on it jumps, not only on its button.
+    iced::widget::mouse_area(bar)
+        .on_press(Message::Timeline(Event::JumpPresent))
+        .interaction(iced::mouse::Interaction::Pointer)
         .into()
 }
 

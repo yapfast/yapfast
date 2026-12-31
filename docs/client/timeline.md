@@ -71,7 +71,8 @@ or a read marker update can't pull the view back down. A drawn row that
 changes, or gets a message under it, keeps what its estimated height had
 missed (a long embed's text), so the view stays where it is. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
-of older messages has the bar back to the present, and its last row ends
+of older messages has the bar back to the present, which a click anywhere
+on it jumps to, and its last row ends
 with "Newer messages" (loading, or failed with a retry). A mouse press or
 a completed tap on a reply's line jumps to the quoted message and tints
 it a moment. Scrolling near the
