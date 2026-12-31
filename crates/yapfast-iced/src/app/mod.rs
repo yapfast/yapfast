@@ -89,7 +89,6 @@ pub struct App {
     pub mentions_of: Option<String>,
     pub mentions_seen:
         std::sync::Arc<Vec<(String, std::sync::Arc<yapfast_core::chat::ChatMessage>)>>,
-    pub bar_drag: crate::window_bar::Drag,
     /// A look at the releases nobody asked for is under way, whose newer
     /// release a notification tells of (`settings/updates.rs`).
     pub announce_updates: bool,
@@ -402,7 +401,6 @@ impl App {
             mentions_room: None,
             mentions_of: None,
             mentions_seen: Default::default(),
-            bar_drag: Default::default(),
             announce_updates: false,
             update_available: false,
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),

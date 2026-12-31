@@ -326,6 +326,80 @@ impl<'a, M: Clone + 'a> From<Splitter<'a, M>> for Element<'a, M> {
 }
 
 // ---------------------------------------------------------------------------
+// A title bar's ground
+
+/// How far the pointer moves with the button down before the window moves,
+/// so a double click still maximizes it.
+const GRAB_START: f32 = 3.0;
+
+/// Its child, which a press and a pull of [`GRAB_START`] px any way grabs
+/// (`drag`), wherever the pointer is by then: a quick pull leaves a thin
+/// bar before its first move. A double click says `double`.
+pub struct Grab<M> {
+    drag: M,
+    double: M,
+}
+
+impl<M: Clone> Grab<M> {
+    pub fn new<'a>(child: impl Into<Element<'a, M>>, drag: M, double: M) -> Wrap<'a, Self, M> {
+        Wrap::new(child, Self { drag, double })
+    }
+}
+
+#[derive(Default)]
+pub struct GrabState {
+    /// Where the button went down on it, until it's let go or grabbed.
+    pressed: Option<Point>,
+    last_click: Option<std::time::Instant>,
+}
+
+impl<M: Clone> Hooks<M> for Grab<M> {
+    type State = GrabState;
+
+    fn update(
+        &mut self,
+        state: &mut GrabState,
+        event: &iced::Event,
+        at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        child.update(shell);
+        if let (Some(from), Some(to)) = (state.pressed, moved_to(event, at.cursor))
+            && ((to.x - from.x).abs() > GRAB_START || (to.y - from.y).abs() > GRAB_START)
+        {
+            // The desktop takes the pointer for the move, and the window
+            // may not hear the button let go.
+            *state = GrabState::default();
+            shell.publish(self.drag.clone());
+        }
+        match event {
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.pressed = None;
+                let Some(from) = at.cursor.position_over(at.bounds) else {
+                    return;
+                };
+                if state
+                    .last_click
+                    .take()
+                    .is_some_and(|last| last.elapsed() < DOUBLE_CLICK)
+                {
+                    shell.publish(self.double.clone());
+                } else {
+                    state.last_click = Some(std::time::Instant::now());
+                    state.pressed = Some(from);
+                }
+                shell.capture_event();
+            }
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                state.pressed = None;
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // A row that dragging moves
 
 /// How far the pointer goes with the button down before a press becomes a
