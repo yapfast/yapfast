@@ -297,6 +297,15 @@ async fn connection(
         drop(payload);
         let cmd = packet["cmd"].as_str().unwrap_or_default();
         let nonce = &packet["nonce"];
+        // Yapfast sends no events, but games treat a refused subscription as an error.
+        if matches!(cmd, "SUBSCRIBE" | "UNSUBSCRIBE") {
+            send(
+                &mut output,
+                json!({"cmd":cmd,"nonce":nonce,"evt":null,"data":{"evt":packet["evt"]}}),
+            )
+            .await?;
+            continue;
+        }
         if cmd != "SET_ACTIVITY" {
             send(
                 &mut output,
@@ -1006,6 +1015,17 @@ mod tests {
             serde_json::from_slice::<Value>(&ready).unwrap()["evt"],
             "READY"
         );
+        for cmd in ["SUBSCRIBE", "UNSUBSCRIBE"] {
+            let request = json!({"cmd":cmd,"nonce":cmd,"evt":"ACTIVITY_JOIN","args":{}});
+            write(&mut app, 1, &serde_json::to_vec(&request).unwrap())
+                .await
+                .unwrap();
+            let (_, payload) = read(&mut app).await.unwrap();
+            let answer: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(answer["nonce"], cmd);
+            assert!(answer["evt"].is_null(), "{answer}");
+            assert_eq!(answer["data"]["evt"], "ACTIVITY_JOIN");
+        }
         let set = |nonce: &str, assets: Value| {
             serde_json::to_vec(&json!({"cmd":"SET_ACTIVITY","nonce":nonce,
                 "args":{"pid":2,"activity":{"details":nonce,"assets":assets}}}))
