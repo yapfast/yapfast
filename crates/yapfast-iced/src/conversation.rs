@@ -312,8 +312,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     let stream_width = stream_stage_width(app);
     if stage::stream_chat(app.client.state(), &app.call) && stream_width.is_none() {
         // A narrow conversation still shows both, with the call above the chat.
-        let height =
-            crate::call::dm::dm_panel_height(app, app.window.height - crate::header::HEIGHT - 1.0);
+        let height = crate::call::dm::dm_panel_height(app, crate::call::dm::below_header(app));
         chat = chat
             .push(
                 container(stage::call_surface(app, stage::call_panel(app)))
