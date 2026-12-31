@@ -73,7 +73,7 @@ impl Icons {
 
 impl Grid {
     fn new(root: &Path, target: IconTarget) -> Self {
-        let presets = BUILT_IN
+        let mut presets: Vec<Tile> = BUILT_IN
             .iter()
             .map(|preset| {
                 let icon = if preset.id == YAP {
@@ -88,6 +88,12 @@ impl Grid {
                 }
             })
             .collect();
+        let monochrome = IconChoice::Monochrome;
+        presets.push(Tile {
+            preview: thumbnail(root, target, &monochrome),
+            name: "Monochrome",
+            icon: monochrome,
+        });
         Self {
             presets,
             custom: thumbnail(root, target, &IconChoice::Custom),
