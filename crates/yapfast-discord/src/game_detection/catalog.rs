@@ -268,6 +268,27 @@ impl Catalog {
         Ok(found)
     }
 
+    /// The listed game called by the first of these names that one is.
+    pub(super) fn named(&self, names: &[String]) -> Option<Arc<GameInfo>> {
+        if names.is_empty() {
+            return None;
+        }
+        let mut file = self.file.as_ref()?;
+        file.seek(SeekFrom::Start(0)).ok()?;
+        let mut best: Option<(usize, Arc<GameInfo>)> = None;
+        read_games(file, |game| {
+            let key = super::fallback::key(&game.name);
+            if let Some(rank) = names.iter().position(|name| *name == key)
+                && best.as_ref().is_none_or(|(old, _)| rank < *old)
+            {
+                best = Some((rank, GameInfo::of(&game)));
+            }
+            Ok(())
+        })
+        .ok()?;
+        best.map(|(_, game)| game)
+    }
+
     /// Has the rules for the file names of these paths read, all at once,
     /// so matching them doesn't read the list once for each.
     pub(super) fn prepare<'a>(&self, paths: impl IntoIterator<Item = (&'a str, bool)>) {
