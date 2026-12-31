@@ -211,7 +211,7 @@ and 9 Mbit/s above, the cap op 12 announces, with the frame rate as its
 `max_framerate`. Discord's client allows accounts without Nitro 720p30, but
 trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
-encodes those. For the GPU's encoder, a stream at the screen's own size is
+encodes those. For the GPU's encoder on Windows and Linux, a stream at the screen's own size is
 converted straight into FFmpeg's input frame instead (I420 for NVENC, NV12
 for AMF and VA-API), and on NVENC a smaller stream's full-size I420 picture
 is scaled straight into it; AMF and VA-API take a smaller stream's scaled

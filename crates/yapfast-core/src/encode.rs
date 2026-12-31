@@ -128,7 +128,7 @@ unsafe extern "C" {
     fn yapfast_h264_free(encoder: *mut Raw);
 }
 
-#[cfg(hwenc)]
+#[cfg(hwenc_desktop)]
 unsafe extern "C" {
     fn yapfast_hwenc_desktop(
         encoder: *mut Raw,
@@ -138,6 +138,10 @@ unsafe extern "C" {
         keyframe: c_int,
         is_key: *mut c_int,
     ) -> c_long;
+}
+
+#[cfg(hwenc)]
+unsafe extern "C" {
     fn yapfast_hwenc_new(
         codec: c_uint,
         width: c_uint,
@@ -349,7 +353,7 @@ impl Encoder {
 
     /// Convert or scale into FFmpeg's own writable buffer. The caller keeps
     /// the source until submission completes, including a possible x264 retry.
-    #[cfg(hwenc)]
+    #[cfg(hwenc_desktop)]
     pub(crate) fn desktop(
         &mut self,
         pixels: &[u8],
@@ -720,7 +724,7 @@ mod tests {
         assert_eq!(keys[..3], [true, false, true]);
     }
 
-    #[cfg(hwenc)]
+    #[cfg(hwenc_desktop)]
     #[test]
     fn desktop_input_decodes_with_and_without_scaling() {
         let mut encoder =
