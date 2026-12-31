@@ -93,7 +93,7 @@ fn place_menu(
     let mut unread = !folder || state.folder_unread(id);
     if !header
         && !state.preview
-        && (server || state.rooms.iter().any(|room| room.id == id))
+        && (server || post || state.rooms.iter().any(|room| room.id == id))
         && !choices.contains(&MenuChoice::MarkRead)
     {
         choices.insert(0, MenuChoice::MarkRead);
@@ -164,7 +164,16 @@ fn place_menu(
                 MenuChoice::Call if in_call => tr("Join call"),
                 choice => label(choice),
             };
-            let starts = group_of(choice);
+            let starts = if post {
+                match choice {
+                    MenuChoice::MarkRead => 20,
+                    MenuChoice::CopyLink => 21,
+                    MenuChoice::CopyId => 22,
+                    _ => group_of(choice),
+                }
+            } else {
+                group_of(choice)
+            };
             let separated = group.replace(starts).is_some_and(|last| last != starts);
             let mut row = MenuRow {
                 icon: Some(icon(choice)),
@@ -239,6 +248,22 @@ fn place_menu(
                     row.submenu = folder_levels(&folder_known);
                 }
                 _ => {}
+            }
+            if post
+                && matches!(
+                    choice,
+                    MenuChoice::MarkRead
+                        | MenuChoice::CopyLink
+                        | MenuChoice::ChannelMute
+                        | MenuChoice::ChannelNotifications
+                        | MenuChoice::JoinThread
+                        | MenuChoice::LeaveThread
+                )
+            {
+                row.icon = None;
+            }
+            if post && choice == MenuChoice::ChannelNotifications {
+                row.subtitle = None;
             }
             row
         })

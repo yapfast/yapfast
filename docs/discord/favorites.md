@@ -24,7 +24,10 @@ all writes. A reference whose category is missing appears at the top level. As i
 Discord's client, the channels in no category come first, then each category in
 its order, and voice channels follow the rest in each.
 
-A connected account can right-click a channel or accepted DM to add or remove it.
+A connected account can right-click a channel, forum post or accepted DM to add
+or remove it. A saved post appears in Favorites even when it isn't followed;
+this doesn't add it to the server's channel list. A post from a search or archive
+page can be saved using the channel object returned by that page.
 As in Discord's client, a new reference goes at the top level after every entry
 (categories and their channels included), adding one shows Favorites on the rail
 again if they were hidden, and adding stops at Discord's limits: three channels

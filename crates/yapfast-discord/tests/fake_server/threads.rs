@@ -270,6 +270,18 @@ async fn shows_a_forum_as_discords_client_does() {
         .find(|thread| thread.name == "Emoji picker search")
         .unwrap();
     assert_eq!(new.thread.as_deref().unwrap().tags, [details_tag(forum, 0)]);
+
+    // A post found in an archive page can be favorited without opening it.
+    let archived = &page.threads[0].id;
+    let id = archived.parse().unwrap();
+    assert!(snapshot.servers[0].channel(archived).is_none());
+    discord.favorite_channel(archived, true).await.unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.favorites.contains(id) && snapshot.servers[0].channel(archived).is_some()
+    })
+    .await;
+    discord.favorite_channel(archived, false).await.unwrap();
+    snapshot_where(discord, |snapshot| !snapshot.favorites.contains(id)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

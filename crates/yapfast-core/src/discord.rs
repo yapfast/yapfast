@@ -543,6 +543,7 @@ pub struct Index {
     /// Who the DMs were listed for: those a call rings leave this account out.
     me: String,
     servers: Vec<Indexed>,
+    favorites: Arc<yapfast_discord::favorites::Favorites>,
 }
 
 /// One DM's room, and what it was made from.
@@ -576,6 +577,8 @@ struct Indexed {
     listed: Option<(String, u64)>,
     /// Its threads on screen, which list while they show.
     viewing: Vec<String>,
+    /// References to this server's threads in Favorites, even if not followed.
+    favorite_threads: Vec<String>,
     rooms: Vec<Arc<ChatRoom>>,
     server: Arc<ChatServer>,
 }
@@ -623,6 +626,17 @@ impl Indexed {
             .collect()
     }
 
+    fn favorite_threads<'a>(
+        snapshot: &'a Snapshot,
+        server: &'a yapfast_discord::ready::Server,
+    ) -> impl Iterator<Item = &'a str> {
+        server
+            .threads
+            .iter()
+            .filter(|thread| favorite_thread(snapshot, &thread.id))
+            .map(|thread| thread.id.as_str())
+    }
+
     /// Whether these rooms still show `server` in `snapshot`.
     fn current(
         &self,
@@ -630,6 +644,7 @@ impl Indexed {
         server: &MarkedServer,
         show_hidden: bool,
         premium: u8,
+        favorites_changed: bool,
     ) -> bool {
         Arc::ptr_eq(&self.source.server, &server.server)
             && Arc::ptr_eq(&self.source.marks, &server.marks)
@@ -637,6 +652,12 @@ impl Indexed {
             && self.premium == premium
             && self.listed.as_ref() == Self::listed(snapshot, server)
             && self.viewing == Self::viewing(snapshot, server)
+            && (!favorites_changed
+                || self
+                    .favorite_threads
+                    .iter()
+                    .map(String::as_str)
+                    .eq(Self::favorite_threads(snapshot, server)))
             && Self::voice(snapshot, server)
                 .map(Some)
                 .chain(std::iter::once(None))
@@ -673,6 +694,10 @@ impl Index {
             .as_ref()
             .map_or(0, |account| account.premium_type);
         let me = snapshot.user_id.as_deref().unwrap_or_default();
+        let favorites_changed = !Arc::ptr_eq(&self.favorites, &snapshot.favorites);
+        if favorites_changed {
+            self.favorites = snapshot.favorites.clone();
+        }
         let mut kept: std::collections::HashMap<String, Indexed> =
             std::mem::take(&mut self.servers)
                 .into_iter()
@@ -692,7 +717,17 @@ impl Index {
                     color: folder.color,
                 });
             let mut indexed = match kept.remove(&server.id) {
-                Some(indexed) if indexed.current(snapshot, server, show_hidden, premium) => indexed,
+                Some(indexed)
+                    if indexed.current(
+                        snapshot,
+                        server,
+                        show_hidden,
+                        premium,
+                        favorites_changed,
+                    ) =>
+                {
+                    indexed
+                }
                 last => {
                     let (made, mut listed) = server_rooms(snapshot, server, show_hidden, premium);
                     listed.folder.clone_from(&folder);
@@ -711,6 +746,9 @@ impl Index {
                             .collect(),
                         listed: Indexed::listed(snapshot, server).cloned(),
                         viewing: Indexed::viewing(snapshot, server),
+                        favorite_threads: Indexed::favorite_threads(snapshot, server)
+                            .map(str::to_owned)
+                            .collect(),
                         rooms,
                         server: shown,
                     }
@@ -1074,12 +1112,9 @@ fn server_rooms(
         let Some(details) = thread.thread.as_deref() else {
             continue;
         };
-        let marks = thread.marks;
-        let relevant = !marks.quiet || marks.unread && !marks.muted || marks.mentions > 0;
-        let shown = details.joined && !details.archived && relevant
-            || snapshot.viewing.contains(&thread.id);
-        if shown
-            && marks.access != Access::Hidden
+        let shown = thread_shown(snapshot, thread, details);
+        if (shown || favorite_thread(snapshot, &thread.id))
+            && thread.marks.access != Access::Hidden
             && let Some(parent) = thread.channel.parent.as_deref()
         {
             threads.entry(parent).or_default().push(thread);
@@ -1264,7 +1299,10 @@ fn server_rooms(
                 .filter(|(listed, _)| rooms[parent].forum && *listed == thread.id)
                 .map_or(0, |(_, count)| *count);
             let room = thread_room(server, thread, &rooms[parent], me, premium, members);
-            channels.push(room.id.clone());
+            let details = thread.thread.as_deref().expect("a listed thread");
+            if thread_shown(snapshot, thread, details) {
+                channels.push(room.id.clone());
+            }
             rooms.push(room);
         }
     }
@@ -1375,6 +1413,23 @@ fn mark(server: &MarkedServer, channel: &yapfast_discord::ready::Channel) -> cha
         private: server.private(channel),
         age_restricted: channel.nsfw,
     }
+}
+
+#[cfg(feature = "discord")]
+fn favorite_thread(snapshot: &Snapshot, id: &str) -> bool {
+    !snapshot.favorites.entries.is_empty()
+        && id.parse().is_ok_and(|id| snapshot.favorites.contains(id))
+}
+
+#[cfg(feature = "discord")]
+fn thread_shown(
+    snapshot: &Snapshot,
+    thread: MarkedChannel<'_>,
+    details: &yapfast_discord::ready::Thread,
+) -> bool {
+    let marks = thread.marks;
+    let relevant = !marks.quiet || marks.unread && !marks.muted || marks.mentions > 0;
+    details.joined && !details.archived && relevant || snapshot.viewing.contains(&thread.id)
 }
 
 /// A thread as it lists under `parent`, its channel's room.
@@ -2743,6 +2798,29 @@ mod tests {
         assert_eq!(rooms[1].category, "Talk");
         assert!(rooms[1].unread > 0);
         assert_eq!(servers[0].channels.len(), 4);
+        let mut favorite = first.clone();
+        favorite.favorites = Arc::new(yapfast_discord::favorites::Favorites {
+            entries: vec![yapfast_discord::favorites::Favorite {
+                id: 42,
+                kind: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut indexed = Index::default();
+        indexed.update(&first, false);
+        indexed.update(&favorite, false);
+        assert!(indexed.rooms().any(|room| room.id == room_id("10", "42")));
+        assert!(
+            !indexed
+                .servers()
+                .next()
+                .unwrap()
+                .channels
+                .contains(&room_id("10", "42"))
+        );
+        indexed.update(&first, false);
+        assert!(!indexed.rooms().any(|room| room.id == room_id("10", "42")));
         // The thread on screen lists while it shows, joined or not.
         let viewing = Snapshot {
             viewing: vec!["42".into()],

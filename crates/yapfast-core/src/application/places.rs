@@ -154,6 +154,9 @@ impl Application {
         if self.state.is_folder(id) {
             return self.folder_choices(id, listed);
         }
+        if self.is_forum_post(id) {
+            return self.forum_post_choices(id, &listed);
+        }
         if self.is_thread(id) {
             return self.discord_channel_choices(id, &listed);
         }
@@ -175,6 +178,72 @@ impl Application {
             self.offer_apps(id, person, &mut listed);
         }
         listed
+    }
+
+    /// A forum post's menu is ordered independently of ordinary threads.
+    fn forum_post_choices(&self, id: &str, listed: &[MenuChoice]) -> Vec<MenuChoice> {
+        let mut choices = Vec::new();
+        if listed.contains(&MenuChoice::MarkRead) || self.forum_post_unread(id) {
+            choices.push(MenuChoice::MarkRead);
+        }
+        if self.state.discord_online && self.forum_post_visible(id) {
+            choices.push(if self.state.is_channel_favorite(id) {
+                MenuChoice::RemoveFavorite
+            } else {
+                MenuChoice::AddFavorite
+            });
+        }
+        choices.push(MenuChoice::CopyLink);
+        if let Some((joined, archived)) = self.thread_state(id) {
+            if self.state.discord_online && joined {
+                choices.extend([MenuChoice::ChannelMute, MenuChoice::ChannelNotifications]);
+            }
+            if self.state.discord_online && !archived {
+                choices.push(if joined {
+                    MenuChoice::LeaveThread
+                } else {
+                    MenuChoice::JoinThread
+                });
+            }
+        }
+        choices.extend(self.thread_edit_choices(id));
+        choices.push(MenuChoice::CopyId);
+        choices
+    }
+
+    fn listed_forum_post(&self, id: &str) -> Option<&crate::chat::ListedThread> {
+        let list = &self.state.forum()?.list;
+        list.archived
+            .iter()
+            .chain(
+                list.search
+                    .iter()
+                    .filter_map(|search| search.found.as_ref()?.as_ref().ok())
+                    .flatten(),
+            )
+            .find(|post| post.room == id)
+    }
+
+    fn forum_post_visible(&self, id: &str) -> bool {
+        #[cfg(feature = "discord")]
+        if let Some((server, Some(channel), _)) = self.discord_place(id)
+            && let Some(thread) = server.channel(channel)
+        {
+            return thread.marks.access != yapfast_discord::ready::Access::Hidden;
+        }
+        self.listed_forum_post(id).is_some()
+    }
+
+    /// A post may have a read state even if its thread isn't in the sidebar.
+    fn forum_post_unread(&self, room: &str) -> bool {
+        #[cfg(feature = "discord")]
+        if let Some((server, Some(id), _)) = self.discord_place(room) {
+            return server.channel(id).is_some_and(|thread| {
+                thread.marks.opened && (thread.marks.unread || thread.marks.mentions > 0)
+            });
+        }
+        let _ = room;
+        false
     }
 
     /// What a Discord server's header opens: the choices of its menu that
@@ -647,8 +716,7 @@ impl Application {
                 .parent(thread)
                 .is_some_and(|parent| parent.forum.is_some());
         }
-        let _ = room;
-        false
+        self.listed_forum_post(room).is_some()
     }
 
     /// The forum's available tags and the post's current selection.
@@ -677,10 +745,14 @@ impl Application {
             let (guild, channel) = discord::parse_room(room)?;
             let snapshot = self.discord.as_ref()?;
             let server = snapshot.servers.iter().find(|server| server.id == guild)?;
-            server
-                .channel(channel)?
-                .thread
-                .as_ref()
+            if let Some(known) = server.channel(channel) {
+                return known
+                    .channel
+                    .thread
+                    .as_deref()
+                    .map(|thread| (thread.joined, thread.archived));
+            }
+            self.listed_forum_post(room)
                 .map(|thread| (thread.joined, thread.archived))
         }
         #[cfg(not(feature = "discord"))]

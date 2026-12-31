@@ -818,7 +818,12 @@ impl Session<'_> {
                 let _ = reply.send(change);
                 Ok(())
             }
-            Request::Favorites(encoded) => {
+            Request::Favorites { encoded, thread } => {
+                if let Some(thread) = &thread
+                    && let Some(guild) = thread["guild_id"].as_str()
+                {
+                    self.tracker.put_thread(guild, thread);
+                }
                 self.tracker.favorite_settings(&encoded);
                 self.publisher
                     .publish(&mut self.tracker, &self.shared.lists);

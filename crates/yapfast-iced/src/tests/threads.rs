@@ -538,6 +538,78 @@ fn a_forum_posts_more_menu_opens_the_tag_editor() {
 }
 
 #[test]
+fn a_followed_forum_posts_menu_orders_and_performs_its_actions() {
+    use crate::{app::Message, menus::Event};
+    use yapfast_core::{
+        application::Action,
+        chat::{Command, DiscordCommand, Muting, NotificationChange, NotifyLevel},
+    };
+    let (mut app, _folder) = forum_post_open();
+    let room = "discord:10:45";
+    app.client
+        .dispatch(Action::SelectRoom("discord:10:15".into()));
+    change(&mut app, |state| {
+        Arc::make_mut(state.rooms.iter_mut().find(|item| item.id == room).unwrap()).unread = 1;
+    });
+    app.layout.developer_mode = true;
+    let open = |app: &mut crate::app::App| {
+        interact(app, |ui| {
+            let at = super::last(ui, "Dark mode");
+            ui.point_at(at);
+            ui.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                iced::mouse::Button::Right,
+            ))]);
+        });
+    };
+    open(&mut app);
+    let menu = app.win.menu.as_ref().expect("post menu");
+    assert_eq!(menu.place.as_deref(), Some(room));
+    let labels: Vec<_> = menu.rows.iter().map(|row| row.label.as_ref()).collect();
+    assert_eq!(
+        &labels[..6],
+        [
+            "Mark as read",
+            "Add to Favorites",
+            "Copy link",
+            "Mute post",
+            "Notification settings",
+            "Unfollow post"
+        ]
+    );
+    assert_eq!(labels.last(), Some(&"Copy thread ID"));
+    assert!(!menu.rows[0].disabled);
+    assert!(menu.rows[3].submenu.len() > 1);
+    assert_eq!(menu.rows[4].submenu.len(), 4);
+    let last = menu.rows.len() - 1;
+    let choose = |app: &mut crate::app::App, index| app.update(Message::Menu(Event::Choose(index)));
+    assert_eq!(
+        super::clipboard_writes(choose(&mut app, 2)),
+        ["https://discord.com/channels/10/45"]
+    );
+    open(&mut app);
+    assert_eq!(super::clipboard_writes(choose(&mut app, last)), ["45"]);
+    open(&mut app);
+    let _ = choose(&mut app, 0);
+    open(&mut app);
+    let _ = choose(&mut app, 1);
+    open(&mut app);
+    let _ = choose(&mut app, 3);
+    open(&mut app);
+    let _ = app.update(Message::Menu(Event::Light(4)));
+    let _ = app.update(Message::Menu(Event::SubChoose(3)));
+    open(&mut app);
+    let _ = choose(&mut app, 5);
+    let sent = &app.client.sent;
+    assert!(sent.iter().any(
+        |command| matches!(command, Command::MarkRead { room: target, .. } if target == room)
+    ));
+    assert!(sent.iter().any(|command| matches!(command, Command::Discord(DiscordCommand::FavoriteChannel { room: target, favorite: true }) if target == room)));
+    assert!(sent.iter().any(|command| matches!(command, Command::Discord(DiscordCommand::ThreadNotifications { room: target, change: NotificationChange::Mute(Muting::Always) }) if target == room)));
+    assert!(sent.iter().any(|command| matches!(command, Command::Discord(DiscordCommand::ThreadNotifications { room: target, change: NotificationChange::Level(Some(NotifyLevel::Nothing)) }) if target == room)));
+    assert!(sent.iter().any(|command| matches!(command, Command::Discord(DiscordCommand::JoinThread { room: target, join: false, .. }) if target == room)));
+}
+
+#[test]
 fn a_forum_post_opened_in_place_has_its_bar_under_the_header() {
     use yapfast_core::chat::{Command, DiscordCommand};
     let (mut app, _folder) = forum_post_open();
@@ -837,6 +909,27 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     assert!(shows(&app, "Crash fix"));
     assert!(shows(&app, "Dark theme"));
 
+    interact(&mut app, |ui| super::right_click(ui, "Crash fix"));
+    let menu = app.win.menu.as_ref().expect("the list card's menu");
+    assert_eq!(menu.place.as_deref(), Some("discord:10:45"));
+    assert_eq!(
+        menu.rows
+            .iter()
+            .map(|row| row.label.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            "Mark as read",
+            "Add to Favorites",
+            "Copy link",
+            "Follow post"
+        ]
+    );
+    assert!(menu.rows[0].disabled);
+    assert!(shows(&app, "Follow post"));
+    assert!(shows(&app, "Copy link"));
+    assert!(app.client.state().aside.is_none());
+    let _ = app.update(crate::app::Message::Menu(crate::menus::Event::Close));
+
     // Clicking a tag filter pill narrows the visible cards and shows Clear.
     interact(&mut app, |ui| {
         ui.click("Feature").expect("Feature tag filter");
@@ -908,6 +1001,14 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     assert!(app.client.state().forum().unwrap().gallery);
     assert!(shows(&app, "Crash fix"));
     assert!(shows(&app, "Dark theme"));
+
+    interact(&mut app, |ui| super::right_click(ui, "Dark theme"));
+    let menu = app.win.menu.as_ref().expect("the gallery card's menu");
+    assert_eq!(menu.place.as_deref(), Some("discord:10:55"));
+    assert!(shows(&app, "Follow post"));
+    assert!(shows(&app, "Copy link"));
+    assert!(app.client.state().aside.is_none());
+    let _ = app.update(crate::app::Message::Menu(crate::menus::Event::Close));
 
     // Reset puts back the forum's defaults and keeps the picked tags.
     interact(&mut app, |ui| {

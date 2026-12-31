@@ -782,7 +782,7 @@ impl Application {
         } else {
             MenuChoice::RemoveFavorite
         };
-        if !self.state.menu_choices(&room).contains(&choice) {
+        if !self.menu_choices(&room).contains(&choice) {
             return vec![];
         }
         vec![Effect::Backend(Command::Discord(

@@ -10,7 +10,12 @@ wrote the first message and how it starts, the top reaction or the
 forum's own, replies, how long ago, the first picture), the active ones
 first and older ones a page at a time as the list nears its end. Cards for
 read and archived posts show the title, author and preview in muted text.
-A click opens a post beside the forum, Shift and a click in its place. New Post
+A click opens a post beside the forum, Shift and a click in its place. A right
+click on a list or gallery card opens the post's menu at the pointer. Mark as
+read (disabled when read), Add to Favorites or Remove from Favorites, Copy link,
+Mute post and Notification settings for followed posts, Follow or Unfollow post,
+permitted editing and moderation actions, and Copy thread ID in Developer Mode
+appear in that order. New Post
 shows the form in the list's place (`new_post_view`): the title, tags from
 a menu of up to five, the forum's post guidelines folding away, and the
 first message with files in a `thread::SideComposer`; Post makes it and
