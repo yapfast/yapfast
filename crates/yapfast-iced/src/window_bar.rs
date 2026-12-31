@@ -594,7 +594,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 // The desktop takes the pointer for the move, and the
                 // window may not hear the button let go.
                 app.bar_drag.armed = None;
-                return id.map_or_else(Task::none, window::drag);
+                return id.map_or_else(Task::none, |id| unstuck(id).chain(window::drag(id)));
             }
             Task::none()
         }
@@ -642,9 +642,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         // As the desktop's close button: to the tray, or quit.
         Event::Close => app.close_requested(),
-        Event::Resize(direction) => {
-            id.map_or_else(Task::none, |id| window::drag_resize(id, direction))
-        }
+        Event::Resize(direction) => id.map_or_else(Task::none, |id| {
+            unstuck(id).chain(window::drag_resize(id, direction))
+        }),
         Event::State(maximized, full, sized) => {
             // Read before the window took the size it has now, as one
             // asked while it opened and answered once it maximized: it
@@ -659,6 +659,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
     }
+}
+
+/// Clears a drag left stuck, before another starts.
+fn unstuck(id: window::Id) -> Task<Message> {
+    window::run(id, |window| {
+        crate::desktop::desktop().end_stuck_drag(window);
+    })
+    .discard()
 }
 
 /// Appearance's "Show Discord's bar": under the desktop's title bar

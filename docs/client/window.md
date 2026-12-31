@@ -231,7 +231,9 @@ clipboard worker.
   glyphs in 32 px boxes), and minimize,
   maximize and close, drawn as 10 px strokes the way Discord's frame draws
   them; its ground moves the window after a 3 px drag and a
-  double click maximizes it, and its edges resize it. Under the system's
+  double click maximizes it, and its edges resize it. On Windows each
+  move or resize first ends a move or resize that never began, after which winit
+  would ignore every other (`Desktop::end_stuck_drag`). Under the system's
   title bar, or where the desktop draws none at all (Hyprland, sway), the
   bar still shows, as Discord's client always has one, with Back, Forward,
   the place, Inbox and Help but without the window's buttons, and it

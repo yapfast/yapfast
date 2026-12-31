@@ -262,6 +262,10 @@ pub trait Desktop: Send + Sync {
     fn monitor_scale(&self, _window: &dyn iced::window::Window) -> Option<f32> {
         None
     }
+    /// Ends a move of `window` that never began. On Windows, winit ignores
+    /// every drag after one whose button was let go before the desktop took
+    /// it, as while a stream keeps the window busy, until a move ends.
+    fn end_stuck_drag(&self, _window: &dyn iced::window::Window) {}
     /// Where `window`'s frame is on the desktop, its top left corner in
     /// the desktop's pixels, while it's neither maximized, minimized nor
     /// full screen. None where the place isn't kept: Wayland doesn't say

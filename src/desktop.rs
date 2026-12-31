@@ -324,6 +324,16 @@ impl yapfast_iced::Desktop for Shell {
         let _ = (window, at);
     }
 
+    #[cfg(windows)]
+    fn end_stuck_drag(&self, window: &dyn yapfast_iced::Window) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_EXITSIZEMOVE};
+        if let Some(hwnd) = win32(window) {
+            // SAFETY: the handle is the window's, alive while iced runs this
+            // on the window's own thread; winit only clears its drag flag.
+            unsafe { SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0) };
+        }
+    }
+
     fn monitor_scale(&self, window: &dyn yapfast_iced::Window) -> Option<f32> {
         #[cfg(windows)]
         {
