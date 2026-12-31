@@ -270,12 +270,14 @@ impl Flick {
         }
         let mut delta = self.accelerate(now, delta) * SCROLL_SPEED.get();
         let moved = self.frame(now, rooms);
-        if let Some(glide) = &self.glides[0] {
-            delta.x += glide.remaining(now);
-        }
-        if let Some(glide) = &self.glides[1] {
-            delta.y += glide.remaining(now);
-        }
+        // A notch stops a fling: only a notch's own glide carries over.
+        let queued = |glide: &Option<Glide>| {
+            glide
+                .filter(|glide| !glide.fling)
+                .map_or(0.0, |glide| glide.remaining(now))
+        };
+        delta.x += queued(&self.glides[0]);
+        delta.y += queued(&self.glides[1]);
         if !SMOOTH.get() {
             self.stop();
             self.last_scroll = Some((now, at, ScrollKind::Wheel));
@@ -591,5 +593,28 @@ mod tests {
         // 2000 px a second, decaying over 0.325 s.
         assert!((flung - (2000.0 - 20.0) * 0.325).abs() < 1.0, "{flung}");
         assert_eq!(held, 0.0, "fingers stopped before the lift");
+    }
+
+    #[test]
+    fn a_notch_during_a_fling_stops_it_and_moves_only_its_own_way() {
+        set_kinetic(true);
+        let start = Instant::now();
+        let mut flick = Flick::default();
+        for index in 0..5 {
+            let delta = Vector::new(0.0, 20.0);
+            flick.touchpad(start + ms(index * 10), delta, AT, rooms(0.0));
+        }
+        let lift = start + ms(48);
+        flick.end_touchpad(lift);
+        set_kinetic(false);
+        let offset = run(&mut flick, lift, 16, 96, 0.0);
+        assert!(offset > 0.0, "it coasts");
+        let notch_at = lift + ms(100);
+        let offset = offset + notch(&mut flick, notch_at, offset).moved.y;
+        let end = run(&mut flick, notch_at, 16, 400, offset);
+        assert!(
+            (end - offset - WHEEL_NOTCH).abs() < 0.001,
+            "{end} from {offset}"
+        );
     }
 }
