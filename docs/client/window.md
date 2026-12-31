@@ -230,7 +230,8 @@ clipboard worker.
   [Recent mentions](../discord/messages.md#recent-mentions)) and Help (18 px
   glyphs in 32 px boxes), and minimize,
   maximize and close, drawn as 10 px strokes the way Discord's frame draws
-  them; its ground moves the window after a 3 px drag and a
+  them; its ground moves the window after a 3 px drag, even one quick
+  enough to leave the bar before its first move (`Grab` in the kit), and a
   double click maximizes it, and its edges resize it. Under the system's
   title bar, or where the desktop draws none at all (Hyprland, sway), the
   bar still shows, as Discord's client always has one, with Back, Forward,

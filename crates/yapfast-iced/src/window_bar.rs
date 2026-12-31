@@ -59,10 +59,6 @@ const INBOX_ROW: f32 = 56.0;
 /// Where Discord's help opens.
 const HELP: &str = "https://support.discord.com";
 
-/// How far the pointer moves with the button down before the window moves,
-/// so a double click still maximizes it.
-const DRAG_AFTER: f32 = 3.0;
-
 /// The edges' and corners' widths that resize a window without a frame.
 const EDGE: f32 = 5.0;
 const CORNER: f32 = 8.0;
@@ -115,10 +111,8 @@ pub enum Event {
     InboxFriendRequests,
     CloseInbox,
     Help,
-    /// The bar pressed, the pointer moved on it, the button let go.
-    Press,
-    Moved(Point),
-    Release,
+    /// The bar pressed and pulled: the window moves with the pointer.
+    Drag,
     Maximize,
     ToggleFullscreen,
     Minimize,
@@ -353,12 +347,6 @@ pub struct MentionRow {
     pub card: crate::found::Found,
 }
 
-/// The press that may move the window, and where it was.
-#[derive(Default)]
-pub struct Drag {
-    pub armed: Option<Option<Point>>,
-}
-
 /// Alt+Left and Alt+Right, and the mouse's back and forward buttons, go
 /// back and forward through the conversations visited, as in Discord and
 /// whichever bar the window has.
@@ -578,39 +566,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::browser::open(HELP);
             Task::none()
         }
-        Event::Press => {
-            app.bar_drag.armed = Some(None);
-            Task::none()
-        }
-        Event::Moved(at) => {
-            let Some(armed) = &mut app.bar_drag.armed else {
-                return Task::none();
-            };
-            let Some(from) = *armed else {
-                *armed = Some(at);
-                return Task::none();
-            };
-            if (at.x - from.x).abs() > DRAG_AFTER || (at.y - from.y).abs() > DRAG_AFTER {
-                // The desktop takes the pointer for the move, and the
-                // window may not hear the button let go.
-                app.bar_drag.armed = None;
-                return id.map_or_else(Task::none, window::drag);
-            }
-            Task::none()
-        }
-        Event::Release => {
-            app.bar_drag.armed = None;
-            Task::none()
-        }
-        Event::Maximize => {
-            app.bar_drag.armed = None;
-            id.map_or_else(Task::none, window::toggle_maximize)
-        }
+        Event::Drag => id.map_or_else(Task::none, window::drag),
+        Event::Maximize => id.map_or_else(Task::none, window::toggle_maximize),
         Event::ToggleFullscreen => {
             let Some(id) = id else {
                 return Task::none();
             };
-            app.bar_drag.armed = None;
             // The call's large tile full screen goes back with the window:
             // left as it was, it would fill a window that isn't. A window it
             // made full screen `fit_screen` puts back.
@@ -1427,19 +1388,15 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
             ..iced::Padding::ZERO
         });
     }
-    // The bar's ground moves the window; its buttons sit over it. Its
-    // moves are messages only once pressed: a pointer passing over it
-    // sends none.
+    // The bar's ground moves the window; its buttons sit over it.
     let ground: Element<'_, Message> = if framed {
-        let mut ground = mouse_area(container(Space::new()).width(Length::Fill).height(height))
-            .interaction(Interaction::Idle)
-            .on_press(Message::Bar(Event::Press))
-            .on_release(Message::Bar(Event::Release))
-            .on_double_click(Message::Bar(Event::Maximize));
-        if app.bar_drag.armed.is_some() {
-            ground = ground.on_move(|at| Message::Bar(Event::Moved(at)));
-        }
-        ground.into()
+        crate::widgets::Grab::new(
+            mouse_area(container(Space::new()).width(Length::Fill).height(height))
+                .interaction(Interaction::Idle),
+            Message::Bar(Event::Drag),
+            Message::Bar(Event::Maximize),
+        )
+        .into()
     } else {
         container(Space::new())
             .width(Length::Fill)
