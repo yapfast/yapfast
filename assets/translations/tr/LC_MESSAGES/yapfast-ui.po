@@ -8229,10 +8229,6 @@ msgstr "Güncelleme yolu, kurucu başlatılamaz bir karakter içeriyor."
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "Pencere, GPU tarafından çizildiğinde sadece görünür olabilir. Gelişmiş ayarlarda GPU çizimini açın."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "Windows'ta hâlâ görünür olamıyor."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "Pencerenin başlığı, atıflar ve DM'lerin beklemesini her iki yönde de gösterir."
@@ -9512,6 +9508,10 @@ msgstr "Pencere"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "Windows"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"
