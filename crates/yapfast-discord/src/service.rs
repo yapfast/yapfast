@@ -4966,6 +4966,12 @@ impl Discord {
         self.api.stream_preview(stream_key, thumbnail).await
     }
 
+    /// The picture Discord shows of someone's live stream; see
+    /// [`Api::stream_preview_picture`].
+    pub async fn stream_preview_picture(&self, stream_key: &str, limit: usize) -> Result<Vec<u8>> {
+        self.api.stream_preview_picture(stream_key, limit).await
+    }
+
     /// Downloads a file from Discord's CDN, or a picture kept on disk.
     pub async fn download(&self, url: &str, limit: usize) -> Result<Vec<u8>> {
         self.fetch(url, limit, true).await

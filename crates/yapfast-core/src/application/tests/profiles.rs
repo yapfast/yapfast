@@ -657,6 +657,52 @@ fn a_one_to_one_dm_shows_its_persons_profile_beside_it() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn a_streams_picture_is_asked_for_once_and_shows_for_its_streamer_alone() {
+    use yapfast_discord::service::{Snapshot, Status};
+    let mut app = connected();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        ..Default::default()
+    }));
+    let point = |app: &mut Application, user: &str| {
+        app.dispatch(Action::PreviewStream {
+            room: "discord:10:11".into(),
+            user: user.into(),
+        })
+        .len()
+    };
+    let answer = |app: &mut Application, user: &str| {
+        app.apply(Event::StreamPreview {
+            room: "discord:10:11".into(),
+            user: user.into(),
+            picture: None,
+        });
+        app.state.stream_preview.as_ref().expect("asked").answered
+    };
+    assert_eq!(point(&mut app, "1"), 1);
+    assert_eq!(point(&mut app, "1"), 0, "asked a moment ago");
+    assert_eq!(point(&mut app, "2"), 1, "someone else's");
+    assert!(!answer(&mut app, "1"), "no longer pointed at");
+    assert!(answer(&mut app, "2"));
+    let game = |app: &mut Application, user: &str| {
+        app.apply(Event::StreamGame {
+            room: "discord:10:11".into(),
+            user: user.into(),
+            game: Some("Factorio".into()),
+        });
+        app.state
+            .stream_preview
+            .as_ref()
+            .expect("asked")
+            .game
+            .clone()
+    };
+    assert_eq!(game(&mut app, "1"), None, "no longer pointed at");
+    assert_eq!(game(&mut app, "2").as_deref(), Some("Factorio"));
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn a_servers_card_asks_for_what_it_shows_once() {
     use yapfast_discord::ready::Server;
     use yapfast_discord::service::{Snapshot, Status};

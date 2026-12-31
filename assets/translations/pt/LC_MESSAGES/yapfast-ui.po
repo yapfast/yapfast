@@ -4539,6 +4539,10 @@ msgstr "Carregando mensagens fixas..."
 msgid "Loading posts..."
 msgstr "Carregando posts..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "Carregando servidores públicos..."
@@ -5423,6 +5427,10 @@ msgstr "Nenhuma permissão encontrada"
 msgid "No posts match the selected tags."
 msgstr "Nenhum post corresponde às tags selecionadas."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "Sem motivo informado"
@@ -6112,6 +6120,10 @@ msgstr "Jogando"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "Reproduzindo sua linda voz"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

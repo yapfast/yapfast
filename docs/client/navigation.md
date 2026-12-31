@@ -299,6 +299,10 @@ In a voice channel someone is in, each person's row shows them speaking
 (a green ring), muted or deafened, and LIVE while they stream, which
 watches the stream on a click, joining the call first. A click on the
 row opens their card at the pointer, and a right click their voice menu.
+Pointing at someone streaming opens a card beside their row with the
+picture Discord keeps of the stream, the game they play and how long
+they've been in voice; the pointer can go onto it, and a click watches
+the stream ([Go Live](../discord/go-live.md)).
 In a narrow sidebar the name gives way first, cut with an ellipsis but
 keeping its start, and then the server tag and a plugin's badges drop,
 each whole, so that LIVE and the mute marks keep their room and nothing

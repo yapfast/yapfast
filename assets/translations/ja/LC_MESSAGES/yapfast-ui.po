@@ -4535,6 +4535,10 @@ msgstr "ピンされたメッセージを読み込み中..."
 msgid "Loading posts..."
 msgstr "ポストの読み込み中..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "公開サーバーを読み込んでいます..."
@@ -5419,6 +5423,10 @@ msgstr "権限はありませんでした"
 msgid "No posts match the selected tags."
 msgstr "選択したタグに一致する投稿がありません。"
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "理由が入力されていません"
@@ -6107,6 +6115,10 @@ msgstr "プレイ中："
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "素敵な声を再生中です"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

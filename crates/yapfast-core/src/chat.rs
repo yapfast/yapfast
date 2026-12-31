@@ -4338,6 +4338,13 @@ pub enum DiscordCommand {
     ServerPreview {
         server: String,
     },
+    /// The picture of someone's live stream in a voice channel, for the card
+    /// their row shows. [`Event::StreamPreview`] follows, and
+    /// [`Event::StreamGame`] once Discord says what they're doing.
+    StreamPreview {
+        room: String,
+        user: String,
+    },
     /// The profile of the server a server tag is from, for the tag's card.
     /// [`Event::TagServer`] follows.
     TagServer {
@@ -5738,6 +5745,20 @@ pub enum Event {
     ServerPreview {
         server: String,
         result: Result<ServerPreview, String>,
+    },
+    /// The picture of someone's live stream, as
+    /// [`DiscordCommand::StreamPreview`] asked; none when Discord has none.
+    StreamPreview {
+        room: String,
+        user: String,
+        picture: Option<Arc<Picture>>,
+    },
+    /// The game someone streaming plays, if any, which
+    /// [`DiscordCommand::StreamPreview`] asks for too.
+    StreamGame {
+        room: String,
+        user: String,
+        game: Option<String>,
     },
     /// What a server tag's card shows of the server it's from, as
     /// [`DiscordCommand::TagServer`] asked.

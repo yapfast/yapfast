@@ -99,6 +99,47 @@ pub(super) fn command(
             });
             return None;
         }
+        // The picture of a live stream, for the streamer's row.
+        Command::Discord(DiscordCommand::StreamPreview { room, user }) => {
+            let place = discord::parse_room(&room).map(|(guild, channel)| {
+                let key = yapfast_discord::stream::key(guild, channel, &user);
+                (guild.to_owned(), key)
+            });
+            let (Ok(discord), Some((guild, key))) = (discord, place) else {
+                let _ = events.send(Event::StreamPreview {
+                    room,
+                    user,
+                    picture: None,
+                });
+                return None;
+            };
+            let (discord, events) = (discord.clone(), events.clone());
+            tokio::spawn(async move {
+                let picture_task = async {
+                    let picture = stream_preview(&discord, &key).await.map(Arc::new);
+                    let _ = events.send(Event::StreamPreview {
+                        room: room.clone(),
+                        user: user.clone(),
+                        picture,
+                    });
+                };
+                let game_task = async {
+                    if let Some(found) = discord.member_presence(&guild, &user).await {
+                        let playing = found
+                            .activities
+                            .iter()
+                            .find(|activity| activity.kind == crate::chat::ActivityKind::Playing);
+                        let _ = events.send(Event::StreamGame {
+                            room: room.clone(),
+                            user: user.clone(),
+                            game: playing.map(|activity| activity.name.to_string()),
+                        });
+                    }
+                };
+                tokio::join!(picture_task, game_task);
+            });
+            return None;
+        }
         // The server a tag is from, for the tag's card.
         Command::Discord(DiscordCommand::TagServer { server }) => {
             let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
@@ -173,6 +214,24 @@ async fn server_preview(discord: &Discord, guild: &str) -> Result<ServerPreview,
         online: preview.online,
         discoverable: preview.discoverable,
     })
+}
+
+/// The picture of a live stream, at twice the size its card shows it for
+/// scaled displays; none when Discord has none.
+async fn stream_preview(discord: &Discord, key: &str) -> Option<Picture> {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    match discord.stream_preview_picture(key, LIMIT).await {
+        Ok(data) => {
+            tokio::task::spawn_blocking(move || crate::chat::decode_picture(&data, 512, 288))
+                .await
+                .ok()
+                .flatten()
+        }
+        Err(error) => {
+            tracing::debug!(error = format!("{error:#}"), "no preview of the stream");
+            None
+        }
+    }
 }
 
 /// What a server tag's card shows of the server it's from.

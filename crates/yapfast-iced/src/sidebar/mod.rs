@@ -35,6 +35,7 @@ pub(crate) mod voice;
 
 pub(crate) use channels::listed_row_face;
 pub use rows::{Room, SideHeader, SideRow, VOICE_SHOWN, room_icon, side_header, sidebar};
+pub(crate) use voice::ask_stream_preview;
 
 /// The sidebar: its header and rows, its viewport, what's dragged in it,
 /// and the filters typed into it and into Browse Channels.
@@ -325,6 +326,8 @@ fn links(head: &SideHeader) -> f32 {
 /// the row, and the people it names before "and N more".
 const VOICE_CARD_WIDTH: f32 = 232.0;
 const VOICE_CARD_GAP: f32 = 8.0;
+/// The picture of a stream on its streamer's card, 16:9.
+const STREAM_PREVIEW: iced::Size = iced::Size::new(256.0, 144.0);
 const VOICE_CARD_PEOPLE: usize = 8;
 
 /// The header's button that invites people, and the icon in it.
@@ -459,6 +462,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::app::point(&mut app.pointed.side, id, entered);
             // Where the pointer came onto the row, for a peek's height.
             app.peek.placing = entered && app.layout.peek_channels;
+            if entered {
+                ask_stream_preview(app);
+            }
             // A DM's nameplate and moving decoration come as it's
             // pointed at; a peek follows the row.
             return Task::batch([app.ask(), crate::peek::follow(app)]);

@@ -4543,6 +4543,10 @@ msgstr "Načítám připevněné zprávy..."
 msgid "Loading posts..."
 msgstr "Načítání příspěvků..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "Načítání veřejných serverů..."
@@ -5427,6 +5431,10 @@ msgstr "Nebyla nalezena žádná oprávnění"
 msgid "No posts match the selected tags."
 msgstr "Žádné příspěvky neodpovídají vybraným štítkům."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "Neuveden žádný důvod"
@@ -6117,6 +6125,10 @@ msgstr "Hraje"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "Poslechni si svůj krásný hlásek"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

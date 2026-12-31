@@ -69,6 +69,82 @@ fn an_unread_dm_shows_on_the_rail_above_the_servers_and_opens() {
     assert_eq!(state.selected.as_deref(), Some("riley"));
 }
 
+/// The pointer goes from someone's row over LIVE onto the card of their
+/// stream, straight or slanting over the row above, and the card stays open,
+/// names their game and watches the stream on a click. Going up to the next
+/// row closes it.
+#[test]
+fn a_streams_card_stays_open_under_the_pointer_and_watches_it() {
+    let (mut app, _folder) = preview();
+    let person = |id: &str, streaming| yapfast_core::chat::VoicePerson {
+        id: id.into(),
+        name: id.into(),
+        streaming,
+        ..Default::default()
+    };
+    change(&mut app, |state| {
+        let lounge = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "lounge")
+            .expect("the preview's Lounge");
+        Arc::make_mut(lounge).people = vec![person("ann", false), person("dana", true)];
+        state.stream_preview = Some(yapfast_core::application::StreamPreview {
+            room: "lounge".into(),
+            user: "dana".into(),
+            asked_ms: 0,
+            answered: true,
+            picture: None,
+            game: Some("Factorio".into()),
+        });
+    });
+    let id = "person:lounge:dana";
+    let _ = app.update(Message::Side(crate::sidebar::Event::Point(id.into(), true)));
+    assert!(shows(&app, "Playing Factorio"));
+    let edge = crate::rail::WIDTH + crate::sidebar::width(&app.layout, &app.theme);
+    // What moving through these, from the row's middle, and a click send.
+    let moved = |path: &[(f32, f32)]| -> Vec<Message> {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let row = super::last(&mut ui, "LIVE").y;
+        for (x, y) in path {
+            let at = iced::Point::new(edge + x, row + y);
+            ui.point_at(at);
+            ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: at,
+            })]);
+        }
+        let _ = ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect()
+    };
+    let closed = |messages: &[Message]| {
+        messages.iter().any(|message| {
+            matches!(message, Message::Side(crate::sidebar::Event::Point(at, on))
+                if !on || at != id)
+        })
+    };
+    let straight = [(-30.0, 0.0), (-4.0, 0.0), (-4.0, -30.0), (100.0, -40.0)];
+    let slanting = [
+        (-150.0, 0.0),
+        (-90.0, -24.0),
+        (-40.0, -40.0),
+        (100.0, -60.0),
+    ];
+    for path in [straight, slanting] {
+        let messages = moved(&path);
+        assert!(!closed(&messages), "open all the way: {path:?}");
+        assert!(messages.iter().any(|message| matches!(
+            message,
+            Message::Call(crate::call::Event::ShowPerson(room, person))
+                if room == "lounge" && person == "dana"
+        )));
+    }
+    assert!(
+        closed(&moved(&[(-150.0, 0.0), (-150.0, -28.0)])),
+        "up to the next row"
+    );
+}
+
 #[test]
 fn a_dm_being_read_stays_off_the_rail_and_out_of_the_home_count() {
     use crate::rail::{Event, Kind};

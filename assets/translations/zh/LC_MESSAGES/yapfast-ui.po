@@ -4535,6 +4535,10 @@ msgstr "正在加载已固定的消息..."
 msgid "Loading posts..."
 msgstr "正在加载帖子..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "正在加载公开服务器..."
@@ -5419,6 +5423,10 @@ msgstr "未找到权限"
 msgid "No posts match the selected tags."
 msgstr "没有找到匹配所选标签的帖子。"
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "未提供原因"
@@ -6107,6 +6115,10 @@ msgstr "正在玩"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "正在回放您美妙的声音"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."

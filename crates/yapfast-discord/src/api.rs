@@ -2809,6 +2809,19 @@ impl Api {
             .await
     }
 
+    /// The picture Discord shows of someone's live stream before it's
+    /// watched. Its address comes from Discord itself, so it may be on a host
+    /// [`allowed`] doesn't name; files are fetched without the account's token.
+    pub async fn stream_preview_picture(&self, stream_key: &str, limit: usize) -> Result<Vec<u8>> {
+        let path = format!("/streams/{stream_key}/preview");
+        let answer = self.json(self.request(Method::GET, &path)).await?;
+        let url = answer["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .context("the stream has no preview")?;
+        self.read_file(url, limit).await
+    }
+
     /// Discord's own soundboard sounds, which every account may play.
     pub async fn default_soundboard_sounds(&self) -> Result<Vec<crate::soundboard::Sound>> {
         let sounds = self

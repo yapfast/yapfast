@@ -225,8 +225,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
 - `media.rs`: `Shot`, a picture in a box (its own size, cut to cover,
   fitted within, blurred under a cover), and `Gallery`, a message's
   pictures laid out.
-- `popover::Popover`: a widget with something that opens from it, above
-  or below, in iced's overlay layer, placed by the widget's own bounds
+- `popover::Popover`: a widget with something that opens from it, above,
+  below or beside, in iced's overlay layer, placed by the widget's own bounds
   and kept in the window: suggestions over a field, a dropdown under its
   button. A press outside both can close it, and then goes no further.
 - `picker::kit`: what a picker is built of: the tabs, the search field,

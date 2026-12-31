@@ -408,6 +408,68 @@ impl Application {
         }
     }
 
+    /// Asks Discord for the picture of someone's live stream, for the card
+    /// their row shows; one asked for in the last half minute stands.
+    pub(super) fn preview_stream(&mut self, room: String, user: String) -> Vec<Effect> {
+        const STANDS_MS: u64 = 30_000;
+        if self.state.preview
+            || !self.state.discord_online
+            || Network::of(&room) != Network::Discord
+        {
+            return vec![];
+        }
+        let now = crate::clock::now_ms();
+        match &mut self.state.stream_preview {
+            Some(kept) if kept.room == room && kept.user == user => {
+                if now.saturating_sub(kept.asked_ms) < STANDS_MS {
+                    return vec![];
+                }
+                // The older picture shows until the new one comes.
+                kept.asked_ms = now;
+            }
+            kept => {
+                *kept = Some(StreamPreview {
+                    room: room.clone(),
+                    user: user.clone(),
+                    asked_ms: now,
+                    answered: false,
+                    picture: None,
+                    game: None,
+                });
+            }
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::StreamPreview { room, user },
+        ))]
+    }
+
+    /// Shows a stream's picture, unless someone else was pointed at since.
+    pub(super) fn show_stream_preview(
+        &mut self,
+        room: &str,
+        user: &str,
+        picture: Option<Arc<Picture>>,
+    ) {
+        if let Some(kept) = &mut self.state.stream_preview
+            && kept.room == room
+            && kept.user == user
+        {
+            kept.answered = true;
+            kept.picture = picture;
+        }
+    }
+
+    /// Shows the game of someone streaming, unless someone else was pointed
+    /// at since.
+    pub(super) fn show_stream_game(&mut self, room: &str, user: &str, game: Option<String>) {
+        if let Some(kept) = &mut self.state.stream_preview
+            && kept.room == room
+            && kept.user == user
+        {
+            kept.game = game;
+        }
+    }
+
     /// Asks Discord for the profile of the server a tag is from, for the
     /// tag's card, which loads until it answers; opened again after a
     /// failure, it tries again. Discord's service answers from what it

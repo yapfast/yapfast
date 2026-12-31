@@ -4539,6 +4539,10 @@ msgstr "در حال بارگیری پیام‌های سنجاق‌شده…"
 msgid "Loading posts..."
 msgstr "در حال بارگذاری پست‌ها..."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Loading preview..."
+msgstr ""
+
 #: crates/yapfast-iced/src/discover.rs
 msgid "Loading public servers..."
 msgstr "سرورهای عمومی را بارگذاری می‌کنیم..."
@@ -5423,6 +5427,10 @@ msgstr "دسترسی یافت نشد"
 msgid "No posts match the selected tags."
 msgstr "هیچ پستی با برچسب‌های انتخاب شده مطابقت ندارد."
 
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "No preview available"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No reason provided"
 msgstr "دلیلی ارائه نشده"
@@ -6112,6 +6120,10 @@ msgstr "در حال اجرا"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Playing back your beautiful voice"
 msgstr "بازگرداندن صدای زیبا شما"
+
+#: crates/yapfast-iced/src/sidebar/voice.rs
+msgid "Playing {}"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Plays to everyone in a voice channel or DM call as you join it."
