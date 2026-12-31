@@ -649,7 +649,10 @@ Yapfast is back, rather than showing an error.
   notify unless muted; message requests and spam don't. Apps' answers to
   slash commands and context menu commands notify as people's messages do;
   joins, pins and call notices don't. Nothing notifies while the account's
-  status is Do Not Disturb. They show while Yapfast
+  status is Do Not Disturb, and blocked or ignored authors never notify.
+  Blocking someone mid-session collapses their messages already in view,
+  or hides them with Hide blocked on; unblocking shows them again.
+  Notifications show while Yapfast
   isn't in front, titled with who wrote where, and clicking one opens the
   conversation. On Linux they go to the freedesktop notification service; on
   Windows they're toasts ([Windows](../windows-beta.md#notifications-on-windows)).

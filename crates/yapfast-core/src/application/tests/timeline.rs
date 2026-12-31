@@ -744,6 +744,126 @@ fn notifications_say_whether_they_mention_this_account() {
 }
 
 #[test]
+fn a_blocked_author_never_notifies() {
+    let mut app = connected();
+    app.state.discord_blocked.push(chat::Blocked {
+        id: "3".into(),
+        name: "Cara".into(),
+        username: None,
+        avatar: None,
+    });
+    let from = |author_id: &str| chat::Notification {
+        room: "games".into(),
+        author: "Cara".into(),
+        author_id: author_id.into(),
+        body: "secret".into(),
+        avatar: None,
+        mention: true,
+        ..Default::default()
+    };
+    assert!(
+        app.apply(Event::Notify(from("3"))).is_empty(),
+        "a blocked author must not notify"
+    );
+    assert!(
+        matches!(
+            app.apply(Event::Notify(from("4"))).as_slice(),
+            [Effect::Notify(_)]
+        ),
+        "an unblocked author still notifies"
+    );
+}
+
+#[test]
+fn blocking_after_arrival_hides_their_messages_again() {
+    let mut app = connected();
+    app.state.hide_blocked = true;
+    let mut theirs = message("d:1", false);
+    theirs.sender = crate::discord::sender_id("3");
+    app.apply(Event::Timeline {
+        room: "dm".into(),
+        messages: timeline(vec![theirs]),
+    });
+    assert_eq!(
+        app.state.messages.len(),
+        1,
+        "visible before they are blocked"
+    );
+    app.state.discord_blocked.push(chat::Blocked {
+        id: "3".into(),
+        name: "Cara".into(),
+        username: None,
+        avatar: None,
+    });
+    app.dispatch(Action::HideBlocked(false));
+    app.dispatch(Action::HideBlocked(true));
+    assert!(
+        app.state.messages.is_empty(),
+        "their messages hide again once blocked"
+    );
+}
+
+/// Blocking someone republishes the open timeline with their messages
+/// flagged before the account's new lists arrive, as the text task sends
+/// them: the flags it rendered stay, hidden or not.
+#[test]
+fn a_block_mid_session_flags_their_messages_as_rendered() {
+    use yapfast_discord::service::{BlockedUser, Snapshot, Status};
+    let snapshot = |blocked: bool| Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        blocked: if blocked {
+            vec!["3".into()].into()
+        } else {
+            vec![].into()
+        },
+        blocked_list: if blocked {
+            vec![BlockedUser {
+                user_id: "3".into(),
+                name: "Cara".into(),
+                username: None,
+                avatar: String::new(),
+            }]
+            .into()
+        } else {
+            vec![].into()
+        },
+        ..Default::default()
+    };
+    let theirs = |blocked: bool| {
+        let mut message = message("d:1", false);
+        message.sender = crate::discord::sender_id("3");
+        message.blocked = blocked;
+        message
+    };
+    for hide in [false, true] {
+        let mut app = connected();
+        app.dispatch(Action::HideBlocked(hide));
+        app.apply(discord_event(snapshot(false)));
+        let publish = |app: &mut Application, blocked: bool| {
+            app.apply(Event::Timeline {
+                room: "dm".into(),
+                messages: timeline(vec![theirs(blocked)]),
+            });
+        };
+        publish(&mut app, false);
+        publish(&mut app, true);
+        app.apply(discord_event(snapshot(true)));
+        if hide {
+            assert!(app.state.messages.is_empty(), "hidden once blocked");
+        } else {
+            assert!(app.state.messages[0].blocked, "collapsed once blocked");
+        }
+        publish(&mut app, false);
+        app.apply(discord_event(snapshot(false)));
+        assert!(
+            !app.state.messages[0].blocked,
+            "shown in full once unblocked (hide {hide})"
+        );
+    }
+}
+
+#[test]
 fn a_reactions_tooltip_and_window_ask_for_who_reacted() {
     use crate::chat::Reactor;
     let mut app = connected();
