@@ -123,7 +123,7 @@ fn descriptor(socket: &UnixDatagram) -> io::Result<Option<(OwnedFd, [u32; 5])>> 
             if (*header).cmsg_level == libc::SOL_SOCKET {
                 match (*header).cmsg_type {
                     libc::SCM_CREDENTIALS if length == size_of::<libc::ucred>() => {
-                        local = data.cast::<libc::ucred>().read_unaligned().uid == libc::geteuid()
+                        local = data.cast::<libc::ucred>().read_unaligned().uid == libc::geteuid();
                     }
                     libc::SCM_RIGHTS => {
                         for i in 0..length / size_of::<i32>() {
