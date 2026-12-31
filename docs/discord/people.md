@@ -1326,8 +1326,9 @@ other than zero, apps that only try slot zero may be talking to another client.
 
 Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
 Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
-SET_ACTIVITY, where `activity: null` clears the activity; other commands get
-an error. As Discord's desktop client does when a game connects, it asks
+SET_ACTIVITY, where `activity: null` clears the activity. SUBSCRIBE and
+UNSUBSCRIBE are acknowledged, though no events are sent; other commands get an
+error. As Discord's desktop client does when a game connects, it asks
 `GET /oauth2/applications/{id}/rpc` for the application's name, and the
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
