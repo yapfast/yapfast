@@ -120,15 +120,18 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Reorder<'_, M> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        for ((row, tree), layout) in self
-            .rows
-            .iter_mut()
-            .zip(&mut tree.children)
-            .zip(layout.children())
-        {
-            row.as_widget_mut()
-                .operate(tree, layout, renderer, operation);
-        }
+        operation.container(None, layout.bounds());
+        operation.traverse(&mut |operation| {
+            for ((row, tree), layout) in self
+                .rows
+                .iter_mut()
+                .zip(&mut tree.children)
+                .zip(layout.children())
+            {
+                row.as_widget_mut()
+                    .operate(tree, layout, renderer, operation);
+            }
+        });
     }
 
     fn update(

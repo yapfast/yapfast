@@ -886,12 +886,13 @@ pub(crate) fn collect_devices(audio: &PlatformAudio, state: &mut State) {
 
 /// WebRTC's PulseAudio devices have no GUID, and LiveKit selects only by GUID,
 /// which would always pick the first device. Those devices go by name instead,
-/// as `name:` and the name WebRTC reports.
+/// as `name:` and the name WebRTC reports. macOS goes by CoreAudio's device
+/// UID instead of the device number LiveKit reports there.
 pub(crate) fn device_id(guid: &str, name: &str) -> String {
     if guid.is_empty() {
         format!("{NAMED}{name}")
     } else {
-        guid.into()
+        crate::audio_io::device_id(guid)
     }
 }
 

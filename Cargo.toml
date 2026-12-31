@@ -99,7 +99,7 @@ resvg = { version = "0.51", default-features = false, optional = true }
 # Desktop notifications through the freedesktop service, on the session bus
 # the keyring already uses.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5.19.1", default-features = false, features = ["async-io", "blocking-api"], optional = true }
+zbus = { version = "5.19.2", default-features = false, features = ["async-io", "blocking-api"], optional = true }
 # Pasted pictures as their copied bytes, through Wayland's data-control protocol.
 wl-clipboard-rs = { version = "0.9.5", optional = true }
 # Join Iced's Wayland clipboard device to file drops on the window.
@@ -133,6 +133,9 @@ windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications"], o
 [dev-dependencies]
 yapfast-core = { path = "crates/yapfast-core", default-features = false, features = ["test-fixtures"] }
 tempfile.workspace = true
+
+[build-dependencies]
+cc = "1"
 
 [workspace.dependencies]
 anyhow = "1"

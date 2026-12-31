@@ -3813,6 +3813,20 @@ function gatewayMessage(ws: Socket, text: string) {
         }
         const channel = Object.keys(subscription.channels ?? {})[0];
         const envServer = world?.byId.get(guildId);
+        if (guildId === GUILD) {
+          for (const id of subscription.thread_member_lists ?? []) {
+            const thread = threads.get(id);
+            if (!thread || !visibleThread(thread)) continue;
+            const members = Object.values(users).filter((user) => thread.members.has(user.id) && !removed.has(user.id));
+            send(ws, 0, {
+              guild_id: GUILD, thread_id: id,
+              members: members.map((user) => ({
+                user_id: user.id, member: member(user),
+                presence: { user: { id: user.id }, client_status: {}, ...presences[user.id] },
+              })),
+            }, "THREAD_MEMBER_LIST_UPDATE");
+          }
+        }
         if ((guildId !== GUILD && !envServer) || channel === undefined) continue;
         listRequests++;
         const id = listId(channel);

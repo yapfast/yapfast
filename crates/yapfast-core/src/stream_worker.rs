@@ -129,6 +129,9 @@ pub enum Job {
         /// How loud its sound plays; see [`crate::volume`].
         #[serde(default = "as_it_comes")]
         volume: f32,
+        /// Decoding on the graphics card, where it can.
+        #[serde(default)]
+        hardware: bool,
     },
     /// Plays the video file at `file`, which may still be downloading,
     /// writing pictures that fit `width` by `height` to the frames file at
@@ -290,14 +293,34 @@ fn screens_and_windows() -> Vec<Shareable> {
     screens.chain(windows).collect()
 }
 
+/// The options to capture `kind` with. On macOS a screen is captured by its
+/// display id, which the patched webrtc-sys lists: libwebrtc's default there
+/// is the system's picker, which asks before each capture and lists one
+/// source under a new id every time.
+fn capturer_options(
+    kind: livekit::webrtc::desktop_capturer::DesktopCaptureSourceType,
+) -> livekit::webrtc::desktop_capturer::DesktopCapturerOptions {
+    #[cfg(target_os = "macos")]
+    let system_picker = !matches!(
+        kind,
+        livekit::webrtc::desktop_capturer::DesktopCaptureSourceType::Screen
+    );
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(unused_mut, reason = "Only macOS configures the system picker")
+    )]
+    let mut options = livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind);
+    #[cfg(target_os = "macos")]
+    options.set_sck_system_picker(system_picker);
+    options
+}
+
 fn sources(
     kind: livekit::webrtc::desktop_capturer::DesktopCaptureSourceType,
 ) -> Vec<livekit::webrtc::desktop_capturer::CaptureSource> {
-    livekit::webrtc::desktop_capturer::DesktopCapturer::new(
-        livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind),
-    )
-    .map(|capturer| capturer.get_source_list())
-    .unwrap_or_default()
+    livekit::webrtc::desktop_capturer::DesktopCapturer::new(capturer_options(kind))
+        .map(|capturer| capturer.get_source_list())
+        .unwrap_or_default()
 }
 
 /// What [`Source::Screen`] shares: the pick from [`shareable`] in the share
@@ -572,6 +595,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             speakers,
             deafened,
             volume,
+            hardware,
         } => {
             let writer = Writer::open(&frames)?;
             report(Report::Ready);
@@ -582,7 +606,15 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 volume: Arc::new(stream_audio::Volume::new(volume)),
                 controls: received,
             };
-            watch(server, writer, (width, height), sound, &stop, report)
+            watch(
+                server,
+                writer,
+                (width, height),
+                sound,
+                hardware,
+                &stop,
+                report,
+            )
         }
         Job::Play {
             file,
@@ -708,9 +740,15 @@ impl Video {
     }
 }
 
-/// The codecs only a GPU encodes, most wanted first, offered before H264
-/// where the GPU's encoder for them opens.
-const GPU_CODECS: [Codec; 2] = [Codec::Av1, Codec::H265];
+/// The codecs offered before H264 when advanced encoding is enabled and
+/// an encoder opens for the requested size.
+const ADVANCED_CODECS: &[Codec] = if cfg!(target_os = "macos") {
+    // VideoToolbox encodes no AV1 for Yapfast, and libaom would take much more
+    // of the processor than its H264 does for viewers without H265.
+    &[Codec::H265]
+} else {
+    &[Codec::Av1, Codec::H265]
+};
 
 fn log_encoder(encoder: &Encoder) {
     let (width, height) = encoder.size();
@@ -737,7 +775,13 @@ impl Sink {
             self.preview_scaler = Scaler::default();
             return false;
         }
-        if self.enhanced_preview || self.fps <= 30 {
+        if self.fps <= 30 {
+            return true;
+        }
+        // A visible enhanced preview follows the stream while the window
+        // keeps up. Refresh an outstanding frame at most every 33 ms.
+        if self.enhanced_preview && self.writer.taken() {
+            self.next_local_preview = Some(now + Duration::from_secs(1) / 30);
             return true;
         }
         if self.next_local_preview.is_some_and(|next| now < next) {
@@ -749,28 +793,7 @@ impl Sink {
         true
     }
 
-    /// Shows a local preview while the window takes frames and sends the
-    /// original frame to Discord once the stream has a server.
-    fn frame(&mut self, picture: &I420Buffer) -> Result<()> {
-        self.input(
-            SourcePicture::Fitted(picture),
-            (picture.width(), picture.height()),
-        )
-    }
-
-    fn input(&mut self, input: SourcePicture<'_>, (width, height): (u32, u32)) -> Result<()> {
-        let fitted = std::cell::OnceCell::new();
-        let picture = || match input {
-            SourcePicture::Fitted(p) => p,
-            SourcePicture::Desktop(frame) => fitted.get_or_init(|| {
-                let mut p = picture_of(frame);
-                if (p.width(), p.height()) == (width, height) {
-                    p
-                } else {
-                    p.scale(width as i32, height as i32)
-                }
-            }),
-        };
+    fn preview(&mut self, (width, height): (u32, u32), source: SourcePicture<'_>) {
         if self.local_preview_due(Instant::now()) {
             // At the size the window draws it: at most 720p, or the
             // stream's own size for the enhanced preview.
@@ -791,28 +814,96 @@ impl Sink {
                 }
             };
             self.writer.write(w, h, |pixels| {
-                if let SourcePicture::Desktop(frame) = input {
-                    // The desktop's own pixels: the preview may be on the
-                    // screen it shows, and each trip through YUV would shift
-                    // its colours again.
-                    let desktop = Packed {
-                        pixels: frame.data(),
-                        stride: frame.stride() as usize,
-                        width: frame.width() as u32,
-                        height: frame.height() as u32,
-                    };
-                    self.preview_scaler.swapped(
-                        desktop,
-                        (w, h),
-                        [0, 0, w, h],
-                        pixels,
-                        w as usize * 4,
-                    );
-                } else {
-                    i420(picture()).to_rgba(&mut self.preview_scratch, pixels, w, h);
+                match source {
+                    SourcePicture::Desktop(frame) => {
+                        // The desktop's own pixels: the preview may be on the
+                        // screen it shows, and each trip through YUV would shift
+                        // its colours again.
+                        let desktop = Packed {
+                            pixels: frame.data(),
+                            stride: frame.stride() as usize,
+                            width: frame.width() as u32,
+                            height: frame.height() as u32,
+                        };
+                        self.preview_scaler.swapped(
+                            desktop,
+                            (w, h),
+                            [0, 0, w, h],
+                            pixels,
+                            w as usize * 4,
+                        );
+                    }
+                    SourcePicture::Fitted(picture) => {
+                        i420(picture).to_rgba(&mut self.preview_scratch, pixels, w, h);
+                    }
                 }
             });
         }
+    }
+
+    fn needs_picture(&self, now: Instant) -> bool {
+        self.server.is_some()
+            || self.preview_due.is_some_and(|due| due <= now)
+            || self
+                .video
+                .as_ref()
+                .is_some_and(|video| video.sender.codec().is_some())
+    }
+
+    fn frame(&mut self, picture: &I420Buffer) -> Result<()> {
+        let size = (picture.width(), picture.height());
+        self.preview(size, SourcePicture::Fitted(picture));
+        self.send_input(SourcePicture::Fitted(picture), size, |_| unreachable!())
+    }
+
+    fn desktop(
+        &mut self,
+        frame: &DesktopFrame,
+        size: (u32, u32),
+        buffer: &mut Option<I420Buffer>,
+    ) -> Result<()> {
+        let input = SourcePicture::Desktop(frame);
+        self.preview(size, input);
+        if !self.needs_picture(Instant::now()) {
+            return Ok(());
+        }
+        let source = std::cell::OnceCell::new();
+        let reusable = std::cell::RefCell::new(buffer);
+        let result = self.send_input(input, size, |frame| {
+            source.get_or_init(|| {
+                let mut buffer = reusable.borrow_mut();
+                desktop_picture(frame, &mut buffer);
+                buffer.take().expect("filled desktop picture")
+            })
+        });
+        if let Some(picture) = source.into_inner() {
+            **reusable.borrow_mut() = Some(picture);
+        }
+        result
+    }
+
+    fn send_input<'a>(
+        &mut self,
+        input: SourcePicture<'a>,
+        (width, height): (u32, u32),
+        source_picture: impl Fn(&DesktopFrame) -> &'a I420Buffer,
+    ) -> Result<()> {
+        let fitted = std::cell::OnceCell::new();
+        #[cfg(hwenc)]
+        let converted = std::cell::Cell::new(false);
+        let picture = || match input {
+            SourcePicture::Fitted(picture) => picture,
+            SourcePicture::Desktop(frame) => {
+                #[cfg(hwenc)]
+                converted.set(true);
+                let source = source_picture(frame);
+                if (source.width(), source.height()) == (width, height) {
+                    source
+                } else {
+                    fitted.get_or_init(|| source.scale(width as i32, height as i32))
+                }
+            }
+        };
         if self.preview_due.is_some_and(|due| due <= Instant::now()) && !is_black(picture()) {
             match thumbnail(picture()) {
                 Ok(thumbnail) => self.thumbnail = Some(thumbnail),
@@ -913,13 +1004,13 @@ impl Sink {
         #[cfg(hwenc)]
         let encoded = if let SourcePicture::Desktop(frame) = input
             && encoder.hardware()
-            && fitted.get().is_none()
+            && !converted.get()
             && ((frame.width() as u32, frame.height() as u32) == (width, height)
                 || encoder.engine().ends_with("_nvenc"))
         {
             let source = ((frame.width() as u32, frame.height() as u32) != (width, height))
-                .then(|| picture_of(frame));
-            match encoder.desktop(frame.data(), frame.stride(), source.as_ref(), keyframe) {
+                .then(|| source_picture(frame));
+            match encoder.desktop(frame.data(), frame.stride(), source, keyframe) {
                 Err(error) if codec == Codec::H264 => {
                     tracing::warn!(
                         error = format!("{error:#}"),
@@ -963,12 +1054,11 @@ impl Sink {
     }
 
     /// The codecs to offer Discord, most wanted first, and an encoder for
-    /// the first: AV1, then H265, where the GPU's encoder for each opens,
-    /// then H264. Discord streams the first every viewer decodes. Each is
-    /// opened to see that it opens and closed before the next, as
-    /// [`Encoder::new`] asks, and the first then opened again.
+    /// the first. Advanced codecs that open are offered before H264.
+    /// Discord streams the first every viewer decodes. Each probe closes
+    /// its encoder before the next opens, as [`Encoder::new`] requires.
     fn offers(&self, width: u32, height: u32) -> Result<(Vec<Codec>, Encoder)> {
-        let mut offers: Vec<Codec> = GPU_CODECS
+        let mut offers: Vec<Codec> = ADVANCED_CODECS
             .iter()
             .copied()
             .filter(|&codec| self.hardware.is_some() && self.open(codec, width, height).is_ok())
@@ -1141,9 +1231,21 @@ fn show_stream_picture(
     } else {
         fit(width, height, maximum)
     };
-    writer.write(size.0, size.1, |pixels| {
-        picture.to_rgba_turned(scratch, turned, pixels, size, turn);
-    });
+    if turn == Turn::default()
+        && size.0.is_multiple_of(2)
+        && size.1.is_multiple_of(2)
+        && size.0 <= 4096
+        && size.1 <= 4096
+        && writer.accepts_yuv()
+    {
+        writer.write_yuv(size.0, size.1, |pixels| {
+            picture.pack_yuv(scratch, pixels, size.0, size.1);
+        });
+    } else {
+        writer.write(size.0, size.1, |pixels| {
+            picture.to_rgba_turned(scratch, turned, pixels, size, turn);
+        });
+    }
     size
 }
 
@@ -1172,6 +1274,7 @@ fn watch(
     mut writer: Writer,
     (max_width, max_height): (u32, u32),
     sound: Sound,
+    hardware: bool,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
@@ -1268,7 +1371,11 @@ fn watch(
             .as_ref()
             .is_none_or(|decoder| decoder.codec() != frame.codec)
         {
-            decoder = Some(Decoder::new(frame.codec)?);
+            decoder = Some(if hardware {
+                Decoder::on_gpu(frame.codec)?
+            } else {
+                Decoder::new(frame.codec)?
+            });
         }
         let Some(decoder) = decoder.as_mut() else {
             continue;
@@ -1547,7 +1654,7 @@ impl Capture {
             return Self::camera(id, sink);
         }
         use livekit::webrtc::desktop_capturer::{
-            CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+            CaptureError, DesktopCaptureSourceType, DesktopCapturer,
         };
         let portal = portal_picks();
         let what = match source {
@@ -1564,7 +1671,7 @@ impl Capture {
             Source::Window(_) => DesktopCaptureSourceType::Window,
             _ => DesktopCaptureSourceType::Screen,
         };
-        let mut options = DesktopCapturerOptions::new(kind);
+        let mut options = capturer_options(kind);
         options.set_include_cursor(include_cursor);
         let mut capturer = DesktopCapturer::new(options)
             .context("Screen sharing isn't available on this system.")?;
@@ -1595,6 +1702,7 @@ impl Capture {
             };
             (Some(found), title)
         };
+        let mut buffer = None;
         capturer.start_capture(source, move |result| {
             let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             match result {
@@ -1605,7 +1713,7 @@ impl Capture {
                         let mut sink = into.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                         let size = fit(width, height, sink.bounds);
                         sink.captured = Some((what, width, height));
-                        (size, sink.input(SourcePicture::Desktop(&frame), size))
+                        (size, sink.desktop(&frame, size, &mut buffer))
                     };
                     match taken {
                         Ok(()) => {
@@ -1705,6 +1813,7 @@ impl Capture {
 
 /// Copies a camera's picture into `picture`, of the same size.
 fn copy_planes(frame: &crate::picture::I420<'_>, picture: &mut I420Buffer) {
+    debug_assert!(!frame.is_nv12(), "copy_planes requires planar I420");
     let (width, height) = (frame.width as usize, frame.height as usize);
     let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
     let (y_stride, u_stride, v_stride) = picture.strides();
@@ -1729,9 +1838,28 @@ fn copy_planes(frame: &crate::picture::I420<'_>, picture: &mut I420Buffer) {
 }
 
 /// A captured frame as an I420 picture of its size.
-fn picture_of(frame: &livekit::webrtc::desktop_capturer::DesktopFrame) -> I420Buffer {
+fn picture_of(frame: &DesktopFrame) -> I420Buffer {
+    let mut buffer = None;
+    desktop_picture(frame, &mut buffer);
+    buffer.expect("filled desktop picture")
+}
+
+fn desktop_buffer(buffer: &mut Option<I420Buffer>, width: u32, height: u32) -> &mut I420Buffer {
+    if buffer
+        .as_ref()
+        .is_some_and(|p| (p.width(), p.height()) != (width, height))
+    {
+        *buffer = None;
+    }
+    buffer.get_or_insert_with(|| I420Buffer::new(width, height))
+}
+
+fn desktop_picture<'a>(
+    frame: &DesktopFrame,
+    buffer: &'a mut Option<I420Buffer>,
+) -> &'a mut I420Buffer {
     let (width, height) = (frame.width().max(1) as u32, frame.height().max(1) as u32);
-    let mut picture = I420Buffer::new(width, height);
+    let picture = desktop_buffer(buffer, width, height);
     let (y_stride, u_stride, v_stride) = picture.strides();
     let (y, u, v) = picture.data_mut();
     // libyuv's ARGB is B, G, R, A in memory, as the capturer's frames are.
@@ -1798,9 +1926,9 @@ fn glance(
 /// A picture of the display or window listed by `id`, at its own size.
 fn glance_at(id: u64, window: bool, stop: &AtomicBool) -> Result<Option<I420Buffer>> {
     use livekit::webrtc::desktop_capturer::{
-        CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+        CaptureError, DesktopCaptureSourceType, DesktopCapturer,
     };
-    let mut capturer = DesktopCapturer::new(DesktopCapturerOptions::new(if window {
+    let mut capturer = DesktopCapturer::new(capturer_options(if window {
         DesktopCaptureSourceType::Window
     } else {
         DesktopCaptureSourceType::Screen
@@ -1859,6 +1987,9 @@ mod base64_pixels {
 /// Whether streams encode on the GPU where it has an encoder: Settings'
 /// choice, on until the UI says.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
+/// Whether watched streams decode on the graphics card where it can: Settings'
+/// choice, on until the UI says.
+static HARDWARE_DECODING: AtomicBool = AtomicBool::new(true);
 static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
 static HIDE_CURSOR: AtomicBool = AtomicBool::new(false);
 
@@ -1874,6 +2005,11 @@ pub fn set_enhanced_preview(on: bool) {
 /// Encodes streams started from now on with the GPU's encoder, or not.
 pub fn set_hardware_encoding(on: bool) {
     HARDWARE.store(on, Ordering::Relaxed);
+}
+
+/// Decodes streams watched from now on on the graphics card, or not.
+pub fn set_hardware_decoding(on: bool) {
+    HARDWARE_DECODING.store(on, Ordering::Relaxed);
 }
 
 /// Yapfast's handle on a running worker. Dropping it stops the worker.
@@ -1968,6 +2104,7 @@ impl Worker {
             speakers,
             deafened,
             volume,
+            hardware: HARDWARE_DECODING.load(Ordering::Relaxed),
         };
         let (worker, reports) = Self::start(&job)?;
         Ok((worker, frames, reports))
@@ -2052,6 +2189,12 @@ impl Worker {
         crate::logging::configure_worker(&mut command);
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
+        }
+        // NVIDIA's driver holds a card that decodes at the clocks it computes
+        // at, about 115 W on an RTX 3090 for one stream. This leaves the
+        // clocks to the work; a driver that doesn't know it ignores it.
+        if matches!(job, Job::Watch { hardware: true, .. }) {
+            command.env("CUDA_DISABLE_PERF_BOOST", "1");
         }
         let mut child = command
             .spawn()
@@ -2281,6 +2424,15 @@ mod tests {
     use crate::voice::Resolution;
 
     #[test]
+    fn desktop_storage_tracks_source_size() {
+        let mut buffer = None;
+        let y = desktop_buffer(&mut buffer, 321, 181).data().0.as_ptr();
+        assert_eq!(desktop_buffer(&mut buffer, 321, 181).data().0.as_ptr(), y);
+        let resized = desktop_buffer(&mut buffer, 1280, 720);
+        assert_eq!((resized.width(), resized.height()), (1280, 720));
+    }
+
+    #[test]
     fn stream_start_retries_until_the_decoder_outputs_a_picture() {
         let start = Instant::now();
         let mut waiting = Some(start);
@@ -2308,6 +2460,49 @@ mod tests {
         }
         assert_eq!(share_fps(0), 1);
         assert_eq!(share_fps(144), MOST_FPS);
+    }
+
+    #[test]
+    fn gpu_frames_pack_chroma_side_by_side_and_keep_rotation_in_rgba() {
+        let frames = Frames::create(8, 8).unwrap();
+        let mut writer = Writer::open(&frames.path().unwrap()).unwrap();
+        let picture = I420 {
+            width: 8,
+            height: 4,
+            y: &[82; 32],
+            u: &[90; 8],
+            v: &[240; 8],
+            strides: [8, 4, 4],
+        };
+        let mut draw = |turns, size| {
+            show_stream_picture(
+                &mut writer,
+                picture,
+                Turn { turns, flip: false },
+                size,
+                &mut vec![],
+                &mut vec![],
+            )
+        };
+        draw(0, (8, 4));
+        frames.accept_yuv();
+        assert_eq!(frames.take(|_, _, bytes| bytes.len()), Some(128));
+        for size in [(8, 4), (4, 2)] {
+            draw(0, size);
+            frames
+                .take(|w, h, p| {
+                    let (y, uv) = p.split_at((w * h) as usize);
+                    assert!(y.iter().all(|&v| v == 82));
+                    assert_eq!(uv.len(), y.len() / 2);
+                    for row in uv.chunks_exact(w as usize) {
+                        let (u, v) = row.split_at(w as usize / 2);
+                        assert!(u.iter().all(|&n| n == 90) && v.iter().all(|&n| n == 240));
+                    }
+                })
+                .unwrap();
+        }
+        draw(1, (8, 8));
+        assert_eq!(frames.take(|_, _, bytes| bytes.len()), Some(128));
     }
 
     #[test]
@@ -2485,10 +2680,16 @@ mod tests {
             lost: None,
             captured: None,
         };
+        let now = Instant::now();
+        assert!(!sink.needs_picture(now));
+        sink.preview_due = Some(now + THUMBNAIL_EVERY);
+        assert!(!sink.needs_picture(now));
+        assert!(sink.needs_picture(now + THUMBNAIL_EVERY));
+        sink.preview_due = None;
         let (offers, encoder) = sink.offers(320, 180).unwrap();
         eprintln!("offering {offers:?}, encoding with {}", encoder.engine());
         assert_eq!(offers.last(), Some(&Codec::H264));
-        let mut order = [Codec::Av1, Codec::H265, Codec::H264].iter();
+        let mut order = ADVANCED_CODECS.iter().chain([&Codec::H264]);
         assert!(
             offers.iter().all(|codec| order.any(|next| next == codec)),
             "in order"
@@ -2558,6 +2759,11 @@ mod tests {
 
         sink.enhanced_preview = true;
         assert!(sink.local_preview_due(now + Duration::from_millis(51)));
+        sink.writer.write(2, 2, |pixels| pixels.fill(0));
+        assert!(!sink.local_preview_due(now + Duration::from_millis(68)));
+        assert!(sink.local_preview_due(now + Duration::from_millis(85)));
+        assert_eq!(frames.take(|w, h, _| (w, h)), Some((2, 2)));
+        assert!(sink.local_preview_due(now + Duration::from_millis(86)));
         sink.frame(&picture).unwrap();
         assert_eq!(
             frames.take(|w, h, _| (w, h)),

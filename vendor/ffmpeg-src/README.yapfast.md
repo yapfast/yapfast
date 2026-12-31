@@ -1,13 +1,15 @@
 # FFmpeg for Yapfast
 
-Go Live's hardware encoders: FFmpeg 9.0.2's NVENC encoders for NVIDIA, on
-Linux and Windows, on Windows its AMF ones for AMD, and on Linux its VA-API
-ones for AMD and Intel, for H264, HEVC and AV1; and its HEVC decoder, for
-watching H265 streams and video attachments, which libwebrtc's FFmpeg can't decode, with its
-x86-64 assembly. Nothing else of FFmpeg is built: no other decoders,
-formats or filters.
-`crates/yapfast-core/native/hwenc.c` drives the encoders and
-`native/hevc.c` the stream decoder and `native/video_hevc.c` the file decoder.
+Go Live's hardware encoders and Linux VA-API hardware decoders: FFmpeg
+9.0.2's NVENC encoders for NVIDIA, on Linux and Windows, on Windows its AMF
+ones for AMD, and on Linux its VA-API encoders and hwaccel decoders
+(H264, HEVC, AV1) for AMD, Intel, virtio-gpu and Apple silicon; and its
+HEVC decoder, for watching H265 streams and video attachments, which
+libwebrtc's FFmpeg can't decode, with its x86-64 assembly. Nothing else of
+FFmpeg is built: no other decoders, formats or filters.
+`crates/yapfast-core/native/hwenc.c` drives the encoders,
+`native/hwdec.c` the VA-API decoders, `native/hevc.c` the software HEVC
+stream decoder and `native/video_hevc.c` the file decoder.
 
 `update.sh` makes everything here except `src/` and `patches/`. It downloads
 FFmpeg's release, nv-codec-headers 12.0.16.1 and AMD's AMF headers 1.5.2
@@ -29,10 +31,10 @@ configured with clang-cl.
   C files to compile and the assembly to assemble (`sources.txt`,
   `asm.txt`), and configure's defines, include folders, NASM flags and
   system libraries, which `build.rs` uses as configure's makefiles would.
-  `gen/linux-aarch64/` has only the VA-API encoders and the HEVC decoder,
-  configured with `--disable-asm` (so no `config.asm` and no assembly), for
-  Apple silicon's encoder through libva-v4l2-request and other aarch64
-  VA-API drivers.
+  `gen/linux-aarch64/` has the VA-API encoders, the VA-API hwaccel decoders
+  (H264, HEVC, AV1) and the HEVC decoder, configured with `--disable-asm`
+  (so no `config.asm` and no assembly), for Apple silicon through
+  libva-v4l2-request and other aarch64 VA-API drivers.
 - `gen/rename.h`: a `#define` giving each of FFmpeg's symbols, and the libva
   functions it calls, a `yf_` prefix. Not clang-cl's constants or the UCRT's
   inline stdio functions, which every Windows library defines alike.
@@ -64,6 +66,9 @@ folder only when an AMF encoder opens.
   bitrate only when it opens the encoder. AMF takes the target, peak and
   buffer size as it runs; the patch sets them before the next frame when
   the bitrate changes, the peak first when it rises.
+- `h264-qpel-rename-compat.patch`: replaces two self-referential macros in
+  `libavcodec/x86/h264_qpel.c` with `static inline` wrappers so `gen/rename.h`'s
+  `yf_` prefixes still apply to the underlying assembly symbols.
 
 ## Updating
 

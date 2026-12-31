@@ -153,13 +153,24 @@ fn stage_in(app: &App, size: Size) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>,
     let slots = stage.slots();
     let focused = app.call.focus.as_ref().and_then(|focus| stage.slot(focus));
     let full = full_shown(app);
-    let (tiles, content) = tiles(
+    let (mut tiles, content) = tiles(
         slots.len(),
         focused,
         size,
         full,
         !full && crate::call::members_hidden(app),
     );
+    if let Some(focused) = focused {
+        for (place, slot) in slots.iter().enumerate() {
+            if let Slot::Person(index) = *slot
+                && stage.participants[index].local
+                && stage.participants[index].video.is_some()
+                && let Some(preview) = layout::self_preview(tiles[focused], tiles[place])
+            {
+                tiles[place] = preview;
+            }
+        }
+    }
     (slots, focused, tiles, content)
 }
 
@@ -234,6 +245,21 @@ pub fn place_videos(app: &mut App) {
     let corner = corner(app);
     let voice = &app.client.state().voice;
     let mut sources = video::Sources::default();
+    if app.call.hide_own_camera {
+        for person in &voice.participants {
+            if person.local
+                && let Some(feed) = &person.video
+                && !app
+                    .call
+                    .popouts
+                    .iter()
+                    .any(|popout| matches!(&popout.tile, Focus::Person(id) if id == &person.id))
+            {
+                feed.show_at(None);
+                feed.show_large(false);
+            }
+        }
+    }
     // The camera Voice's settings try.
     if let Some(feed) = app.camera_test() {
         sources
@@ -783,11 +809,27 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
     };
     let mut layers =
         stack![mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(beside)];
-    for (place, (slot, bounds)) in slots.iter().zip(&tiles).enumerate() {
-        if bounds.width <= 0.0 || (full && focused != Some(place)) {
+    // Draw the focused tile first so the local preview can sit over it.
+    for place in focused
+        .into_iter()
+        .chain((0..slots.len()).filter(|&place| Some(place) != focused))
+    {
+        let (slot, bounds) = (slots[place], tiles[place]);
+        if bounds.width <= 0.0 {
             continue;
         }
-        let tile = stage_tile(app, place, *slot, *bounds, focused == Some(place), full);
+        let large = focused == Some(place);
+        let tile = stage_tile(app, place, slot, bounds, large, full && large);
+        // The pointer on the preview is off the large tile under it, which
+        // then shows its controls again when the pointer comes back.
+        let over_large = focused.is_some_and(|focused| tiles[focused].intersects(&bounds));
+        let tile: Element<'_, Message> = if !large && over_large {
+            mouse_area(tile)
+                .interaction(iced::mouse::Interaction::Idle)
+                .into()
+        } else {
+            tile
+        };
         layers = layers.push(pin(tile).x(bounds.x).y(bounds.y));
     }
     let toggle_x = ((size.width - MEMBERS_WIDTH) / 2.0).max(0.0);

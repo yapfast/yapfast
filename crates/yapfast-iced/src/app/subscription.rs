@@ -23,7 +23,7 @@ impl App {
                 repeat: true,
                 ..
             } => None,
-            // Ctrl+Shift+T held turns a theme off once.
+            // Ctrl+Shift+T (⌘+Shift+T on macOS) held turns a theme off once.
             keyboard::Event::KeyPressed {
                 key,
                 modifiers,
@@ -64,16 +64,14 @@ impl App {
             iced::Event::Window(event) => crate::uploads::drops(&event),
             _ => None,
         });
-        // Ctrl with + or - zooms wherever the keys are.
+        // Ctrl (⌘ on macOS) with + or - zooms wherever the keys are.
         let zooms = iced::event::listen_with(|event, _, _| match event {
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
                 physical_key,
                 modifiers,
                 ..
-            }) if modifiers.control() && !modifiers.alt() => {
-                Some(Message::Shell(crate::shell::Event::Zoom(key, physical_key)))
-            }
+            }) => zoom_press(key, physical_key, modifiers),
             _ => None,
         });
         let mut subscriptions = vec![
@@ -143,9 +141,10 @@ impl App {
                 Message::Shell(crate::shell::Event::Heard(crate::desktop::Heard::Updates))
             }));
         }
-        // Ctrl+Shift+T turns a theme off wherever the keys are: a field
-        // (the composer has the keys from the start) takes the press, and
-        // `keyboard::listen` hears only presses nothing took.
+        // Ctrl+Shift+T (⌘+Shift+T on macOS) turns a theme off wherever the
+        // keys are: a field (the composer has the keys from the start)
+        // takes the press, and `keyboard::listen` hears only presses nothing
+        // took.
         subscriptions.push(iced::event::listen_with(|event, status, _| match event {
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
@@ -179,7 +178,7 @@ impl App {
                 },
             ));
         }
-        // Ctrl+K opens the quick switcher wherever the keys are, and Ctrl+F
+        // Ctrl+K (⌘K on macOS) opens the quick switcher wherever the keys are, and Ctrl+F
         // or Ctrl+Shift+F goes to the conversation's search, as Discord's
         // binds are: Ctrl+F fills in a server channel's `in:` first.
         if crate::signin::workspace(self) && !self.recording_keybind() {
@@ -190,17 +189,7 @@ impl App {
                     modifiers,
                     repeat: false,
                     ..
-                }) if modifiers.control() && !modifiers.alt() => {
-                    if is_letter(&key, physical_key, "k", key::Code::KeyK) && !modifiers.shift() {
-                        Some(Message::Switcher(crate::switcher::Event::Toggle))
-                    } else if is_letter(&key, physical_key, "f", key::Code::KeyF) {
-                        Some(Message::Search(crate::search::Event::Focus {
-                            channel: !modifiers.shift(),
-                        }))
-                    } else {
-                        None
-                    }
-                }
+                }) => switcher_or_search(&key, physical_key, modifiers),
                 _ => None,
             }));
         }
@@ -323,13 +312,47 @@ impl App {
     }
 }
 
-/// Whether the keys are Ctrl+Shift+T, which turns a theme package off.
+/// Ctrl (⌘ on macOS) with + or - zooms wherever the keys are, Alt not held.
+fn zoom_press(
+    key: keyboard::Key,
+    physical: key::Physical,
+    modifiers: keyboard::Modifiers,
+) -> Option<Message> {
+    (modifiers.command() && !modifiers.alt())
+        .then_some(Message::Shell(crate::shell::Event::Zoom(key, physical)))
+}
+
+/// Ctrl+K (⌘K on macOS) opens the quick switcher wherever the keys are, and Ctrl+F or
+/// Ctrl+Shift+F goes to the conversation's search, as Discord's binds are
+/// (⌘ in place of Ctrl on macOS): Ctrl+F fills in a server channel's `in:`
+/// first.
+fn switcher_or_search(
+    key: &keyboard::Key,
+    physical: key::Physical,
+    modifiers: keyboard::Modifiers,
+) -> Option<Message> {
+    if !(modifiers.command() && !modifiers.alt()) {
+        return None;
+    }
+    if is_letter(key, physical, "k", key::Code::KeyK) && !modifiers.shift() {
+        Some(Message::Switcher(crate::switcher::Event::Toggle))
+    } else if is_letter(key, physical, "f", key::Code::KeyF) {
+        Some(Message::Search(crate::search::Event::Focus {
+            channel: !modifiers.shift(),
+        }))
+    } else {
+        None
+    }
+}
+
+/// Whether the keys are Ctrl+Shift+T (⌘+Shift+T on macOS), which turns a
+/// theme package off.
 fn turns_theme_off(
     key: &keyboard::Key,
     physical: key::Physical,
     modifiers: keyboard::Modifiers,
 ) -> bool {
-    modifiers.control()
+    modifiers.command()
         && modifiers.shift()
         && !modifiers.alt()
         && is_letter(key, physical, "t", key::Code::KeyT)
@@ -395,7 +418,7 @@ fn desktop_color_schemes() -> impl Stream<Item = iced::theme::Mode> {
 
 #[cfg(test)]
 mod tests {
-    use iced::keyboard::{Key, key};
+    use iced::keyboard::{Key, Modifiers, key};
     use yapfast_core::themes::chrome::{Chrome, TopBar};
 
     use super::is_letter;
@@ -442,5 +465,78 @@ mod tests {
             ..TopBar::default()
         });
         assert!(super::shows_time(&chrome));
+    }
+
+    #[test]
+    fn the_zoom_keys_follow_the_command_key() {
+        let (mut app, _folder) = crate::tests::preview();
+        let physical = key::Physical::Code(key::Code::Equal);
+        for (key, expected) in [("=", 1.05), ("+", 1.1)] {
+            let message =
+                super::zoom_press(Key::Character(key.into()), physical, Modifiers::COMMAND)
+                    .unwrap_or_else(|| panic!("{key} zooms with Command"));
+            let _ = app.update(message);
+            assert!(
+                (app.shell.zoom - expected).abs() < 0.001,
+                "{key} zooms to {expected}, not {}",
+                app.shell.zoom
+            );
+        }
+        assert!(
+            super::zoom_press(
+                Key::Character("=".into()),
+                physical,
+                Modifiers::COMMAND | Modifiers::ALT
+            )
+            .is_none(),
+            "Alt is not part of zooming"
+        );
+        #[cfg(target_os = "macos")]
+        assert!(
+            super::zoom_press(Key::Character("=".into()), physical, Modifiers::LOGO).is_some(),
+            "Cmd zooms on macOS"
+        );
+    }
+
+    #[test]
+    fn switcher_search_and_theme_turnoff_follow_the_command_key() {
+        let k = Key::Character("k".into());
+        let f = Key::Character("f".into());
+        let t = Key::Character("t".into());
+        let on_k = key::Physical::Code(key::Code::KeyK);
+        let on_f = key::Physical::Code(key::Code::KeyF);
+        let on_t = key::Physical::Code(key::Code::KeyT);
+        let command = Modifiers::COMMAND;
+        let shifted = command | Modifiers::SHIFT;
+        assert!(matches!(
+            super::switcher_or_search(&k, on_k, command),
+            Some(crate::app::Message::Switcher(
+                crate::switcher::Event::Toggle
+            ))
+        ));
+        assert!(matches!(
+            super::switcher_or_search(&f, on_f, command),
+            Some(crate::app::Message::Search(crate::search::Event::Focus {
+                channel: true
+            }))
+        ));
+        assert!(matches!(
+            super::switcher_or_search(&f, on_f, shifted),
+            Some(crate::app::Message::Search(crate::search::Event::Focus {
+                channel: false
+            }))
+        ));
+        assert!(super::switcher_or_search(&k, on_k, shifted).is_none());
+        assert!(
+            super::switcher_or_search(&k, on_k, command | Modifiers::ALT).is_none(),
+            "Alt is not part of the switcher's keys"
+        );
+        assert!(super::turns_theme_off(&t, on_t, shifted));
+        assert!(!super::turns_theme_off(&t, on_t, command));
+        #[cfg(target_os = "macos")]
+        assert!(
+            super::turns_theme_off(&t, on_t, Modifiers::LOGO | Modifiers::SHIFT),
+            "Cmd+Shift+T ends a theme on macOS"
+        );
     }
 }
