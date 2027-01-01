@@ -56,6 +56,8 @@ struct Sku {
 pub(super) struct GameInfo {
     pub(super) id: Option<u64>,
     pub(super) name: Box<str>,
+    /// Image URL/key for custom Rich Presence (optional).
+    pub(super) image: Option<Box<str>>,
 }
 
 impl GameInfo {
@@ -63,6 +65,7 @@ impl GameInfo {
         Arc::new(Self {
             id: game.id.as_deref().and_then(|id| id.parse().ok()),
             name: game.name.clone(),
+            image: None,
         })
     }
 }

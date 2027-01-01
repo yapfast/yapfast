@@ -9,6 +9,10 @@ use tokio::sync::watch;
 pub struct CustomGame {
     pub executable: String,
     pub name: String,
+    /// Image URL/key for the Rich Presence (optional).
+    pub image: String,
+    /// Discord application ID used to resolve the image (optional).
+    pub application_id: String,
 }
 
 fn channel() -> &'static watch::Sender<Vec<CustomGame>> {

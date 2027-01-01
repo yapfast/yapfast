@@ -541,6 +541,10 @@ msgstr "Додати учасників"
 msgid "Add members"
 msgstr "Додати учасників"
 
+#: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
+msgid "Add nickname"
+msgstr ""
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Add note"
 msgstr "Додати нотатку"
@@ -1765,6 +1769,10 @@ msgstr "Змінити стиль відображуваного імені"
 msgid "Change friend nickname"
 msgstr "Змінити нік друга"
 
+#: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
+msgid "Change local nickname"
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Change Nickname"
 msgstr "Змінити нікнейм"
@@ -2625,6 +2633,10 @@ msgstr "Видалити питання для персоналізації"
 msgid "Delete Emoji"
 msgstr "Видалити емодзі"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr "Видалити інтеграцію"
@@ -2780,6 +2792,10 @@ msgstr "Від'єднати учасника"
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Discord and Matrix show"
 msgstr "Discord і Matrix показують"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Discord application ID (get one at https://discord.com/developers/applications)"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Discord asks for a captcha first. Solve it in your browser."
@@ -3146,8 +3162,8 @@ msgid "Enter a username"
 msgstr "Введіть ім'я користувача"
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Enter an executable and a name of up to 128 characters, without line breaks."
-msgstr "Введіть виконуваний файл та назву довжиною до 128 символів, без переносів рядків."
+msgid "Enter an executable and a name of up to 128 characters, without line breaks. An image needs a Discord application ID."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Enter an executable or a name, without line breaks."
@@ -3434,6 +3450,18 @@ msgstr "Флута"
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Fold down"
 msgstr "Згорнути"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
+msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "Follow"
@@ -3955,6 +3983,10 @@ msgstr "Ігнорований користувач"
 msgid "IMAGE"
 msgstr "Зображення"
 
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Image key or link (optional)"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/desktop_icons.rs
 msgid "Images"
 msgstr "Зображення"
@@ -4202,6 +4234,10 @@ msgstr "Приєднатися до виклику"
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Join thread"
 msgstr "Приєднатися до гілки"
+
+#: crates/yapfast-iced/src/header.rs
+msgid "Join Video Call"
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/activity.rs
 msgid "Join Voice"
@@ -4779,6 +4815,18 @@ msgstr "Визначити {} як скритий вміст"
 msgid "Marketplace"
 msgstr "Ринок"
 
+#: crates/yapfast-iced/src/forum.rs
+msgid "Match All"
+msgstr ""
+
+#: crates/yapfast-iced/src/forum.rs
+msgid "Match Some"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Match the application icon to the theme"
+msgstr ""
+
 #: crates/yapfast-iced/src/signin.rs
 msgid "MATRIX ID"
 msgstr "ID MATRIX"
@@ -5111,7 +5159,7 @@ msgstr "Вимкнути сповіщення для сервера"
 msgid "Mute Soundboard"
 msgstr "Вимкнути звукову панель"
 
-#: crates/yapfast-iced/src/place_menus.rs
+#: crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Mute Stream"
 msgstr "Вимкнути стрім"
 
@@ -5810,6 +5858,10 @@ msgstr "Видно тільки вам ·"
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only you see the nickname you give a friend. Leave it empty to remove it."
 msgstr "Лише ви бачите нікнім'я, яке ви додали другу. Оставте порожнім, щоб видалити його."
+
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Only you see this nickname. Leave it empty to remove it."
+msgstr ""
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only you see your note, in Discord too."
@@ -6690,7 +6742,7 @@ msgstr "Скинути аватар"
 msgid "Reset Banner"
 msgstr "Скинути банер"
 
-#: crates/yapfast-iced/src/settings/font.rs
+#: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/settings/font.rs
 msgid "Reset to default"
 msgstr "За замовчуванням"
 
@@ -7177,6 +7229,10 @@ msgstr "Сервер: вимкнути звук"
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Server Discovery"
 msgstr "Знайомство з серверами"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SERVER INVITE BACKGROUND"
@@ -7910,6 +7966,10 @@ msgstr "Перейти до каналу мовлення"
 msgid "Switch voice channel?"
 msgstr "Перейти в голосовий канал?"
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "Switch with your camera on?"
+msgstr ""
+
 #: crates/yapfast-core/src/emoji.rs
 msgid "Symbols"
 msgstr "Символи"
@@ -7945,6 +8005,10 @@ msgstr "Мова системи"
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SYSTEM MESSAGES CHANNEL"
 msgstr "Канал системних повідомлень"
+
+#: crates/yapfast-iced/src/forum.rs
+msgid "TAG MATCHING"
+msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "TAGS"
@@ -9121,6 +9185,10 @@ msgstr "Використовувати іконку додатку у панел
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Use the system title bar"
 msgstr "Використовувати системний панель заголовка"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Use the Yapfast icon for themes without a matching icon."
+msgstr ""
 
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Use Voice Activity"

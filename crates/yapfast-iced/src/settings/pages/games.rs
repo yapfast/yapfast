@@ -15,7 +15,7 @@ use crate::{
     controls::{Kind, action},
     ctx::{Cx, Request},
     form,
-    layout::BlockedGame,
+    layout::{BlockedGame, GameExecutablePref},
 };
 use yapfast_core::i18n::tr;
 
@@ -26,31 +26,58 @@ pub(super) fn game_message(event: GameEvent) -> Message {
     crate::app::settings(Event::Game(event))
 }
 
-/// Saves a game: both parts needed, without line breaks, the name at most
-/// 128 characters; another entry for the same executable gives way to this
-/// one. False when it can't be saved.
+/// Saves a game: executable and name are required, without line breaks; the
+/// name at most 128 characters. An image URL/key may be given with a Discord
+/// application ID so the activity can show it. Another entry for the same
+/// executable gives way to this one. False when it can't be saved.
 pub fn save_game(
-    games: &mut Vec<(String, String)>,
+    games: &mut Vec<GameExecutablePref>,
     editing: Option<usize>,
     executable: &str,
     name: &str,
+    image: &str,
+    application_id: &str,
 ) -> bool {
-    let (executable, name) = (executable.trim(), name.trim());
-    if executable.is_empty()
-        || name.is_empty()
-        || executable.len() > 4096
-        || name.chars().count() > GAME_NAME
-        || executable.chars().any(char::is_control)
-        || name.chars().any(char::is_control)
+    let (executable, name, image, application_id) = (
+        executable.trim(),
+        name.trim(),
+        image.trim(),
+        application_id.trim(),
+    );
+    let valid_text = |text: &str, max_len: usize, max_chars: usize| {
+        !text.is_empty()
+            && text.len() <= max_len
+            && text.chars().count() <= max_chars
+            && !text.chars().any(char::is_control)
+    };
+    if !valid_text(executable, 4096, 4096) || !valid_text(name, 512, GAME_NAME) {
+        return false;
+    }
+    if image.len() > 4096
+        || application_id.len() > 64
+        || image.chars().any(char::is_control)
+        || application_id.chars().any(char::is_control)
     {
+        return false;
+    }
+    if !application_id.is_empty() && !application_id.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    // An image needs an application to resolve it through Discord.
+    if !image.is_empty() && application_id.is_empty() {
         return false;
     }
     let editing = editing.filter(|&index| index < games.len());
     let same = games
         .iter()
-        .position(|(other, _)| other == executable)
+        .position(|other| other.executable == executable)
         .filter(|&same| Some(same) != editing);
-    let entry = (executable.to_owned(), name.to_owned());
+    let entry = GameExecutablePref {
+        executable: executable.to_owned(),
+        name: name.to_owned(),
+        image: image.to_owned(),
+        application_id: application_id.to_owned(),
+    };
     match (editing, same) {
         (Some(index), same) => {
             games[index] = entry;
@@ -181,6 +208,8 @@ impl Settings {
             }
             GameEvent::Executable(text) => draft.executable = text,
             GameEvent::Name(text) => draft.name = text,
+            GameEvent::Image(text) => draft.image = text,
+            GameEvent::ApplicationId(text) => draft.application_id = text,
             GameEvent::Browse(field) => return browse(field),
             GameEvent::Picked(GameField::Custom, executable) => {
                 if draft.name.trim().is_empty() {
@@ -196,10 +225,12 @@ impl Settings {
                 cx.touch();
             }
             GameEvent::Edit(index) => {
-                if let Some((executable, name)) = cx.layout.prefs.game_executables.get(index) {
+                if let Some(game) = cx.layout.prefs.game_executables.get(index) {
                     *draft = GameDraft {
-                        executable: executable.clone(),
-                        name: name.clone(),
+                        executable: game.executable.clone(),
+                        name: game.name.clone(),
+                        image: game.image.clone(),
+                        application_id: game.application_id.clone(),
                         editing: Some(index),
                         invalid: false,
                         ..std::mem::take(draft)
@@ -222,6 +253,8 @@ impl Settings {
                     editing,
                     &draft.executable,
                     &draft.name,
+                    &draft.image,
+                    &draft.application_id,
                 );
                 if saved {
                     draft.clear_game();
@@ -266,7 +299,14 @@ impl Settings {
 fn games_changed(cx: &Cx<'_>) {
     let games = &cx.layout.prefs.game_executables;
     cx.keep("game_executables", games);
-    yapfast_core::discord::set_custom_games(games);
+    yapfast_core::discord::set_custom_games(games.iter().map(|g| {
+        (
+            g.executable.clone(),
+            g.name.clone(),
+            g.image.clone(),
+            g.application_id.clone(),
+        )
+    }));
 }
 
 /// The menu of the games detection has taken the running programs for, at
@@ -343,38 +383,38 @@ impl<'a> Page<'a> {
                 "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first.",
             ),
         )];
-        for (index, (executable, name)) in self.cx.layout.prefs.game_executables.iter().enumerate()
-        {
-            parts.push(
-                column![
-                    row![
-                        text(name.as_str())
-                            .size(15)
-                            .color(theme.text)
-                            .width(Length::Fill)
-                            .wrapping(text::Wrapping::None),
-                        action(
-                            theme,
-                            tr("Edit"),
-                            Kind::Plain,
-                            Some(game_message(GameEvent::Edit(index)))
-                        )
-                        .small(),
-                        action(
-                            theme,
-                            tr("Remove"),
-                            Kind::Plain,
-                            Some(game_message(GameEvent::Remove(index)))
-                        )
-                        .small()
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                    text(executable.as_str()).size(12).color(theme.muted)
+        for (index, game) in self.cx.layout.prefs.game_executables.iter().enumerate() {
+            let mut details = column![
+                row![
+                    text(game.name.as_str())
+                        .size(15)
+                        .color(theme.text)
+                        .width(Length::Fill)
+                        .wrapping(text::Wrapping::None),
+                    action(
+                        theme,
+                        tr("Edit"),
+                        Kind::Plain,
+                        Some(game_message(GameEvent::Edit(index)))
+                    )
+                    .small(),
+                    action(
+                        theme,
+                        tr("Remove"),
+                        Kind::Plain,
+                        Some(game_message(GameEvent::Remove(index)))
+                    )
+                    .small()
                 ]
-                .spacing(4)
-                .into(),
-            );
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text(game.executable.as_str()).size(12).color(theme.muted)
+            ]
+            .spacing(4);
+            if !game.image.is_empty() {
+                details = details.push(text(game.image.as_str()).size(12).color(theme.muted));
+            }
+            parts.push(details.into());
         }
         parts.push(
             row![
@@ -406,10 +446,30 @@ impl<'a> Page<'a> {
             .on_input(|text| game_message(GameEvent::Name(text)))
             .into(),
         );
+        parts.push(
+            form::field(
+                theme,
+                "settings-game-image",
+                tr("Image key or link (optional)"),
+                &draft.image,
+            )
+            .on_input(|text| game_message(GameEvent::Image(text)))
+            .into(),
+        );
+        parts.push(
+            form::field(
+                theme,
+                "settings-game-app-id",
+                tr("Discord application ID (get one at https://discord.com/developers/applications)"),
+                &draft.application_id,
+            )
+            .on_input(|text| game_message(GameEvent::ApplicationId(text)))
+            .into(),
+        );
         if draft.invalid {
             parts.push(form::note(
                 theme,
-                tr("Enter an executable and a name of up to 128 characters, without line breaks."),
+                tr("Enter an executable and a name of up to 128 characters, without line breaks. An image needs a Discord application ID."),
             ));
         }
         let ready = !draft.executable.is_empty() && !draft.name.is_empty();

@@ -448,7 +448,7 @@ pub struct Prefs {
     /// Discord accounts that opted in to Recent Activity uploads here.
     pub discord_activity_history: Arc<BTreeSet<String>>,
     /// Game Activity's own games: an executable and what to show for it.
-    pub game_executables: Vec<(String, String)>,
+    pub game_executables: Vec<GameExecutablePref>,
     /// Programs and games never shown as the game played, while each is
     /// on: an executable or the name shown after Playing.
     pub blocked_games: Vec<BlockedGame>,
@@ -458,6 +458,61 @@ pub struct Prefs {
     pub update_nightlies: bool,
     pub skipped_update: Option<String>,
     pub announced_update: Option<String>,
+}
+
+/// A custom Game Activity entry: an executable to match and the name shown
+/// after Playing. Older `layout.json` files keep these as `[executable, name]`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct GameExecutablePref {
+    pub executable: String,
+    pub name: String,
+    /// Image URL/key for the activity (Rich Presence asset or external URL).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub image: String,
+    /// Discord application ID used to resolve/show the image.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub application_id: String,
+}
+
+impl<'de> serde::Deserialize<'de> for GameExecutablePref {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            New {
+                executable: String,
+                name: String,
+                #[serde(default)]
+                image: String,
+                #[serde(default)]
+                application_id: String,
+            },
+            Old(String, String),
+        }
+
+        match Repr::deserialize(deserializer)? {
+            Repr::New {
+                executable,
+                name,
+                image,
+                application_id,
+            } => Ok(Self {
+                executable,
+                name,
+                image,
+                application_id,
+            }),
+            Repr::Old(executable, name) => Ok(Self {
+                executable,
+                name,
+                image: String::new(),
+                application_id: String::new(),
+            }),
+        }
+    }
 }
 
 /// A program or game on Game activity's list of those never shown as the game
