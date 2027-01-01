@@ -715,6 +715,239 @@ fn clicking_a_reactions_hover_tooltip_opens_view_reactions_on_that_reaction() {
 }
 
 #[test]
+fn a_custom_emoji_reactions_hover_tooltip_draws_its_picture_and_animates() {
+    use iced_test::selector::Candidate;
+    use yapfast_core::chat::{CustomEmoji, Pixels};
+
+    let (mut app, _folder) = preview();
+    let party = super::animated_emoji();
+    // Bright magenta static emoji so rendered pixels differ unmistakably from background.
+    let calm_rgba: Vec<u8> = [255u8, 0, 255, 255].repeat(64 * 64);
+    let calm = Arc::new(Picture {
+        width: 64,
+        height: 64,
+        rgba: Pixels::new(64, 64, calm_rgba),
+        ..Default::default()
+    });
+    let emoji = vec![
+        CustomEmoji {
+            text: ":calm:".into(),
+            id: "2".into(),
+            animated: false,
+            usable: true,
+            picture: "https://cdn/emojis/2.png?size=64".into(),
+        },
+        CustomEmoji {
+            text: ":party:".into(),
+            id: "1".into(),
+            animated: true,
+            usable: true,
+            picture: "https://cdn/emojis/1.gif?size=64".into(),
+        },
+    ];
+    let mut item = String::new();
+    change(&mut app, |state| {
+        let messages: Vec<Arc<ChatMessage>> = state
+            .messages
+            .iter()
+            .map(|message| {
+                let mut message = (**message).clone();
+                if message.body == RILEYS {
+                    item = message.item.clone();
+                    message.emoji = emoji.clone();
+                    message.reactions = vec![
+                        Reaction {
+                            key: ":calm:".into(),
+                            count: 2,
+                            mine: false,
+                        },
+                        Reaction {
+                            key: ":party:".into(),
+                            count: 1,
+                            mine: false,
+                        },
+                    ];
+                }
+                Arc::new(message)
+            })
+            .collect();
+        state.messages = Arc::new(messages);
+    });
+    let room = app.client.state().selected.clone().expect("selected room");
+
+    // Before pictures arrive, the tooltip reserves space instead of rendering a second `:calm:`.
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item.clone(),
+        ":calm:".into(),
+        true,
+    )));
+    let _ = app.update(Message::Timeline(crate::timeline::Event::ReactionDue(
+        item.clone(),
+        ":calm:".into(),
+    )));
+    app.client.app.apply(yapfast_core::chat::Event::Reactors {
+        room: room.clone(),
+        item: item.clone(),
+        key: ":calm:".into(),
+        after: None,
+        limit: yapfast_core::application::TIP_PEOPLE,
+        result: Ok(vec![
+            yapfast_core::chat::Reactor {
+                id: "riley".into(),
+                name: "Riley".into(),
+                me: false,
+                ..Default::default()
+            },
+            yapfast_core::chat::Reactor {
+                id: "me".into(),
+                name: "You".into(),
+                me: true,
+                ..Default::default()
+            },
+        ]),
+    });
+    let calm_tip = ":calm: reacted by Riley and You";
+    assert!(
+        shows(&app, calm_tip),
+        "the hover tooltip shows who reacted before pictures arrive"
+    );
+    let mut calm_texts = 0usize;
+    {
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let _ = ui.find(|candidate: Candidate<'_>| {
+            if let Candidate::Text {
+                content: ":calm:",
+                visible_bounds: Some(_),
+                ..
+            } = candidate
+            {
+                calm_texts += 1;
+            }
+            None::<()>
+        });
+    }
+    assert_eq!(
+        calm_texts, 1,
+        "only the unloaded chip shows raw :calm:, not the tooltip (found {calm_texts})"
+    );
+
+    // Once pictures arrive, neither chip nor tooltip shows raw `:calm:`, and the tooltip draws it.
+    change(&mut app, |state| {
+        state.pictures.insert(emoji[0].picture.clone(), calm);
+        state
+            .pictures
+            .insert(emoji[1].picture.clone(), party.clone());
+    });
+    assert!(shows(&app, calm_tip), "tooltip text stays visible");
+    assert!(
+        !shows(&app, ":calm:"),
+        "raw :calm: is replaced by the custom emoji picture"
+    );
+    let (tip_bounds, width, height, rgba) = {
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let tip_bounds = ui
+            .find(|candidate: Candidate<'_>| match candidate {
+                Candidate::Text {
+                    content,
+                    visible_bounds: Some(bounds),
+                    ..
+                } if content == calm_tip => Some(bounds),
+                _ => None,
+            })
+            .expect("calm tooltip text bounds");
+        let (width, height, rgba) = super::drawn(&mut ui);
+        (tip_bounds, width, height, rgba)
+    };
+    let scale = width as f32 / app.shell.frame.width;
+    let x0 = ((tip_bounds.x - 48.0).max(0.0) * scale) as usize;
+    let x1 = (((tip_bounds.x - 4.0).max(0.0) * scale).ceil() as usize).min(width as usize);
+    let y0 = ((tip_bounds.center_y() - 18.0).max(0.0) * scale) as usize;
+    let y1 =
+        (((tip_bounds.center_y() + 18.0).max(0.0) * scale).ceil() as usize).min(height as usize);
+    let has_magenta = (y0..y1).any(|y| {
+        (x0..x1).any(|x| {
+            let at = (y * width as usize + x) * 4;
+            rgba[at] > 200 && rgba[at + 1] < 40 && rgba[at + 2] > 160
+        })
+    });
+    assert!(
+        has_magenta,
+        "static custom emoji renders its pixels in the reaction hover tooltip"
+    );
+
+    // Animated custom emoji gets its own 32 px player while the tooltip is open.
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item.clone(),
+        ":calm:".into(),
+        false,
+    )));
+    let party_sizes = |app: &App| {
+        super::redraw(app);
+        let at = Arc::as_ptr(&party) as usize;
+        let mut sizes: Vec<(u32, u32)> = app
+            .win
+            .pictures
+            .players
+            .keys()
+            .into_iter()
+            .filter(|key| key.0 == at)
+            .map(|key| (key.1, key.2))
+            .collect();
+        sizes.sort_unstable();
+        sizes
+    };
+    assert_eq!(
+        party_sizes(&app),
+        vec![(18, 18)],
+        "only the chip plays before hovering"
+    );
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item.clone(),
+        ":party:".into(),
+        true,
+    )));
+    let _ = app.update(Message::Timeline(crate::timeline::Event::ReactionDue(
+        item.clone(),
+        ":party:".into(),
+    )));
+    app.client.app.apply(yapfast_core::chat::Event::Reactors {
+        room,
+        item: item.clone(),
+        key: ":party:".into(),
+        after: None,
+        limit: yapfast_core::application::TIP_PEOPLE,
+        result: Ok(vec![yapfast_core::chat::Reactor {
+            id: "riley".into(),
+            name: "Riley".into(),
+            me: false,
+            ..Default::default()
+        }]),
+    });
+    assert!(shows(&app, ":party: reacted by Riley"));
+    assert!(!shows(&app, ":party:"));
+    assert_eq!(
+        party_sizes(&app),
+        vec![(18, 18), (32, 32)],
+        "the chip and its hover tooltip each play at their own size"
+    );
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    assert_eq!(party_sizes(&app), Vec::new());
+    assert!(!shows(&app, ":party:"));
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item,
+        ":party:".into(),
+        false,
+    )));
+    assert_eq!(
+        party_sizes(&app),
+        vec![(18, 18)],
+        "closing the tooltip drops its 32 px player"
+    );
+}
+
+#[test]
 fn the_header_shows_and_hides_the_profile_beside_a_dm_and_remembers_it() {
     let (mut app, folder) = preview();
     app.client

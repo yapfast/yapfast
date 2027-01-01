@@ -2,10 +2,10 @@
 
 use iced::{
     Alignment, Color, Element, Length,
-    widget::{Row, container, mouse_area, row, text},
+    widget::{Row, Space, container, mouse_area, row, text},
 };
 use yapfast_core::{
-    chat::{ChatMessage, Reacts},
+    chat::{ChatMessage, CustomEmoji, Reacts},
     emoji::shortcode,
 };
 
@@ -51,6 +51,9 @@ pub fn reacts(ctx: crate::ctx::Ctx<'_>, index: usize) -> Reacts {
 
 /// A reaction chip's emoji's size, as Slint's.
 const CHIP_EMOJI: f32 = 16.0;
+
+/// A reaction tooltip's emoji size, in logical pixels.
+const TIP_EMOJI: u32 = 32;
 
 /// A message's reaction chips, on as many lines as the message's width
 /// asks. A click adds this account's reaction or takes it back, where it
@@ -184,7 +187,7 @@ pub(super) fn reactions<'a>(
                     },
                 ),
         ));
-        let tip = reaction_tip(ctx, &message.item, &reaction.key, clicks);
+        let tip = reaction_tip(ctx, &message.item, &reaction.key, custom, clicks);
         let has_tip = tip.is_some();
         let mut chip = chip.on_enter(Message::Timeline(crate::timeline::Event::PointReaction(
             message.item.clone(),
@@ -349,6 +352,7 @@ pub(super) fn reaction_tip<'a>(
     ctx: crate::ctx::Ctx<'a>,
     item: &str,
     key: &str,
+    custom: Option<&'a CustomEmoji>,
     clicks: bool,
 ) -> Option<Element<'a, Message>> {
     let (tip_of, reaction) = ctx.state.reaction_tip()?;
@@ -362,11 +366,23 @@ pub(super) fn reaction_tip<'a>(
         .filter(|_| !ctx.privacy.covers(crate::privacy::Detail::DisplayNames))
         .unwrap_or_default();
     let words = reaction_words(&shortcode(key), names, reaction.count);
-    let picture =
-        yapfast_core::emoji::unicode_glyph(key).and_then(|key| ctx.emoji_picture(key, 32));
-    let face: Element<'a, Message> = match picture {
-        Some(picture) => Pic::square(picture, 32.0).into(),
-        None => text(key.to_owned()).size(26).into(),
+    let face: Element<'a, Message> = if let Some(emoji) = custom {
+        if let Some(playing) = ctx.playing_emoji(&emoji.picture, TIP_EMOJI, &ctx.pictures.players) {
+            playing.into()
+        } else if let Some(picture) = ctx.picture(&emoji.picture, TIP_EMOJI, TIP_EMOJI, false) {
+            Pic::square(picture, TIP_EMOJI as f32).into()
+        } else {
+            Space::new()
+                .width(TIP_EMOJI as f32)
+                .height(TIP_EMOJI as f32)
+                .into()
+        }
+    } else if let Some(picture) =
+        yapfast_core::emoji::unicode_glyph(key).and_then(|key| ctx.emoji_picture(key, TIP_EMOJI))
+    {
+        Pic::square(picture, TIP_EMOJI as f32).into()
+    } else {
+        text(key.to_owned()).size(26).into()
     };
     let tip = container(
         row![

@@ -359,7 +359,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   the focused window, showing a still frame otherwise. Its Animate GIFs,
   Animate stickers, Animate emoji and Animate other images switches keep
   each kind still on its own. An animated custom emoji plays in message text,
-  in its reaction and the Reactions window, in the quick reactions over a
+  in its reaction, its hover tooltip and the Reactions window, in the quick reactions over a
   message and in its menu, in the emoji picker's grid and on its card; in a
   status, a bio, a topic, a search's results, the picker's rail and foot and
   the `:` suggestions it shows its first frame. Only those in view play, and an
