@@ -11,7 +11,7 @@
 //! Custom emoji ([`with_emoji`]) take the room of their picture in the
 //! text, which is drawn there.
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use iced::{
     Color, Element, Font, Length, Padding,
@@ -1366,12 +1366,389 @@ struct Style {
     colors: Vec<u32>,
 }
 
+/// Insert an unused Unicode non-character sentinel next to Discord-style `**`,
+/// `__`, and `~~` delimiters whose surrounding whitespace or punctuation
+/// breaks CommonMark's flanking rules, so `pulldown_cmark` still formats them
+/// as Discord does.
+///
+/// Returns the original borrow and `None` when nothing needs guarding.
+fn guard_discord_delimiters(markdown: &str) -> (Cow<'_, str>, Option<char>) {
+    if !markdown.contains("**") && !markdown.contains("__") && !markdown.contains("~~") {
+        return (Cow::Borrowed(markdown), None);
+    }
+    let Some(guard) = ('\u{FDD0}'..='\u{FDEF}').find(|&c| !markdown.contains(c)) else {
+        return (Cow::Borrowed(markdown), None);
+    };
+    let bytes = markdown.as_bytes();
+    let mut insertions: Vec<usize> = Vec::new();
+    let mut open_star: Option<(usize, usize)> = None;
+    let mut open_under: Option<(usize, usize)> = None;
+    let mut open_tilde: Option<(usize, usize)> = None;
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        // Backslash escape: skip `\` and the next UTF-8 character.
+        if b == b'\\' {
+            i += 1;
+            if let Some(ch) = markdown[i..].chars().next() {
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        // Inline code span: a run of N backticks closes at the next run of
+        // exact length N; an unclosed run is literal text.
+        if b == b'`' {
+            let run = count_byte(bytes, i, b'`');
+            let mut j = i + run;
+            let mut closed = None;
+            while j < bytes.len() {
+                if bytes[j] == b'`' {
+                    let close_run = count_byte(bytes, j, b'`');
+                    if close_run == run {
+                        closed = Some(j + close_run);
+                        break;
+                    }
+                    j += close_run;
+                } else {
+                    j += 1;
+                }
+            }
+            i = closed.unwrap_or(i + run);
+            continue;
+        }
+        // Link destination `](...)`: leave URLs with `__`, `**`, or `~~` alone.
+        if b == b']'
+            && bytes.get(i + 1) == Some(&b'(')
+            && let Some(end) = skip_link_destination(bytes, i + 2)
+        {
+            i = end;
+            continue;
+        }
+        // Autolinks `<scheme:...>` and inline HTML tags (`<font ...>`, `</font>`),
+        // without swallowing bare comparisons like `a < 3`.
+        if b == b'<'
+            && let Some(end) = skip_angle_span(bytes, i)
+        {
+            i = end;
+            continue;
+        }
+        // Paragraph breaks reset open delimiters because `pulldown_cmark` splits
+        // paragraphs across blank lines.
+        if b == b'\n' {
+            let mut j = i + 1;
+            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                j += 1;
+            }
+            if bytes.get(j) == Some(&b'\n') {
+                open_star = None;
+                open_under = None;
+                open_tilde = None;
+                i = j + 1;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            let mut j = i + 2;
+            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                j += 1;
+            }
+            if bytes.get(j) == Some(&b'\r') && bytes.get(j + 1) == Some(&b'\n') {
+                open_star = None;
+                open_under = None;
+                open_tilde = None;
+                i = j + 2;
+                continue;
+            }
+            i += 2;
+            continue;
+        }
+        // Delimiter runs: `**`, `__`, `~~`, plus `***` for `*` (outer `*` stays
+        // italic while the inner `**` gets bold). Runs of 4+ stay literal.
+        if matches!(b, b'*' | b'_' | b'~') {
+            let run = count_byte(bytes, i, b);
+            let delim_start = i;
+            let delim_end = i + run;
+            if run == 2 || (b == b'*' && run == 3) {
+                let open_slot = match b {
+                    b'*' => &mut open_star,
+                    b'_' => &mut open_under,
+                    _ => &mut open_tilde,
+                };
+                if let Some((open_start, open_end)) = open_slot.take() {
+                    let open_before = markdown[..open_start].chars().next_back();
+                    let open_after = markdown[open_end..].chars().next();
+                    if !is_left_flanking(open_before, open_after) {
+                        insertions.push(open_end);
+                    }
+                    let close_before = markdown[..delim_start].chars().next_back();
+                    let close_after = markdown[delim_end..].chars().next();
+                    if !is_right_flanking(close_before, close_after) {
+                        insertions.push(delim_start);
+                    }
+                } else {
+                    *open_slot = Some((delim_start, delim_end));
+                }
+            }
+            i = delim_end;
+            continue;
+        }
+        i += 1;
+    }
+
+    if insertions.is_empty() {
+        return (Cow::Borrowed(markdown), None);
+    }
+    insertions.sort_unstable();
+    insertions.dedup();
+    let mut out = String::with_capacity(markdown.len() + insertions.len() * guard.len_utf8());
+    let mut copied = 0;
+    for at in insertions {
+        out.push_str(&markdown[copied..at]);
+        out.push(guard);
+        copied = at;
+    }
+    out.push_str(&markdown[copied..]);
+    (Cow::Owned(out), Some(guard))
+}
+
+fn count_byte(bytes: &[u8], start: usize, target: u8) -> usize {
+    bytes[start..].iter().take_while(|&&b| b == target).count()
+}
+
+fn is_cm_punctuation(c: char) -> bool {
+    c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_control())
+}
+
+fn is_left_flanking(before: Option<char>, after: Option<char>) -> bool {
+    let Some(after) = after else {
+        return false;
+    };
+    if after.is_whitespace() {
+        return false;
+    }
+    if is_cm_punctuation(after) {
+        return before.is_none_or(|c| c.is_whitespace() || is_cm_punctuation(c));
+    }
+    true
+}
+
+fn is_right_flanking(before: Option<char>, after: Option<char>) -> bool {
+    let Some(before) = before else {
+        return false;
+    };
+    if before.is_whitespace() {
+        return false;
+    }
+    if is_cm_punctuation(before) {
+        return after.is_none_or(|c| c.is_whitespace() || is_cm_punctuation(c));
+    }
+    true
+}
+
+/// Skip the `(dest)` part of a Markdown link destination starting just after `](`.
+fn skip_link_destination(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut j = start;
+    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
+        j += 1;
+    }
+    if bytes.get(j) == Some(&b'<') {
+        j += 1;
+        let mut closed = false;
+        while j < bytes.len() {
+            match bytes[j] {
+                b'\\' if j + 1 < bytes.len() => j += 2,
+                b'>' => {
+                    j += 1;
+                    closed = true;
+                    break;
+                }
+                b'\n' | b'\r' | b'<' => return None,
+                _ => j += 1,
+            }
+        }
+        if !closed {
+            return None;
+        }
+    } else {
+        let mut depth = 0usize;
+        while j < bytes.len() {
+            match bytes[j] {
+                b'\\' if j + 1 < bytes.len() => j += 2,
+                b'(' => {
+                    depth += 1;
+                    j += 1;
+                }
+                b')' => {
+                    if depth == 0 {
+                        return Some(j + 1);
+                    }
+                    depth -= 1;
+                    j += 1;
+                }
+                b' ' | b'\t' | b'\r' | b'\n' => {
+                    if depth != 0 {
+                        return None;
+                    }
+                    break;
+                }
+                _ => j += 1,
+            }
+        }
+    }
+    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
+        j += 1;
+    }
+    // Optional link title `"..."`, `'...'`, or `(...)`.
+    if let Some(&open) = bytes.get(j)
+        && let Some(close) = match open {
+            b'"' => Some(b'"'),
+            b'\'' => Some(b'\''),
+            b'(' => Some(b')'),
+            _ => None,
+        }
+    {
+        j += 1;
+        let mut closed = false;
+        while j < bytes.len() {
+            match bytes[j] {
+                b'\\' if j + 1 < bytes.len() => j += 2,
+                b if b == close => {
+                    j += 1;
+                    closed = true;
+                    break;
+                }
+                _ => j += 1,
+            }
+        }
+        if !closed {
+            return None;
+        }
+        while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
+            j += 1;
+        }
+    }
+    (bytes.get(j) == Some(&b')')).then_some(j + 1)
+}
+
+/// Skip an autolink `<scheme:...>` / email autolink or an inline HTML tag
+/// (`<font color="#...">`, `</font>`) starting at `<`.
+fn skip_angle_span(bytes: &[u8], start: usize) -> Option<usize> {
+    let &first = bytes.get(start + 1)?;
+    if first == b'/' {
+        let mut j = start + 2;
+        if !bytes.get(j).is_some_and(u8::is_ascii_alphabetic) {
+            return None;
+        }
+        while bytes
+            .get(j)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        {
+            j += 1;
+        }
+        while bytes.get(j).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            j += 1;
+        }
+        return (bytes.get(j) == Some(&b'>')).then_some(j + 1);
+    }
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    let mut j = start + 2;
+    while bytes
+        .get(j)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    {
+        j += 1;
+    }
+    let next = *bytes.get(j)?;
+    // Autolink (`<scheme:...>` or `<user@host>`): no whitespace or `<` before `>`.
+    if matches!(next, b':' | b'+' | b'.' | b'@') {
+        let mut saw_sep = matches!(next, b':' | b'@');
+        while let Some(&b) = bytes.get(j) {
+            if b == b'>' {
+                return saw_sep.then_some(j + 1);
+            }
+            if b.is_ascii_whitespace() || b == b'<' || b.is_ascii_control() {
+                return None;
+            }
+            saw_sep |= matches!(b, b':' | b'@');
+            j += 1;
+        }
+        return None;
+    }
+    // Inline HTML opening or self-closing tag.
+    loop {
+        match *bytes.get(j)? {
+            b'>' => return Some(j + 1),
+            b'/' => return (bytes.get(j + 1) == Some(&b'>')).then_some(j + 2),
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                while bytes
+                    .get(j)
+                    .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+                {
+                    j += 1;
+                }
+                let attr = *bytes.get(j)?;
+                if matches!(attr, b'>' | b'/') {
+                    continue;
+                }
+                if !(attr.is_ascii_alphabetic() || attr == b'_' || attr == b':') {
+                    return None;
+                }
+                while bytes.get(j).is_some_and(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-')
+                }) {
+                    j += 1;
+                }
+                while bytes.get(j).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                    j += 1;
+                }
+                if bytes.get(j) == Some(&b'=') {
+                    j += 1;
+                    while bytes.get(j).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                        j += 1;
+                    }
+                    match *bytes.get(j)? {
+                        q @ (b'"' | b'\'') => {
+                            j += 1;
+                            let mut closed = false;
+                            while let Some(&b) = bytes.get(j) {
+                                j += 1;
+                                if b == q {
+                                    closed = true;
+                                    break;
+                                }
+                            }
+                            if !closed {
+                                return None;
+                            }
+                        }
+                        _ => {
+                            while bytes.get(j).is_some_and(|b| {
+                                !b.is_ascii_whitespace()
+                                    && !matches!(b, b'"' | b'\'' | b'=' | b'<' | b'>' | b'`')
+                            }) {
+                                j += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => return None,
+        }
+    }
+}
+
 /// Inline Markdown as runs. Paragraphs and list items keep the line breaks
 /// between them as typed; block syntax Discord hasn't shows as typed.
 fn inline(markdown: &str) -> Vec<Run> {
+    let (source, guard) = guard_discord_delimiters(markdown);
     let mut runs: Vec<Run> = Vec::new();
     let mut style = Style::default();
-    // Where the last paragraph or item ended in `markdown`, for the line
+    // Where the last paragraph or item ended in `source`, for the line
     // breaks between it and the next.
     let mut ended: Option<usize> = None;
     // Lists open, each with its next number when ordered.
@@ -1379,6 +1756,10 @@ fn inline(markdown: &str) -> Vec<Run> {
     // Inside block syntax shown as typed, until it ends.
     let mut typed: Option<Range<usize>> = None;
     let push = |runs: &mut Vec<Run>, style: &Style, text: &str, code: bool| {
+        let text: Cow<'_, str> = match guard {
+            Some(g) if text.contains(g) => Cow::Owned(text.replace(g, "")),
+            _ => Cow::Borrowed(text),
+        };
         if text.is_empty() {
             return;
         }
@@ -1407,9 +1788,9 @@ fn inline(markdown: &str) -> Vec<Run> {
             holder: None,
         };
         match runs.last_mut() {
-            Some(last) if last.same_style(&run) => last.text.push_str(text),
+            Some(last) if last.same_style(&run) => last.text.push_str(&text),
             _ => runs.push(Run {
-                text: text.to_owned(),
+                text: text.into_owned(),
                 ..run
             }),
         }
@@ -1418,7 +1799,7 @@ fn inline(markdown: &str) -> Vec<Run> {
     // the start of the next, at least one.
     let breaks = |runs: &mut Vec<Run>, ended: Option<usize>, start: usize| {
         if let Some(end) = ended {
-            let count = markdown
+            let count = source
                 .get(end..start)
                 .map_or(1, |gap| gap.matches('\n').count().max(1));
             push(runs, &Style::default(), &"\n".repeat(count), false);
@@ -1426,12 +1807,12 @@ fn inline(markdown: &str) -> Vec<Run> {
     };
     // Where a block's text ends, before the line breaks it takes in.
     let end =
-        |range: &Range<usize>| range.start + markdown[range.clone()].trim_end_matches('\n').len();
+        |range: &Range<usize>| range.start + source[range.clone()].trim_end_matches('\n').len();
     // Discord strikes only `~~words~~`: with subscript on, the parser reads
     // a single `~words~` as subscript, which Discord hasn't, so its tildes
     // show as typed.
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT;
-    for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&source, options).into_offset_iter() {
         if let Some(shown) = &typed {
             if range.end <= shown.end && range != *shown {
                 continue;
@@ -1444,12 +1825,12 @@ fn inline(markdown: &str) -> Vec<Run> {
         }
         match event {
             Event::Start(Tag::Heading { .. })
-                if setext_underline(&markdown[range.clone()]).is_some() =>
+                if setext_underline(&source[range.clone()]).is_some() =>
             {
                 breaks(&mut runs, ended.take(), range.start);
             }
             Event::End(TagEnd::Heading(_))
-                if let Some(underline) = setext_underline(&markdown[range.clone()]) =>
+                if let Some(underline) = setext_underline(&source[range.clone()]) =>
             {
                 push(&mut runs, &Style::default(), "\n", false);
                 push(&mut runs, &Style::default(), underline, false);
@@ -1463,13 +1844,13 @@ fn inline(markdown: &str) -> Vec<Run> {
                 | Tag::Table(_),
             ) => {
                 breaks(&mut runs, ended.take(), range.start);
-                let text = markdown[range.clone()].trim_end_matches('\n');
+                let text = source[range.clone()].trim_end_matches('\n');
                 push(&mut runs, &Style::default(), text, false);
                 typed = Some(range);
             }
             Event::Rule => {
                 breaks(&mut runs, ended.take(), range.start);
-                let text = markdown[range.clone()].trim_end_matches('\n');
+                let text = source[range.clone()].trim_end_matches('\n');
                 push(&mut runs, &Style::default(), text, false);
                 ended = Some(end(&range));
             }
@@ -1507,10 +1888,10 @@ fn inline(markdown: &str) -> Vec<Run> {
             }
             // `__text__` is Discord's underline; CommonMark reads it as
             // strong, so the delimiter tells them apart.
-            Event::Start(Tag::Strong) if markdown[range.start..].starts_with("__") => {
+            Event::Start(Tag::Strong) if source[range.start..].starts_with("__") => {
                 style.underline += 1;
             }
-            Event::End(TagEnd::Strong) if markdown[range.start..].starts_with("__") => {
+            Event::End(TagEnd::Strong) if source[range.start..].starts_with("__") => {
                 style.underline = style.underline.saturating_sub(1);
             }
             Event::Start(Tag::Strong) => style.bold += 1,
@@ -1528,14 +1909,14 @@ fn inline(markdown: &str) -> Vec<Run> {
             }
             // An image's text shows as typed, as Discord has none.
             Event::Start(Tag::Image { .. }) => {
-                push(&mut runs, &style, &markdown[range.clone()], false);
+                push(&mut runs, &style, &source[range.clone()], false);
                 typed = Some(range);
             }
             Event::Text(text) => {
                 // Discord's `emoticon` rule keeps the shrug's backslash,
                 // which CommonMark takes as an escape.
-                if markdown[..range.start].ends_with(SHRUG_ESCAPED)
-                    && markdown[range.start..].starts_with(SHRUG_REST)
+                if source[..range.start].ends_with(SHRUG_ESCAPED)
+                    && source[range.start..].starts_with(SHRUG_REST)
                 {
                     push(&mut runs, &style, "\\", false);
                 }
@@ -2435,6 +2816,125 @@ let x = 1;
         assert!(find("both").underline && find("both").bold);
         assert!(find("it").underline && find("it").italic);
         assert!(!find("__code__").underline);
+    }
+
+    #[test]
+    fn discord_delimiters_ignore_flanking_spaces_and_punctuation() {
+        let trailing = runs("**Конец сообщения. **");
+        assert_eq!(trailing.len(), 1);
+        assert_eq!(trailing[0].text, "Конец сообщения. ");
+        assert!(trailing[0].bold);
+
+        let clean = runs("**Конец сообщения.**");
+        assert_eq!(clean.len(), 1);
+        assert_eq!(clean[0].text, "Конец сообщения.");
+        assert!(clean[0].bold);
+
+        let text = "** На датапад бойцов @Игрок пришло сообщение. **";
+        let at = text.find("@Игрок").unwrap();
+        let mentions = [Mentioned {
+            text: "@Игрок".into(),
+            at: vec![at],
+            color: Some(0x123456),
+            target: mention::Target::User("42".into()),
+        }];
+        let with_mention = parse(text, &mentions, 0x00a8fc, "m", |_| false)
+            .parts
+            .remove(0)
+            .runs;
+        assert!(with_mention.iter().all(|run| run.bold), "{with_mention:?}");
+        let mention_run = with_mention
+            .iter()
+            .find(|run| run.text == "@Игрок")
+            .expect("mention run");
+        assert_eq!(mention_run.color, Some(0x123456));
+        assert_eq!(mention_run.link.as_deref(), Some("yapfast:user/42"));
+
+        let label = runs("**От кого: **[RN] SN 1907");
+        assert_eq!(label.len(), 2);
+        assert!(label[0].bold && label[0].text == "От кого: ");
+        assert!(!label[1].bold && label[1].text == "[RN] SN 1907");
+
+        let after_punct = runs("**foo.**bar");
+        assert_eq!(after_punct.len(), 2);
+        assert!(after_punct[0].bold && after_punct[0].text == "foo.");
+        assert!(!after_punct[1].bold && after_punct[1].text == "bar");
+
+        let before_punct = runs("foo**(bar)**");
+        assert_eq!(before_punct.len(), 2);
+        assert!(!before_punct[0].bold && before_punct[0].text == "foo");
+        assert!(before_punct[1].bold && before_punct[1].text == "(bar)");
+
+        let left_to_right = runs("**a **b**");
+        assert_eq!(left_to_right.len(), 2);
+        assert!(left_to_right[0].bold && left_to_right[0].text == "a ");
+        assert!(!left_to_right[1].bold && left_to_right[1].text == "b**");
+
+        let under_trailing = runs("__underline __");
+        assert_eq!(under_trailing.len(), 1);
+        assert!(under_trailing[0].underline && !under_trailing[0].bold);
+        assert_eq!(under_trailing[0].text, "underline ");
+
+        let under_leading = runs("__ underline__");
+        assert_eq!(under_leading.len(), 1);
+        assert!(under_leading[0].underline && !under_leading[0].bold);
+        assert_eq!(under_leading[0].text, " underline");
+
+        let strike_trailing = runs("~~strike ~~");
+        assert_eq!(strike_trailing.len(), 1);
+        assert!(strike_trailing[0].strike && strike_trailing[0].text == "strike ");
+
+        let strike_leading = runs("~~ strike~~");
+        assert_eq!(strike_leading.len(), 1);
+        assert!(strike_leading[0].strike && strike_leading[0].text == " strike");
+
+        let nested = runs("**bold __underline __**");
+        assert_eq!(nested.len(), 2);
+        assert!(nested[0].bold && !nested[0].underline && nested[0].text == "bold ");
+        assert!(nested[1].bold && nested[1].underline && nested[1].text == "underline ");
+
+        let bold_italic = runs("***bold italic***");
+        assert_eq!(bold_italic.len(), 1);
+        assert!(bold_italic[0].bold && bold_italic[0].italic);
+        assert_eq!(bold_italic[0].text, "bold italic");
+
+        let escaped = runs("\\**not bold **");
+        assert!(escaped.iter().all(|run| !run.bold), "{escaped:?}");
+        assert_eq!(
+            escaped.iter().map(|r| r.text.as_str()).collect::<String>(),
+            "**not bold **"
+        );
+
+        let code = runs("`**not bold **`");
+        assert_eq!(code.len(), 1);
+        assert!(code[0].code && !code[0].bold && code[0].text == "**not bold **");
+
+        let url = runs("https://example.com/**foo**/bar");
+        assert!(url.iter().all(|run| !run.bold), "{url:?}");
+        assert!(url.iter().any(|run| {
+            run.link.as_deref() == Some("https://example.com/**foo**/bar")
+                && run.text == "https://example.com/**foo**/bar"
+        }));
+
+        let angle_url = runs("<https://example.com/**foo**>");
+        assert!(angle_url.iter().all(|run| !run.bold), "{angle_url:?}");
+        assert!(angle_url.iter().any(|run| {
+            run.link.as_deref() == Some("https://example.com/**foo**")
+                && run.text == "https://example.com/**foo**"
+        }));
+
+        let masked_url = runs("[label](https://example.com/**foo**)");
+        assert_eq!(masked_url.len(), 1);
+        assert!(!masked_url[0].bold);
+        assert_eq!(masked_url[0].text, "label");
+        assert_eq!(
+            masked_url[0].link.as_deref(),
+            Some("yapfast:leave/https://example.com/**foo**")
+        );
+
+        let four_stars = runs("****");
+        assert_eq!(four_stars.len(), 1);
+        assert!(!four_stars[0].bold && four_stars[0].text == "****");
     }
 
     #[test]
