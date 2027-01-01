@@ -45,7 +45,27 @@ pub(in crate::call) fn person_volume(app: &mut App, kind: Kind, value: u32, done
     let value = value.min(u32::from(MAX_PERCENT));
     row.act = MenuAct::Volume(kind, value);
     let person = person.clone();
+    if kind == Kind::Voice {
+        voice_chosen(app, person.clone(), Some(value as u16), None);
+    }
     set_volume(app, kind, person, value, done);
+}
+
+/// The person themselves set how someone's voice plays, for the core to know.
+fn voice_chosen(app: &mut App, person: String, volume: Option<u16>, muted: Option<bool>) {
+    use yapfast_core::voice_settings::{Change, PersonChange};
+    let chosen = Change {
+        person: Some(PersonChange {
+            person,
+            volume,
+            muted,
+        }),
+        ..Default::default()
+    };
+    app.client
+        .dispatch(yapfast_core::application::Action::VoiceChosen(Box::new(
+            chosen,
+        )));
 }
 
 /// Plays someone's voice or stream at a slider's `value`, kept once `done`.
@@ -56,26 +76,64 @@ pub(in crate::call) fn set_volume(
     value: u32,
     done: bool,
 ) {
+    let gain = gain_of(kind, value);
+    volume::set(kind, &person, gain);
+    if done {
+        keep_volume(app, kind, person, gain);
+    }
+}
+
+fn gain_of(kind: Kind, value: u32) -> f32 {
     let default = kind.default_gain();
-    let gain = if (value as f32 - volume::to_slider(default)).abs() < 1.0 {
+    if (value as f32 - volume::to_slider(default)).abs() < 1.0 {
         default
     } else {
         volume::from_slider(value as f32)
+    }
+}
+
+fn keep_volume(app: &mut App, kind: Kind, person: String, gain: f32) {
+    let voice = &mut app.layout.voice;
+    let (kept, key) = if kind == Kind::Stream {
+        (&mut voice.stream_volumes, "stream_volumes")
+    } else {
+        (&mut voice.volumes, "volumes")
     };
-    volume::set(kind, &person, gain);
-    if done {
-        let voice = &mut app.layout.voice;
-        let (kept, key) = if kind == Kind::Stream {
-            (&mut voice.stream_volumes, "stream_volumes")
-        } else {
-            (&mut voice.volumes, "volumes")
-        };
-        if gain == default {
-            kept.remove(&person);
-        } else {
-            kept.insert(person, gain);
+    if gain == kind.default_gain() {
+        kept.remove(&person);
+    } else {
+        kept.insert(person, gain);
+    }
+    crate::layout::store(app.client.root(), key, &*kept);
+}
+
+/// Plays and keeps someone's voice as it was changed from outside the window,
+/// and shows it in their menu if that's open.
+pub(in crate::call) fn change(app: &mut App, change: yapfast_core::voice_settings::PersonChange) {
+    if let Some(value) = change.volume {
+        let gain = gain_of(Kind::Voice, u32::from(value.min(MAX_PERCENT)));
+        volume::set(Kind::Voice, &change.person, gain);
+        keep_volume(app, Kind::Voice, change.person.clone(), gain);
+    }
+    if let Some(muted) = change.muted {
+        set_voice_muted(app, change.person.clone(), muted);
+    }
+    if let Some(Menu {
+        voice: Some((_, person)),
+        rows,
+        ..
+    }) = &mut app.win.menu
+        && *person == change.person
+    {
+        for row in rows {
+            match row.act {
+                MenuAct::Volume(Kind::Voice, _) => row.act = volume_row(Kind::Voice, person).act,
+                MenuAct::Person(MenuChoice::LocalMute) => {
+                    row.check = Check::Box(volume::muted(Kind::Voice, person));
+                }
+                _ => {}
+            }
         }
-        crate::layout::store(app.client.root(), key, &*kept);
     }
 }
 
@@ -268,6 +326,17 @@ pub(in crate::call) fn set_stream_muted(app: &mut App, person: String, muted: bo
     crate::layout::store(app.client.root(), "muted_streams", &*people);
 }
 
+fn set_voice_muted(app: &mut App, person: String, muted: bool) {
+    volume::mute(Kind::Voice, &person, muted);
+    let people = &mut app.layout.voice.muted_people;
+    if muted {
+        people.insert(person);
+    } else {
+        people.remove(&person);
+    }
+    crate::layout::store(app.client.root(), "muted_people", &*people);
+}
+
 /// A row of someone's voice menu: a checkbox's new state, or what the
 /// person menu does.
 pub fn choose_voice(
@@ -294,8 +363,8 @@ pub fn choose_voice(
     };
     let action = match (choice, ticked) {
         (MenuChoice::LocalMute, Some(muted)) => {
-            volume::mute(Kind::Voice, &user, muted);
-            keep("muted_people", &mut voice.muted_people, user, muted);
+            voice_chosen(app, user.clone(), None, Some(muted));
+            set_voice_muted(app, user, muted);
             None
         }
         (MenuChoice::StreamMute, Some(muted)) => {

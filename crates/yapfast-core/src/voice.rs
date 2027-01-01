@@ -479,8 +479,9 @@ pub enum Command {
     /// unmuted starts: the microphone stays off until undeafened.
     DeafenUnmuted,
     Devices,
-    Microphone(String),
-    Speaker(String),
+    /// None for the system's own.
+    Microphone(Option<String>),
+    Speaker(Option<String>),
     /// Film with the camera with this id from now on.
     Camera(String),
     /// Turn this account's camera on or off in the call.
@@ -531,11 +532,14 @@ pub(crate) struct Calls {
 
 pub struct Controller {
     commands: Option<mpsc::UnboundedSender<Command>>,
+    /// The same across restarts, so whoever follows it needn't know of them.
     pub states: watch::Receiver<State>,
     thread: Option<thread::JoinHandle<()>>,
     // What `restart` starts again with.
-    #[cfg(feature = "matrix")]
+    #[cfg(any(feature = "matrix", test))]
     devices: Option<PathBuf>,
+    #[cfg(any(feature = "matrix", test))]
+    snapshots: watch::Sender<State>,
     #[cfg(all(feature = "matrix", feature = "discord"))]
     discord: watch::Receiver<Option<Discord>>,
 }
@@ -556,46 +560,18 @@ impl Controller {
     pub(crate) fn start_remembering(calls: Calls, devices: Option<PathBuf>) -> Result<Self> {
         #[cfg(all(feature = "matrix", feature = "discord"))]
         let discord = calls.discord.clone();
-        #[cfg(feature = "matrix")]
-        let remembered = devices.clone();
-        let (commands, receiver) = mpsc::unbounded_channel();
-        let mut initial = State::default();
-        if let Some(path) = &devices {
-            let chosen = Chosen::read(path);
-            initial.microphone = chosen.microphone;
-            initial.speaker = chosen.speaker;
-            initial.camera = chosen.camera;
-            initial.quality = chosen.quality;
-            (initial.stream_audio, initial.stream_app) = chosen.audio.restored();
-        }
-        let (states, snapshots) = watch::channel(initial.clone());
-        let worker = thread::Builder::new()
-            .name("yapfast-voice".into())
-            .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build();
-                match runtime {
-                    Ok(runtime) => runtime.block_on(
-                        tokio::task::LocalSet::new()
-                            .run_until(worker(calls, receiver, states, initial, devices)),
-                    ),
-                    Err(_) => {
-                        states.send_modify(|state| {
-                            state.error = Some(
-                                "Could not start voice. Restart Yapfast and try again.".into(),
-                            );
-                        });
-                    }
-                }
-            })
-            .context("could not start voice worker")?;
+        let (snapshots, states) = watch::channel(State::default());
+        #[cfg(any(feature = "matrix", test))]
+        let kept = (devices.clone(), snapshots.clone());
+        let (commands, thread) = spawn(calls, devices, snapshots)?;
         Ok(Self {
             commands: Some(commands),
-            states: snapshots,
-            thread: Some(worker),
-            #[cfg(feature = "matrix")]
-            devices: remembered,
+            states,
+            thread: Some(thread),
+            #[cfg(any(feature = "matrix", test))]
+            devices: kept.0,
+            #[cfg(any(feature = "matrix", test))]
+            snapshots: kept.1,
             #[cfg(all(feature = "matrix", feature = "discord"))]
             discord,
         })
@@ -609,8 +585,20 @@ impl Controller {
             #[cfg(feature = "discord")]
             discord: self.discord.clone(),
         };
-        if let Ok(controller) = Self::start_remembering(calls, self.devices.clone()) {
-            *self = controller;
+        self.start_again(calls);
+    }
+
+    /// Starts a worker in place of the one that ran, which publishes where it
+    /// did; it's stopped first, so only one does.
+    #[cfg(any(feature = "matrix", test))]
+    fn start_again(&mut self, calls: Calls) {
+        self.commands.take();
+        if let Some(worker) = self.thread.take() {
+            let _ = worker.join();
+        }
+        if let Ok((commands, thread)) = spawn(calls, self.devices.clone(), self.snapshots.clone()) {
+            self.commands = Some(commands);
+            self.thread = Some(thread);
         }
     }
 
@@ -626,6 +614,47 @@ impl Controller {
             let _ = tokio::task::spawn_blocking(move || worker.join()).await;
         }
     }
+}
+
+/// Starts the voice worker with the devices chosen earlier, publishing what
+/// it does to `snapshots`.
+fn spawn(
+    calls: Calls,
+    devices: Option<PathBuf>,
+    snapshots: watch::Sender<State>,
+) -> Result<(mpsc::UnboundedSender<Command>, thread::JoinHandle<()>)> {
+    let (commands, receiver) = mpsc::unbounded_channel();
+    let mut initial = State::default();
+    if let Some(path) = &devices {
+        let chosen = Chosen::read(path);
+        initial.microphone = chosen.microphone;
+        initial.speaker = chosen.speaker;
+        initial.camera = chosen.camera;
+        initial.quality = chosen.quality;
+        (initial.stream_audio, initial.stream_app) = chosen.audio.restored();
+    }
+    snapshots.send_replace(initial.clone());
+    let worker = thread::Builder::new()
+        .name("yapfast-voice".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            match runtime {
+                Ok(runtime) => runtime.block_on(
+                    tokio::task::LocalSet::new()
+                        .run_until(worker(calls, receiver, snapshots, initial, devices)),
+                ),
+                Err(_) => {
+                    snapshots.send_modify(|state| {
+                        state.error =
+                            Some("Could not start voice. Restart Yapfast and try again.".into());
+                    });
+                }
+            }
+        })
+        .context("could not start voice worker")?;
+    Ok((commands, worker))
 }
 
 impl Drop for Controller {
@@ -678,11 +707,11 @@ async fn worker(
                 Err(error) => state.error = Some(error.to_string()),
             },
             Command::Microphone(id) => {
-                state.microphone = Some(id);
+                state.microphone = id;
                 Chosen::write(remembered.as_deref(), &state);
             }
             Command::Speaker(id) => {
-                state.speaker = Some(id);
+                state.speaker = id;
                 Chosen::write(remembered.as_deref(), &state);
             }
             Command::StreamAudio(audio) => {
@@ -1040,6 +1069,23 @@ mod tests {
         let voice = start();
         assert_eq!(voice.states.borrow().stream_audio, StreamAudio::All);
         stop(voice);
+    }
+
+    /// A worker started again publishes where the first did, which ended
+    /// first: who followed the first, as Discord's RPC does, follows it.
+    #[cfg(all(feature = "discord", not(feature = "matrix")))]
+    #[test]
+    fn a_worker_started_again_tells_who_followed_the_first() {
+        let calls = || Calls {
+            discord: watch::channel(None).1,
+        };
+        let mut voice = Controller::start_remembering(calls(), None).unwrap();
+        let followed = voice.states.clone();
+        voice.start_again(calls());
+        assert!(voice.command(Command::StreamAudio(StreamAudio::Off)));
+        // Dropped, the worker ends once it has done what it was told.
+        drop(voice);
+        assert_eq!(followed.borrow().stream_audio, StreamAudio::Off);
     }
 
     #[test]

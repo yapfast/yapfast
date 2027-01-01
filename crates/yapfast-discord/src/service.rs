@@ -86,6 +86,9 @@ pub struct VoiceMember {
     /// Muted or deafened, by themselves or by the server.
     pub muted: bool,
     pub deafened: bool,
+    /// Muted or deafened by themselves, whatever the server did.
+    pub self_muted: bool,
+    pub self_deafened: bool,
     /// Muted or deafened by the server, which a moderator chose, and
     /// Discord's client shows in red.
     pub server_muted: bool,
@@ -1055,6 +1058,7 @@ pub struct Discord {
     shared_music: crate::spotify::Music,
     folder_writes: Arc<tokio::sync::Mutex<()>>,
     favorite_writes: Arc<tokio::sync::Mutex<()>>,
+    rpc: Arc<crate::rpc_client::Host>,
 }
 
 impl Discord {
@@ -1066,6 +1070,24 @@ impl Discord {
             api: Arc::new(self.api.asking_for(asker)),
             ..self.clone()
         }
+    }
+}
+
+/// Asks for the gateway session's id without keeping the session running, as
+/// holding a [`Discord`] does.
+pub(crate) struct SessionId(mpsc::WeakUnboundedSender<Request>);
+
+impl SessionId {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    pub(crate) async fn get(&self) -> Option<String> {
+        let (reply, answer) = oneshot::channel();
+        self.0.upgrade()?.send(Request::Session(reply)).ok()?;
+        answer.await.ok().flatten()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Self {
+        Self(mpsc::unbounded_channel().0.downgrade())
     }
 }
 
@@ -1285,7 +1307,18 @@ impl Discord {
         let notes = Notes::default();
         // Sharing waits for READY unless an earlier session's settings said.
         let (show_game, shown) = watch::channel(watcher.borrow().show_game);
-        let activity = crate::own_activity::start(api.clone(), watcher.clone(), shown);
+        let rpc = Arc::new(crate::rpc_client::Host {
+            api: api.clone(),
+            snapshots: watcher.clone(),
+            tap: crate::rpc_client::Tap::default(),
+            session: SessionId(requests.downgrade()),
+            application: std::sync::OnceLock::new(),
+            token_checks: crate::rpc_client::token_checks(),
+            newest_messages: Mutex::default(),
+            followed: watch::Sender::new(Default::default()),
+            stopped: watch::Sender::new(false),
+        });
+        let activity = crate::own_activity::start(rpc.clone(), shown);
         // Nothing is known of a linked Spotify until READY.
         let (spotify, accounts) = watch::channel(crate::spotify::Accounts::default());
         let spotify_control = Arc::new(crate::spotify::Control::new(api.clone(), accounts.clone()));
@@ -1310,6 +1343,8 @@ impl Discord {
                 ),
                 presence,
                 activity,
+                tap: rpc.tap.clone(),
+                followed: rpc.followed.subscribe(),
                 show_game,
                 music,
                 spotify,
@@ -1350,7 +1385,21 @@ impl Discord {
             shared_music,
             folder_writes: Arc::default(),
             favorite_writes: Arc::default(),
+            rpc,
         }
+    }
+
+    /// Lets the RPC clients of this account's person reach the call, the
+    /// voice settings and the window, as far as they authorize each; before
+    /// this, those commands answer that Yapfast is starting.
+    pub fn serve_rpc(&self, application: Arc<dyn crate::rpc_client::Application>) {
+        let _ = self.rpc.application.set(application);
+    }
+
+    /// Ends this account's RPC server and its clients, however long the
+    /// service itself lasts.
+    pub fn stop_rpc(&self) {
+        self.rpc.stopped.send_replace(true);
     }
 
     /// Asks the linked Spotify's player something, or tells it to do

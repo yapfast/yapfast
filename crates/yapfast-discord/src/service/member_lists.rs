@@ -22,6 +22,7 @@ use crate::{
     member_list::{self, ListedMember, MemberList, Presence},
     message::Names,
     ready::PRIVATE,
+    rpc_client::Followed,
 };
 
 /// Member lists kept for channels shown again.
@@ -38,6 +39,9 @@ pub(super) struct MemberLists {
     names: Arc<RwLock<Names>>,
     /// Servers with a channel on screen, subscribed again after reconnecting.
     viewing: HashSet<String>,
+    /// The other servers subscribed this session, whose messages RPC clients
+    /// follow.
+    following: HashSet<String>,
     /// The servers asked this session when their busy voice channels'
     /// calls started, with op 43, and the server on screen, a forum's
     /// included, which a new session asks again; none for a DM.
@@ -76,6 +80,7 @@ impl MemberLists {
             live,
             names,
             viewing: HashSet::new(),
+            following: HashSet::new(),
             asked: HashSet::new(),
             on_screen: None,
             listing: None,
@@ -107,10 +112,16 @@ impl MemberLists {
     }
 
     /// Picks up the list on screen in a new session, which has no
-    /// subscriptions: those of servers on screen go again. The server whose
-    /// channel is on screen is asked again when its voice channels' calls
-    /// started; the others are as they're opened.
-    pub(super) async fn connect(&mut self, tracker: &Tracker, gateway: &mut Gateway) -> Result<()> {
+    /// subscriptions: those of servers on screen go again, and of those RPC
+    /// clients follow. The server whose channel is on screen is asked again
+    /// when its voice channels' calls started; the others are as they're
+    /// opened.
+    pub(super) async fn connect(
+        &mut self,
+        tracker: &Tracker,
+        gateway: &mut Gateway,
+        followed: &mut watch::Receiver<Followed>,
+    ) -> Result<()> {
         self.shown = self.listing.clone().map(|(guild, channel)| {
             let readers = tracker.readers(&guild, &channel);
             self.take(&guild, &channel, &readers)
@@ -133,10 +144,33 @@ impl MemberLists {
             }
             gateway.subscribe(guild, channel).await?;
         }
+        self.following.clear();
+        self.follow(gateway, followed).await?;
         if let Some(guild) = self.on_screen.clone() {
             self.ask(gateway, &guild).await?;
         }
         self.stale.as_mut().reset(Instant::now() + LIST_FRESH);
+        Ok(())
+    }
+
+    /// Subscribes to the servers RPC clients follow that aren't yet, as large
+    /// servers send messages only to subscribers. One on screen keeps its
+    /// subscription, which may bring a member list.
+    pub(super) async fn follow(
+        &mut self,
+        gateway: &mut Gateway,
+        followed: &mut watch::Receiver<Followed>,
+    ) -> Result<()> {
+        let new: Vec<String> = followed
+            .borrow_and_update()
+            .keys()
+            .filter(|guild| !self.viewing.contains(*guild) && !self.following.contains(*guild))
+            .cloned()
+            .collect();
+        for guild in new {
+            gateway.subscribe(&guild, None).await?;
+            self.following.insert(guild);
+        }
         Ok(())
     }
 
@@ -591,9 +625,161 @@ impl MemberLists {
 
 #[cfg(test)]
 mod tests {
+    use futures_util::{SinkExt, StreamExt};
     use serde_json::json;
+    use tokio::{
+        net::{TcpListener, TcpStream},
+        time::timeout,
+    };
+    use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
 
     use super::*;
+    use crate::{api::Api, rpc_client::Host};
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    /// A gateway session that's READY, and Discord's end of it.
+    async fn session() -> (Gateway, WebSocketStream<TcpStream>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (connected, discord) = tokio::join!(Gateway::connect_at(&url, json!({})), async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut discord = accept_async(stream).await.unwrap();
+            let hello = json!({"op": 10, "d": {"heartbeat_interval": 45_000}});
+            discord
+                .send(Message::text(hello.to_string()))
+                .await
+                .unwrap();
+            // The identify.
+            discord.next().await.unwrap().unwrap();
+            let ready = json!({"op": 0, "s": 1, "t": "READY",
+                "d": {"session_id": "session", "resume_gateway_url": &url}});
+            discord
+                .send(Message::text(ready.to_string()))
+                .await
+                .unwrap();
+            discord
+        });
+        (connected.unwrap().0, discord)
+    }
+
+    /// The servers subscribed to, with what each subscription asks, until a
+    /// last one to "end" that this sends.
+    async fn subscriptions(
+        gateway: &mut Gateway,
+        discord: &mut WebSocketStream<TcpStream>,
+    ) -> Vec<(String, Value)> {
+        gateway.subscribe("end", None).await.unwrap();
+        let mut subscribed = Vec::new();
+        loop {
+            let message = timeout(WAIT, discord.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let command: Value = serde_json::from_str(text.as_str()).unwrap();
+            if command["op"] != 37 {
+                continue;
+            }
+            for (guild, subscription) in command["d"]["subscriptions"].as_object().unwrap() {
+                if guild == "end" {
+                    return subscribed;
+                }
+                subscribed.push((guild.clone(), subscription.clone()));
+            }
+        }
+    }
+
+    fn host() -> Host {
+        let (_snapshots, snapshots) = watch::channel(Arc::default());
+        Host::fixture(Api::anonymous().unwrap(), snapshots)
+    }
+
+    #[tokio::test]
+    async fn servers_rpc_clients_follow_are_subscribed_in_each_session() {
+        let (live, _) = broadcast::channel(8);
+        let names = Arc::<RwLock<Names>>::default();
+        let tracker = Tracker::from_ready("1".into(), &json!({}), names.clone());
+        let mut lists = MemberLists::new(Vec::new(), live, names, Presence::Online);
+        let host = host();
+        let mut followed = host.followed.subscribe();
+        // Followed before a session, the server is subscribed as it starts.
+        let first = host.follow_messages("20");
+        let (mut gateway, mut discord) = session().await;
+        lists
+            .connect(&tracker, &mut gateway, &mut followed)
+            .await
+            .unwrap();
+        let plain = json!({"typing": true, "activities": true, "threads": true});
+        assert_eq!(
+            subscriptions(&mut gateway, &mut discord).await,
+            [("20".to_owned(), plain.clone())]
+        );
+        // Another follower of it asks nothing more; another server is
+        // subscribed alone.
+        let second = host.follow_messages("20");
+        let other = host.follow_messages("21");
+        assert!(followed.has_changed().unwrap());
+        lists.follow(&mut gateway, &mut followed).await.unwrap();
+        assert_eq!(
+            subscriptions(&mut gateway, &mut discord).await,
+            [("21".to_owned(), plain.clone())]
+        );
+        // Still followed by one, the server is subscribed in the next session;
+        // followed by none, it isn't.
+        drop(first);
+        drop(other);
+        let (mut gateway, mut discord) = session().await;
+        lists
+            .connect(&tracker, &mut gateway, &mut followed)
+            .await
+            .unwrap();
+        assert_eq!(
+            subscriptions(&mut gateway, &mut discord).await,
+            [("20".to_owned(), plain)]
+        );
+        drop(second);
+        let (mut gateway, mut discord) = session().await;
+        lists
+            .connect(&tracker, &mut gateway, &mut followed)
+            .await
+            .unwrap();
+        assert!(subscriptions(&mut gateway, &mut discord).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_followed_server_on_screen_keeps_its_member_list() {
+        let (live, _) = broadcast::channel(8);
+        let names = Arc::<RwLock<Names>>::default();
+        let tracker = Tracker::from_ready("1".into(), &json!({}), names.clone());
+        let mut lists = MemberLists::new(Vec::new(), live, names, Presence::Online);
+        let host = host();
+        let mut followed = host.followed.subscribe();
+        let (mut gateway, mut discord) = session().await;
+        lists
+            .connect(&tracker, &mut gateway, &mut followed)
+            .await
+            .unwrap();
+        lists
+            .view(&tracker, &mut gateway, "10".into(), Some("11".into()))
+            .await
+            .unwrap();
+        let listed = subscriptions(&mut gateway, &mut discord).await;
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].1["channels"]["11"].is_array(), "{listed:?}");
+        let _following = host.follow_messages("10");
+        lists.follow(&mut gateway, &mut followed).await.unwrap();
+        assert!(subscriptions(&mut gateway, &mut discord).await.is_empty());
+        let (mut gateway, mut discord) = session().await;
+        lists
+            .connect(&tracker, &mut gateway, &mut followed)
+            .await
+            .unwrap();
+        assert_eq!(subscriptions(&mut gateway, &mut discord).await, listed);
+    }
 
     /// Discord's sync of list `id` in server 10, listing Bob.
     fn sync(id: &str) -> Value {

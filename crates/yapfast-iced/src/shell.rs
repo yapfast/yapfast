@@ -1139,6 +1139,10 @@ impl App {
             self.leaving = Some(link);
             tasks.push(iced::widget::operation::focus(crate::app::NOBODY));
         }
+        if self.client.take_show_window() {
+            tasks.push(self.open_window());
+        }
+        tasks.push(self.link_dialogs.sync(self.client.state()));
         if self.shell.pending_link.is_some() && self.shell.window.is_some() {
             tasks.push(self.open_pending_link());
         }

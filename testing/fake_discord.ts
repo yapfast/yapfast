@@ -22,6 +22,9 @@
 // (default 56, 60 in all). `--servers N` adds N - 1 large, quiet servers, as a
 // busy account has, for measuring; POST /_control/busy-start makes Bob post
 // in their channels ten times a second, and /_control/busy-stop stops him.
+// POST /_control/large-message makes him post in the first one's first
+// channel, sent only to sessions that subscribed to it with op 37, as Discord
+// sends a large server's messages, and GET counts those sessions.
 // `--folders` puts them in folders in Alice's server list: the first three in
 // a red "Games" folder, or as many as `--folder-size N` says, for a big
 // folder's menu, the next two in one without a name or colour.
@@ -119,7 +122,10 @@
 // write to her, opening a DM with her the first time, and POST
 // /_control/mention makes Bob mention her in #general. #general has a topic
 // that mentions Bob, links #general and a page; POST /_control/topic sets
-// it to the body, or with none takes it away, and CHANNEL_UPDATE says so. Erin, who shares no
+// it to the body, or with none takes it away, and CHANNEL_UPDATE says so.
+// POST /_control/hide-from-alice hides the channels in the body, separated by
+// commas, from @everyone, so from Alice too, and an empty body shows them
+// again. Erin, who shares no
 // server with her, sent a message request, and Frank one Discord marked as
 // spam; PUT and DELETE /channels/{id}/recipients/@me accept and ignore them,
 // and GET /users/@me/message-requests/supplemental-data gives their latest
@@ -306,13 +312,32 @@
 // changes `visibility` or `show_activity` and DELETE unlinks one, each
 // dispatching USER_CONNECTIONS_UPDATE; GET /connections/{type}/authorize
 // answers where to sign in. GET /oauth2/tokens lists the apps she authorized
-// and DELETE /oauth2/tokens/{id} takes one back. GET
+// and DELETE /oauth2/tokens/{id} takes one back with OAUTH2_TOKEN_DELETE. GET
 // /_control/connection-changes lists each change, oldest first: its method,
 // the path and the body.
 // Authorizing Alien App from its link previews and authorizes the same
 // way: GET /oauth2/authorize shows it, POST /oauth2/authorize makes it and
 // answers the `location` to go to next, and GET
 // /_control/oauth-authorizations lists each one with the query it came with.
+// Asked for over RPC, with the `rpc` scope and no redirect, it answers the
+// app's own address with the code. GET /oauth2/@me tells whose the RPC tokens
+// "fake-rpc-token", "fake-voice-token" (`rpc.voice.read` alone),
+// "fake-guilds-token" (without `identify`, so it doesn't tell),
+// "fake-bob-token" (Bob's), "fake-stranger-token" (Bob's, without
+// `identify`), "fake-dms-token" (`guilds` and `dm_channels.read`) and
+// "fake-brief-token" (which lasts two seconds) are, and POST
+// /_control/rpc-revoke takes the first back with OAUTH2_TOKEN_REVOKE, or with
+// ?token=NAME that one without a word, or with ?app takes Alien App's
+// authorization back as Connected Apps does: all of Alice's tokens go, with
+// OAUTH2_TOKEN_DELETE, or with &revoke an OAUTH2_TOKEN_REVOKE that names the
+// first and not the application. POST /_control/rpc-scopes sets the scopes
+// of Alien App's authorization to those in the body, without a word.
+// POST /_control/oauth-me?fail makes
+// GET /oauth2/@me answer 500, ?hold makes it wait, and without either it
+// answers again, the waiting ones too; GET /_control/oauth-me counts how
+// often it was asked and how many wait.
+// POST /_control/join-request makes Bob ask in his DM to join Alien App's
+// game, and GET /_control/game-invites lists the invites Alice sent.
 // Status Bot's buttons and menu under its deploy message (POST
 // /_control/components) answer POST /interactions as an app does through
 // Discord: Alice's click (type 3) or form (type 5) is taken with 204 once its
@@ -384,7 +409,9 @@
 // /auth/logout ends the session, and GET /_control/logouts counts them.
 // A gateway session whose connection drops resumes with op 6, getting the
 // events it missed; a close with 1000 or 1001 ends it instead. POST
-// /_control/gateway-reconnect sends op 7, and GET /_control/sessions counts
+// /_control/gateway-reconnect sends op 7, or with ?fresh ends the session so
+// that Yapfast identifies again; &unfriend=ID ends Alice's friendship with
+// ID meanwhile, which only the next READY tells. GET /_control/sessions counts
 // identifies and resumes. A second login, yapfast-test-token-two, is Bea: the
 // API and gateway take it beside Alice's and answer as Bea (id
 // 1400000000000000099), who sees the same server, for the account switcher.
@@ -395,7 +422,8 @@
 // GET /_control/cookies counts how often it was set and sent back.
 // GET /_control/list-requests counts member list subscriptions. POST
 // /_control/slow with a number of milliseconds slows history, attachments
-// and links' pictures, to show loading states.
+// and links' pictures, to show loading states; GET counts the requests it
+// holds back.
 // POST /_control/clip makes Bob attach clip.mp4, six seconds with sound, and
 // link a post whose card plays a video, as vxtwitter's do; Carol forwards
 // the clip. They go to #general, or with ?channel=ID to that channel or thread.
@@ -2387,6 +2415,8 @@ let sessions = 0;
 const parked = new Map<string, { sequence: number; missed: { name: string; data: unknown }[] }>();
 /** How long history and media take to answer, set by POST /_control/slow. */
 let slowMs = 0;
+/** The requests POST /_control/slow holds back now. */
+let slowed = 0;
 /** #general's topic, which POST /_control/topic changes; an empty body
  *  takes it away. */
 let generalTopic: string | null =
@@ -2441,6 +2471,17 @@ function dispatch(name: string, data: unknown) {
   for (const session of parked.values()) session.missed.push({ name, data });
   // Each move in voice may start or end a channel's session.
   if (name === "VOICE_STATE_UPDATE") syncVoiceStarted();
+}
+
+/** The servers each gateway session subscribed to with op 37, by its id. */
+const subscribedServers = new Map<string, Set<string>>();
+
+/** Sends an event only to the sessions subscribed to `guild`, as a large
+ *  server's messages go. */
+function dispatchSubscribed(guild: string, name: string, data: unknown) {
+  const subscribed = (session: string) => subscribedServers.get(session)?.has(guild) ?? false;
+  for (const ws of sockets) if (ws.data.identified && subscribed(ws.data.session)) send(ws, 0, data, name);
+  for (const [session, held] of parked) if (subscribed(session)) held.missed.push({ name, data });
 }
 
 /** A role of "Server" as Discord sends it. */
@@ -3789,10 +3830,15 @@ function gatewayMessage(ws: Socket, text: string) {
       break;
     }
     case 37: {
-      // Guild subscriptions: messages are sent anyway; a channel's member
-      // list is sent when asked for, the ranges of rows asked for. The list
-      // subscribed to before stops, and so do ranges no longer asked for,
-      // which Discord says with INVALIDATE; new ranges come with SYNC.
+      // Guild subscriptions: messages are sent anyway, but for those of
+      // POST /_control/large-message, which only subscribed sessions get; a
+      // channel's member list is sent when asked for, the ranges of rows
+      // asked for. The list subscribed to before stops, and so do ranges no
+      // longer asked for, which Discord says with INVALIDATE; new ranges
+      // come with SYNC.
+      const subscribed = subscribedServers.get(ws.data.session) ?? new Set<string>();
+      subscribedServers.set(ws.data.session, subscribed);
+      for (const guildId of Object.keys(d.subscriptions ?? {})) subscribed.add(guildId);
       for (const [guildId, subscription] of Object.entries<any>(d.subscriptions ?? {})) {
         // Subscribing with `threads` syncs the server's active threads Alice
         // may see, with her thread members and each one's newest message.
@@ -5779,6 +5825,21 @@ const inviteJoins: Record<string, unknown>[] = [];
 const oauthAuthorizations: Record<string, unknown>[] = [];
 /** The application authorizing from a link adds, Alien App. */
 const OAUTH_APP = "157730590492196864";
+/** What each RPC token of Alien App's lets it do, whose it is unless
+ *  Alice's, and how many seconds it lasts unless a week. */
+const RPC_TOKENS: Record<string, { scopes: string[]; user?: "bob"; lasts?: number }> = {
+  "fake-rpc-token": { scopes: ["identify", "rpc", "messages.read", "rpc.notifications.read", "relationships.read"] },
+  "fake-voice-token": { scopes: ["identify", "rpc.voice.read"] },
+  "fake-guilds-token": { scopes: ["guilds", "rpc"] },
+  "fake-bob-token": { scopes: ["identify", "rpc"], user: "bob" },
+  "fake-stranger-token": { scopes: ["rpc"], user: "bob" },
+  "fake-dms-token": { scopes: ["identify", "guilds", "dm_channels.read"] },
+  "fake-brief-token": { scopes: ["identify", "rpc"], lasts: 2 },
+};
+/** How GET /oauth2/@me answers, as POST /_control/oauth-me sets it. */
+const oauthMe = { fail: false, hold: false, asked: 0, waiting: [] as (() => void)[] };
+/** Each game invite Alice sent, oldest first, for GET /_control/game-invites. */
+const gameInvites: Record<string, unknown>[] = [];
 /** Each change of Alice's interest in the scheduled event, oldest first,
  *  for GET /_control/event-interest. */
 const eventInterest: Record<string, unknown>[] = [];
@@ -6032,6 +6093,26 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   // name and image ids before the presence goes to the gateway.
   if (req.method === "GET" && path === "/oauth2/applications/123456789012345678/rpc") {
     return json({ id: "123456789012345678", name: "Fixture Game" });
+  }
+  if (req.method === "GET" && path === `/oauth2/applications/${OAUTH_APP}/rpc`) {
+    return json({ id: OAUTH_APP, name: "Alien App" });
+  }
+  // Asked with an application's token rather than Alice's login.
+  if (req.method === "GET" && path === "/oauth2/@me") {
+    oauthMe.asked++;
+    if (oauthMe.hold) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      oauthMe.waiting.push(resolve);
+      await promise;
+    }
+    if (oauthMe.fail) return json({ message: "500: Internal Server Error", code: 0 }, 500);
+    const token = RPC_TOKENS[(req.headers.get("authorization") ?? "").replace(/^Bearer /, "")];
+    if (!token) return json({ message: "401: Unauthorized", code: 0 }, 401);
+    return json({
+      application: { id: OAUTH_APP, name: "Alien App", description: "Beams messages up.", icon: null, rpc_origins: [] },
+      scopes: token.scopes, expires: new Date(Date.now() + (token.lasts ?? 7 * 86_400) * 1000).toISOString(),
+      ...(token.scopes.includes("identify") ? { user: wireUser(users[token.user ?? "alice"]) } : {}),
+    });
   }
   if (req.method === "GET" && path === "/oauth2/applications/123456789012345678/assets") {
     return json([{ id: "123456789012345679", name: "game_cover", type: 1 }]);
@@ -6926,6 +7007,13 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     if (method === "POST") {
       const body: any = await req.json();
       if (!privates.has(m[1]!) && !aliceMay(11)) return json({ message: "Missing Permissions", code: 50013 }, 403);
+      // An invite to a game Alice plays, as Discord's client sends it for the
+      // game: without words, from the session that shows the party.
+      if (body.activity) {
+        if (![...sockets].some((ws) => ws.data.identified && ws.data.session === body.activity.session_id)) return json({ message: "Invalid Form Body", code: 50035 }, 400);
+        gameInvites.push({ channel: m[1]!, application_id: body.application_id, type: body.activity.type, party_id: body.activity.party_id });
+        return json(wireMessage(post(m[1]!, users.alice, "", Date.now()), origin));
+      }
       const thread = threads.get(m[1]!);
       if (thread?.locked) return json({ message: "Thread is locked", code: 50083 }, 400);
       if (thread) {
@@ -8645,7 +8733,8 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     const at = oauthTokens.findIndex((token) => token.id === m![1]);
     if (at < 0) return notFound("Unknown Token", 10012);
     connectionChanges.push({ method, path, body: null });
-    oauthTokens.splice(at, 1);
+    const [gone] = oauthTokens.splice(at, 1);
+    dispatch("OAUTH2_TOKEN_DELETE", { id: gone.id, application_id: gone.application.id });
     return empty();
   }
 
@@ -8672,8 +8761,9 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     }
     const body: any = await req.json().catch(() => ({}));
     if (body.authorize !== true) return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    oauthTokens.unshift({ id: nextId(Date.now()), scopes, application: { id: OAUTH_APP, name: "Alien App", description: "Beams messages up.", icon: null, flags: 0 } });
     oauthAuthorizations.push({ query: url.search.slice(1), client_id: OAUTH_APP, scope, guild_id: body.guild_id ?? null, permissions: body.permissions ?? null, integration_type: body.integration_type ?? 0 });
-    const redirect = url.searchParams.get("redirect_uri");
+    const redirect = url.searchParams.get("redirect_uri") ?? (scopes.includes("rpc") ? "https://alien.example/authorized" : null);
     const state = url.searchParams.get("state");
     // Discord's client reads `location`; without a redirect it's Discord's
     // own "authorized" page.
@@ -9652,7 +9742,9 @@ const server = Bun.serve<SocketData>({
     }
     // Slowed, so loading states can be seen: history, attachments and links' pictures.
     if (slowMs > 0 && req.method === "GET" && (/\/channels\/\d+\/messages$/.test(path) || path.startsWith("/attachments/") || path.startsWith("/external/"))) {
+      slowed++;
       await Bun.sleep(slowMs);
+      slowed--;
     }
     if (path === "/" && req.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const compress = url.searchParams.get("compress");
@@ -10220,8 +10312,14 @@ const server = Bun.serve<SocketData>({
       slowMs = Number(await req.text()) || 0;
       return new Response(`history and media take ${slowMs} ms\n`);
     }
+    if (req.method === "GET" && path === "/_control/slow") return Response.json(slowed);
     if (req.method === "POST" && path === "/_control/gateway-reconnect") {
       // Discord's op 7: the client should drop the connection and resume.
+      const unfriend = url.searchParams.get("unfriend");
+      if (unfriend) {
+        relationships.delete(unfriend);
+        nicknames.delete(unfriend);
+      }
       for (const ws of sockets) {
         if (!ws.data.identified) continue;
         if (url.searchParams.has("fresh")) {
@@ -10441,6 +10539,31 @@ const server = Bun.serve<SocketData>({
         moved(user, state, origin);
       }
       return new Response("everyone hung up\n");
+    }
+    if (req.method === "POST" && path === "/_control/large-message") {
+      const channel = fillerList[0];
+      if (channel === undefined) return new Response("no filler servers; start with --servers N\n", { status: 400 });
+      const message = post(channel, users.bob, "Only for those who subscribed", Date.now());
+      dispatchSubscribed(fillerChannels.get(channel)!, "MESSAGE_CREATE", dispatched(message, origin));
+      return new Response("Bob posted in a large server\n");
+    }
+    if (req.method === "GET" && path === "/_control/large-message") {
+      const guild = fillers[0]?.id;
+      const subscribed = [...subscribedServers.values()].filter((servers) => guild !== undefined && servers.has(guild));
+      return Response.json(subscribed.length);
+    }
+    if (req.method === "POST" && path === "/_control/hide-from-alice") {
+      // The channels in the body, separated by commas, are hidden from
+      // @everyone, so from Alice too; an empty body shows them again.
+      const ids = (await req.text()).split(",").filter(Boolean);
+      const hidden = { id: GUILD, type: 0, allow: "0", deny: String(bit(10)) };
+      for (const channel of guildChannels()) {
+        const overwrites = ids.includes(channel.id) ? [hidden] : [];
+        if (JSON.stringify(channel.permission_overwrites) === JSON.stringify(overwrites)) continue;
+        channelEdits.set(channel.id, { ...channelEdits.get(channel.id), permission_overwrites: overwrites });
+        dispatch("CHANNEL_UPDATE", { ...channel, permission_overwrites: overwrites });
+      }
+      return new Response("hidden from Alice\n");
     }
     if (req.method === "POST" && path === "/_control/hide-from-bots") {
       // The channel in the body is hidden from the Bots role, which gives it
@@ -10693,6 +10816,44 @@ const server = Bun.serve<SocketData>({
       serverCommandsVersion += 1n;
       dispatch("GUILD_APPLICATION_COMMAND_INDEX_UPDATE", { guild_id: GUILD, version: String(serverCommandsVersion) });
       return new Response("Server's commands changed\n");
+    }
+    if (req.method === "GET" && path === "/_control/game-invites") return Response.json(gameInvites);
+    if (req.method === "POST" && path === "/_control/join-request") {
+      const message = post(DM_BOB, users.bob, "", Date.now());
+      dispatch("MESSAGE_CREATE", {
+        ...dispatched(message, origin),
+        activity: { type: 5, party_id: "party" },
+        application: { id: OAUTH_APP, name: "Alien App" },
+      });
+      return new Response("Bob asked to join\n");
+    }
+    if (req.method === "POST" && path === "/_control/oauth-me") {
+      oauthMe.fail = url.searchParams.has("fail");
+      oauthMe.hold = url.searchParams.has("hold");
+      if (!oauthMe.hold) for (const resolve of oauthMe.waiting.splice(0)) resolve();
+      return new Response("GET /oauth2/@me answers as asked\n");
+    }
+    if (req.method === "GET" && path === "/_control/oauth-me") {
+      return Response.json({ asked: oauthMe.asked, waiting: oauthMe.waiting.length });
+    }
+    if (req.method === "POST" && path === "/_control/rpc-scopes") {
+      const scopes = (await req.text()).split(/\s+/).filter(Boolean);
+      for (const token of oauthTokens) if (token.application.id === OAUTH_APP) token.scopes = scopes;
+      return new Response("Alien App's authorization changed\n");
+    }
+    if (req.method === "POST" && path === "/_control/rpc-revoke" && url.searchParams.has("app")) {
+      const gone = oauthTokens.filter((token) => token.application.id === OAUTH_APP);
+      for (const token of gone) oauthTokens.splice(oauthTokens.indexOf(token), 1);
+      for (const [name, token] of Object.entries(RPC_TOKENS)) if (!token.user) delete RPC_TOKENS[name];
+      if (url.searchParams.has("revoke")) dispatch("OAUTH2_TOKEN_REVOKE", { access_token: "fake-rpc-token" });
+      else for (const token of gone) dispatch("OAUTH2_TOKEN_DELETE", { id: token.id, application_id: OAUTH_APP });
+      return new Response("Alice took Alien App's authorization back\n");
+    }
+    if (req.method === "POST" && path === "/_control/rpc-revoke") {
+      const token = url.searchParams.get("token");
+      delete RPC_TOKENS[token ?? "fake-rpc-token"];
+      if (!token) dispatch("OAUTH2_TOKEN_REVOKE", { access_token: "fake-rpc-token", application_id: OAUTH_APP });
+      return new Response("Alien App's token is revoked\n");
     }
     if (req.method === "GET" && path === "/_control/oauth-authorizations") {
       return Response.json(oauthAuthorizations);

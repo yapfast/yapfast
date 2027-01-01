@@ -20,6 +20,8 @@ pub mod call_details;
 #[cfg(feature = "matrix")]
 pub mod calls;
 pub mod camera;
+#[cfg(feature = "discord")]
+mod certified;
 pub mod chat;
 pub mod cli;
 #[cfg(feature = "discord")]
@@ -41,6 +43,8 @@ pub mod discord_audio;
 pub mod discord_link;
 #[cfg(feature = "discord")]
 pub mod discord_network;
+#[cfg(feature = "discord")]
+mod discord_rpc;
 #[cfg(feature = "discord")]
 pub mod discord_text;
 #[cfg(feature = "discord")]
@@ -114,6 +118,7 @@ pub mod voice_modules;
 #[cfg(feature = "discord")]
 pub(crate) mod voice_recorder;
 pub mod voice_roster;
+pub mod voice_settings;
 pub mod volume;
 pub mod zoom;
 

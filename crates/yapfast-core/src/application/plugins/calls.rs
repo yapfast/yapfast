@@ -743,10 +743,15 @@ impl Application {
                 .extend(self.dispatch(AppAction::Voice(crate::voice::Command::Deafen(deafened))));
         }
         if let Some(id) = set.microphone {
-            effects.extend(self.dispatch(AppAction::Voice(crate::voice::Command::Microphone(id))));
+            effects.extend(
+                self.dispatch(AppAction::Voice(crate::voice::Command::Microphone(Some(
+                    id,
+                )))),
+            );
         }
         if let Some(id) = set.speaker {
-            effects.extend(self.dispatch(AppAction::Voice(crate::voice::Command::Speaker(id))));
+            effects
+                .extend(self.dispatch(AppAction::Voice(crate::voice::Command::Speaker(Some(id)))));
         }
         let suppressor = set.noise_suppression.as_deref().map(|name| match name {
             "rnnoise" => crate::noise::Suppressor::RNNoise,
@@ -754,11 +759,15 @@ impl Application {
             _ => crate::noise::Suppressor::DeepFilterNet,
         });
         if set.input_volume.is_some() || set.output_volume.is_some() || suppressor.is_some() {
-            effects.push(AppEffect::Plugin(Effect::VoiceSettings(VoiceChange {
-                input_volume: set.input_volume,
-                output_volume: set.output_volume,
+            let change = crate::voice_settings::Change {
+                microphone_volume: set.input_volume.map(|value| u16::from(value).min(200)),
+                speaker_volume: set.output_volume.map(|value| u16::from(value).min(200)),
                 suppressor,
-            })));
+                ..Default::default()
+            };
+            // As the person's own, an app's change of the same goes back no more.
+            effects.extend(self.dispatch(AppAction::VoiceChosen(Box::new(change.clone()))));
+            effects.push(AppEffect::VoiceSettings { change, done: None });
         }
         (effects, HostReturn::Ok(serde_json::Value::Bool(true)))
     }

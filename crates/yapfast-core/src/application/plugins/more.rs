@@ -446,12 +446,28 @@ impl Application {
                 stream,
                 percent,
             } => {
+                let person = bare(&person);
                 crate::volume::set(
                     kind(stream),
-                    &bare(&person),
+                    &person,
                     crate::volume::from_slider(f32::from(percent)),
                 );
-                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+                // As the person's own, an app's change of the same goes back
+                // no more.
+                let effects = if stream {
+                    Vec::new()
+                } else {
+                    let change = crate::voice_settings::Change {
+                        person: Some(crate::voice_settings::PersonChange {
+                            person,
+                            volume: Some(percent),
+                            muted: None,
+                        }),
+                        ..Default::default()
+                    };
+                    self.dispatch(super::super::Action::VoiceChosen(Box::new(change)))
+                };
+                (effects, HostReturn::Ok(Value::Bool(true)))
             }
             MoreCall::PersonVolume { person, stream } => {
                 let person = bare(&person);

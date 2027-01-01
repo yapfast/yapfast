@@ -435,8 +435,10 @@ fn the_preview_lists_and_chooses_real_devices_across_calls() {
         cameras: vec![device("camera-a"), device("camera-b")],
     }));
     assert!(
-        app.dispatch(Action::Voice(voice::Command::Microphone("mic-b".into())))
-            .is_empty()
+        app.dispatch(Action::Voice(voice::Command::Microphone(Some(
+            "mic-b".into()
+        ))))
+        .is_empty()
     );
     app.dispatch(Action::Voice(voice::Command::Camera("camera-b".into())));
     app.dispatch(Action::RequestJoinVoice("lounge".into()));
@@ -934,6 +936,8 @@ fn discord_dm_calls_start_ring_and_are_answered() {
         avatar: format!("{id}.png"),
         muted: false,
         deafened: false,
+        self_muted: false,
+        self_deafened: false,
         streaming: false,
         video: false,
         elsewhere: false,
@@ -1030,6 +1034,8 @@ fn do_not_disturb_shows_a_call_without_notifying() {
         avatar: "2.png".into(),
         muted: false,
         deafened: false,
+        self_muted: false,
+        self_deafened: false,
         streaming: false,
         video: false,
         elsewhere: false,

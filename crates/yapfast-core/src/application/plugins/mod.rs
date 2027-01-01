@@ -170,23 +170,10 @@ pub enum Effect {
     /// open dialog, titled with the plugin's name and the largest size, copies
     /// the file into [`OpenAsk::hold`], and answers with [`Action::Opened`].
     OpenFile(OpenAsk),
-    /// A plugin changed the person's volumes or noise suppression
-    /// (`voice.set`): the window keeps and plays them as its Voice & video
-    /// page does.
-    VoiceSettings(VoiceChange),
     /// A plugin opens Settings on a section, by the names `ui.open_page`
     /// takes (`account`, `voice`, ... `about`): the window opens it as its
     /// own button does.
     OpenSettings(String),
-}
-
-/// What `voice.set` changed that the window keeps: each named one, the rest
-/// as they are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct VoiceChange {
-    pub input_volume: Option<u8>,
-    pub output_volume: Option<u8>,
-    pub suppressor: Option<crate::noise::Suppressor>,
 }
 
 /// The warning that a plugin came close to Discord's rate limits, reached

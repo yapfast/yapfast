@@ -37,6 +37,9 @@ struct Lasting<T> {
     effects: bool,
     /// When to look again.
     look: Instant,
+    /// The default, opened in place of a microphone chosen that wouldn't
+    /// open: what that one does itself, this doesn't.
+    stands_in: bool,
 }
 
 impl<T> Lasting<T> {
@@ -46,6 +49,7 @@ impl<T> Lasting<T> {
         name: &'static str,
         open: Open<T>,
         endpoint: Endpoint,
+        stands_in: bool,
     ) -> Result<Self> {
         let mut lasting = Self {
             device: device.map(str::to_owned),
@@ -57,6 +61,7 @@ impl<T> Lasting<T> {
             on: String::new(),
             effects: false,
             look: Instant::now() + LOOK,
+            stands_in,
         };
         let should = endpoint(device, output);
         lasting.reopen(should)?;
@@ -68,18 +73,23 @@ impl<T> Lasting<T> {
     fn reopen(&mut self, should: String) -> Result<()> {
         // Let go of the old one first: some devices take one stream at a time.
         self.stream = None;
-        let (stream, on) = match (self.open)(self.device.as_deref()) {
-            Ok(stream) => (stream, should),
+        let (stream, on, chosen) = match (self.open)(self.device.as_deref()) {
+            Ok(stream) => (stream, should, true),
             Err(error) if self.device.is_some() => {
                 tracing::warn!(
                     error = format!("{error:#}"),
                     stream = self.name,
                     "using the default device"
                 );
-                ((self.open)(None)?, (self.endpoint)(None, self.output))
+                let on = (self.endpoint)(None, self.output);
+                ((self.open)(None)?, on, false)
             }
             Err(error) => return Err(error),
         };
+        #[cfg(feature = "discord")]
+        if !self.output {
+            crate::certified::set_records(chosen && !self.stands_in);
+        }
         self.stream = Some(stream);
         self.on = on;
         self.effects = self.effects_wanted();
@@ -149,7 +159,7 @@ impl<S: Sample> LastingOutput<S> {
     ) -> Result<Self> {
         let open = move |speaker: Option<&str>| Output::open(speaker, name, rate, channels, queue);
         Ok(Self {
-            lasting: Lasting::open(speaker, true, name, Box::new(open), super::endpoint)?,
+            lasting: Lasting::open(speaker, true, name, Box::new(open), super::endpoint, false)?,
             channels,
             rate,
         })
@@ -185,8 +195,10 @@ pub struct LastingInput<S: Sample> {
 
 impl<S: Sample> LastingInput<S> {
     /// As [`Input::open`], or the default microphone if that won't open.
+    /// `stands_in` is the default opened in place of the one chosen.
     pub fn open(
         microphone: Option<&str>,
+        stands_in: bool,
         name: &'static str,
         rate: u32,
         channels: u16,
@@ -195,7 +207,14 @@ impl<S: Sample> LastingInput<S> {
         let open =
             move |microphone: Option<&str>| Input::open(microphone, name, rate, channels, fragment);
         Ok(Self {
-            lasting: Lasting::open(microphone, false, name, Box::new(open), super::endpoint)?,
+            lasting: Lasting::open(
+                microphone,
+                false,
+                name,
+                Box::new(open),
+                super::endpoint,
+                stands_in,
+            )?,
             channels,
             rate,
         })
@@ -261,8 +280,15 @@ mod tests {
     #[test]
     fn follows_headphones_away_and_back() {
         *CONNECTED.lock().unwrap() = vec!["speakers", "headphones"];
-        let mut lasting =
-            Lasting::open(Some("headphones"), true, "Test", Box::new(open), endpoint).unwrap();
+        let mut lasting = Lasting::open(
+            Some("headphones"),
+            true,
+            "Test",
+            Box::new(open),
+            endpoint,
+            false,
+        )
+        .unwrap();
         assert_eq!(lasting.stream().copied(), Some("headphones"));
         // They go away: the stream fails, and plays on the default meanwhile.
         CONNECTED
@@ -294,8 +320,12 @@ mod tests {
             Ok("microphone")
         };
         let endpoint = |_: Option<&str>, _: bool| String::from("microphone");
-        let mut microphone = Lasting::open(None, false, "Test", Box::new(open), endpoint).unwrap();
-        let mut speakers = Lasting::open(None, true, "Test", Box::new(open), endpoint).unwrap();
+        #[cfg(feature = "discord")]
+        let _turn = crate::certified::turn();
+        let mut microphone =
+            Lasting::open(None, false, "Test", Box::new(open), endpoint, false).unwrap();
+        let mut speakers =
+            Lasting::open(None, true, "Test", Box::new(open), endpoint, false).unwrap();
         look_now(&mut microphone);
         look_now(&mut speakers);
         assert_eq!(*OPENED.lock().unwrap(), 2, "nothing changed");
@@ -305,6 +335,71 @@ mod tests {
         super::super::set_windows_effects(false);
         assert_eq!(*OPENED.lock().unwrap(), 3, "only the microphone");
         assert!(microphone.effects);
+    }
+
+    /// A microphone that processes the voice itself doesn't while it's gone
+    /// and another records.
+    #[cfg(feature = "discord")]
+    #[test]
+    fn a_certified_microphone_does_nothing_while_its_gone() {
+        use crate::certified::{Does, set, suppresses_noise};
+        static THERE: Mutex<bool> = Mutex::new(true);
+        let open = |device: Option<&str>| {
+            anyhow::ensure!(device.is_none() || *THERE.lock().unwrap(), "gone");
+            Ok("microphone")
+        };
+        let endpoint = |device: Option<&str>, _: bool| device.unwrap_or("system").to_owned();
+        let _turn = crate::certified::turn();
+        set(Does {
+            suppress_noise: true,
+            ..Default::default()
+        });
+        let mut microphone = Lasting::open(
+            Some("headset"),
+            false,
+            "Test",
+            Box::new(open),
+            endpoint,
+            false,
+        )
+        .unwrap();
+        assert!(suppresses_noise());
+        *THERE.lock().unwrap() = false;
+        microphone.lost(&anyhow::anyhow!("gone"));
+        assert!(microphone.stream().is_some(), "the system's own records");
+        assert!(!suppresses_noise());
+        *THERE.lock().unwrap() = true;
+        look_now(&mut microphone);
+        assert!(suppresses_noise());
+        set(Does::default());
+    }
+
+    /// The default opened in place of a chosen microphone that wouldn't is
+    /// never taken for it, even as it opens again; the chosen one opening
+    /// later is.
+    #[cfg(feature = "discord")]
+    #[test]
+    fn the_default_in_place_of_a_certified_microphone_does_nothing_for_it() {
+        use crate::certified::records;
+        let open = |_: Option<&str>| Ok("microphone");
+        let endpoint = |device: Option<&str>, _: bool| device.unwrap_or("system").to_owned();
+        let _turn = crate::certified::turn();
+        let mut default =
+            Lasting::open(None, false, "Test", Box::new(open), endpoint, true).unwrap();
+        assert!(!records());
+        default.lost(&anyhow::anyhow!("gone"));
+        assert!(default.stream().is_some());
+        assert!(!records(), "nor once it opened again");
+        Lasting::open(
+            Some("headset"),
+            false,
+            "Test",
+            Box::new(open),
+            endpoint,
+            false,
+        )
+        .unwrap();
+        assert!(records());
     }
 
     #[test]

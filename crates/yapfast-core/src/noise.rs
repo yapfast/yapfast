@@ -86,13 +86,19 @@ static LIFT: AtomicU32 = AtomicU32::new(0);
 /// next block.
 pub fn set(suppressor: Suppressor) {
     SUPPRESSOR.store(suppressor as u8, Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 pub fn chosen() -> Suppressor {
+    saved().effective()
+}
+
+/// The suppressor chosen, also if this build doesn't have it.
+pub(crate) fn saved() -> Suppressor {
     match SUPPRESSOR.load(Ordering::Relaxed) {
         1 => Suppressor::RNNoise,
         2 => Suppressor::Off,
-        _ => Suppressor::DeepFilterNet.effective(),
+        _ => Suppressor::DeepFilterNet,
     }
 }
 
@@ -117,6 +123,7 @@ pub(crate) fn limit() -> f32 {
 /// after processing; a call going on takes it at its next block.
 pub fn set_sensitivity(decibels: f32) {
     SENSITIVITY.store(decibels.to_bits(), Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 #[cfg(feature = "discord")]

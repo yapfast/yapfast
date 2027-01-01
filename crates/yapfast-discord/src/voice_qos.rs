@@ -13,8 +13,12 @@ pub fn set_enabled(enabled: bool) {
     ENABLED.store(enabled, Ordering::Relaxed);
 }
 
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
 pub(crate) fn apply(socket: &UdpSocket) -> Option<Priority> {
-    if !ENABLED.load(Ordering::Relaxed) {
+    if !enabled() {
         return None;
     }
     match Priority::new(socket) {

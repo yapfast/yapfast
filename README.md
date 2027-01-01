@@ -156,6 +156,10 @@ game. See
 [game detection](docs/discord/people.md#game-detection) and
 [Rich Presence](docs/discord/people.md#rich-presence).
 
+Apps that control Discord, such as a Stream Deck's plugin, can control Yapfast
+the same way, once you authorize each: mute, join a call, change volumes.
+See [Apps over RPC](docs/discord/rpc.md).
+
 What your linked Spotify account plays shows as "Listening to Spotify" with only
 Yapfast open, from any player, as Discord's own "Display Spotify as your status"
 setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).

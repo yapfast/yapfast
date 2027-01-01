@@ -56,6 +56,8 @@ mod profiles;
 mod rail_folders;
 mod reactions;
 mod rooms;
+#[cfg(feature = "discord")]
+mod rpc;
 mod scheduled_event;
 mod server;
 mod server_settings;
@@ -3120,6 +3122,10 @@ pub enum Action {
     DeafenOnJoin {
         unmuted: bool,
     },
+    /// The person changed the voice settings whose fields are `Some`
+    /// themselves, whatever their values: an app that changed them before
+    /// no longer undoes them.
+    VoiceChosen(Box<crate::voice_settings::Change>),
     /// List Discord channels this account can't see, locked.
     ShowHiddenChannels(bool),
     /// Whether new replies notify the person they reply to.
@@ -3273,6 +3279,17 @@ pub enum Effect {
         url: String,
         plugin: String,
     },
+    /// Keep and play these voice settings, which a plugin or an app over
+    /// Discord's RPC changed, as the window's own controls do, then answer.
+    VoiceSettings {
+        change: crate::voice_settings::Change,
+        done: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+    },
+    /// Keep this across starts until it's replaced: what an app changed of the
+    /// voice settings.
+    KeepBorrowed(Option<Box<crate::voice_settings::Borrowed>>),
+    /// Bring the window to the front, for a question that can't wait there.
+    ShowWindow,
     /// Film for a preview call with the camera with this id, or the first,
     /// into this feed; or stop filming.
     PreviewCamera(Option<(Option<String>, crate::picture::Feed)>),
@@ -3306,6 +3323,8 @@ struct DiscordComposers {
 
 #[derive(Default)]
 pub struct Application {
+    #[cfg(feature = "discord")]
+    rpc: rpc::RpcState,
     /// Drafts and attachments of Discord accounts other than the active one.
     discord_composers: HashMap<String, DiscordComposers>,
     activity_history: Arc<BTreeSet<String>>,
@@ -5335,7 +5354,7 @@ impl Application {
             Action::ChooseOAuthGuild(guild) => self.choose_oauth_guild(guild),
             Action::AuthorizeOAuth => self.authorize_oauth(),
             Action::CloseOAuth => {
-                self.state.oauth = None;
+                self.close_oauth();
                 vec![]
             }
             Action::NewChannel { place, kind } => self.new_channel(place, kind),
@@ -5955,8 +5974,24 @@ impl Application {
             Action::Voice(voice::Command::Join(id)) => self.dispatch(Action::RequestJoinVoice(id)),
             Action::Voice(voice::Command::Watch(user)) => self.watch(user, false),
             Action::Voice(voice::Command::Leave) => self.leave_voice(),
+            #[cfg(feature = "discord")]
+            Action::Voice(command) => {
+                let mut effects = self.rpc_command_chosen(&command);
+                effects.extend(self.voice_command(command));
+                effects
+            }
+            #[cfg(not(feature = "discord"))]
             Action::Voice(command) => self.voice_command(command),
+            #[cfg(feature = "discord")]
+            Action::VoiceChosen(change) => self.rpc_voice_chosen(&change),
+            #[cfg(not(feature = "discord"))]
+            Action::VoiceChosen(_) => vec![],
             Action::WatchAlongside(user) => self.watch(user, true),
+            // An app that muted or deafened this call since it started decides.
+            #[cfg(feature = "discord")]
+            Action::UnmuteOnJoin | Action::DeafenOnJoin { .. } if self.rpc.switched_call() => {
+                vec![]
+            }
             Action::UnmuteOnJoin => self.voice_command_quietly(voice::Command::Mute(false)),
             Action::DeafenOnJoin { unmuted } => self.voice_command_quietly(if unmuted {
                 voice::Command::DeafenUnmuted
@@ -6112,6 +6147,8 @@ impl Application {
                 }
                 // What the call is now, before the state takes it: a plugin is
                 // told when the call, its mute or its people change.
+                #[cfg(feature = "discord")]
+                self.rpc_call_changes(&state);
                 #[cfg(feature = "plugins")]
                 let before = std::mem::take(&mut self.state.voice);
                 #[cfg(feature = "plugins")]
@@ -6123,6 +6160,8 @@ impl Application {
                 let mut effects = sounds;
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
+                #[cfg(feature = "discord")]
+                effects.extend(self.rpc_call_changed());
                 return effects;
             }
             Event::Connected {
@@ -6246,6 +6285,20 @@ impl Application {
             }
             #[cfg(feature = "discord")]
             Event::Discord(snapshot) => return self.show_snapshot(snapshot),
+            #[cfg(feature = "discord")]
+            Event::RpcAuthorize {
+                query,
+                reply,
+                stopped,
+            } => return self.rpc_authorize(query, reply, &stopped),
+            #[cfg(feature = "discord")]
+            Event::RpcAuthorizeEnded => self.rpc_authorize_ended(),
+            #[cfg(feature = "discord")]
+            Event::Rpc {
+                ask,
+                reply,
+                stopped,
+            } => return self.rpc_asked(ask, reply, &stopped),
             Event::Timeline { room, messages }
                 if self
                     .state

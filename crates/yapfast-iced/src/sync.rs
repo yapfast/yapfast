@@ -498,6 +498,14 @@ impl App {
         tasks.push(crate::timeline::scroll::follow_jumps(self));
         // Images of pictures the core let go of go too.
         self.win.pictures.prune();
+        // Before the call reads them, so that an app's mute of the next call
+        // holds as the call connects.
+        for (change, done) in self.client.take_voice_changes() {
+            crate::call::change_settings(self, change);
+            if let Some(done) = done {
+                done.send(Ok(())).ok();
+            }
+        }
         tasks.push(crate::call::call_sync(self));
         {
             let mut cx = crate::ctx::cx!(self);
@@ -652,24 +660,6 @@ impl App {
         for name in outbox.open_settings {
             if let Some(section) = crate::settings::Section::named(&name) {
                 tasks.push(self.open_settings(section));
-            }
-        }
-        for change in outbox.voice {
-            let root = self.client.root().to_owned();
-            let voice = &mut self.layout.voice;
-            if let Some(value) = change.input_volume {
-                voice.microphone_volume = Some(u16::from(value).min(200));
-                crate::layout::store(&root, "microphone_volume", value.min(200));
-            }
-            if let Some(value) = change.output_volume {
-                voice.speaker_volume = Some(u16::from(value).min(200));
-                crate::layout::store(&root, "speaker_volume", value.min(200));
-            }
-            voice.play_volumes();
-            if let Some(suppressor) = change.suppressor {
-                voice.noise_suppression = suppressor;
-                yapfast_core::noise::set(suppressor);
-                crate::layout::store(&root, "noise_suppression", suppressor);
             }
         }
         Task::batch(tasks)

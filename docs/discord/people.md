@@ -1295,9 +1295,9 @@ as its file chooser would.
 
 Games and tools on Linux, Windows and macOS tell Discord what they're doing through
 its local RPC socket or named pipe, which the discord-rpc library and
-Discord's game SDK use. While the account shares its game
-([game detection](#game-detection)), Yapfast
-serves that IPC endpoint itself, so no bridge such as arRPC needs to run.
+Discord's game SDK use. Yapfast serves that IPC endpoint itself, so no bridge
+such as arRPC needs to run, and shows what they say while the account shares
+its game ([game detection](#game-detection)).
 
 On Windows, Yapfast serves the first free `\\.\pipe\discord-ipc-0` to
 `\\.\pipe\discord-ipc-9` in byte mode and rejects remote clients. It reserves
@@ -1313,8 +1313,9 @@ On Linux and macOS, the socket is the first free `discord-ipc-0` to `discord-ipc
 another program serves, such as Discord's own app, stays that program's, and
 a game that only tries `discord-ipc-0` talks to it instead. A socket left by
 an ended program of the same user is taken over. The socket has mode `0600`
-and takes only that user's programs. `YAPFAST_DISCORD_RPC=0` turns RPC off
-on every supported platform. `YAPFAST_DISCORD_RPC_DIR` puts it in another
+and takes only that user's programs. It stays while the account doesn't share
+its game, as apps do more over it. `YAPFAST_DISCORD_RPC=0` turns RPC off on
+every supported platform. `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 
@@ -1326,8 +1327,9 @@ other than zero, apps that only try slot zero may be talking to another client.
 
 Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
 Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
-SET_ACTIVITY, where `activity: null` clears the activity; other commands get
-an error. As Discord's desktop client does when a game connects, it asks
+SET_ACTIVITY, where `activity: null` clears the activity. The other commands,
+which an app needs the person's authorization for, are in
+[Apps over RPC](rpc.md). As Discord's desktop client does when a game connects, it asks
 `GET /oauth2/applications/{id}/rpc` for the application's name, and the
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
@@ -1484,8 +1486,8 @@ it from READY and settings updates and writes it with
 `PATCH /users/@me/settings-proto/1`, keeping the status and custom status
 [as their changes do](messages.md); it's on unless the account turned it
 off, and a newly linked account shares nothing until READY says. While it's
-off, nothing scans processes, downloads the game list or serves the RPC
-socket.
+off, nothing scans processes or downloads the game list. The RPC socket
+stays, for [what else apps do over it](rpc.md).
 
 Every 15 seconds (half a second against the test server, for tests) a
 blocking task lists this user's processes with

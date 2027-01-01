@@ -136,8 +136,11 @@ impl Listener for Hearing {
         let Some(output) = output.as_ref() else {
             return;
         };
-        let volume =
-            |user: u64| crate::volume::heard(crate::volume::Kind::Voice, &user.to_string());
+        let volume = |user: u64| {
+            let user = user.to_string();
+            let heard = crate::volume::heard(crate::volume::Kind::Voice, &user);
+            crate::volume::pan(&user).map(|side| side * heard)
+        };
         let mut frame = spare_frame();
         let mut sounds = self.sounds.lock().unwrap();
         mix(
@@ -198,22 +201,24 @@ fn recycle(frame: Vec<i16>) {
 }
 
 /// Sums everyone's 20 ms of interleaved stereo into `out`, each at the volume
-/// chosen for them, and the next 20 ms of each sound at its own volume times
-/// the `speakers'`, clipping at full scale. Sounds that ended go.
+/// chosen for them in the left and the right ear, and the next 20 ms of each
+/// sound at its own volume times the `speakers'`, clipping at full scale.
+/// Sounds that ended go.
 fn mix(
     voices: &[(u64, &[i16])],
-    volume: impl Fn(u64) -> f32,
+    volume: impl Fn(u64) -> [f32; 2],
     sounds: &mut Vec<Playing>,
     speakers: f32,
     out: &mut [i16],
 ) {
     let mut sum = [0f32; FRAME_SAMPLES];
     for (user, samples) in voices {
-        let gain = volume(*user);
-        if gain == 0.0 {
+        let gains = volume(*user);
+        if gains == [0.0; 2] {
             continue;
         }
-        for (total, sample) in sum.iter_mut().zip(samples.iter()) {
+        for (total, (sample, gain)) in sum.iter_mut().zip(samples.iter().zip(gains.iter().cycle()))
+        {
             *total += f32::from(*sample) * gain;
         }
     }
@@ -375,6 +380,8 @@ pub struct MicrophoneThread(Mutex<Option<mpsc::Sender<CaptureRequest>>>);
 /// What a capture needs, sent to the microphone thread.
 struct CaptureRequest {
     microphone: Option<String>,
+    /// The default in place of the microphone chosen.
+    stands_in: bool,
     reverse: Reverse,
     out: Microphone,
     track: Track,
@@ -779,7 +786,7 @@ impl Processing {
     fn new(denoiser: Option<Denoiser>) -> Self {
         let mut echo = AudioProcessingModule::new(true, false, true, false);
         let _ = echo.set_stream_delay_ms(ECHO_DELAY_MS);
-        let chosen = crate::noise::chosen();
+        let chosen = suppressor();
         Self {
             echo,
             dereverb: None,
@@ -808,6 +815,9 @@ impl Processing {
     /// Cancels the echo in 10 ms of mono microphone, in place, as it's
     /// read, between what the speakers played before and after it.
     fn hear(&mut self, block: &mut [i16]) {
+        if crate::certified::cancels_echo() {
+            return;
+        }
         let _ = self.echo.process_stream(block, SAMPLE_RATE as i32, 1);
     }
 
@@ -819,7 +829,7 @@ impl Processing {
     /// pair, as the call's 20 ms frames do. `lightly`, the suppressor does
     /// only what it must, to catch up ([`Pace`]).
     fn pair(&mut self, blocks: &mut [[i16; BLOCK]; PAIR], lightly: bool) -> &[[f32; BLOCK]] {
-        let chosen = crate::noise::chosen();
+        let chosen = suppressor();
         if self.denoiser.suppressor() != chosen {
             tracing::info!(?chosen, "Discord microphone switches noise suppression");
             self.denoiser = Denoiser::new(chosen, crate::noise::limit());
@@ -860,7 +870,10 @@ impl Processing {
             for (sample, value) in block.iter_mut().zip(samples.iter()) {
                 *sample = value.clamp(-32768.0, 32767.0) as i16;
             }
-            let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
+            let own_gain = crate::certified::controls_gain();
+            if !own_gain && crate::leveling::gain_control() {
+                let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
+            }
             // The gate hears the voice at its volume, as it's sent, but
             // before leveling, which could lift noise past it.
             let volume = crate::volume::microphone();
@@ -869,8 +882,12 @@ impl Processing {
             for (value, sample) in samples.iter_mut().zip(block.iter()) {
                 *value = f32::from(*sample);
             }
-            self.leveler
-                .process(samples, SAMPLE_RATE, crate::leveling::enabled(), volume);
+            self.leveler.process(
+                samples,
+                SAMPLE_RATE,
+                crate::leveling::enabled() && !own_gain,
+                volume,
+            );
             for (sample, value) in block.iter_mut().zip(samples.iter()) {
                 *sample = value.clamp(-32768.0, 32767.0) as i16;
             }
@@ -885,6 +902,15 @@ impl Processing {
             self.sent.extend_from_slice(sent);
         }
         &self.sent
+    }
+}
+
+/// The suppressor chosen, unless the microphone takes out noise itself.
+fn suppressor() -> crate::noise::Suppressor {
+    if crate::certified::suppresses_noise() {
+        crate::noise::Suppressor::Off
+    } else {
+        crate::noise::chosen()
     }
 }
 
@@ -965,7 +991,7 @@ fn measure(
     // Voice settings start the meter again when these change.
     let modules = crate::voice_modules::get();
     let channels = modules.channels();
-    let mut stream = open_microphone(microphone, channels)?;
+    let mut stream = open_microphone(microphone, false, channels)?;
     if !modules.processed() {
         return measure_raw(&mut stream, shared, playback, channels);
     }
@@ -1049,10 +1075,12 @@ fn measure_raw(
 
 /// Opens the microphone on `thread` and sends its processed audio while
 /// someone talks: the track plays while the gate is open and pauses
-/// otherwise, so Discord shows speaking only during speech.
+/// otherwise, so Discord shows speaking only during speech. `stands_in` is
+/// the default opened in place of the one chosen.
 pub fn capture(
     thread: &MicrophoneThread,
     microphone: Option<&str>,
+    stands_in: bool,
     reverse: Reverse,
     out: Microphone,
     track: Track,
@@ -1063,6 +1091,7 @@ pub fn capture(
     let state = Arc::new(CaptureState::default());
     thread.start(CaptureRequest {
         microphone: microphone.map(str::to_owned),
+        stands_in,
         reverse,
         out,
         track: track.clone(),
@@ -1116,7 +1145,7 @@ impl CaptureRequest {
     fn run(self, denoiser: Option<Denoiser>) -> Option<Denoiser> {
         let mut channels = crate::voice_modules::get().channels();
         let Some(mut stream) = open_for_capture(&self.state.stop, &self.opened, || {
-            open_microphone(self.microphone.as_deref(), channels)
+            open_microphone(self.microphone.as_deref(), self.stands_in, channels)
         }) else {
             return denoiser;
         };
@@ -1141,7 +1170,7 @@ impl CaptureRequest {
             let modules = crate::voice_modules::get();
             if modules.channels() != asked {
                 asked = modules.channels();
-                match open_microphone(self.microphone.as_deref(), asked) {
+                match open_microphone(self.microphone.as_deref(), self.stands_in, asked) {
                     Ok(opened) => {
                         stream = opened;
                         channels = asked;
@@ -1385,9 +1414,14 @@ fn processes_a_recording() {
 
 /// Opens the microphone in `channels` in 10 ms blocks, to open again if it
 /// goes away and comes back.
-fn open_microphone(microphone: Option<&str>, channels: u16) -> Result<LastingInput<i16>> {
+fn open_microphone(
+    microphone: Option<&str>,
+    stands_in: bool,
+    channels: u16,
+) -> Result<LastingInput<i16>> {
     LastingInput::open(
         microphone,
+        stands_in,
         "Discord microphone",
         SAMPLE_RATE,
         channels,
@@ -1454,11 +1488,37 @@ mod tests {
     }
 
     #[test]
+    fn without_gain_control_the_microphone_goes_out_as_loud_as_it_came() {
+        let _alone = crate::voice_settings::alone();
+        crate::noise::set(crate::noise::Suppressor::Off);
+        let mut processing = Processing::new(None);
+        let mut time = 0.0f32;
+        // Two seconds of a quiet tone: how much louder it ends.
+        let mut raised = || {
+            let mut last = (0.0, 0.0);
+            for _ in 0..100 {
+                let mut blocks = [[0i16; BLOCK]; PAIR];
+                for sample in blocks.as_flattened_mut() {
+                    *sample = ((time * 300.0 * std::f32::consts::TAU).sin() * 1_000.0) as i16;
+                    time = (time + 1.0 / SAMPLE_RATE as f32).fract();
+                }
+                let came = decibels(&blocks[1]);
+                processing.pair(&mut blocks, false);
+                last = (came, decibels(&blocks[1]));
+            }
+            last.1 - last.0
+        };
+        assert!(raised() > 1.0, "WebRTC raises it");
+        crate::leveling::set_gain_control(false);
+        assert_eq!(raised(), 0.0);
+    }
+
+    #[test]
     fn mixing_adds_voices_and_clips() {
         let loud = vec![30_000i16; FRAME * 2];
         let quiet = vec![100i16; FRAME * 2];
-        let as_they_come = |_| 1.0;
-        let mixed = |voices: &[(u64, &[i16])], volume: &dyn Fn(u64) -> f32| {
+        let as_they_come = |_| [1.0; 2];
+        let mixed = |voices: &[(u64, &[i16])], volume: &dyn Fn(u64) -> [f32; 2]| {
             let mut out = vec![1i16; FRAME * 2];
             mix(voices, volume, &mut Vec::new(), 1.0, &mut out);
             out
@@ -1470,8 +1530,11 @@ mod tests {
         assert_eq!(mixed(&[(3, &quiet)], &as_they_come)[0], 100);
         assert!(mixed(&[], &as_they_come).iter().all(|sample| *sample == 0));
         // Each voice at its own volume.
-        let chosen = |user| if user == 3 { 1.5 } else { 0.0 };
+        let chosen = |user| if user == 3 { [1.5; 2] } else { [0.0; 2] };
         assert_eq!(mixed(&[(1, &loud), (3, &quiet)], &chosen)[0], 150);
+        // In the ear it was placed.
+        let placed = mixed(&[(3, &quiet)], &|_| [0.0, 0.5]);
+        assert_eq!(placed[placed.len() - 2..], [0, 50]);
     }
 
     #[test]
@@ -1485,9 +1548,9 @@ mod tests {
         }];
         let quiet = vec![100i16; FRAME_SAMPLES];
         let mut out = vec![0i16; FRAME_SAMPLES];
-        mix(&[(3, &quiet)], |_| 1.0, &mut sounds, 0.5, &mut out);
+        mix(&[(3, &quiet)], |_| [1.0; 2], &mut sounds, 0.5, &mut out);
         assert!(out.iter().all(|sample| *sample == 1100));
-        mix(&[], |_| 1.0, &mut sounds, 0.5, &mut out);
+        mix(&[], |_| [1.0; 2], &mut sounds, 0.5, &mut out);
         assert_eq!(out[FRAME_SAMPLES / 2 - 1], 1000);
         assert_eq!(out[FRAME_SAMPLES / 2], 0);
         assert!(sounds.is_empty(), "the sound ended");

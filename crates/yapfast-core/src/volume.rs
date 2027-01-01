@@ -74,6 +74,9 @@ static VOLUMES: LazyLock<[RwLock<HashMap<String, f32>>; 2]> = LazyLock::new(Defa
 static MUTED: LazyLock<[RwLock<HashSet<String>>; 2]> = LazyLock::new(Default::default);
 /// Those whose soundboard sounds this account doesn't hear.
 static SOUNDBOARD_MUTED: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(RwLock::default);
+/// How loud those moved to a side play in each ear, left then right, as an
+/// app placed them over RPC: until Yapfast closes, as no setting shows it.
+static PANS: LazyLock<RwLock<HashMap<String, [f32; 2]>>> = LazyLock::new(RwLock::default);
 static CHANGED: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
 /// The microphone's and the speakers' gains in every call, as f32 bits.
@@ -155,9 +158,33 @@ pub fn heard(kind: Kind, person: &str) -> f32 {
     }
 }
 
+/// Places `person`'s voice: how loud it plays in the left ear and the right,
+/// each from 0.0 to 1.0, of what it would. Matrix calls don't.
+pub fn set_pan(person: &str, pan: [f32; 2]) {
+    {
+        let mut pans = PANS.write().unwrap();
+        if pan == [1.0; 2] {
+            pans.remove(person);
+        } else {
+            pans.insert(person.to_owned(), pan.map(|side| side.clamp(0.0, 1.0)));
+        }
+    }
+    CHANGED.send_modify(|changes| *changes += 1);
+}
+
+/// How loud `person`'s voice plays in each ear; both in full unless placed.
+pub fn pan(person: &str) -> [f32; 2] {
+    PANS.read()
+        .unwrap()
+        .get(person)
+        .copied()
+        .unwrap_or([1.0; 2])
+}
+
 /// Sets how loud the microphone sends in every call, from 0.0 to [`MAX`].
 pub fn set_microphone(gain: f32) {
     MICROPHONE.store(gain.clamp(0.0, MAX).to_bits(), Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 /// How loud the microphone sends; 1.0, as it comes, unless set.
@@ -184,11 +211,11 @@ pub fn changes() -> watch::Receiver<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Held by the tests that set the speakers' volume or depend on it.
-    static SPEAKERS_SET: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static SPEAKERS_SET: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn remembers_each_persons_voice_and_stream() {

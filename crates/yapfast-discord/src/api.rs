@@ -686,6 +686,64 @@ impl Api {
         self.json(self.request(Method::GET, &path)).await
     }
 
+    /// What an application's access token lets it do, asked with that token:
+    /// [`Self::execute`] would send this account's login in its place. None
+    /// for a token Discord doesn't take.
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    pub(crate) async fn authorization(&self, token: &str) -> Result<Option<Value>> {
+        const ROUTE: &str = "GET /oauth2/@me";
+        if self.refusals.wait().is_some() {
+            bail!("Discord refused too many of Yapfast's requests lately");
+        }
+        if self.limits.acquire(ROUTE).await.is_err() {
+            bail!("Discord asks Yapfast to slow down");
+        }
+        let response = self
+            .http
+            .get(format!("{}/oauth2/@me", self.base))
+            .timeout(std::time::Duration::from_secs(60))
+            .bearer_auth(token)
+            .send()
+            .await
+            .context("Can't reach Discord.")?;
+        let status = response.status();
+        self.refusals.answered(status);
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            let headers = response.headers().clone();
+            let body = body(response).await;
+            self.limits.limited(ROUTE, &headers, &body);
+            return Err(refusal(status, &body));
+        }
+        self.limits.update(ROUTE, response.headers());
+        if status == StatusCode::UNAUTHORIZED {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(refusal(status, &body(response).await));
+        }
+        read_json(response, JSON_LIMIT).await.map(Some)
+    }
+
+    /// Invites whoever reads `channel` to join the `party` this account's
+    /// gateway `session` shows in the game `application`.
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    pub(crate) async fn send_game_invite(
+        &self,
+        channel: &str,
+        application: &str,
+        session: &str,
+        party: &str,
+        nonce: &str,
+    ) -> Result<()> {
+        const JOIN: u64 = 1;
+        let mut body = message_body("", nonce);
+        body["application_id"] = json!(application);
+        body["activity"] = json!({"type": JOIN, "session_id": session, "party_id": party});
+        let path = format!("/channels/{channel}/messages");
+        self.empty(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
     /// Discord's media proxy's names for images a game's Rich Presence gives
     /// by address, as the desktop client asks for them; a plugin's activity
     /// names its pictures the same way.

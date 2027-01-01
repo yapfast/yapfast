@@ -187,6 +187,16 @@ impl Request {
     }
 }
 
+/// The code in the address Discord sends the person to once they authorized
+/// an application, which RPC hands the app itself.
+pub fn code(location: &str) -> Option<String> {
+    url::Url::parse(location)
+        .ok()?
+        .query_pairs()
+        .find(|(name, _)| name == "code")
+        .map(|(_, code)| code.into_owned())
+}
+
 /// What a scope lets an application do, in the words of Discord's
 /// authorization page; none for a scope Yapfast leaves to that page, such
 /// as `webhook.incoming`, which needs a channel picked.

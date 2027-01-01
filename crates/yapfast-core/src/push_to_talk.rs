@@ -50,6 +50,7 @@ pub fn keys() -> broadcast::Receiver<Key> {
 pub fn set_on(on: bool) {
     if ON.swap(on, Ordering::Relaxed) != on {
         CHANGES.send_replace(());
+        crate::voice_settings::changed();
     }
 }
 
@@ -62,6 +63,7 @@ pub fn on() -> bool {
 /// milliseconds, up to [`MOST_RELEASE_DELAY`].
 pub fn set_release_delay(milliseconds: u32) {
     DELAY.store(milliseconds.min(MOST_RELEASE_DELAY), Ordering::Relaxed);
+    crate::voice_settings::changed();
 }
 
 fn release_delay() -> Duration {

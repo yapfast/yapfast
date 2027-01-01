@@ -268,6 +268,10 @@ catalog! {
         later("Hints to your router that voice packets are high priority."),
         later("Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call."),
         "qos dscp router";
+    UndoAppVoice in VoiceAdvanced: later("Undo apps' voice changes when they disconnect"),
+        later("What an authorized app, like a Stream Deck's plugin, sets lasts only while it's connected."),
+        later("Its muting and deafening are undone too, so your microphone can turn on when the app closes. Only one app at a time can change them. Off, apps' changes stay."),
+        "rpc stream deck streamdeck plugin restore reset mute";
     WindowsEffects in VoiceAdvanced: later("Let Windows process your microphone"),
         later("Runs the effects Windows and your sound driver add to the microphone."),
         later("Such as their own noise suppression. Off, Yapfast skips them, as they can muffle your voice on top of Yapfast's. Turn it on if your microphone sounds worse without them, as some laptop microphones can."),
@@ -823,6 +827,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::ConstantBitrate if modules.constant_bitrate => call(Voice::ConstantBitrate(false)),
         Key::MicrophoneBoost if modules.boost_db != 0.0 => call(Voice::Boost(0, true)),
         Key::PacketPriority if voice.discord_voice_qos => call(Voice::DiscordVoiceQos(false)),
+        Key::UndoAppVoice if !on(voice.undo_app_voice) => call(Voice::UndoAppVoice(true)),
         Key::WindowsEffects if voice.windows_microphone_effects => {
             call(Voice::WindowsEffects(false))
         }

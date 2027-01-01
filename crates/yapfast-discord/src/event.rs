@@ -159,6 +159,13 @@ events! {
     UserGuildSettingsUpdate = "USER_GUILD_SETTINGS_UPDATE",
     /// This account's linked services changed; the event doesn't say how.
     UserConnectionsUpdate = "USER_CONNECTIONS_UPDATE",
+    /// What this account bought or was given of an application's.
+    EntitlementCreate = "ENTITLEMENT_CREATE",
+    EntitlementDelete = "ENTITLEMENT_DELETE",
+    /// This account took back what an application's token let it do.
+    OAuth2TokenRevoke = "OAUTH2_TOKEN_REVOKE",
+    /// This account deauthorized an application, all of its tokens with it.
+    OAuth2TokenDelete = "OAUTH2_TOKEN_DELETE",
 }
 
 impl Event {
@@ -291,6 +298,10 @@ mod tests {
             ("USER_SETTINGS_PROTO_UPDATE", Event::UserSettingsProtoUpdate),
             ("USER_GUILD_SETTINGS_UPDATE", Event::UserGuildSettingsUpdate),
             ("USER_CONNECTIONS_UPDATE", Event::UserConnectionsUpdate),
+            ("ENTITLEMENT_CREATE", Event::EntitlementCreate),
+            ("ENTITLEMENT_DELETE", Event::EntitlementDelete),
+            ("OAUTH2_TOKEN_REVOKE", Event::OAuth2TokenRevoke),
+            ("OAUTH2_TOKEN_DELETE", Event::OAuth2TokenDelete),
         ];
         for (name, event) in handled {
             assert_eq!(Event::parse(name), event, "{name}");

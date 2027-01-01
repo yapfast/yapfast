@@ -23,6 +23,7 @@ use yapfast_core::{
     picture::Feed,
     voice::{Command, Device},
     voice_modules::{DEFAULT_KBPS, LEAST_KBPS, MOST_BOOST_DB, MOST_KBPS},
+    voice_settings::Change,
     volume::MAX_PERCENT,
 };
 
@@ -48,6 +49,27 @@ const METER_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
 const SUPPRESSORS: &[Suppressor] = Suppressor::choices();
 const STRENGTHS: [Strength; 3] = [Strength::Full, Strength::Medium, Strength::Light];
+
+/// The settings apps change too that the person changes with `event`, for the
+/// core to know.
+fn chosen(event: &Event, voice: &crate::layout::Voice) -> Option<Change> {
+    let mut chosen = Change::default();
+    match *event {
+        Event::Volume(true, value, _) => chosen.microphone_volume = Some(value as u16),
+        Event::Volume(false, value, _) => chosen.speaker_volume = Some(value as u16),
+        Event::UnmuteOnJoin(on) => chosen.mute_next = Some(!on),
+        Event::LevelVoice(true) if voice.gain_control == Some(false) => {
+            chosen.gain_control = Some(true);
+        }
+        Event::DiscordVoiceQos(on) => chosen.priority = Some(on),
+        Event::Noise(index) => chosen = crate::call::noise_chosen(SUPPRESSORS[index.min(2)]),
+        Event::InputMode(push) => chosen.push_to_talk = Some(push),
+        Event::Sensitivity(value, _) => chosen.sensitivity = Some(value as i32 - 80),
+        Event::TalkDelay(value, _) => chosen.release_delay = Some(value),
+        _ => return None,
+    }
+    Some(chosen)
+}
 
 /// What Voice runs while it shows.
 #[derive(Default)]
@@ -82,6 +104,7 @@ pub enum Event {
     Dereverb(bool),
     WindowsEffects(bool),
     DiscordVoiceQos(bool),
+    UndoAppVoice(bool),
     Noise(usize),
     Strength(usize),
     InputMode(bool),
@@ -190,6 +213,9 @@ impl Settings {
     }
 
     pub(super) fn voice_event(&mut self, event: Event, cx: &mut Cx<'_>) {
+        if let Some(chosen) = chosen(&event, &cx.layout.voice) {
+            cx.dispatch(Action::VoiceChosen(Box::new(chosen)));
+        }
         let root = cx.client.root().to_owned();
         let voice = &mut cx.layout.voice;
         match event {
@@ -205,8 +231,8 @@ impl Settings {
                     return;
                 };
                 let command = match drop {
-                    Drop::Microphone => Command::Microphone(id),
-                    Drop::Speaker => Command::Speaker(id),
+                    Drop::Microphone => Command::Microphone(Some(id)),
+                    Drop::Speaker => Command::Speaker(Some(id)),
                     _ => Command::Camera(id),
                 };
                 cx.dispatch(Action::Voice(command));
@@ -272,6 +298,16 @@ impl Settings {
                 voice.level_voice = Some(on);
                 yapfast_core::leveling::set_enabled(on);
                 crate::layout::store(&root, "level_voice", on);
+                if on && voice.gain_control == Some(false) {
+                    voice.gain_control = None;
+                    yapfast_core::leveling::set_gain_control(true);
+                    crate::layout::store(&root, "gain_control", true);
+                }
+            }
+            Event::UndoAppVoice(on) => {
+                voice.undo_app_voice = Some(on);
+                yapfast_core::voice_settings::set_undoes_apps(on);
+                crate::layout::store(&root, "undo_app_voice", on);
             }
             Event::Dereverb(on) => {
                 voice.reduce_room_echo = on;
@@ -621,7 +657,7 @@ impl<'a> Page<'a> {
         }
         // Evening out is every call's; raw microphone is Discord's, so
         // with Matrix in the build the switch still counts there.
-        let level = voice.level_voice.unwrap_or(true);
+        let level = voice.level_voice.unwrap_or(true) && voice.gain_control.unwrap_or(true);
         let level_rests = rests.filter(|_| linked && !cfg!(feature = "matrix"));
         card = card.push(
             self.switch(
@@ -873,6 +909,16 @@ impl<'a> Page<'a> {
                 .view(look),
             );
         }
+        let undo = voice.undo_app_voice.unwrap_or(true);
+        card = card.push(
+            self.switch(
+                Key::UndoAppVoice,
+                undo,
+                Some(voice_message(Event::UndoAppVoice(!undo))),
+            )
+            .badge(badge)
+            .view(look),
+        );
         if cfg!(windows) {
             let effects = voice.windows_microphone_effects;
             card = card.push(

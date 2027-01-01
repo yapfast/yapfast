@@ -517,9 +517,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.call.meter = Some(InputMeter::start(Some(&id)));
             }
             Action::Voice(if input {
-                Command::Microphone(id)
+                Command::Microphone(Some(id))
             } else {
-                Command::Speaker(id)
+                Command::Speaker(Some(id))
             })
         }
         Event::CameraDevice(index) => {
@@ -543,6 +543,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Action::SoundboardVolume(draft.take().unwrap_or(value) as f32)
         }
         Event::Suppressor(suppressor) => {
+            let chosen = noise_chosen(suppressor);
+            app.client.dispatch(Action::VoiceChosen(Box::new(chosen)));
             choose_suppressor(app, suppressor);
             return Task::none();
         }
@@ -1070,6 +1072,12 @@ pub fn toggle_on_join(app: &mut App, deafen: bool) {
     let root = app.client.root();
     crate::layout::store(root, "deafen_on_join", app.layout.deafen_on_join);
     crate::layout::store(root, "unmute_on_join", app.layout.unmute_on_join);
+    let chosen = yapfast_core::voice_settings::Change {
+        mute_next: Some(!app.layout.unmute_on_join.unwrap_or(true)),
+        deafen_next: Some(app.layout.deafen_on_join),
+        ..Default::default()
+    };
+    app.client.dispatch(Action::VoiceChosen(Box::new(chosen)));
     play(app, sound);
 }
 
@@ -1117,7 +1125,20 @@ fn toggle_noise(app: &mut App) {
     } else {
         Suppressor::Off
     };
+    let chosen = noise_chosen(next);
+    app.client.dispatch(Action::VoiceChosen(Box::new(chosen)));
     choose_suppressor(app, next);
+}
+
+/// The person chose noise suppression `suppressor`, for the core to know.
+pub(crate) fn noise_chosen(
+    suppressor: yapfast_core::noise::Suppressor,
+) -> yapfast_core::voice_settings::Change {
+    yapfast_core::voice_settings::Change {
+        suppressor: Some(suppressor),
+        suppress_noise: Some(suppressor != yapfast_core::noise::Suppressor::Off),
+        ..Default::default()
+    }
 }
 
 pub(crate) fn choose_suppressor(app: &mut App, suppressor: yapfast_core::noise::Suppressor) {
@@ -1127,6 +1148,102 @@ pub(crate) fn choose_suppressor(app: &mut App, suppressor: yapfast_core::noise::
     app.layout.voice.noise_suppression = suppressor;
     yapfast_core::noise::set(suppressor);
     crate::layout::store(app.client.root(), "noise_suppression", suppressor);
+}
+
+pub(crate) fn choose_input_mode(app: &mut App, mode: crate::layout::InputMode) {
+    use crate::layout::InputMode;
+    app.layout.voice.input_mode = mode;
+    yapfast_core::push_to_talk::set_on(mode == InputMode::PushToTalk);
+    crate::layout::store(app.client.root(), "input_mode", mode);
+    app.requests
+        .push(crate::ctx::Request::Changed(crate::ctx::Pref::Keybinds));
+}
+
+/// Takes voice settings changed from outside the window, by a plugin or an
+/// app over Discord's RPC, as the window's own controls do.
+pub(crate) fn change_settings(app: &mut App, change: yapfast_core::voice_settings::Change) {
+    use crate::ctx::{Pref, Request};
+    use crate::layout::{InputMode, store};
+    use yapfast_core::noise::Suppressor;
+    let root = app.client.root().to_owned();
+    let voice = &mut app.layout.voice;
+    let most = yapfast_core::volume::MAX_PERCENT;
+    if let Some(volume) = change.microphone_volume {
+        voice.microphone_volume = Some(volume.min(most));
+        store(&root, "microphone_volume", volume.min(most));
+    }
+    if let Some(volume) = change.speaker_volume {
+        voice.speaker_volume = Some(volume.min(most));
+        store(&root, "speaker_volume", volume.min(most));
+    }
+    voice.play_volumes();
+    if let Some(on) = change.gain_control {
+        voice.gain_control = Some(on);
+        yapfast_core::leveling::set_gain_control(on);
+        store(&root, "gain_control", on);
+    }
+    if let Some(on) = change.priority {
+        voice.discord_voice_qos = on;
+        yapfast_core::discord_network::set_voice_priority(on);
+        store(&root, "discord_voice_qos", on);
+    }
+    if let Some(decibels) = change.sensitivity {
+        let decibels = decibels.clamp(-80, 0);
+        voice.input_sensitivity = Some(decibels);
+        yapfast_core::noise::set_sensitivity(decibels as f32);
+        store(&root, "input_sensitivity", decibels);
+    }
+    if let Some(delay) = change.release_delay {
+        let delay = delay.min(yapfast_core::push_to_talk::MOST_RELEASE_DELAY);
+        voice.push_to_talk_release_delay = Some(delay);
+        yapfast_core::push_to_talk::set_release_delay(delay);
+        store(&root, "push_to_talk_release_delay", delay);
+    }
+    let noise = change.suppressor.or(match change.suppress_noise {
+        Some(true) if voice.noise_suppression == Suppressor::Off => Some(app.call.noise_last),
+        Some(false) => Some(Suppressor::Off),
+        _ => None,
+    });
+    if let Some(suppressor) = noise {
+        choose_suppressor(app, suppressor);
+        app.requests.push(Request::Changed(Pref::Noise));
+    }
+    if let Some(push) = change.push_to_talk {
+        let mode = if push {
+            InputMode::PushToTalk
+        } else {
+            InputMode::VoiceActivity
+        };
+        choose_input_mode(app, mode);
+    }
+    if let Some(muted) = change.mute_next {
+        app.layout.unmute_on_join = Some(!muted);
+        store(&root, "unmute_on_join", !muted);
+    }
+    let undeafens = (change.mute_next == Some(false)).then_some(false);
+    if let Some(deafened) = change.deafen_next.or(undeafens) {
+        app.layout.deafen_on_join = deafened;
+        store(&root, "deafen_on_join", deafened);
+    }
+    if let Some(change) = change.person {
+        popups::person::change(app, change);
+    }
+    app.dirty = true;
+}
+
+/// Tells the core what it keeps of the voice settings only for those outside
+/// the window to read.
+pub(crate) fn tell_settings(layout: &crate::layout::Layout) {
+    use yapfast_core::voice_settings::{NextCall, set_next_call, set_talk_keys};
+    // The tests' many windows tell theirs too: one checking them holds them
+    // meanwhile, as the volumes.
+    #[cfg(test)]
+    let _held = (!crate::layout::tests::HOLDING.get()).then(crate::layout::tests::lock);
+    set_next_call(NextCall {
+        muted: !layout.unmute_on_join.unwrap_or(true),
+        deafened: layout.deafen_on_join,
+    });
+    set_talk_keys(layout.voice.push_to_talk_key.as_ref());
 }
 
 /// A call ringing this account rings until it's answered or stops.

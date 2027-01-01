@@ -102,6 +102,7 @@ pub fn set(modules: Modules) {
     *MODULES
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = modules;
+    crate::voice_settings::changed();
     #[cfg(feature = "discord")]
     {
         yapfast_discord::voice::set_bitrate(modules.bitrate());

@@ -15,7 +15,6 @@ use yapfast_core::keybinds::{Action, Status, TALK_SHORTCUT, Watched};
 
 use crate::{
     app::{App, Message},
-    ctx::{Pref, Request},
     layout::{InputMode, Layout},
 };
 
@@ -205,14 +204,19 @@ fn toggled(app: &mut App, action: Action) -> Task<Message> {
         Action::ToggleMute => crate::account::update(app, crate::account::Event::Mute),
         Action::ToggleDeafen => crate::account::update(app, crate::account::Event::Deafen),
         Action::ToggleVoiceMode => {
-            let voice = &mut app.layout.voice;
-            voice.input_mode = match voice.input_mode {
+            let mode = match app.layout.voice.input_mode {
                 InputMode::PushToTalk => InputMode::VoiceActivity,
                 InputMode::VoiceActivity => InputMode::PushToTalk,
             };
-            yapfast_core::push_to_talk::set_on(voice.input_mode == InputMode::PushToTalk);
-            crate::layout::store(app.client.root(), "input_mode", voice.input_mode);
-            app.requests.push(Request::Changed(Pref::Keybinds));
+            let chosen = yapfast_core::voice_settings::Change {
+                push_to_talk: Some(mode == InputMode::PushToTalk),
+                ..Default::default()
+            };
+            app.client
+                .dispatch(yapfast_core::application::Action::VoiceChosen(Box::new(
+                    chosen,
+                )));
+            crate::call::choose_input_mode(app, mode);
             Task::none()
         }
         Action::ToggleStreamerMode => {

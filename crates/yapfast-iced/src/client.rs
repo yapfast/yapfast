@@ -57,6 +57,11 @@ pub struct Client {
     /// An address outside Yapfast to ask before opening, as a masked link
     /// does: a Rich Presence button's.
     leaving: Option<String>,
+    /// Voice settings changed by a plugin or over RPC, for the window to keep,
+    /// each with whom to tell once it did.
+    voice_changes: Vec<VoiceChange>,
+    /// The core asked for the window in front.
+    show_window: bool,
     /// Others see when this account types, as Messages' settings say; off,
     /// the core's typing commands go nowhere.
     pub share_typing: bool,
@@ -92,6 +97,8 @@ impl Client {
             alerts: Vec::new(),
             copied_picture: None,
             leaving: None,
+            voice_changes: Vec::new(),
+            show_window: false,
             share_typing: true,
             #[cfg(test)]
             sent: Vec::new(),
@@ -229,6 +236,16 @@ impl Client {
         self.leaving.take()
     }
 
+    /// The voice settings to change since this was last asked.
+    pub fn take_voice_changes(&mut self) -> Vec<VoiceChange> {
+        std::mem::take(&mut self.voice_changes)
+    }
+
+    /// Whether the core asked for the window since this was last asked.
+    pub fn take_show_window(&mut self) -> bool {
+        std::mem::take(&mut self.show_window)
+    }
+
     /// Whether linking stopped since this was last asked.
     pub fn link_stopped(&mut self) -> bool {
         std::mem::take(&mut self.link_stopped)
@@ -305,6 +322,11 @@ impl Client {
                 Effect::Plugin(effect) => self.plugin_effect(effect),
                 // The window asks first (`dialogs::leaving_view`).
                 Effect::AskToOpen(link) => self.leaving = Some(link),
+                Effect::VoiceSettings { change, done } => self.voice_changes.push((change, done)),
+                Effect::KeepBorrowed(kept) => {
+                    crate::layout::store(&self.root, "borrowed_voice", kept);
+                }
+                Effect::ShowWindow => self.show_window = true,
                 // The preview's device lists and camera come with the parts
                 // of the window that use them.
                 _ => {}
@@ -333,7 +355,6 @@ impl Client {
             | Plugin::Recording => {}
             Plugin::SaveFile(ask) => self.plugin_outbox.save.push(ask),
             Plugin::OpenFile(ask) => self.plugin_outbox.open_file.push(ask),
-            Plugin::VoiceSettings(change) => self.plugin_outbox.voice.push(change),
             Plugin::OpenSettings(section) => self.plugin_outbox.open_settings.push(section),
         }
     }
@@ -416,6 +437,11 @@ impl Client {
     }
 }
 
+type VoiceChange = (
+    yapfast_core::voice_settings::Change,
+    Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+);
+
 /// What the plugin system asked of the window, kept until the window's next
 /// sync takes it ([`Client::take_plugin_outbox`]).
 #[cfg(feature = "plugins")]
@@ -435,9 +461,6 @@ pub struct PluginOutbox {
     pub save: Vec<yapfast_core::application::plugins::SaveAsk>,
     /// Files plugins asked the person to pick, each in its own dialog.
     pub open_file: Vec<yapfast_core::application::plugins::OpenAsk>,
-    /// Volumes and noise suppression plugins changed, kept and played as the
-    /// Voice & video page keeps them.
-    pub voice: Vec<yapfast_core::application::plugins::VoiceChange>,
     /// Settings sections plugins asked to open (`ui.open_page`), by name.
     pub open_settings: Vec<String>,
 }

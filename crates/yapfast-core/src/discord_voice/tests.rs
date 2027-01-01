@@ -28,6 +28,8 @@ fn the_own_stream_is_live_in_the_call_once_it_is() {
         avatar: String::new(),
         muted: false,
         deafened: false,
+        self_muted: false,
+        self_deafened: false,
         server_muted: false,
         speaking_blocked: false,
         server_deafened: false,
@@ -875,6 +877,16 @@ async fn a_stages_audience_opens_no_microphone() {
         closed(opened, "as a muted speaker").await;
         send(Command::Mute(false));
         heard("after unmuting as a speaker").await;
+        // Unmuted again, as an app may ask, it stays open.
+        let opened = microphones();
+        send(Command::Mute(false));
+        send(Command::StreamAudio(crate::voice::StreamAudio::Off));
+        shows(states, "past the second unmute", |state| {
+            state.stream_audio == crate::voice::StreamAudio::Off
+        })
+        .await;
+        assert!(!states.borrow().muted);
+        assert_eq!(microphones(), opened);
 
         // A redundant unmute must not wait for the running capture to finish.
         // A subsequent mute must be processed before the microphone's open
@@ -912,7 +924,7 @@ async fn a_stages_audience_opens_no_microphone() {
         send(Command::Mute(true));
         // Changing the speaker gives us a distinct acknowledgement after
         // the queued mute requests, without touching the microphone.
-        send(Command::Speaker("mute-race-test".into()));
+        send(Command::Speaker(Some("mute-race-test".into())));
         shows(states, "after toggling mute", |state| {
             state.muted && state.speaker.as_deref() == Some("mute-race-test")
         })

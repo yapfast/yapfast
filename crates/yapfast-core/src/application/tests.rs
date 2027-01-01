@@ -348,6 +348,8 @@ mod profile_editor;
 mod profiles;
 mod rail_folders;
 #[cfg(feature = "discord")]
+mod rpc;
+#[cfg(feature = "discord")]
 mod server_settings;
 #[cfg(feature = "discord")]
 mod servers;

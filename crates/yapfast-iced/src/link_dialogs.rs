@@ -7,12 +7,14 @@
 //! and the address last copied ([`LinkDialogs`]). Escape or a click outside
 //! closes each.
 
+use std::time::{Duration, Instant};
+
 use iced::{
     Element, Length, Task,
     keyboard::key,
     widget::{container, row, text},
 };
-use yapfast_core::application::{Action, AppState};
+use yapfast_core::application::{Action, AppState, OAuthDialog};
 
 use crate::{
     app::Message,
@@ -37,7 +39,13 @@ pub struct LinkDialogs {
     pub(crate) guild_menu: bool,
     /// The address last copied from it.
     copied: Option<String>,
+    /// The app's request offering Authorize, by its number, and since when.
+    pub(crate) offered: Option<(u64, Instant)>,
 }
+
+/// How long an app's request waits before Authorize takes a click: it opens
+/// by itself, perhaps under one meant for something else.
+const UNREADY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -48,6 +56,8 @@ pub enum Event {
     Redeem,
     CloseOAuth,
     Authorize,
+    /// Authorize takes a click from now on.
+    Ready,
     GuildMenu,
     /// The server to add the application to, by its place in the list.
     Guild(usize),
@@ -84,6 +94,34 @@ pub fn pictures(state: &AppState) -> Vec<String> {
 }
 
 impl LinkDialogs {
+    /// Follows the dialogs the core opens and closes by itself, for an app.
+    pub fn sync(&mut self, state: &AppState) -> Task<Message> {
+        if !is_open(state) {
+            *self = Self::default();
+        }
+        let offers = |dialog: &OAuthDialog| dialog.app.filter(|_| dialog.preview.is_some());
+        let Some(request) = state.oauth.as_ref().and_then(offers) else {
+            return Task::none();
+        };
+        if self.offered.is_some_and(|(kept, _)| kept == request) {
+            return Task::none();
+        }
+        self.offered = Some((request, Instant::now()));
+        crate::after(UNREADY, message(Event::Ready))
+    }
+
+    /// Whether an app's request opened only just now.
+    fn unready(&self, state: &AppState) -> bool {
+        state
+            .oauth
+            .as_ref()
+            .and_then(|dialog| dialog.app)
+            .is_some_and(|request| {
+                self.offered
+                    .is_none_or(|(kept, since)| kept != request || since.elapsed() < UNREADY)
+            })
+    }
+
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         let state = cx.state();
         let action = match event {
@@ -104,8 +142,11 @@ impl LinkDialogs {
                 None => return Task::none(),
             },
             Event::CloseOAuth => Action::CloseOAuth,
+            Event::Ready => return Task::none(),
             Event::Authorize => match state.oauth_prompt() {
-                Some(prompt) if !prompt.busy && !prompt.confirm.is_empty() => {
+                Some(prompt)
+                    if !prompt.busy && !prompt.confirm.is_empty() && !self.unready(state) =>
+                {
                     Action::AuthorizeOAuth
                 }
                 _ => return Task::none(),
@@ -428,7 +469,7 @@ impl<'a> View<'a> {
                 status: "",
                 error: prompt.error,
                 confirm: prompt.confirm,
-                busy: prompt.busy,
+                busy: prompt.busy || self.s.unready(self.cx.state),
             },
             Event::CloseOAuth,
             Event::Authorize,
