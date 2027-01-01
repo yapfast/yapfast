@@ -8,9 +8,9 @@
 //! folder outside the test's own:
 //!
 //! ```text
-//! set YAPFAST_PLUGINS=C:\yf-target\debug\yapfast-plugins.exe
+//! set YAPFAST_PLUGINS=C:\yf-target\fast\yapfast-plugins.exe
 //! set YAPFAST_TEST_DATA_DIR=C:\yapfast-test
-//! cargo test -p yapfast-plugins --test sandbox_check_text -- --ignored --nocapture
+//! cargo test --locked --profile fast -p yapfast-plugins --test sandbox_check_text -- --ignored --nocapture
 //! ```
 
 #![cfg(windows)]
@@ -26,10 +26,11 @@ use yapfast_plugins::spawn::{self, Stderr};
 #[test]
 #[ignore = "starts the real helper on the folder YAPFAST_TEST_DATA_DIR names"]
 fn print_the_sandbox_check_text() {
-    let Some(data_dir) = std::env::var_os("YAPFAST_TEST_DATA_DIR").map(PathBuf::from) else {
-        eprintln!("YAPFAST_TEST_DATA_DIR is not set; nothing to start");
-        return;
-    };
+    let data_dir = PathBuf::from(
+        std::env::var_os("YAPFAST_TEST_DATA_DIR")
+            .filter(|path| !path.is_empty())
+            .expect("set YAPFAST_TEST_DATA_DIR to the test data folder"),
+    );
     assert!(
         std::env::var_os("YAPFAST_PLUGINS").is_some(),
         "YAPFAST_PLUGINS must name the built yapfast-plugins.exe"

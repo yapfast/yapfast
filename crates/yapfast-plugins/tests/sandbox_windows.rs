@@ -20,7 +20,12 @@ use yapfast_plugins::spawn::{self, Confine, Stderr};
 
 fn helper() -> Option<PathBuf> {
     let program = PathBuf::from(std::env::var_os("YAPFAST_PLUGINS")?);
-    program.is_file().then_some(program)
+    assert!(
+        program.is_file(),
+        "invalid YAPFAST_PLUGINS: {}",
+        program.display()
+    );
+    Some(program)
 }
 
 /// Runs `sandbox-check` through the real launch with the store and the cache
@@ -254,10 +259,7 @@ fn the_launched_helper_is_in_an_appcontainer_and_a_job() {
 #[test]
 #[ignore = "makes a folder directly under C:\\"]
 fn the_launched_helper_is_contained_with_its_data_under_the_drive_root() {
-    let Some(program) = helper() else {
-        eprintln!("YAPFAST_PLUGINS is not set; the Windows launch is not tested here");
-        return;
-    };
+    let program = helper().expect("set YAPFAST_PLUGINS to the built yapfast-plugins.exe");
     let root = DriveRootFolder::new("sandbox-launch");
     let (values, missing) = contained_check(&program, &root.0);
     assert_contained(&values, &missing);

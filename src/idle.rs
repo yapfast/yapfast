@@ -360,14 +360,20 @@ mod tests {
         assert_eq!(since_tick(1_000, u32::MAX - 1_999), Duration::from_secs(3));
     }
 
-    /// By hand, on a desktop: `cargo test -p yapfast idle -- --ignored
-    /// --nocapture`, and leave the keyboard and mouse alone, then touch them.
+    /// Leave the keyboard and mouse alone for ten seconds, then touch them.
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     #[ignore = "reads the real desktop's idle time for 40 s"]
     fn the_desktops_idle_time_over_40_seconds() {
-        for second in 0..40 {
-            println!("{second:>2} s: {:?}", time());
+        let mut was_idle = false;
+        for _ in 0..40 {
+            let idle = time().expect("this desktop must report idle time");
+            if was_idle && idle < Duration::from_secs(2) {
+                return;
+            }
+            was_idle |= idle >= Duration::from_secs(5);
             std::thread::sleep(Duration::from_secs(1));
         }
+        panic!("expected at least five seconds idle followed by input within 40 seconds");
     }
 }

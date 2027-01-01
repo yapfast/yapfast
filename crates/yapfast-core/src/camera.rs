@@ -422,10 +422,13 @@ mod tests {
             .collect();
         println!("cameras: {devices:?}");
         let named = std::env::var("YAPFAST_TEST_CAMERA").unwrap_or_default();
-        let device = devices.iter().find(|device| device.name.contains(&named));
+        let device = devices
+            .iter()
+            .find(|device| device.name.contains(&named))
+            .unwrap_or_else(|| panic!("no real camera matching {named:?} in {devices:?}"));
         let (frames, received) = std::sync::mpsc::channel();
         let camera = Camera::open(
-            device.map(|device| device.id.as_str()),
+            Some(&device.id),
             Box::new(move |picture| {
                 let _ = frames.send((picture.width, picture.height));
             }),
@@ -436,7 +439,10 @@ mod tests {
         while started.elapsed() < Duration::from_secs(1) {
             if let Ok(size) = received.recv_timeout(Duration::from_secs(2)) {
                 count += 1;
-                assert!(size.0 <= WIDTH && size.1 <= HEIGHT, "{size:?}");
+                assert!(
+                    (1..=WIDTH).contains(&size.0) && (1..=HEIGHT).contains(&size.1),
+                    "{size:?}"
+                );
             }
         }
         drop(camera);
