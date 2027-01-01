@@ -647,7 +647,7 @@ fn normalize(
                 "invalid button label"
             );
             ensure!(
-                url.len() <= 512 && (url.starts_with("https://") || url.starts_with("http://")),
+                web_address(url, 512) || (url.len() <= 512 && url.starts_with("roblox://")),
                 "invalid button URL"
             );
             labels.push(label);
@@ -818,6 +818,20 @@ mod tests {
         assert_eq!(shown["assets"]["small_image"], "mp:artist");
         assert_eq!(shown["assets"]["large_image"], "mp:external/new-cover");
         assert_eq!(images.len(), 2);
+    }
+
+    #[test]
+    fn keeps_roblox_join_buttons() {
+        let url = "roblox://experiences/start?placeId=1";
+        let shown = normalize(
+            &json!({"buttons":[{"label":"Join server","url":url}]}),
+            "42",
+            "Game",
+            None,
+            &Assets::new(),
+        )
+        .unwrap();
+        assert_eq!(shown["metadata"], json!({"button_urls":[url]}));
     }
 
     #[test]
