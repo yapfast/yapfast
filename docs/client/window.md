@@ -275,7 +275,10 @@ clipboard worker.
   times, its recent notches weighing less by e every 200 ms. Touchpad
   pixel events move the list by their full delta at the current scale,
   starting with the first event. The list stops when the pixel events
-  stop. A zero-delta release event leaves it where it is. What's inside
+  stop. A zero-delta release event leaves it where it is, unless Kinetic
+  scrolling is on (`flick::set_kinetic`): a swipe still moving then coasts,
+  slowing to rest, until a press or another scroll. Reduce Motion stops
+  that too. What's inside
   a list gets the wheel event first (a field, a smaller list), unless
   the same input keeps scrolling with the pointer where it was within
   800 ms. A touchpad release resets that priority. A

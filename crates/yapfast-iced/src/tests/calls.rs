@@ -37,6 +37,139 @@ fn in_call() -> (App, tempfile::TempDir, String) {
 }
 
 #[test]
+fn a_watched_stream_shares_its_voice_channels_chat() {
+    use crate::call::stage;
+    use iced::widget::Id;
+
+    let (mut app, _folder, room) = in_call();
+    with_bob(&mut app);
+    super::change(&mut app, |state| {
+        // The preview's voice channel is Matrix by default, so give it a
+        // Discord voice channel's text capability for this test.
+        let channel = state
+            .rooms
+            .iter_mut()
+            .find(|channel| channel.id == room)
+            .unwrap();
+        std::sync::Arc::make_mut(channel).network = yapfast_core::network::Network::Discord;
+        state.discord_online = true;
+        state.voice.participants[1].streaming = true;
+        state.voice.watching.push(voice::Watching {
+            user: "preview-bob".into(),
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(
+                yapfast_core::frames::Frames::create(16, 16).unwrap(),
+            )),
+            viewers: vec![],
+        });
+    });
+    app.shell.frame = Size::new(1600.0, 900.0);
+    crate::window_bar::fit_window(&mut app);
+    let key = stage::stream_key("preview-bob");
+    let stream_chat = |app: &App| stage::stream_chat(app.client.state(), &app.call);
+    assert!(stage::stage_shown(&app));
+    assert!(app.video.looks_at(&key));
+
+    let snapshot = |app: &App, name| {
+        if let Some(folder) = std::env::var_os("YAPFAST_TEST_STREAM_CHAT_SNAPSHOT") {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                app.shell.frame,
+                app.view(),
+            );
+            ui.snapshot(&iced::Theme::Dark)
+                .unwrap()
+                .matches_image(std::path::Path::new(&folder).join(name))
+                .unwrap();
+        }
+    };
+    snapshot(&app, "chat-hidden.png");
+    let toggle = |app: &mut App| {
+        interact(app, |ui| {
+            ui.click(Id::new(crate::header::VOICE_CHAT_TOGGLE))
+                .expect("voice chat toggle");
+        });
+    };
+    toggle(&mut app);
+    assert!(stream_chat(&app));
+    assert!(stage::stage_shown(&app));
+    assert!(app.video.looks_at(&key));
+    assert!(matches!(stage::corner(&app), stage::Pip::None));
+    let width = crate::conversation::stream_stage_width(&app).expect("stage beside chat");
+    assert!(width >= 400.0);
+    interact(&mut app, |ui| {
+        let composer = ui
+            .find(Id::new(crate::composer::COMPOSER))
+            .expect("chat composer")
+            .bounds();
+        assert!(composer.x > width);
+        ui.click(Id::new(crate::composer::COMPOSER))
+            .expect("write in chat");
+        ui.typewrite("Watching with chat open");
+        ui.tap_key(iced::keyboard::Key::Named(
+            iced::keyboard::key::Named::Enter,
+        ));
+    });
+    assert_eq!(app.client.state().selected.as_deref(), Some(room.as_str()));
+    assert_eq!(
+        app.client.state().messages.last().unwrap().body,
+        "Watching with chat open"
+    );
+    snapshot(&app, "chat-open.png");
+
+    toggle(&mut app);
+    assert!(!stream_chat(&app));
+    assert!(stage::stage_shown(&app) && app.video.looks_at(&key));
+    assert_eq!(app.client.state().voice.watching.len(), 1);
+    toggle(&mut app);
+    assert_eq!(
+        app.client.state().messages.last().unwrap().body,
+        "Watching with chat open"
+    );
+
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopOut(stage::Focus::Stream("preview-bob".into())),
+    );
+    assert!(!stream_chat(&app), "the stream is in its own window");
+    assert!(app.video.looks_at(&key));
+    let popout = app.call.popouts[0].id;
+    let _ = crate::call::update(&mut app, Event::PopoutReturn(popout));
+    assert!(stream_chat(&app), "the returned stream is beside the chat");
+    assert!(app.video.looks_at(&key));
+
+    // Beside each other, both have room for their controls.
+    for width in (1000..2000).step_by(10) {
+        app.shell.frame = Size::new(width as f32, 900.0);
+        crate::window_bar::fit_window(&mut app);
+        if let Some(stage) = crate::conversation::stream_stage_width(&app) {
+            let chat = crate::conversation::chat_right(&app) - crate::conversation::chat_left(&app);
+            assert!(
+                stage >= crate::conversation::STAGE_LEAST,
+                "{width}: {stage}"
+            );
+            assert!(
+                chat >= crate::conversation::SIDE_CHAT_LEAST,
+                "{width}: {chat}"
+            );
+        }
+    }
+
+    app.shell.frame = Size::new(800.0, 560.0);
+    crate::window_bar::fit_window(&mut app);
+    assert!(crate::conversation::stream_stage_width(&app).is_none());
+    assert!(stage::stage_shown(&app));
+    interact(&mut app, |ui| {
+        assert!(ui.find(Id::new(crate::composer::COMPOSER)).is_ok());
+    });
+    super::change(&mut app, |state| state.voice.watching.clear());
+    assert!(!stream_chat(&app));
+    assert!(!stage::stage_shown(&app));
+    assert!(app.client.state().voice_chat);
+}
+
+#[test]
 fn dm_call_panel_resizes_within_limits_and_remembers_height() {
     let (mut app, folder, _) = in_call();
     super::change(&mut app, |state| {
