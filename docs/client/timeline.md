@@ -196,7 +196,7 @@ slash command, where one may write, is written in the composer
   while pictures play (`Ctx::playing_emoji`): in a message's text or reply
   quote in the timeline or the thread beside it, which hands it to the piece as a
   moving picture over its span (`Piece::moving`), in its reaction chip,
-  and in the hover bar's and the menu's quick reactions when this
+  its hover tooltip, and in the hover bar's and the menu's quick reactions when this
   account may use it there. Text in no timeline row (a bio, a topic, a
   found card, or the composer's reply bar) shows its still.
 - A poll (`polls.rs`) lists its answers to pick, one or several, then
