@@ -50,6 +50,13 @@ The call's views and what they do are in `call/`.
   stream. A single click opens their profile after 300 ms, even if the
   list changes order during that time.
   Clicking a large watched stream returns to the grid without stopping playback.
+  While watching a stream in a voice channel, Open chat in the channel's
+  header shows that channel's messages and composer next to the stage.
+  Hide chat gives the stage the conversation's whole width again, without
+  stopping any stream. In a narrow conversation the stage sits above the
+  chat so both remain usable. When the last watched stream in the main
+  window ends or moves to a pop-out, the open chat takes the conversation's
+  whole space again.
   The full-screen button opens the stage over the whole window and the window
   full screen on the desktop until Escape, the button, a double click, or
   the tile or the call going (`call::fit_screen`, after every update). A

@@ -78,6 +78,20 @@ pub fn voice_panel(app: &App) -> bool {
     voice_selected(app) && !app.client.state().voice_chat
 }
 
+/// A watched stream in the main window shares the open voice channel with its chat.
+pub fn stream_chat(state: &yapfast_core::application::AppState, call: &super::Call) -> bool {
+    state.voice_chat
+        && state.voice.active()
+        && state.voice.room.is_some()
+        && state.voice.room == state.selected
+        && state.voice.watching.iter().any(|watching| {
+            !call
+                .popouts
+                .iter()
+                .any(|popout| matches!(&popout.tile, Focus::Stream(user) if user == &watching.user))
+        })
+}
+
 /// The open room's call is the one this account is in.
 pub fn voice_here(app: &App) -> bool {
     let state = app.client.state();
@@ -88,7 +102,10 @@ pub fn voice_here(app: &App) -> bool {
 /// or full screen, in a window (closed to the tray, nothing shows).
 pub fn stage_shown(app: &App) -> bool {
     app.shell.window.is_some()
-        && (voice_here(app) && (voice_panel(app) || crate::call::dm::dm_call(app).is_some())
+        && (voice_here(app)
+            && (voice_panel(app)
+                || stream_chat(app.client.state(), &app.call)
+                || crate::call::dm::dm_call(app).is_some())
             || full_shown(app))
 }
 
@@ -112,6 +129,16 @@ pub fn stage_size(app: &App) -> Size {
     // foot.
     let below_header =
         app.window.height - header::HEIGHT - 1.0 - 2.0 * app.themes.glass_gap(&app.theme.id);
+    if stream_chat(app.client.state(), &app.call) {
+        let (width, height) = match crate::conversation::stream_stage_width(app) {
+            Some(width) => (width, below_header),
+            None => (
+                crate::conversation::chat_right(app) - crate::conversation::chat_left(app),
+                crate::call::dm::dm_panel_height(app, below_header),
+            ),
+        };
+        return Size::new(width.max(0.0), (height - CONTROLS).max(0.0));
+    }
     let (right, height) = if voice_panel(app) {
         (app.window.width, below_header)
     } else {
@@ -512,21 +539,7 @@ pub fn call_view(app: &App) -> Element<'_, Message> {
     // stage under them takes the theme's `call` ground, art and glass
     // (the stock stage paints its own only where it differs from the
     // chat's, as a ground under the video is drawn again every frame).
-    let theme = &app.theme;
-    let body = if app.theme.packaged() {
-        crate::theme_art::surface(
-            body,
-            app.ctx(),
-            yapfast_core::themes::package::art::ArtSurface::Call,
-        )
-    } else {
-        let stage = (theme.stage != theme.chat).then_some(theme.stage);
-        container(body)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| stage.map(fill).unwrap_or_default())
-            .into()
-    };
+    let body = call_surface(app, body);
     // A theme's box frame round the conversation frames the call too, as
     // Slint's chat column holds the stage.
     let header = app.ctx().header;
@@ -555,6 +568,24 @@ pub fn call_view(app: &App) -> Element<'_, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+/// The call's own ground, also used when the stage shares the conversation.
+pub fn call_surface<'a>(app: &'a App, body: Element<'a, Message>) -> Element<'a, Message> {
+    if app.theme.packaged() {
+        crate::theme_art::surface(
+            body,
+            app.ctx(),
+            yapfast_core::themes::package::art::ArtSurface::Call,
+        )
+    } else {
+        let stage = (app.theme.stage != app.theme.chat).then_some(app.theme.stage);
+        container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| stage.map(fill).unwrap_or_default())
+            .into()
+    }
 }
 
 /// The call this account is in: the line over the stage, the stage
