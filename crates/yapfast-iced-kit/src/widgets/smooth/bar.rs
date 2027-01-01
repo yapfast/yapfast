@@ -114,6 +114,27 @@ impl Track {
         }
     }
 
+    /// Whether `pointer` hits this bar's interactive edge, excluding the
+    /// outer [`INSET`] margin next to a panel edge or resize splitter.
+    fn hits(&self, pointer: Point) -> bool {
+        match self.axis {
+            Axis::Down => {
+                let right = self.edge.x + (self.edge.width - INSET).max(0.0);
+                pointer.x >= self.edge.x
+                    && pointer.x < right
+                    && pointer.y >= self.edge.y
+                    && pointer.y < self.edge.y + self.edge.height
+            }
+            Axis::Across => {
+                let bottom = self.edge.y + (self.edge.height - INSET).max(0.0);
+                pointer.y >= self.edge.y
+                    && pointer.y < bottom
+                    && pointer.x >= self.edge.x
+                    && pointer.x < self.edge.x + self.edge.width
+            }
+        }
+    }
+
     /// The thumb, `grown` of the way to its thickest.
     pub fn thumb(&self, grown: f32) -> Rectangle {
         let thick = THIN + (THICK - THIN) * grown;
@@ -203,7 +224,7 @@ impl BarState {
         tracks
             .iter()
             .flatten()
-            .find(|track| track.edge.contains(pointer))
+            .find(|track| track.hits(pointer))
             .copied()
     }
 
@@ -389,5 +410,39 @@ mod tests {
         assert!(bar.point(false, start + GROWS));
         assert!(!bar.frame(start + GROWS * 2));
         assert_eq!(bar.grown, 0.0);
+    }
+
+    #[test]
+    fn the_outer_inset_beside_a_splitter_does_not_hit_the_bar() {
+        let bar = BarState::default();
+        // Right edge is at x = 310.0, EDGE = 12.0, INSET = 2.0:
+        // hits [298.0, 308.0), excludes [308.0, 310.0].
+        let down = list(0.0);
+        assert!(bar.under(Point::new(298.0, 40.0), &down).is_some());
+        assert!(bar.under(Point::new(307.9, 40.0), &down).is_some());
+        assert!(bar.under(Point::new(308.0, 40.0), &down).is_none());
+        assert!(bar.under(Point::new(309.5, 40.0), &down).is_none());
+        assert!(bar.under(Point::new(310.0, 40.0), &down).is_none());
+
+        // Bottom edge is at y = 420.0, EDGE = 12.0, INSET = 2.0:
+        // hits [408.0, 418.0), excludes [418.0, 420.0].
+        let across_rooms = Rooms {
+            x: Room {
+                offset: 0.0,
+                max: 3600.0,
+            },
+            y: Room::default(),
+        };
+        let across = tracks(
+            Rectangle::new(Point::new(10.0, 20.0), iced::Size::new(300.0, 400.0)),
+            across_rooms,
+            false,
+            true,
+        );
+        assert!(bar.under(Point::new(40.0, 408.0), &across).is_some());
+        assert!(bar.under(Point::new(40.0, 417.9), &across).is_some());
+        assert!(bar.under(Point::new(40.0, 418.0), &across).is_none());
+        assert!(bar.under(Point::new(40.0, 419.5), &across).is_none());
+        assert!(bar.under(Point::new(40.0, 420.0), &across).is_none());
     }
 }

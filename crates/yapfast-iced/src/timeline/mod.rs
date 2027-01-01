@@ -525,10 +525,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             // embeds) follows, as a scroll's report would do; else they kept
             // the old width and ran past the list's edge.
             if size.width > 0.0 && (size.width - app.timeline.width).abs() > 1.0 {
+                let reading = scroll::reading_at(app);
                 app.timeline.width = size.width;
                 app.timeline.heights.clear();
                 let same = app.timeline.messages.clone();
                 app.measure(&same, true);
+                return scroll::keep_reading(app, reading);
             }
             Task::none()
         }

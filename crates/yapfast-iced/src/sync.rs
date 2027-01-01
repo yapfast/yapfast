@@ -1090,12 +1090,21 @@ impl App {
             self.timeline.at_end = from_end <= timeline::TAIL;
         }
         let width = bounds.width;
-        if (width - self.timeline.width).abs() > 1.0 {
+        let reading = if (width - self.timeline.width).abs() > 1.0 {
+            let reading = self
+                .timeline
+                .left_at
+                .is_none()
+                .then(|| crate::timeline::scroll::reading_at(self))
+                .flatten();
             self.timeline.width = width;
             self.timeline.heights.clear();
             let same = self.timeline.messages.clone();
             self.measure(&same, true);
-        }
+            reading
+        } else {
+            None
+        };
         // A window opened again, its list at the end: back to the earlier
         // messages the last one was closed on, before the end is reported
         // as read.
@@ -1111,7 +1120,8 @@ impl App {
             self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
             return Task::batch([back, self.report(), self.ask()]);
         }
-        Task::batch([self.report(), self.ask()])
+        let keep = crate::timeline::scroll::keep_reading(self, reading);
+        Task::batch([keep, self.report(), self.ask()])
     }
 
     /// Tells the core which rows are in view, at most every 50 ms.
