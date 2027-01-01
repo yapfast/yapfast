@@ -782,6 +782,11 @@ fn draft_preview(app: &App, which: Writing, revealed: Vec<usize>) -> Option<Prev
         |index| revealed.contains(&index),
     );
     crate::markdown::link_emoji(&mut body, &[], crate::picker::drawn);
+    crate::markdown::format_discord_links(
+        &mut body,
+        crate::theme::rgb(app.theme.mention),
+        |guild, channel| crate::timeline::discord_link_room(ctx.state, guild, channel),
+    );
     Some(Preview {
         which,
         body,

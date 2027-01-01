@@ -38,8 +38,8 @@ pub use clocks::{Clock, Clocks};
 #[cfg(test)]
 pub use rows::undecorated;
 pub use rows::{
-    Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
-    same_parts, same_text,
+    Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, discord_link_room,
+    laid_links_same, row_height, row_looks, same_parts, same_text,
 };
 pub(crate) use rows::{embed_text, message_body};
 
@@ -743,6 +743,7 @@ pub fn body_for(app: &App, index: usize) -> Option<Laid> {
         |spoiler| revealed.contains(&format!("{}/{spoiler}", message.item)),
         |block| crate::code::spans(app.client.state(), block),
         |item| crate::code::decor(app.client.state(), item),
+        |guild, channel| discord_link_room(app.client.state(), guild, channel),
     ))
 }
 

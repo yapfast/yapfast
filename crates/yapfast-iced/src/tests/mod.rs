@@ -434,6 +434,7 @@ mod calls;
 mod cards;
 mod channel_settings;
 mod dialogs;
+mod discord_links;
 mod editor;
 mod header;
 mod link_dialogs;

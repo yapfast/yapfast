@@ -5,12 +5,13 @@ use url::Url;
 /// Discord's web hosts besides `discord.gg` whose channel, invite and
 /// profile paths name the same places in every client. A subdomain or a
 /// look-alike host is not Discord for this purpose.
-const WEB_HOSTS: [&str; 5] = [
+const WEB_HOSTS: [&str; 6] = [
     "discord.com",
     "discordapp.com",
     "canary.discord.com",
     "ptb.discord.com",
     "canary.discordapp.com",
+    "ptb.discordapp.com",
 ];
 
 /// A place in Discord named by one of Discord's links.
@@ -238,6 +239,14 @@ mod tests {
             Some(Route::Channel {
                 guild: "10".into(),
                 channel: "11".into(),
+            })
+        );
+        assert_eq!(
+            parse("https://ptb.discordapp.com/channels/10/11/12"),
+            Some(Route::Message {
+                guild: "10".into(),
+                channel: "11".into(),
+                message: "12".into(),
             })
         );
         assert_eq!(

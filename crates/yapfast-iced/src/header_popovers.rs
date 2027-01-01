@@ -128,18 +128,17 @@ impl Popovers {
             Event::Topic => {
                 let open = self.topic.is_some();
                 self.close(cx);
+                let mention = rgb(cx.theme.mention);
                 let state = cx.state();
                 if !open
                     && let (Some(room), Some(topic)) =
                         (state.selected.clone(), state.topic.as_ref())
                 {
-                    let body = markdown::parse(
-                        &topic.body,
-                        &topic.mentions,
-                        rgb(cx.theme.mention),
-                        "topic",
-                        |_| true,
-                    );
+                    let mut body =
+                        markdown::parse(&topic.body, &topic.mentions, mention, "topic", |_| true);
+                    markdown::format_discord_links(&mut body, mention, |guild, channel| {
+                        crate::timeline::discord_link_room(state, guild, channel)
+                    });
                     self.topic = Some(TopicShown { room, under, body });
                 }
             }
