@@ -20,22 +20,19 @@ if [[ ! -s "$noise/speech.f32" ]]; then
 fi
 mkdir -p "$work/chain"
 
-python() {
-  nix shell --impure --expr "(builtins.getFlake \"path:$PWD/nix\").inputs.nixpkgs.legacyPackages.\${builtins.currentSystem}.python3.withPackages (ps: [ps.numpy ps.scipy ps.pesq])" \
-    -c python3 -I scripts/room_echo.py "$@"
-}
-python make "$noise/speech.f32" "$work"
+source scripts/audio-comparison.bash
+audio_python scripts/room_echo.py make "$noise/speech.f32" "$work"
 
-tests=$(cargo test --profile fast --locked -p yapfast-core --no-run --message-format json 2>/dev/null |
-  jq -r 'select(.profile.test == true and .target.name == "yapfast_core" and .executable != null) | .executable')
+tests=$(audio_tests)
 for dereverb in off on; do
+  times=()
   for input in "$work"/{dry,rt40,rt60,rt80}.s16 "$noise"/{typing,fan,hiss,typing_fan}.s16; do
     name=$(basename "$input" .s16)
-    YAPFAST_DEREVERB=$dereverb YAPFAST_AUDIO_IN="$input" YAPFAST_AUDIO_OUT="$work/chain/${name}_$dereverb.s16" \
-      "$tests" --exact discord_audio::processes_a_recording --ignored --nocapture \
-      >"$work/chain/${name}_$dereverb.log"
+    prefix="$work/chain/${name}_$dereverb"
+    YAPFAST_DEREVERB=$dereverb process_recording "$input" "$prefix"
+    times+=("$(block_time "$prefix.log")")
   done
-  echo "room echo $dereverb: $(grep -hoE '[0-9.]+(ns|µs|ms|s) a block' "$work"/chain/*_"$dereverb".log | tr '\n' ' ')"
+  echo "room echo $dereverb: ${times[*]}"
 done
 echo
-python score "$work" "$noise"
+audio_python scripts/room_echo.py score "$work" "$noise"

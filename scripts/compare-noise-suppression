@@ -43,26 +43,21 @@ for source in "${sources[@]}"; do
   fi
 done
 
-python() {
-  nix shell --impure --expr "(builtins.getFlake \"path:$PWD/nix\").inputs.nixpkgs.legacyPackages.\${builtins.currentSystem}.python3.withPackages (ps: [ps.numpy ps.scipy ps.pesq])" \
-    -c python3 -I scripts/noise_suppression.py "$@"
-}
-python mix "$work/raw" "$work/mixes"
+source scripts/audio-comparison.bash
+audio_python scripts/noise_suppression.py mix "$work/raw" "$work/mixes"
 
-tests=$(cargo test --profile fast --locked -p yapfast-core --no-run --message-format json 2>/dev/null |
-  jq -r 'select(.profile.test == true and .target.name == "yapfast_core" and .executable != null) | .executable')
+tests=$(audio_tests)
 for mix in clean typing fan hiss typing_fan typing_hiss quiet_typing_fan quiet_typing_hiss; do
   echo "== $mix"
   YAPFAST_NOISE_IN="$work/mixes/$mix.f32" YAPFAST_NOISE_OUT="$out/alone/${mix}_" \
     "$tests" --exact noise::tests::compares_suppressors --ignored --nocapture |
     grep -E 'loaded|blocks'
   for suppressor in deepfilternet rnnoise off; do
-    YAPFAST_SUPPRESSOR=$suppressor YAPFAST_AUDIO_IN="$work/mixes/$mix.s16" \
-      YAPFAST_AUDIO_OUT="$out/chain/${mix}_$suppressor.s16" \
-      "$tests" --exact discord_audio::processes_a_recording --ignored --nocapture \
-      >"$out/chain/${mix}_$suppressor.log"
-    echo "whole microphone, $suppressor: $(grep -oE '[0-9.]+[µm]s a block' "$out/chain/${mix}_$suppressor.log")"
+    prefix="$out/chain/${mix}_$suppressor"
+    YAPFAST_SUPPRESSOR=$suppressor process_recording "$work/mixes/$mix.s16" "$prefix"
+    timing=$(block_time "$prefix.log")
+    echo "whole microphone, $suppressor: $timing"
   done
 done
 echo
-python score "$work/mixes" "$out"
+audio_python scripts/noise_suppression.py score "$work/mixes" "$out"

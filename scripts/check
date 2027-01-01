@@ -30,6 +30,7 @@ logs=target/check
 mkdir -p "$logs"
 rm -f "$logs"/*.log "$logs"/*.rc
 
+failed=()
 # Runs a step and prints its report.
 run() {
   local name=$1
@@ -41,6 +42,7 @@ run() {
   local report
   report="=== $name: $*"$'\n'"rc=$rc ($((SECONDS - start)) s)"
   if [[ $rc -ne 0 ]]; then
+    failed+=("$name")
     # Rust's own diagnostics, without the C compilers' warnings around them,
     # or the end of the output when there are none.
     report+=$'\n'$(grep -E -A12 '^(error|warning)(\[|:)|^test .* FAILED|panicked at' "$logs/$name.log" | head -80 ||
@@ -51,7 +53,6 @@ run() {
 }
 
 clippy=(cargo clippy --locked "${profile[@]}" --all-targets)
-steps=(fmt doc-links i18n fixtures clippy test build smoke)
 
 run fmt cargo fmt --all -- --check
 run doc-links scripts/check-doc-links
@@ -76,7 +77,6 @@ fi
 # and headless combinations below cover builds with plugins switched off.
 run clippy-plugins "${clippy[@]}" -p yapfast-core --no-default-features --features plugins -- -D warnings
 run test-plugins cargo test --locked "${profile[@]}" -p yapfast-core --no-default-features --features plugins --no-run
-steps+=(clippy-plugins test-plugins)
 
 # The builds with Matrix: Matrix beside Discord in the window, with its
 # tests; then, in a target directory of their own so their binary stays out
@@ -93,14 +93,8 @@ if [[ $matrix ]]; then
     --no-default-features --features yapfast/matrix,yapfast-core/matrix -- -D warnings
   run clippy-headless "${clippy[@]}" -p yapfast --no-default-features --features matrix,discord -- -D warnings
   run smoke-headless cargo run --locked -p yapfast "${profile[@]}" --no-default-features --features matrix,discord -- --smoke-test
-  steps+=(clippy-matrix test-matrix clippy-matrix-only clippy-headless smoke-headless)
 fi
 
-failed=()
-for name in "${steps[@]}"; do
-  # A step without a result was skipped.
-  [[ ! -e "$logs/$name.rc" || "$(cat "$logs/$name.rc")" == 0 ]] || failed+=("$name")
-done
 if [[ ${#failed[@]} -gt 0 ]]; then
   echo "FAILED: ${failed[*]}"
   exit 1
