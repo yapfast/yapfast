@@ -1138,7 +1138,8 @@ mod tests {
         assert!(resolved.paint("mention-chip").is_some());
         // The same person always gets the same colour.
         let names = &resolved.content.names;
-        assert_eq!(names.palette_colour("123"), names.palette_colour("123"));
+        assert_eq!(names.palette_colour("123"), Some(0xff7a_ffc0));
+        assert_eq!(names.palette_colour("124"), Some(0xff5c_ff85));
     }
 
     #[test]
