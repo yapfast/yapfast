@@ -121,7 +121,7 @@ pub struct Splitter<'a, M> {
 }
 
 /// How far either side of the edge it takes the pointer.
-const REACH: f32 = 3.0;
+const REACH: f32 = 2.0;
 /// Its width: the edge's line and the lit line's.
 const EDGE: f32 = 2.0;
 /// The most time between a double click's clicks.
@@ -221,16 +221,28 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Splitter<'_, M> {
                 let Some(position) = cursor.position() else {
                     return;
                 };
-                let pointed = reach.contains(position);
+                if let Some(from) = state.from {
+                    shell.publish((self.dragged)(self.position(position) - from));
+                    shell.capture_event();
+                }
+                let pointed = state.from.is_some()
+                    || (!shell.is_event_captured() && reach.contains(position));
                 if pointed != state.pointed {
                     state.pointed = pointed;
                     shell.request_redraw();
                 }
-                if let Some(from) = state.from {
-                    shell.publish((self.dragged)(self.position(position) - from));
+            }
+            iced::Event::Mouse(mouse::Event::CursorLeft)
+            | iced::Event::Window(iced::window::Event::Unfocused) => {
+                if state.pointed {
+                    state.pointed = false;
+                    shell.request_redraw();
                 }
             }
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                if shell.is_event_captured() {
+                    return;
+                }
                 let Some(at) = cursor.position_over(reach) else {
                     return;
                 };
@@ -487,5 +499,116 @@ impl<M: Clone> Hooks<M> for Drags<'_, M> {
     /// No card beside a row while one is dragged.
     fn overlays(&self) -> bool {
         !self.tracking
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use iced::{
+        Color, Element, Event, Length, Point, Settings, Size,
+        advanced::mouse,
+        widget::{Space, column, row, scrollable::Viewport},
+        window,
+    };
+    use iced_test::Simulator;
+
+    use super::Splitter;
+    use crate::widgets::scroll_view;
+
+    #[derive(Clone, Debug)]
+    enum Msg {
+        Scrolled(Viewport),
+        Resize(f32),
+        Resized,
+        Reset,
+    }
+
+    fn beside<'a>() -> Element<'a, Msg> {
+        let list = scroll_view(column![Space::new().height(4000.0)].width(Length::Fill))
+            .on_scroll(Msg::Scrolled)
+            .width(300)
+            .height(400);
+        let splitter = Splitter::new(
+            Color::BLACK,
+            Color::WHITE,
+            Color::WHITE,
+            Msg::Resize,
+            Msg::Resized,
+            Msg::Reset,
+        );
+        row![list, splitter, Space::new().width(Length::Fill)]
+            .width(Length::Fill)
+            .height(400)
+            .into()
+    }
+
+    fn frame(at: Instant) -> Event {
+        Event::Window(window::Event::RedrawRequested(at))
+    }
+
+    #[test]
+    fn scrollbar_and_adjacent_splitter_do_not_collide() {
+        let left = mouse::Button::Left;
+        let size = Size::new(400.0, 400.0);
+
+        // List is [0, 300], splitter is [300, 302] with reach [298, 304).
+        // Pressing at x = 299 drags the splitter and leaves the list alone.
+        let mut ui = Simulator::with_size(Settings::default(), size, beside());
+        let start = Instant::now();
+        ui.point_at(Point::new(299.0, 20.0));
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(left))]);
+        let position = Point::new(289.0, 60.0);
+        ui.point_at(position);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            frame(start + Duration::from_millis(16)),
+            Event::Mouse(mouse::Event::ButtonReleased(left)),
+        ]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        let resized: Vec<_> = messages
+            .iter()
+            .filter_map(|message| match message {
+                Msg::Resize(by) => Some(*by),
+                _ => None,
+            })
+            .collect();
+        // Ignore initial viewport reports at offset 0.0 when the list did not move.
+        let scrolled = messages.iter().any(|message| {
+            matches!(
+                message,
+                Msg::Scrolled(viewport) if viewport.absolute_offset().y > 0.0
+            )
+        });
+        assert_eq!(resized, [-10.0], "splitter drag resizes: {messages:?}");
+        assert!(!scrolled, "splitter drag must not scroll: {messages:?}");
+
+        // Pressing at x = 295 (on the scrollbar thumb) scrolls the list and
+        // does not drag the splitter.
+        let mut ui = Simulator::with_size(Settings::default(), size, beside());
+        let start = Instant::now();
+        ui.point_at(Point::new(295.0, 10.0));
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(left))]);
+        let position = Point::new(295.0, 46.0);
+        ui.point_at(position);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            frame(start + Duration::from_millis(16)),
+            Event::Mouse(mouse::Event::ButtonReleased(left)),
+        ]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        let offsets: Vec<_> = messages
+            .iter()
+            .filter_map(|message| match message {
+                Msg::Scrolled(viewport) => Some(viewport.absolute_offset().y),
+                _ => None,
+            })
+            .collect();
+        let resized = messages
+            .iter()
+            .any(|message| matches!(message, Msg::Resize(_) | Msg::Resized));
+        assert_eq!(offsets, [360.0], "scrollbar drag scrolls: {messages:?}");
+        assert!(!resized, "scrollbar drag must not resize: {messages:?}");
     }
 }

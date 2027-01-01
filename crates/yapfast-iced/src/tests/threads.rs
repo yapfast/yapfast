@@ -137,6 +137,76 @@ fn the_thread_besides_edge_drags_it_wider_within_its_room_and_keeps_it() {
 }
 
 #[test]
+fn resizing_the_timeline_while_scrolled_up_keeps_reading_position() {
+    use crate::{
+        app::Message,
+        timeline::{Event, scroll},
+    };
+    let (mut app, _folder) = preview();
+    // Long bodies wrap differently when the timeline narrows.
+    super::long_history(&mut app, 80);
+    let long_body = "word ".repeat(30);
+    change(&mut app, |state| {
+        let messages: Vec<_> = state
+            .messages
+            .iter()
+            .map(|message| {
+                let mut message = (**message).clone();
+                message.body.clone_from(&long_body);
+                Arc::new(message)
+            })
+            .collect();
+        state.messages = Arc::new(messages);
+    });
+    super::scroll_up(&mut app, 900.0);
+    assert!(!app.timeline.at_end, "scrolled up before resize");
+    let wide = iced::Size::new(app.timeline.width, app.timeline.height);
+    let narrow = iced::Size::new((wide.width - 360.0).max(320.0), wide.height);
+    let total_before = app.timeline.total_height();
+    let before = scroll::reading_at(&app).expect("reading earlier messages");
+    let from_end_before = app.timeline.from_end;
+
+    // Resizing via Event::Viewport keeps the reading item pinned and asks
+    // the scrollable to compensate for rows wrapping taller.
+    let _ = app.update(Message::Timeline(Event::Viewport(narrow)));
+    let total_after = app.timeline.total_height();
+    assert!(
+        total_after > total_before,
+        "narrower width wraps rows taller: {total_after} vs {total_before}"
+    );
+    let after = scroll::reading_at(&app).expect("still reading earlier messages");
+    assert_eq!(after.item, before.item, "kept the same message at the top");
+    assert!(
+        (after.into - before.into).abs() < 1.0,
+        "kept the same offset into the message: {} vs {}",
+        after.into,
+        before.into
+    );
+    assert!(
+        app.timeline.from_end > from_end_before,
+        "shifted from_end to compensate for taller rows below: {} vs {}",
+        app.timeline.from_end,
+        from_end_before
+    );
+
+    // Resizing back wider via timeline_reported also preserves the reading
+    // position.
+    let before_widen = scroll::reading_at(&app).expect("still reading");
+    let _ = app.timeline_reported(app.timeline.from_end, iced::Rectangle::with_size(wide));
+    let after_widen = scroll::reading_at(&app).expect("still reading");
+    assert_eq!(
+        after_widen.item, before_widen.item,
+        "timeline_reported kept the same message at the top"
+    );
+    assert!(
+        (after_widen.into - before_widen.into).abs() < 1.0,
+        "timeline_reported kept the same offset into the message: {} vs {}",
+        after_widen.into,
+        before_widen.into
+    );
+}
+
+#[test]
 fn escape_from_anywhere_cancels_the_channels_reply_then_the_threads() {
     use crate::app::Message;
     use yapfast_core::application::Action;
