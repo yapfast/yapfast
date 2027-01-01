@@ -1339,7 +1339,8 @@ When the cache fills,
 older images are dropped while keeping both pictures the current activity
 uses. Timestamps in
 seconds become the gateway's milliseconds, and buttons become labels with
-their addresses in the activity's `metadata`. Playing, Listening, Watching
+their addresses in the activity's `metadata`; an address is http, https or
+the `roblox://` link of Sober's Join server. Playing, Listening, Watching
 and Competing activities show. As in Discord's client, the activity's
 `name` shows in place of the registered name when the game sends one, and a
 name that is empty or longer than 128 characters is refused; the application
