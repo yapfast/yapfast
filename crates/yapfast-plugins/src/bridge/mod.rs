@@ -112,6 +112,7 @@ mod types_dev;
 mod types_request;
 mod types_session;
 use caps::*;
+pub use consts::MAX_DECORATE_ROWS;
 use consts::*;
 use helpers::*;
 use painting::*;

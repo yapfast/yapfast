@@ -827,8 +827,7 @@ impl PluginState {
         person: &str,
         server: Option<&str>,
     ) -> Option<Arc<yapfast_plugin_api::identity::Identity>> {
-        self.identities
-            .get(person, server, std::time::Instant::now())
+        self.identities.get(person, server)
     }
 
     /// [`Self::identity`] for a surface that draws many people at once: it
@@ -838,26 +837,34 @@ impl PluginState {
         person: &str,
         server: Option<&str>,
     ) -> Option<Arc<yapfast_plugin_api::identity::Identity>> {
-        self.identities
-            .peek(person, server, std::time::Instant::now())
+        self.identities.peek(person, server)
     }
 
     /// Asks the plugins about one person, when what is kept about them is
     /// missing or stale. A fresh answer costs nothing, which is what makes this
     /// safe to call from wherever a person is drawn.
-    pub fn ask_identity(&mut self, request: yapfast_plugin_api::identity::IdentityRequest) {
-        if !self.bridge.identifies() {
+    pub(crate) fn ask_identity(
+        &mut self,
+        person: &str,
+        server: Option<&str>,
+        name: &str,
+        username: Option<&str>,
+        own: bool,
+    ) {
+        if !self
+            .identities
+            .needs(person, server, std::time::Instant::now())
+        {
             return;
         }
-        let pair = request.pair();
-        if !self.identities.needs(
-            &pair.0,
-            Some(pair.1.as_str()).filter(|server| !server.is_empty()),
-            std::time::Instant::now(),
-        ) {
-            return;
-        }
-        self.bridge.ask_identities(&[request]);
+        self.bridge
+            .ask_identities(&[yapfast_plugin_api::identity::IdentityRequest {
+                person: person.to_owned(),
+                server: server.map(str::to_owned),
+                name: name.to_owned(),
+                username: username.map(str::to_owned),
+                own,
+            }]);
     }
 
     /// Keeps what a plugin answered about one person, and answers whether what
@@ -878,12 +885,6 @@ impl PluginState {
     /// not stay on screen. Answers whether anything was forgotten.
     pub fn forget_identities(&mut self) -> bool {
         self.identities.forget()
-    }
-
-    /// Forgets what plugins said about one person, so the next surface that
-    /// shows them asks again.
-    pub fn forget_identity(&mut self, person: &str) -> bool {
-        self.identities.forget_person(person)
     }
 
     /// Asks again about one person, or everyone kept (`identity.refresh`),
@@ -1023,12 +1024,6 @@ impl PluginState {
         self.code_blocks.forget()
     }
 
-    /// The count of answers that changed how a block draws, so the interface
-    /// redraws a block that was coloured and not every block asked about.
-    pub fn code_block_changes(&self) -> u64 {
-        self.code_blocks.changes()
-    }
-
     /// The people in this member list whose presence moved, which is what a
     /// `presence` subscriber is told. The first list of a conversation reports
     /// nobody: a plugin can read who is there with `people.member`.
@@ -1037,10 +1032,9 @@ impl PluginState {
     /// that arrives again with the same presences makes no event at all.
     pub fn presence_changes(
         &mut self,
-        people: &[crate::chat::ChatMember],
-    ) -> Vec<(String, &'static str)> {
-        let first = self.presences.empty();
-        self.presences.changes(people, first)
+        people: &Arc<Vec<crate::chat::ChatMember>>,
+    ) -> Vec<(usize, &'static str)> {
+        self.presences.changes(people)
     }
 
     /// Who appeared in and who left the open room's member list since its last
@@ -1048,16 +1042,9 @@ impl PluginState {
     pub fn roster_changes(
         &mut self,
         room: &str,
-        people: &[crate::chat::ChatMember],
+        people: &Arc<Vec<crate::chat::ChatMember>>,
     ) -> (Vec<(String, String)>, Vec<String>) {
         self.roster.changes(room, people)
-    }
-
-    /// Forgets every presence said, for when the people it was about are no
-    /// longer the ones on screen.
-    pub fn forget_presences(&mut self) {
-        self.presences.forget();
-        self.roster.forget();
     }
 
     /// Whether an enabled plugin badges people in the member list, which a list

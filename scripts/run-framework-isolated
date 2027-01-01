@@ -3,12 +3,33 @@
 import argparse
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
 import tempfile
 import time
 import uuid
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def build_module(output: Path, source: str, *packages: str) -> None:
+    if output.exists():
+        return
+    output.parent.mkdir(parents=True, exist_ok=True)
+    flags = subprocess.check_output(
+        ["pkg-config", "--cflags", "--libs", *packages], text=True, timeout=5
+    )
+    subprocess.run(
+        [
+            "cc", "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
+            str(ROOT / "testing/display" / source), "-o", str(output), *shlex.split(flags),
+        ],
+        check=True,
+        timeout=30,
+    )
+    print(output.resolve())
 
 
 def interrupted(signum, _frame):
@@ -22,8 +43,8 @@ for signum in (signal.SIGTERM, signal.SIGINT):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--weston', default=shutil.which('weston'))
 parser.add_argument('--compositor-log', required=True, type=Path)
-parser.add_argument('--seat-plugin', type=Path, default=Path(__file__).resolve().parent.parent / '.local/framework-weston-seat.so')
-parser.add_argument('--gtk-dpi-module', type=Path, default=Path(__file__).resolve().parent.parent / '.local/framework-gtk-dpi.so')
+parser.add_argument('--seat-plugin', type=Path, default=ROOT / '.local/framework-weston-seat.so')
+parser.add_argument('--gtk-dpi-module', type=Path, default=ROOT / '.local/framework-gtk-dpi.so')
 parser.add_argument('--audio', action='store_true', help='Private PulseAudio with virtual devices only')
 parser.add_argument('--no-services', action='store_true', help='Private D-Bus without activation services, for disposable session tests')
 parser.add_argument('--alsa-plugins', type=Path, help='Directory containing the ALSA PulseAudio plugin')
@@ -44,10 +65,8 @@ if not args.weston or not command:
     parser.error('Weston and an executable command are required.')
 args.compositor_log.parent.mkdir(parents=True, exist_ok=True)
 args.compositor_log = args.compositor_log.resolve()
-if not args.seat_plugin.exists():
-    subprocess.run([str(Path(__file__).with_name('build-framework-seat')), str(args.seat_plugin)], check=True, timeout=35)
-if not args.gtk_dpi_module.exists():
-    subprocess.run([str(Path(__file__).with_name('build-framework-gtk-dpi')), str(args.gtk_dpi_module)], check=True, timeout=35)
+build_module(args.seat_plugin, "seat.c", "libweston-16", "wayland-server", "pixman-1", "xkbcommon")
+build_module(args.gtk_dpi_module, "gtk-dpi.c", "gtk+-3.0")
 with tempfile.TemporaryDirectory(prefix='yapfast-framework-display-') as temporary:
     runtime = Path(temporary)
     runtime.chmod(0o700)

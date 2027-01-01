@@ -30,14 +30,12 @@ use std::{
 use anyhow::{Context, Result};
 
 use crate::{
-    audio_io::Output,
+    audio_io::{Output, RATE, stereo},
     frames::Writer,
     stream_worker::{Control, Report},
     video::{Next, Source, Video, fit},
 };
 
-/// What the sound plays at: 48 kHz stereo, as Yapfast's other sound does.
-const RATE: u32 = 48_000;
 const CHANNELS: usize = 2;
 /// How far ahead the decoder fills its queues.
 const QUEUED_PICTURES: usize = 8;
@@ -901,6 +899,10 @@ impl Resampler {
     }
 
     pub(crate) fn run(&mut self, input: &[f32]) -> Vec<f32> {
+        if self.step == 1.0 && self.channels == CHANNELS {
+            let (frames, _) = input.as_chunks::<CHANNELS>();
+            return frames.as_flattened().to_vec();
+        }
         let frames: Vec<[f32; 2]> = input
             .chunks_exact(self.channels.max(1))
             .map(stereo)
@@ -909,7 +911,7 @@ impl Resampler {
             return Vec::new();
         };
         if self.step == 1.0 {
-            return frames.into_iter().flatten().collect();
+            return frames.into_flattened();
         }
         // At the start, the first frame stands in for the one before it.
         if self.last.is_none() {
@@ -929,25 +931,6 @@ impl Resampler {
         self.position -= frames.len() as f64;
         self.last = Some(end);
         output
-    }
-}
-
-/// One frame of any channels as stereo: surround's centre goes to both sides.
-fn stereo(frame: &[f32]) -> [f32; 2] {
-    match frame {
-        [mono] => [*mono, *mono],
-        [left, right] => [*left, *right],
-        [left, right, centre, rest @ ..] => {
-            let (back_left, back_right) = match rest {
-                [_, back_left, back_right, ..] => (*back_left, *back_right),
-                _ => (0.0, 0.0),
-            };
-            [
-                (left + 0.7 * centre + 0.7 * back_left) * 0.6,
-                (right + 0.7 * centre + 0.7 * back_right) * 0.6,
-            ]
-        }
-        [] => [0.0, 0.0],
     }
 }
 
@@ -971,7 +954,7 @@ mod tests {
             first.iter().step_by(2).collect::<Vec<_>>(),
             first.iter().skip(1).step_by(2).collect::<Vec<_>>()
         );
-        let same = Resampler::new(48_000, 2).run(&[0.1, 0.2, 0.3, 0.4]);
+        let same = Resampler::new(48_000, 2).run(&[0.1, 0.2, 0.3, 0.4, 0.5]);
         assert_eq!(same, [0.1, 0.2, 0.3, 0.4]);
     }
 

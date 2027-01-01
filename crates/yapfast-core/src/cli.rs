@@ -32,13 +32,15 @@ pub fn audio_devices() -> Result<()> {
     Ok(())
 }
 
-/// The argument that keeps the plugin system off for this run.
-#[cfg(feature = "plugins")]
-pub const NO_PLUGINS: &str = "--no-plugins";
+/// Whether `flag` was given, taking it out of `arguments`.
+pub fn flag_argument(arguments: &mut Vec<String>, flag: &str) -> bool {
+    let before = arguments.len();
+    arguments.retain(|argument| argument != flag);
+    arguments.len() != before
+}
 
-/// What `--help` says about [`NO_PLUGINS`], in the manner of the other flags.
-#[cfg(feature = "plugins")]
-pub const NO_PLUGINS_HELP: &str = "--no-plugins starts without the plugin system for this run, keeping which plugins are enabled for the next.";
+/// The argument that keeps the plugin system off for this run.
+pub const NO_PLUGINS: &str = "--no-plugins";
 
 /// Whether this run asked for no plugins, from [`parse_no_plugins`].
 #[cfg(feature = "plugins")]
@@ -52,8 +54,7 @@ static ASKED_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// plugin state when this run asked for none.
 #[cfg(feature = "plugins")]
 pub fn parse_no_plugins(arguments: &mut Vec<String>) -> bool {
-    let asked = arguments.iter().any(|argument| argument == NO_PLUGINS);
-    arguments.retain(|argument| argument != NO_PLUGINS);
+    let asked = flag_argument(arguments, NO_PLUGINS);
     ASKED_OFF.store(asked, std::sync::atomic::Ordering::Relaxed);
     asked
 }

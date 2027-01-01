@@ -14,31 +14,16 @@ use yapfast_core::plugins::registry::Registry;
 use yapfast_core::plugins::store::Store;
 use yapfast_plugin_api::PluginId;
 
+const ECHO_MANIFEST: &str = include_str!("plugin_support/echo.json");
+
 /// A repository holding one plugin, and the URL that selects it.
 fn repository(directory: &Path, path: &str) -> String {
     let folder = directory.join(path);
     std::fs::create_dir_all(&folder).expect("the plugin's folder");
-    std::fs::write(folder.join("yapfast-plugin.json"), manifest()).expect("its manifest");
+    std::fs::write(folder.join("yapfast-plugin.json"), ECHO_MANIFEST).expect("its manifest");
     std::fs::copy(fixture("bad_answer.js"), folder.join("plugin.js")).expect("its module");
     git::commit(directory);
     format!("file://{}#path={path}", directory.display())
-}
-
-fn manifest() -> String {
-    r#"{
-  "api": 2,
-  "id": "dev.local.echo",
-  "name": "Echo",
-  "version": "0.1.0",
-  "description": "Answers every message with what it read.",
-  "license": "MIT",
-  "script": "plugin.js",
-  "limits": { "memory_pages": 64 },
-  "activation": { "on": ["event:message_create"] },
-  "permissions": { "capabilities": ["messages.read"], "network": [] }
-}
-"#
-    .to_owned()
 }
 
 #[test]
@@ -107,7 +92,7 @@ fn a_picked_script_file_installs_and_waits_to_be_enabled() {
     let source = tempfile::tempdir().expect("a folder to pick from");
     let module = source.path().join("plugin.js");
     std::fs::copy(fixture("bad_answer.js"), &module).expect("the module");
-    std::fs::write(source.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
+    std::fs::write(source.path().join("yapfast-plugin.json"), ECHO_MANIFEST).expect("its manifest");
 
     let fetched = installing::from_script(&module).expect("the module and its manifest read");
     assert_eq!(
@@ -143,7 +128,7 @@ fn a_picked_script_file_installs_and_waits_to_be_enabled() {
 #[test]
 fn a_module_in_a_build_folder_finds_the_manifest_above_it() {
     let plugin = tempfile::tempdir().expect("the plugin's folder");
-    std::fs::write(plugin.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
+    std::fs::write(plugin.path().join("yapfast-plugin.json"), ECHO_MANIFEST).expect("its manifest");
     std::fs::copy(fixture("bad_answer.js"), plugin.path().join("plugin.js")).expect("its module");
     let built = plugin.path().join("target/dist");
     std::fs::create_dir_all(&built).expect("a build folder");
@@ -188,7 +173,7 @@ fn a_script_with_no_manifest_is_refused_with_a_sentence() {
 #[test]
 fn a_manifest_beside_the_file_is_what_the_plugin_is() {
     let folder = tempfile::tempdir().expect("a folder");
-    std::fs::write(folder.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
+    std::fs::write(folder.path().join("yapfast-plugin.json"), ECHO_MANIFEST).expect("its manifest");
     std::fs::copy(fixture("bad_answer.js"), folder.path().join("plugin.js")).expect("its module");
 
     let fetched = installing::from_script(&folder.path().join("plugin.js")).expect("it reads");
@@ -198,7 +183,7 @@ fn a_manifest_beside_the_file_is_what_the_plugin_is() {
 #[test]
 fn a_file_that_is_not_a_module_is_refused_by_name() {
     let folder = tempfile::tempdir().expect("a folder");
-    std::fs::write(folder.path().join("yapfast-plugin.json"), manifest()).expect("its manifest");
+    std::fs::write(folder.path().join("yapfast-plugin.json"), ECHO_MANIFEST).expect("its manifest");
     let file = folder.path().join("plugin.js");
     std::fs::write(&file, b"#!/bin/sh\necho hi\n").expect("something else");
     let error = installing::from_script(&file).expect_err("that isn't a module");

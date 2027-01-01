@@ -1528,8 +1528,6 @@ impl App {
             want(Some(&url));
         }
         for url in crate::channel_settings::pictures(self.client.state())
-            .collect::<Vec<_>>()
-            .into_iter()
             .chain(crate::settings::entrance_pictures(self))
             .chain(crate::settings::connected_apps_pictures(self))
         {

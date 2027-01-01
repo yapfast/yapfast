@@ -240,6 +240,26 @@ pub const AVAILABLE: bool = cfg!(any(
 /// The rate every stream runs at, unless it asks for another.
 pub const RATE: u32 = 48_000;
 
+/// Fold one frame into stereo, mixing the centre and rear channels into the front pair.
+#[cfg(feature = "discord")]
+pub(crate) fn stereo(frame: &[f32]) -> [f32; 2] {
+    match frame {
+        [mono] => [*mono, *mono],
+        [left, right] => [*left, *right],
+        [left, right, centre, rest @ ..] => {
+            let (back_left, back_right) = match rest {
+                [_, back_left, back_right, ..] => (*back_left, *back_right),
+                _ => (0.0, 0.0),
+            };
+            [
+                (left + 0.7 * centre + 0.7 * back_left) * 0.6,
+                (right + 0.7 * centre + 0.7 * back_right) * 0.6,
+            ]
+        }
+        [] => [0.0, 0.0],
+    }
+}
+
 /// A sample a stream carries: 16-bit integers or 32-bit floats, in the
 /// machine's own byte order.
 pub trait Sample: bytemuck::Pod + Default + Send {

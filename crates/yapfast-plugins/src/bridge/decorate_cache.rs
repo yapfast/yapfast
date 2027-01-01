@@ -2,7 +2,7 @@
 //! scrolls back into view costs a lookup and not a call into a guest.
 //!
 //! An answer is filed under the plugin, the version of it that answered, the
-//! message and a hash of what the message said when it was asked. A new
+//! message and a hash of what the plugin was allowed to see. A new
 //! version of the plugin — an update, a folder plugin's rebuild — and an edit
 //! of the message each make a key nothing was filed under, so the plugin is
 //! asked again; a settings change forgets the plugin's answers, since a
@@ -40,8 +40,9 @@ struct Key {
 struct Kept {
     /// The plugin's version and module, hashed: an update is a new key.
     version: u64,
-    /// What the message said when it was asked, hashed: an edit is a new key.
-    body: u64,
+    content: u64,
+    /// Position of the latest lookup in the eviction queue.
+    last: u64,
     /// `None` while the plugin hasn't answered yet; `Some(None)` for an answer
     /// that drew nothing, which is kept so it isn't asked again.
     answer: Option<Option<slots::Output>>,
@@ -65,9 +66,8 @@ pub(crate) struct DecorateCache {
     kept: HashMap<Key, Kept>,
     /// Oldest first; a key may appear more than once, and only its last place
     /// counts, which keeps a lookup from walking the queue.
-    order: VecDeque<Key>,
-    /// How many plugin calls the cache saved, for the measurements.
-    pub(crate) hits: u64,
+    order: VecDeque<(u64, Key)>,
+    next: u64,
     /// The rows each plugin's last answer drew something on, which an empty
     /// answer has to take back. Kept apart from the answers: a setting change
     /// forgets those, and the interface still shows what they drew.
@@ -86,35 +86,58 @@ pub(crate) fn version_key(version: &str, module: Option<&str>) -> u64 {
     hasher.finish()
 }
 
-/// What a row said, as far as a decoration depends on it.
-pub(crate) fn body_key(row: &DecorateRequest) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    row.author.hash(&mut hasher);
-    row.body.hash(&mut hasher);
-    hasher.finish()
+/// The message and the fields visible to one decorator. Both the throttle
+/// and the answer cache must notice a changed row, including its grouping.
+#[derive(Clone, Copy, Hash)]
+pub(super) struct RowKey<'a> {
+    message: &'a str,
+    content: u64,
+}
+
+impl<'a> RowKey<'a> {
+    pub(super) fn new(row: &'a DecorateRequest, reads: bool) -> Self {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        row.room.hash(&mut hash);
+        row.author.hash(&mut hash);
+        row.author_name.hash(&mut hash);
+        row.own.hash(&mut hash);
+        row.pinned.hash(&mut hash);
+        row.stickers.hash(&mut hash);
+        row.previous_message.hash(&mut hash);
+        row.previous_author.hash(&mut hash);
+        row.first_of_group.hash(&mut hash);
+        reads.hash(&mut hash);
+        if reads {
+            row.body.hash(&mut hash);
+            row.body_raw.hash(&mut hash);
+        }
+        Self {
+            message: &row.message,
+            content: hash.finish(),
+        }
+    }
 }
 
 impl DecorateCache {
     /// What to do about `plugin` and `row`, and the question filed as asked
     /// when the answer is to ask.
-    pub(crate) fn look(&mut self, plugin: &PluginId, version: u64, row: &DecorateRequest) -> Look {
+    pub(super) fn look(&mut self, plugin: &PluginId, version: u64, row: RowKey<'_>) -> Look {
         let key = Key {
             plugin: plugin.clone(),
-            message: row.message.clone(),
+            message: row.message.to_owned(),
         };
-        let body = body_key(row);
-        let look = match self.kept.get(&key) {
+        let last = self.next;
+        self.next = last.wrapping_add(1);
+        let look = match self.kept.get_mut(&key) {
             Some(kept)
                 if kept.version == version
-                    && kept.body == body
+                    && kept.content == row.content
                     && (kept.answer.is_some() || kept.asked.elapsed() < ASK_AGAIN) =>
             {
+                kept.last = last;
                 match &kept.answer {
                     None => Look::Waiting,
-                    Some(answer) => {
-                        self.hits += 1;
-                        Look::Answered(answer.clone().map(Box::new))
-                    }
+                    Some(answer) => Look::Answered(answer.clone().map(Box::new)),
                 }
             }
             _ => {
@@ -122,7 +145,8 @@ impl DecorateCache {
                     key.clone(),
                     Kept {
                         version,
-                        body,
+                        content: row.content,
+                        last,
                         answer: None,
                         asked: Instant::now(),
                     },
@@ -130,7 +154,7 @@ impl DecorateCache {
                 Look::Ask
             }
         };
-        self.order.push_back(key);
+        self.order.push_back((last, key));
         self.trim();
         look
     }
@@ -173,34 +197,22 @@ impl DecorateCache {
     /// Forgets every answer of one plugin: its settings changed, or it went.
     pub(crate) fn forget(&mut self, plugin: &PluginId) {
         self.kept.retain(|key, _| &key.plugin != plugin);
-        self.order.retain(|key| &key.plugin != plugin);
-    }
-
-    /// How many answers are kept.
-    pub(crate) fn len(&self) -> usize {
-        self.kept.len()
+        self.order.retain(|(_, key)| &key.plugin != plugin);
     }
 
     fn trim(&mut self) {
-        // The queue holds a key once per look, so it is compacted when it has
-        // grown well past what it orders.
+        // Repeated hits leave older entries behind. Keep the latest in
+        // place, without cloning keys into another queue or a temporary set.
         if self.order.len() > DECORATE_CACHE * 4 {
-            let mut seen = std::collections::HashSet::new();
-            let mut compact: VecDeque<Key> = VecDeque::with_capacity(self.kept.len());
-            for key in self.order.drain(..).rev() {
-                if seen.insert(key.clone()) {
-                    compact.push_front(key);
-                }
-            }
-            self.order = compact;
+            self.order
+                .retain(|(at, key)| self.kept.get(key).is_some_and(|kept| kept.last == *at));
         }
         while self.kept.len() > DECORATE_CACHE {
-            let Some(oldest) = self.order.pop_front() else {
+            let Some((at, key)) = self.order.pop_front() else {
                 break;
             };
-            // Only its last place in the queue counts.
-            if !self.order.contains(&oldest) {
-                self.kept.remove(&oldest);
+            if self.kept.get(&key).is_some_and(|kept| kept.last == at) {
+                self.kept.remove(&key);
             }
         }
     }
@@ -210,8 +222,8 @@ impl DecorateCache {
 mod tests {
     use super::*;
 
-    fn row(message: &str, body: &str) -> DecorateRequest {
-        DecorateRequest {
+    fn row<'a>(message: &'a str, body: &str) -> RowKey<'a> {
+        let request = DecorateRequest {
             room: "room-1".into(),
             message: message.into(),
             author: "person-1".into(),
@@ -220,6 +232,10 @@ mod tests {
             pinned: false,
             stickers: Vec::new(),
             ..Default::default()
+        };
+        RowKey {
+            message,
+            content: RowKey::new(&request, true).content,
         }
     }
 
@@ -231,28 +247,27 @@ mod tests {
     fn a_row_is_asked_once_per_plugin_version_and_text() {
         let mut cache = DecorateCache::default();
         let v1 = version_key("1.0.0", Some("aa"));
-        assert_eq!(cache.look(&plugin(), v1, &row("m1", "hola")), Look::Ask);
+        assert_eq!(cache.look(&plugin(), v1, row("m1", "hola")), Look::Ask);
         assert_eq!(
-            cache.look(&plugin(), v1, &row("m1", "hola")),
+            cache.look(&plugin(), v1, row("m1", "hola")),
             Look::Waiting,
             "asked and not answered yet"
         );
         cache.answered(&plugin(), "m1", None);
         assert_eq!(
-            cache.look(&plugin(), v1, &row("m1", "hola")),
+            cache.look(&plugin(), v1, row("m1", "hola")),
             Look::Answered(None),
             "an answer of nothing is kept too"
         );
-        assert_eq!(cache.hits, 1);
         assert_eq!(
-            cache.look(&plugin(), v1, &row("m1", "hola, editado")),
+            cache.look(&plugin(), v1, row("m1", "hola, editado")),
             Look::Ask,
             "an edit asks again"
         );
         cache.answered(&plugin(), "m1", None);
         let v2 = version_key("1.0.1", Some("bb"));
         assert_eq!(
-            cache.look(&plugin(), v2, &row("m1", "hola, editado")),
+            cache.look(&plugin(), v2, row("m1", "hola, editado")),
             Look::Ask,
             "a new version asks again"
         );
@@ -263,27 +278,38 @@ mod tests {
         let mut cache = DecorateCache::default();
         let other = PluginId::parse("dev.local.other").expect("an id");
         let v = version_key("1.0.0", None);
-        cache.look(&plugin(), v, &row("m1", "a"));
+        cache.look(&plugin(), v, row("m1", "a"));
         cache.answered(&plugin(), "m1", None);
-        cache.look(&other, v, &row("m1", "a"));
+        cache.look(&other, v, row("m1", "a"));
         cache.answered(&other, "m1", None);
         cache.forget(&plugin());
-        assert_eq!(cache.look(&plugin(), v, &row("m1", "a")), Look::Ask);
-        assert_eq!(cache.look(&other, v, &row("m1", "a")), Look::Answered(None));
+        assert_eq!(cache.look(&plugin(), v, row("m1", "a")), Look::Ask);
+        assert_eq!(cache.look(&other, v, row("m1", "a")), Look::Answered(None));
     }
 
     #[test]
     fn the_cache_keeps_at_most_its_size() {
         let mut cache = DecorateCache::default();
         let v = version_key("1.0.0", None);
-        for at in 0..DECORATE_CACHE + 100 {
+        for at in 0..DECORATE_CACHE {
             let message = format!("m{at}");
-            cache.look(&plugin(), v, &row(&message, "x"));
+            cache.look(&plugin(), v, row(&message, "x"));
             cache.answered(&plugin(), &message, None);
         }
-        assert!(cache.len() <= DECORATE_CACHE, "{}", cache.len());
+        for _ in 0..DECORATE_CACHE * 4 {
+            assert_eq!(
+                cache.look(&plugin(), v, row("m0", "x")),
+                Look::Answered(None)
+            );
+        }
+        cache.look(&plugin(), v, row("new", "x"));
+        assert_eq!(cache.kept.len(), DECORATE_CACHE);
         assert_eq!(
-            cache.look(&plugin(), v, &row("m0", "x")),
+            cache.look(&plugin(), v, row("m0", "x")),
+            Look::Answered(None)
+        );
+        assert_eq!(
+            cache.look(&plugin(), v, row("m1", "x")),
             Look::Ask,
             "the oldest went first"
         );

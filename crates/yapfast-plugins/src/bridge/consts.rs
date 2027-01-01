@@ -64,7 +64,7 @@ pub(super) const DECORATE_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// The most rows one pass asks a plugin to draw under: a screenful, so a
 /// misreported visible range can't turn into a burst of calls.
-pub(super) const MAX_DECORATE_ROWS: usize = 64;
+pub const MAX_DECORATE_ROWS: usize = 64;
 
 /// How long a row that a plugin was just asked about, with the same text, isn't
 /// asked again. A scroll reports the rows on screen every 50 ms, and each report

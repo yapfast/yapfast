@@ -562,11 +562,6 @@ impl Registry {
         self.entries.get(plugin)
     }
 
-    /// One plugin's entry, to change as the helper reports.
-    pub fn entry_mut(&mut self, plugin: &PluginId) -> Option<&mut Entry> {
-        self.entries.get_mut(plugin)
-    }
-
     /// Records a plugin's new status.
     pub fn set_status(&mut self, plugin: &PluginId, status: PluginStatus) {
         if let Some(entry) = self.entries.get_mut(plugin) {

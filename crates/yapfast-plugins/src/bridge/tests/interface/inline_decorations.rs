@@ -18,9 +18,10 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
         stickers: Vec::new(),
         ..Default::default()
     };
+    let key = decorate_cache::RowKey::new(&row, true);
     let version = decorate_cache::version_key("1.0.0", None);
     assert_eq!(
-        shared.decorated().look(&plugin, version, &row),
+        shared.decorated().look(&plugin, version, key),
         decorate_cache::Look::Ask
     );
     let ask = decorate_ask(&mut session, &shared, &written, &plugin);
@@ -59,7 +60,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
         Err(_) => None,
     };
     // The answer is kept, so the row coming back asks nobody.
-    let kept = shared.decorated().look(&plugin, version, &row);
+    let kept = shared.decorated().look(&plugin, version, key);
     assert_eq!(
         kept,
         decorate_cache::Look::Answered(drawn.clone().map(Box::new))

@@ -81,12 +81,7 @@ impl Identities {
     /// A stale answer is still the answer until a new one replaces it
     /// ([`Self::needs`] says to ask): dropping it first would draw the person
     /// plain for the frames the plugin takes to answer.
-    pub fn get(
-        &mut self,
-        person: &str,
-        server: Option<&str>,
-        _now: Instant,
-    ) -> Option<Arc<Identity>> {
+    pub fn get(&mut self, person: &str, server: Option<&str>) -> Option<Arc<Identity>> {
         let at = self.position(person, server)?;
         let answer = self.kept[at].answer.clone();
         // Shown again, so it is the last to go.
@@ -110,54 +105,42 @@ impl Identities {
         answer: Option<Identity>,
         now: Instant,
     ) -> bool {
-        let answer = answer.map(|identity| Arc::new(identity.sanitized()));
         let server = server.unwrap_or_default();
-        match self.position(person, Some(server)) {
-            Some(at) => {
-                let entry = &self.kept[at];
-                if rank > entry.rank && !entry.due(now) {
-                    return false;
-                }
-                let changed = match (&entry.answer, &answer) {
-                    (Some(kept), Some(new)) => **kept != **new,
-                    (None, None) => false,
-                    _ => true,
-                };
-                let Some(_) = self.kept.remove(at) else {
-                    return false;
-                };
-                self.kept.push_back(Entry {
-                    person: person.to_owned(),
-                    server: server.to_owned(),
-                    rank,
-                    answer,
-                    at: now,
-                    stale: false,
-                });
-                if changed {
-                    self.changes += 1;
-                }
-                changed
+        let mut entry = if let Some(at) = self.position(person, Some(server)) {
+            let entry = &self.kept[at];
+            if rank > entry.rank && !entry.due(now) {
+                return false;
             }
-            None => {
-                let changed = answer.is_some();
-                self.kept.push_back(Entry {
-                    person: person.to_owned(),
-                    server: server.to_owned(),
-                    rank,
-                    answer,
-                    at: now,
-                    stale: false,
-                });
-                while self.kept.len() > KEPT {
-                    self.kept.pop_front();
-                }
-                if changed {
-                    self.changes += 1;
-                }
-                changed
+            let Some(old) = self.kept.remove(at) else {
+                return false;
+            };
+            Entry {
+                rank,
+                at: now,
+                stale: false,
+                ..old
             }
+        } else {
+            if self.kept.len() == KEPT {
+                self.kept.pop_front();
+            }
+            Entry {
+                person: person.to_owned(),
+                server: server.to_owned(),
+                rank,
+                answer: None,
+                at: now,
+                stale: false,
+            }
+        };
+        let answer = answer.map(Identity::sanitized);
+        let changed = entry.answer.as_deref() != answer.as_ref();
+        if changed {
+            entry.answer = answer.map(Arc::new);
+            self.changes += 1;
         }
+        self.kept.push_back(entry);
+        changed
     }
 
     /// The count of answers that changed what a surface draws, so the interface
@@ -181,7 +164,7 @@ impl Identities {
     /// How this person looks, without moving them up the kept list: for a
     /// surface that draws many people at once and borrows the list. A stale
     /// answer is drawn until its replacement comes, as in [`Self::get`].
-    pub fn peek(&self, person: &str, server: Option<&str>, _now: Instant) -> Option<Arc<Identity>> {
+    pub fn peek(&self, person: &str, server: Option<&str>) -> Option<Arc<Identity>> {
         self.kept[self.position(person, server)?].answer.clone()
     }
 
@@ -203,17 +186,6 @@ impl Identities {
             any = true;
         }
         any
-    }
-
-    /// Forgets every answer about one person, in every server.
-    pub fn forget_person(&mut self, person: &str) -> bool {
-        let before = self.kept.len();
-        self.kept.retain(|entry| entry.person != person);
-        let had = self.kept.len() != before;
-        if had {
-            self.changes += 1;
-        }
-        had
     }
 
     fn position(&self, person: &str, server: Option<&str>) -> Option<usize> {
@@ -242,7 +214,7 @@ mod tests {
         assert!(kept.needs("person-1", None, now));
         assert!(!kept.note("person-1", None, 0, None, now));
         assert!(!kept.needs("person-1", None, now));
-        assert_eq!(kept.get("person-1", None, now), None);
+        assert_eq!(kept.get("person-1", None), None);
     }
 
     #[test]
@@ -253,7 +225,7 @@ mod tests {
         assert!(kept.needs("person-1", Some("server-2"), now));
         assert!(kept.needs("person-1", None, now));
         assert_eq!(
-            kept.get("person-1", Some("server-1"), now)
+            kept.get("person-1", Some("server-1"))
                 .and_then(|found| found.display_name.clone())
                 .as_deref(),
             Some("Ada")
@@ -274,13 +246,13 @@ mod tests {
         assert!(kept.needs("person-1", None, now + FRESH));
         // Asked again, and drawn as it was until the answer comes: the frames
         // in between never show the person plain.
-        let drawn = |kept: &Identities, at| {
-            kept.peek("person-1", None, at)
+        let drawn = |kept: &Identities| {
+            kept.peek("person-1", None)
                 .and_then(|found| found.display_name.clone())
         };
-        assert_eq!(drawn(&kept, now + FRESH).as_deref(), Some("Ada"));
+        assert_eq!(drawn(&kept).as_deref(), Some("Ada"));
         assert!(kept.note("person-1", None, 0, Some(identity("Bea")), now + FRESH));
-        assert_eq!(drawn(&kept, now + FRESH).as_deref(), Some("Bea"));
+        assert_eq!(drawn(&kept).as_deref(), Some("Bea"));
         assert!(!kept.needs("person-1", None, now + FRESH));
     }
 
@@ -297,7 +269,7 @@ mod tests {
             let mut frames = Vec::new();
             let mut frame = |kept: &Identities| {
                 frames.push(
-                    kept.peek("person-1", Some("s"), now)
+                    kept.peek("person-1", Some("s"))
                         .and_then(|found| found.display_name.clone()),
                 );
             };
@@ -338,7 +310,7 @@ mod tests {
         assert!(kept.note("person-1", None, 0, Some(identity("first")), now));
         assert!(!kept.note("person-1", None, 1, Some(identity("second")), now));
         assert_eq!(
-            kept.get("person-1", None, now)
+            kept.get("person-1", None)
                 .and_then(|found| found.display_name.clone())
                 .as_deref(),
             Some("first")
@@ -351,7 +323,7 @@ mod tests {
         assert!(ordered.note("person-1", None, 0, Some(identity("first")), now));
         assert_eq!(
             ordered
-                .get("person-1", None, now)
+                .get("person-1", None)
                 .and_then(|found| found.display_name.clone())
                 .as_deref(),
             Some("first")
@@ -364,7 +336,9 @@ mod tests {
         let mut kept = Identities::default();
         assert!(kept.note("person-1", None, 0, Some(identity("Ada")), now));
         let changes = kept.changes();
-        assert!(!kept.note("person-1", None, 0, Some(identity("Ada")), now));
+        let first = kept.peek("person-1", None).unwrap();
+        assert!(!kept.note("person-1", Some(""), 0, Some(identity("Ada")), now));
+        assert!(Arc::ptr_eq(&first, &kept.peek("person-1", None).unwrap()));
         assert_eq!(kept.changes(), changes);
     }
 
@@ -383,7 +357,7 @@ mod tests {
             }),
             now,
         );
-        let kept = kept.get("person-1", None, now).unwrap();
+        let kept = kept.get("person-1", None).unwrap();
         assert_eq!(kept.display_name.as_deref(), Some("Ada"));
         assert_eq!(kept.avatar, None);
     }

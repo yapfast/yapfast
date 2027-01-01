@@ -1213,13 +1213,13 @@ impl App {
         {
             // Plugins read the person's own colours (`ui.colors`), never
             // another plugin's over them.
+            self.client.app.plugins_theme(theme.dark);
             let colours = crate::plugins_ui::stock_colours(&theme);
             if self.client.state().theme_colours != colours {
                 self.client
                     .dispatch(yapfast_core::application::Action::ThemeColours(colours));
             }
-            let overrides = self.plugin_ui.clone();
-            self.looks.dress(theme, overrides.as_deref());
+            self.looks.dress(theme, self.plugin_ui.as_deref());
             crate::plugins_ui::dress(self);
         }
         #[cfg(not(feature = "plugins"))]
@@ -1276,7 +1276,7 @@ impl App {
             crate::theme_art::forget_pictures();
             crate::theme_chrome::forget_letters();
         }
-        let _old = std::mem::replace(&mut self.theme, theme);
+        self.theme = theme;
         #[cfg(feature = "plugins")]
         self.plugin_kept.forget_cards();
         self.show_roster(false);

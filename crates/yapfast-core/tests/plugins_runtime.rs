@@ -18,6 +18,8 @@ use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, Network};
 use yapfast_plugin_api::hook::HookKind;
 
+const ECHO_MANIFEST: &str = include_str!("plugin_support/echo.json");
+
 /// How long the helper is given to start, load a plugin and answer, and how
 /// long it is given to end: an unoptimized build compiles the module first.
 const START: Duration = Duration::from_secs(30);
@@ -35,11 +37,10 @@ fn a_message_reaches_an_installed_plugin_and_disabling_it_ends_the_helper() {
     let _environment = helper();
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let manifest = manifest();
     let script = script();
     let mut store = Store::open(directory.path()).expect("a store");
     let id = PluginId::parse("dev.local.echo").expect("a plugin id");
-    install(&mut store, &manifest, &script);
+    install(&mut store, ECHO_MANIFEST, &script);
     store.set_enabled(&id, true).expect("the plugin is on");
 
     let statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -842,28 +843,6 @@ fn a_plugin_that_hangs_in_a_hook_costs_the_chain_s_budget_and_not_the_send() {
     state.shutdown();
 }
 
-/// A plugin that only subscribes to messages, and hand it one.
-///
-/// `bad_answer.js` is the fixture whose `yf_event` returns 0 and answers
-/// nothing, which is what the ABI says an event call answers; `bad_answer`
-/// misbehaves in its hook, which this test never runs.
-fn manifest() -> String {
-    r#"{
-  "api": 2,
-  "id": "dev.local.echo",
-  "name": "Echo",
-  "version": "0.1.0",
-  "description": "Answers every message with what it read.",
-  "license": "MIT",
-  "script": "plugin.js",
-  "limits": { "memory_pages": 64 },
-  "activation": { "on": ["event:message_create"] },
-  "permissions": { "capabilities": ["messages.read"], "network": [] }
-}
-"#
-    .to_owned()
-}
-
 fn script() -> Vec<u8> {
     let path = fixture("bad_answer.js");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -1080,7 +1059,7 @@ fn replacing_an_enabled_legacy_package_starts_it_without_a_restart() {
     let directory = tempfile::tempdir().unwrap();
     let id = PluginId::parse("dev.local.echo").unwrap();
     let mut store = Store::open(directory.path()).unwrap();
-    let old = manifest()
+    let old = ECHO_MANIFEST
         .replace("\"api\": 2", "\"api\": 1")
         .replace("\"script\": \"plugin.js\"", "\"wasm\": \"plugin.wasm\"");
     install(&mut store, &old, b"\0asm");
@@ -1096,7 +1075,7 @@ fn replacing_an_enabled_legacy_package_starts_it_without_a_restart() {
             path: String::new(),
             reference: "main".into(),
             rev: "1".repeat(40),
-            manifest: manifest().replace("event:message_create", "startup"),
+            manifest: ECHO_MANIFEST.replace("event:message_create", "startup"),
             module: script(),
             icon: None,
             assets: vec![],

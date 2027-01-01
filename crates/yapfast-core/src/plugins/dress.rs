@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use yapfast_plugin_api::identity::{Identity, IdentityPlace};
+use yapfast_plugin_api::identity::{Identity, IdentityField, IdentityPlace};
 
 use crate::chat::{ChatMember, ChatMessage};
 use crate::mention::{Mentioned, Target};
@@ -60,69 +60,65 @@ pub fn mentions(
     mentioned: &[Mentioned],
     look: &Lookup<'_>,
 ) -> Option<(String, Vec<Mentioned>)> {
-    // Every place a mention is written, with what it becomes.
-    let mut edits: Vec<(usize, usize, String)> = Vec::new();
-    let mut out: Vec<Mentioned> = mentioned.to_vec();
-    let mut any = false;
+    // Each edit points into the output list, so repeated mentions share
+    // one replacement. Leave the original list alone when nothing applies.
+    let mut edits = Vec::new();
+    let mut out = None;
     for (index, mention) in mentioned.iter().enumerate() {
         let Target::User(person) = &mention.target else {
             continue;
         };
-        let Some(identity) = look(person).map(|identity| identity.at(IdentityPlace::Mention))
-        else {
+        let Some(identity) = look(person) else {
             continue;
         };
-        if let Some(colour) = identity.name_colour {
-            out[index].color = Some(colour);
-            any = true;
+        let place = IdentityPlace::Mention;
+        let colour = identity
+            .name_colour
+            .filter(|_| identity.applies(IdentityField::Colour, place));
+        let name = identity.name_at(place);
+        if colour.is_none() && name.is_none() {
+            continue;
         }
-        let Some(name) = &identity.display_name else {
-            continue;
-        };
-        let text = format!("@{name}");
-        for &at in &mention.at {
-            // Only where the text is what the mention says it is.
-            if body.get(at..at + mention.text.len()) == Some(mention.text.as_str()) {
-                edits.push((at, mention.text.len(), text.clone()));
+        let changed = &mut out.get_or_insert_with(|| mentioned.to_vec())[index];
+        if let Some(colour) = colour {
+            changed.color = Some(colour);
+        }
+        if let Some(name) = name {
+            changed.text = format!("@{name}");
+            for &at in &mention.at {
+                if body
+                    .get(at..)
+                    .is_some_and(|tail| tail.starts_with(&mention.text))
+                {
+                    edits.push((at, index));
+                }
             }
         }
-        out[index].text = text;
-        any = true;
     }
-    if !any {
-        return None;
-    }
+    let mut out = out?;
     edits.sort_by_key(|edit| edit.0);
     let mut written = String::with_capacity(body.len());
     let mut from = 0;
-    // Two mentions never overlap; one that would is left as it was.
-    edits.retain({
-        let mut end = 0;
-        move |(at, old, _)| {
-            let keep = *at >= end;
-            if keep {
-                end = at + old;
-            }
-            keep
+    // Record the cumulative shift once per edit, including the effect of
+    // shorter replacements. An overlapping edit is ignored.
+    let mut shifts = Vec::with_capacity(edits.len());
+    for (at, index) in edits {
+        if at < from {
+            continue;
         }
-    });
-    for (at, old, new) in &edits {
-        written.push_str(&body[from..*at]);
-        written.push_str(new);
-        from = at + old;
+        written.push_str(&body[from..at]);
+        written.push_str(&out[index].text);
+        from = at + mentioned[index].text.len();
+        shifts.push((at, written.len() as isize - from as isize));
     }
     written.push_str(&body[from..]);
-    let land = |at: usize| -> usize {
-        // The shift of the edits before it, and its own when it is one.
-        let before: isize = edits
-            .iter()
-            .filter(|(edit, _, _)| *edit < at)
-            .map(|(_, old, new)| new.len() as isize - *old as isize)
-            .sum();
-        (at as isize + before).max(0) as usize
-    };
     for mention in &mut out {
-        mention.at = mention.at.iter().map(|&at| land(at)).collect();
+        for at in &mut mention.at {
+            let before = shifts.partition_point(|(start, _)| start < at);
+            if before > 0 {
+                *at = at.saturating_add_signed(shifts[before - 1].1);
+            }
+        }
     }
     Some((written, out))
 }
@@ -130,6 +126,9 @@ pub fn mentions(
 /// A member as a plugin says they look; none when nothing changes.
 pub fn member(member: &ChatMember, look: &Lookup<'_>) -> Option<ChatMember> {
     let identity = look(&member.id)?.at(IdentityPlace::MemberList);
+    if identity.is_empty() {
+        return None;
+    }
     let mut dressed = member.clone();
     if let Some(name) = &identity.display_name {
         dressed.name.clone_from(name);
@@ -195,6 +194,11 @@ mod tests {
         assert_eq!(dressed.mentions[1].at, vec![24], "a later mention moves");
         assert_eq!(&dressed.body[24..27], "@cy");
         assert!(super::message(&message, &|_| None).is_none());
+        let shorter = |person: &str| (person == "8").then(|| named("A", None));
+        let short = super::message(&message, &shorter).unwrap();
+        assert_eq!(short.body, "hi @A and @A, @cy");
+        assert_eq!(short.mentions[0].at, [3, 10]);
+        assert_eq!(short.mentions[1].at, [14]);
     }
 
     #[test]

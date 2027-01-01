@@ -947,7 +947,7 @@ impl<M: Clone> Field<'_, M> {
     /// Removes the atom Backspace (`back`) or Delete takes at the caret,
     /// with nothing selected: whether there was one.
     fn take_atom(&self, inner: &mut Inner, back: bool) -> bool {
-        if inner.editor.copy().is_some() {
+        if self.atoms.is_empty() || inner.editor.copy().is_some() {
             return false;
         }
         let text = whole(&inner.editor);
@@ -973,7 +973,7 @@ impl<M: Clone> Field<'_, M> {
 
     /// The pills' boxes: runs that meet joined, each line of a run its own.
     fn pill_boxes(&self, inner: &Inner, origin: Point) -> Vec<Rectangle> {
-        if inner.preedit.is_some() {
+        if self.pills.is_empty() || inner.preedit.is_some() {
             return Vec::new();
         }
         let text = whole(&inner.editor);
@@ -1057,21 +1057,27 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         self.shape_editor(&mut inner.editor, Size::new(room, most));
         // Keys in semibold, or back to regular once there are none; not
         // while an input method composes, which moves the text.
-        let bold: Vec<Range<usize>> = if inner.preedit.is_none() {
-            let text = whole(&inner.editor);
-            self.pills
-                .iter()
-                .filter(|pill| pill.bold && fits(&text, &pill.range))
-                .map(|pill| pill.range.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let bold: Vec<Range<usize>> =
+            if inner.preedit.is_none() && self.pills.iter().any(|pill| pill.bold) {
+                let text = whole(&inner.editor);
+                self.pills
+                    .iter()
+                    .filter(|pill| pill.bold && fits(&text, &pill.range))
+                    .map(|pill| pill.range.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
         if !bold.is_empty() || inner.styled {
             inner.styled = !bold.is_empty();
+            let mut style = Bold {
+                runs: bold,
+                line: 0,
+                start: 0,
+            };
             inner
                 .editor
-                .highlight(self.font, &mut Bold::new(&bold), |_| highlighter::Format {
+                .highlight(self.font, &mut style, |_| highlighter::Format {
                     color: None,
                     font: Some(SEMIBOLD),
                 });
@@ -1827,10 +1833,31 @@ struct Bold {
     start: usize,
 }
 
+/// Runs intersecting a single line, in the order supplied by the editor.
+struct BoldLine<'a> {
+    runs: std::slice::Iter<'a, Range<usize>>,
+    start: usize,
+    end: usize,
+}
+
+impl Iterator for BoldLine<'_> {
+    type Item = (Range<usize>, ());
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let run = self
+            .runs
+            .find(|run| run.start < self.end && run.end > self.start)?;
+        Some((
+            run.start.max(self.start) - self.start..run.end.min(self.end) - self.start,
+            (),
+        ))
+    }
+}
+
 impl Highlighter for Bold {
     type Settings = Vec<Range<usize>>;
     type Highlight = ();
-    type Iterator<'a> = std::vec::IntoIter<(Range<usize>, ())>;
+    type Iterator<'a> = BoldLine<'a>;
 
     fn new(runs: &Self::Settings) -> Self {
         Self {
@@ -1853,12 +1880,11 @@ impl Highlighter for Bold {
         let (start, end) = (self.start, self.start + line.len());
         self.line += 1;
         self.start = end + 1;
-        self.runs
-            .iter()
-            .filter(|run| run.start < end && run.end > start)
-            .map(|run| (run.start.max(start) - start..run.end.min(end) - start, ()))
-            .collect::<Vec<_>>()
-            .into_iter()
+        BoldLine {
+            runs: self.runs.iter(),
+            start,
+            end,
+        }
     }
 
     fn current_line(&self) -> usize {
@@ -1885,8 +1911,16 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
 }
 
 #[cfg(test)]
-mod paste_tests {
-    use super::pasted_into;
+mod text_tests {
+    use super::{Bold, Highlighter, pasted_into};
+
+    #[test]
+    fn bold_ranges_are_clipped_to_each_line_in_bytes() {
+        let mut bold = Bold::new(&vec![0..2, 3..7]);
+        assert!(bold.highlight_line("é xy").eq([(0..2, ()), (3..5, ())]));
+        assert!(bold.highlight_line("abc").eq([(0..1, ())]));
+        assert!(bold.highlight_line("end").next().is_none());
+    }
 
     #[test]
     fn a_one_line_field_takes_a_paste_on_one_line() {

@@ -2,8 +2,6 @@ target-version = "py315" # Match the Python interpreter selected in the Nix envi
 line-length = 100
 extend-exclude = [".venv", "venv", "vendor", ".local", "target", "node_modules"]
 extend-include = [
-  "scripts/build-framework-gtk-dpi",
-  "scripts/build-framework-seat",
   "scripts/check-doc-links",
   "scripts/discord-emoji-names",
   "scripts/framework-input",

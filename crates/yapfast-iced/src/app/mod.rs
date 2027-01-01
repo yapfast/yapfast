@@ -356,6 +356,8 @@ impl App {
         let themes = Themes::at_start(client.root(), &layout, size);
         let shown = themes.shown();
         let see = layout.see_through.with_theme(themes.window(&shown.id));
+        #[cfg(feature = "plugins")]
+        let stock = shown.clone();
         let theme = shown.see_through(see.clear());
         // The plugin devtools record from the start when they were left on.
         #[cfg(feature = "plugins")]
@@ -366,6 +368,8 @@ impl App {
         themes.apply_sounds(&theme.id);
         let (fitter, fitted) = crate::pictures::Fitter::new();
         let mut client = client;
+        #[cfg(feature = "plugins")]
+        client.app.plugins_theme(theme.dark);
         for action in layout.actions() {
             client.dispatch(action);
         }
@@ -423,7 +427,7 @@ impl App {
             #[cfg(feature = "plugins")]
             plugin_kept: Default::default(),
             #[cfg(feature = "plugins")]
-            looks: crate::plugins_ui::Looks::new(theme.clone()),
+            looks: crate::plugins_ui::Looks::new(stock, theme.clone()),
             #[cfg(feature = "plugins")]
             consent_since: None,
             #[cfg(feature = "plugins")]

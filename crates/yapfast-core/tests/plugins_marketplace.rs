@@ -7,7 +7,6 @@
 mod git;
 mod plugin_support;
 use plugin_support::{fixture, helper, locate};
-
 use std::process::Command;
 
 use yapfast_core::plugins::installing;
@@ -15,6 +14,8 @@ use yapfast_core::plugins::marketplace;
 use yapfast_core::plugins::page;
 use yapfast_core::plugins::registry::Registry;
 use yapfast_core::plugins::store::{self, Store};
+
+const ECHO_MANIFEST: &str = include_str!("plugin_support/echo.json");
 
 const ID: &str = "dev.local.echo";
 const THEME: &str = "dev.local.night";
@@ -42,24 +43,6 @@ fn theme_entry(repository: &str, rev: &str, sha256: &str) -> String {
   "license": "MIT"
 }}"#
     )
-}
-
-/// The plugin's manifest, as `plugins/echo/yapfast-plugin.json` holds it.
-fn manifest() -> String {
-    r#"{
-  "api": 2,
-  "id": "dev.local.echo",
-  "name": "Echo",
-  "version": "0.1.0",
-  "description": "Answers every message with what it read.",
-  "license": "MIT",
-  "script": "plugin.js",
-  "limits": { "memory_pages": 64 },
-  "activation": { "on": ["event:message_create"] },
-  "permissions": { "capabilities": ["messages.read"], "network": [] }
-}
-"#
-    .to_owned()
 }
 
 /// An entry for that plugin, pinned to `rev` and to the module's hash.
@@ -113,7 +96,7 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     let plugin = tempfile::tempdir().expect("a plugin repository");
     let folder = plugin.path().join("plugins/echo");
     std::fs::create_dir_all(&folder).expect("its folder");
-    std::fs::write(folder.join("yapfast-plugin.json"), manifest()).expect("its manifest");
+    std::fs::write(folder.join("yapfast-plugin.json"), ECHO_MANIFEST).expect("its manifest");
     let module = fixture("bad_answer.js");
     std::fs::copy(&module, folder.join("plugin.js")).expect("its module");
     let repository = format!("file://{}", plugin.path().display());

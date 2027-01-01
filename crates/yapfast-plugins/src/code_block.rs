@@ -32,11 +32,10 @@ struct Kept {
     rank: usize,
 }
 
-/// Every block's colours kept, and a count of the ones that changed.
+/// Every block's colours kept.
 #[derive(Default)]
 pub struct CodeBlocks {
     kept: VecDeque<Kept>,
-    changes: u64,
 }
 
 impl CodeBlocks {
@@ -60,52 +59,28 @@ impl CodeBlocks {
     /// same answer again changes nothing, so a block that comes back on screen
     /// redraws nothing.
     pub fn note(&mut self, block: &str, rank: usize, spans: Option<Vec<Span>>) -> bool {
-        let spans = spans.map(Arc::new);
-        match self.position(block) {
-            Some(at) => {
-                if rank > self.kept[at].rank {
-                    return false;
-                }
-                let changed = match (&self.kept[at].spans, &spans) {
-                    (Some(kept), Some(new)) => **kept != **new,
-                    (None, None) => false,
-                    _ => true,
-                };
-                let Some(_) = self.kept.remove(at) else {
-                    return false;
-                };
-                self.kept.push_back(Kept {
-                    block: block.to_owned(),
-                    spans,
-                    rank,
-                });
-                if changed {
-                    self.changes += 1;
-                }
-                changed
+        let (block, old_spans) = if let Some(at) = self.position(block) {
+            if rank > self.kept[at].rank {
+                return false;
             }
-            None => {
-                let changed = spans.is_some();
-                self.kept.push_back(Kept {
-                    block: block.to_owned(),
-                    spans,
-                    rank,
-                });
-                while self.kept.len() > KEPT {
-                    self.kept.pop_front();
-                }
-                if changed {
-                    self.changes += 1;
-                }
-                changed
-            }
+            let Some(old) = self.kept.remove(at) else {
+                return false;
+            };
+            (old.block, old.spans)
+        } else {
+            (block.to_owned(), None)
+        };
+        let changed = old_spans.as_deref() != spans.as_ref();
+        let spans = if changed {
+            spans.map(Arc::new)
+        } else {
+            old_spans
+        };
+        self.kept.push_back(Kept { block, spans, rank });
+        if self.kept.len() > KEPT {
+            self.kept.pop_front();
         }
-    }
-
-    /// The count of answers that changed what a surface draws, so the interface
-    /// redraws a block that was coloured and not every block asked about.
-    pub fn changes(&self) -> u64 {
-        self.changes
+        changed
     }
 
     /// Forgets every block, which is what changing which plugins are enabled
@@ -113,9 +88,6 @@ impl CodeBlocks {
     pub fn forget(&mut self) -> bool {
         let had = !self.kept.is_empty();
         self.kept.clear();
-        if had {
-            self.changes += 1;
-        }
         had
     }
 
@@ -151,21 +123,26 @@ pub fn fences(body: &str) -> Vec<(Option<String>, String)> {
             continue;
         };
         let language = rest.trim();
-        let language = Some(language.to_owned()).filter(|language| !language.is_empty());
+        let language = (!language.is_empty()).then_some(language);
         let mut text = String::new();
         let mut closed = false;
+        let mut too_long = false;
         for line in lines.by_ref() {
             if line.trim_start().starts_with("```") {
                 closed = true;
                 break;
+            }
+            if too_long || text.len() + usize::from(!text.is_empty()) + line.len() > MAX_BLOCK {
+                too_long = true;
+                continue;
             }
             if !text.is_empty() {
                 text.push('\n');
             }
             text.push_str(line);
         }
-        if closed && !text.is_empty() && text.len() <= MAX_BLOCK {
-            blocks.push((language, text));
+        if closed && !too_long && !text.is_empty() {
+            blocks.push((language.map(str::to_owned), text));
         }
     }
     blocks
@@ -196,6 +173,8 @@ mod tests {
     fn a_fence_that_never_closes_is_not_a_block() {
         assert!(fences("```rust\nlet x = 1;\n").is_empty());
         assert!(fences("no code here").is_empty());
+        let oversized = format!("```\nx\n{}\n```\n```\nok\n```", "x".repeat(MAX_BLOCK));
+        assert_eq!(fences(&oversized), [(None, "ok".to_owned())]);
         assert!(fences("```\n```\n").is_empty(), "an empty block is nothing");
     }
 
@@ -206,7 +185,6 @@ mod tests {
         assert_eq!(blocks.get("hash-1"), None);
         assert!(!blocks.note("hash-1", 0, None));
         assert!(blocks.knows("hash-1"));
-        assert_eq!(blocks.changes(), 0, "nothing changed how anything draws");
     }
 
     #[test]
@@ -229,13 +207,7 @@ mod tests {
             !blocks.note("hash-1", 1, Some(spans("b"))),
             "a later plugin doesn't win"
         );
-        let changes = blocks.changes();
         assert!(!blocks.note("hash-1", 0, Some(spans("a"))));
-        assert_eq!(
-            blocks.changes(),
-            changes,
-            "the same spans draw nothing again"
-        );
         assert_eq!(
             blocks
                 .get("hash-1")

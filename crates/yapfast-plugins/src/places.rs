@@ -108,7 +108,7 @@ struct Marked {
 /// Every plugin's marks, by list and id, and a count of changes.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
-    marks: HashMap<(PlaceKind, String), Vec<Marked>>,
+    marks: HashMap<PlaceKind, HashMap<String, Vec<Marked>>>,
     count: usize,
     changes: u64,
 }
@@ -125,8 +125,16 @@ impl Places {
         mark: Option<PlaceMark>,
     ) -> bool {
         let mark = mark.filter(|mark| !mark.is_empty());
-        let key = (kind, id.to_owned());
-        let marks = self.marks.entry(key.clone()).or_default();
+        let marks = match self.marks.get_mut(&kind).and_then(|list| list.get_mut(id)) {
+            Some(marks) => marks,
+            None if mark.is_none() || self.count >= PLACE_MARKS => return false,
+            None => self
+                .marks
+                .entry(kind)
+                .or_default()
+                .entry(id.to_owned())
+                .or_default(),
+        };
         let place = marks.iter().position(|kept| kept.plugin == plugin);
         let changed = match (place, mark) {
             (Some(place), Some(mark)) if marks[place].mark == mark => false,
@@ -146,8 +154,13 @@ impl Places {
             }
             (None, _) => false,
         };
-        if self.marks.get(&key).is_some_and(Vec::is_empty) {
-            self.marks.remove(&key);
+        if marks.is_empty()
+            && let Some(list) = self.marks.get_mut(&kind)
+        {
+            list.remove(id);
+            if list.is_empty() {
+                self.marks.remove(&kind);
+            }
         }
         if changed {
             self.changes += 1;
@@ -158,15 +171,23 @@ impl Places {
     /// Takes away a plugin's marks: on one place, every place of one list, or
     /// everywhere. False when it had marked none of them.
     pub fn clear(&mut self, plugin: usize, kind: Option<PlaceKind>, id: Option<&str>) -> bool {
-        let before = self.count;
-        for ((place, place_id), marks) in &mut self.marks {
-            if kind.is_none_or(|kind| kind == *place) && id.is_none_or(|id| id == place_id) {
-                let had = marks.len();
-                marks.retain(|kept| kept.plugin != plugin);
-                self.count -= had - marks.len();
-            }
+        if let (Some(kind), Some(id)) = (kind, id) {
+            return self.mark(plugin, kind, id, None);
         }
-        self.marks.retain(|_, marks| !marks.is_empty());
+        let before = self.count;
+        self.marks.retain(|place, list| {
+            if kind.is_none_or(|kind| kind == *place) {
+                list.retain(|place_id, marks| {
+                    if id.is_none_or(|id| id == place_id) {
+                        let had = marks.len();
+                        marks.retain(|kept| kept.plugin != plugin);
+                        self.count -= had - marks.len();
+                    }
+                    !marks.is_empty()
+                });
+            }
+            !list.is_empty()
+        });
         if self.count == before {
             return false;
         }
@@ -191,9 +212,10 @@ impl Places {
         &'a self,
         kind: PlaceKind,
         id: &str,
-    ) -> impl Iterator<Item = (usize, &'a PlaceMark)> {
+    ) -> impl Iterator<Item = (usize, &'a PlaceMark)> + use<'a> {
         self.marks
-            .get(&(kind, id.to_owned()))
+            .get(&kind)
+            .and_then(|list| list.get(id))
             .into_iter()
             .flatten()
             .map(|kept| (kept.plugin, &kept.mark))
@@ -203,6 +225,7 @@ impl Places {
     pub fn pictures(&self) -> impl Iterator<Item = &str> {
         self.marks
             .values()
+            .flat_map(HashMap::values)
             .flatten()
             .filter_map(|kept| kept.mark.icon.as_deref())
             .filter(|icon| icon.starts_with("https://"))
@@ -210,7 +233,7 @@ impl Places {
 
     /// Whether any plugin marked any place of a list.
     pub fn any(&self, kind: PlaceKind) -> bool {
-        self.count > 0 && self.marks.keys().any(|(place, _)| *place == kind)
+        self.marks.contains_key(&kind)
     }
 
     /// How many times the marks changed, for a list to tell whether to build

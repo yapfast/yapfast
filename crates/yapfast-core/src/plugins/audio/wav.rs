@@ -8,7 +8,7 @@
 use anyhow::{Result, anyhow, bail};
 
 use super::LONGEST_SECONDS;
-use crate::audio_io::RATE;
+use crate::audio_io::{RATE, stereo};
 
 const BAD: &str = "this isn't a WAV file Yapfast can read";
 
@@ -183,30 +183,10 @@ pub(super) fn decode(data: &[u8]) -> Result<Option<Vec<i16>>> {
     bail!("{BAD}")
 }
 
-/// One frame of any channels as stereo: mono on both sides, stereo as it is,
-/// and surround's centre and backs folded in, as a video's sound is.
-fn stereo(frame: &[f32]) -> [f32; 2] {
-    match frame {
-        [mono] => [*mono, *mono],
-        [left, right] => [*left, *right],
-        [left, right, centre, rest @ ..] => {
-            let (back_left, back_right) = match rest {
-                [_, back_left, back_right, ..] => (*back_left, *back_right),
-                _ => (0.0, 0.0),
-            };
-            [
-                (left + 0.7 * centre + 0.7 * back_left) * 0.6,
-                (right + 0.7 * centre + 0.7 * back_right) * 0.6,
-            ]
-        }
-        [] => [0.0, 0.0],
-    }
-}
-
 /// Stored samples of `channels` at `rate`, as 48 kHz interleaved stereo.
 fn wave(stored: &[u8], coding: Coding, channels: usize, rate: u32) -> Vec<i16> {
     let size = coding.bytes() * channels;
-    let frames: Vec<[f32; 2]> = stored
+    let frames = stored
         .chunks_exact(size)
         .take(LONGEST_SECONDS * rate as usize)
         .map(|frame| {
@@ -215,18 +195,15 @@ fn wave(stored: &[u8], coding: Coding, channels: usize, rate: u32) -> Vec<i16> {
                 *value = coding.read(sample);
             }
             stereo(&values[..channels])
-        })
-        .collect();
+        });
+    let quantise = |value: f32| (value.clamp(-1.0, 1.0) * 32_767.0).round() as i16;
+    if rate == RATE {
+        return frames.flat_map(|frame| frame.map(quantise)).collect();
+    }
+    let frames: Vec<_> = frames.collect();
     let Some(&last) = frames.last() else {
         return Vec::new();
     };
-    let quantise = |value: f32| (value.clamp(-1.0, 1.0) * 32_767.0).round() as i16;
-    if rate == RATE {
-        return frames
-            .iter()
-            .flat_map(|frame| frame.map(quantise))
-            .collect();
-    }
     // Frames between stored ones by a straight line, as Yapfast resamples a
     // video's sound: a plugin's sound is short, and the step is small.
     let step = f64::from(rate) / f64::from(RATE);
