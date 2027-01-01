@@ -2369,6 +2369,7 @@ mod tests {
         // asks for are answered by the test itself, and the channel is kept
         // open for as long as the test holds the second part.
         app.open_plugins(directory.path(), "0.0.0", events);
+        app.state.plugins.as_mut().unwrap().offline_fetches = Some(Vec::new());
         let catalog = listing_at("https://codeberg.org/ada/sample", "", plugins);
         app.plugin_page.catalog = Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
         app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
@@ -2462,6 +2463,7 @@ mod tests {
         let mut app = Application::default();
         let (events, _received) = tokio::sync::mpsc::unbounded_channel();
         app.open_plugins(directory, "0.0.0", events);
+        app.state.plugins.as_mut().unwrap().offline_fetches = Some(Vec::new());
         app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
         app.plugin_page.open = true;
         app
@@ -3148,38 +3150,10 @@ mod tests {
         bytes.extend_from_slice(&[127, 0, 0]);
         bytes
     }
-    /// The registry as it stood when `rev` was the newest commit of `fetched`.
-    fn registry_at(
-        fetched: &installing::Fetched,
-        rev: &str,
-    ) -> crate::plugins::marketplace::Catalog {
-        let id = fetched.id.to_string();
-        let written = serde_json::json!({
-            "api": 2, "id": id, "name": "Alpha", "version": "1.0.0",
-            "repo": "https://codeberg.org/ada/sample", "path": "",
-            "rev": rev,
-            "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
-            "source": "https://codeberg.org/ada/sample", "license": "MIT",
-            "permissions": { "capabilities": ["storage"], "network": [] }
-        });
-        crate::plugins::marketplace::Catalog::read(
-            marketplace::REGISTRY,
-            &"a".repeat(40),
-            &serde_json::json!({ "api": 2, "plugins": [id], "delisted": [] }).to_string(),
-            &[(format!("plugins/{id}.json"), written.to_string())],
-            &[],
-        )
-        .expect("a registry")
-    }
 
-    /// The commits an update has asked for, as the addresses it fetches name them.
-    fn asked_revs(app: &Application) -> Vec<String> {
-        app.plugin_page
-            .asks
-            .keys()
-            .filter_map(|url| url.split('@').nth(1))
-            .map(|rest| rest.chars().take(1).collect())
-            .collect()
+    fn take_fetches(app: &mut Application) -> Vec<String> {
+        let plugins = app.state.plugins.as_mut().unwrap();
+        std::mem::take(plugins.offline_fetches.as_mut().unwrap())
     }
 
     /// An update goes by what the registry says now: the copy read when the page
@@ -3197,7 +3171,11 @@ mod tests {
             plugin: "org.example.alpha".into(),
         });
         assert!(!app.plugin_page.refreshing, "a fresh copy is used as it is");
-        assert_eq!(asked_revs(&app), ["a"], "it asked for the commit it lists");
+        assert_eq!(
+            take_fetches(&mut app),
+            [format!("https://codeberg.org/ada/sample@{}", fetched.rev)],
+            "it asked for the commit it lists"
+        );
         app.plugin_page.asks.clear();
         app.plugin_page.progress.clear();
 
@@ -3219,14 +3197,21 @@ mod tests {
         // Update all pressed meanwhile waits on the same read.
         app.plugins_page_request(Request::UpdateAll);
         assert_eq!(app.plugin_page.after_refresh.len(), 2);
+        assert_eq!(take_fetches(&mut app), [marketplace::registry()]);
 
-        let newer = registry_at(&fetched, &"b".repeat(40));
+        let mut fetched = fetched;
+        fetched.rev = "b".repeat(40);
+        let newer = listing_at(
+            "https://codeberg.org/ada/sample",
+            "",
+            &[(&fetched, "Alpha", &["storage"])],
+        );
         let _ = app.plugins_catalog_read(Ok(Box::new(newer)));
         assert!(!app.plugin_page.refreshing);
         assert!(app.plugin_page.after_refresh.is_empty());
         assert_eq!(
-            asked_revs(&app),
-            ["b"],
+            take_fetches(&mut app),
+            [format!("https://codeberg.org/ada/sample@{}", fetched.rev)],
             "the update is for the newer commit"
         );
         assert!(
@@ -3247,12 +3232,16 @@ mod tests {
             plugin: "org.example.alpha".into(),
         });
         assert!(app.plugin_page.refreshing);
+        assert_eq!(take_fetches(&mut app), [marketplace::registry()]);
         let _ = app.plugins_catalog_read(Err("no route".into()));
         assert!(
             matches!(app.plugin_page.catalog, Catalog::Ready(_)),
             "the list stays"
         );
-        assert_eq!(asked_revs(&app), ["a"]);
+        assert_eq!(
+            take_fetches(&mut app),
+            [format!("https://codeberg.org/ada/sample@{}", fetched.rev)]
+        );
         assert!(
             app.state
                 .notice

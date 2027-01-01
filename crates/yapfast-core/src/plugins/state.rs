@@ -30,6 +30,9 @@ use crate::plugins::settings;
 pub struct PluginState {
     /// The bridge's half: the registry, the helper and its mailboxes.
     bridge: bridge::Bridge,
+    /// Page tests supply catalog and repository replies themselves.
+    #[cfg(test)]
+    pub(crate) offline_fetches: Option<Vec<String>>,
     /// Where the files a plugin made wait for the upload that sends them:
     /// `<data>/plugins-attach`.
     attach_dir: std::path::PathBuf,
@@ -240,6 +243,8 @@ impl PluginState {
         bridge.install_pictures(Arc::new(crate::plugins::world::Disk));
         Ok(PluginState {
             bridge,
+            #[cfg(test)]
+            offline_fetches: None,
             attach_dir: data_dir.join("plugins-attach"),
             retained: crate::plugins::retention::Kept::new(data_dir.join("plugins-retained")),
             world,
@@ -1199,12 +1204,22 @@ impl PluginState {
     /// Reads a plugin out of its repository, for the page: the answer comes back
     /// as [`Notice::Fetched`], so the window never waits.
     pub fn fetch(&mut self, url: String) {
+        #[cfg(test)]
+        if let Some(requests) = &mut self.offline_fetches {
+            requests.push(url);
+            return;
+        }
         self.bridge.fetch(url);
     }
 
     /// Reads the marketplace's registry for the page: the answer comes back as
     /// [`Notice::Catalog`], so the window never waits on it either.
     pub fn catalog(&mut self, url: String, refresh: bool) {
+        #[cfg(test)]
+        if let Some(requests) = &mut self.offline_fetches {
+            requests.push(url);
+            return;
+        }
         self.bridge.catalog(url, refresh);
     }
 
