@@ -8233,10 +8233,6 @@ msgstr "La ruta de la actualización contiene un carácter que no puede usarse p
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "La ventana solo puede ser transparente mientras la GPU la dibuje. Activa el renderizado de GPU en Avanzado."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "La ventana no puede ser transparente en Windows aún."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "El título de la ventana muestra menciones y DMs pendientes de forma cualquiera."
@@ -9516,6 +9512,10 @@ msgstr "Ventana"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "Windows"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"

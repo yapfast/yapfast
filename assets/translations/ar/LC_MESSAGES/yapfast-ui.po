@@ -8253,10 +8253,6 @@ msgstr "يحتوي مسار التحديث على رمز لا يمكن لمحر�
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "يمكن للنافذة أن تكون شفافة فقط أثناء رسمها من قبل وحدة المعالجة. افتح تفعيل الرسم باستخدام وحدة المعالجة في المُستوى المتقدم."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "لا يمكن للنافذة أن تكون شفافة على ويندوز بعد."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "يُعدّ عنوان النافذة عدد المذكرات والرسائل الخاصة المُستلمة."
@@ -9536,6 +9532,10 @@ msgstr "النافذة"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "ويندوز"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"

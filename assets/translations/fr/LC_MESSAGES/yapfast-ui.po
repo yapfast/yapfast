@@ -8233,10 +8233,6 @@ msgstr "Le chemin de la mise à jour contient un caractère avec lequel l'instal
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "La fenêtre ne peut être transparente que si le GPU la dessine. Activez le rendu GPU dans Avancé."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "La fenêtre ne peut pas encore être transparente sous Windows."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "Le titre de la fenêtre compte de toute façon les mentions et MP en attente."
@@ -9516,6 +9512,10 @@ msgstr "Fenêtre"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "FENÊTRES"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"

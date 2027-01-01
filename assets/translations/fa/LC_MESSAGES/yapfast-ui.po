@@ -8233,10 +8233,6 @@ msgstr "مسیر به‌روزرسانی شامل کاراکتری است که �
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "پنجره فقط در زمانی قابل مشاهده است که گرافیک GPU آن را رسم کند. در تنظیمات پیشرفته، رسم GPU را فعال کنید."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "هنوز در ویندوز پنجره قابل مشاهده نیست."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "عنوان پنجره شامل تعداد ذکرها و پیام‌های خصوصی منتظر است."
@@ -9516,6 +9512,10 @@ msgstr "پنجره"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "ویندوز"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"

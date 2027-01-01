@@ -8228,10 +8228,6 @@ msgstr "Đường dẫn của bản cập nhật chứa ký tự mà trình cài
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "Cửa sổ chỉ có thể hiển thị xuyên suốt khi GPU vẽ nó. Bật chế độ vẽ bằng GPU trong Nâng cao."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "Cửa sổ chưa hỗ trợ hiển thị xuyên suốt trên Windows."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "Tiêu đề cửa sổ hiển thị số lượng tin nhắn được nhắc nhở và tin nhắn riêng đang chờ."
@@ -9511,6 +9507,10 @@ msgstr "Cửa sổ"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "Windows"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"

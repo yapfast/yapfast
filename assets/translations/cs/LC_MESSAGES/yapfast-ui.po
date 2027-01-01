@@ -8238,10 +8238,6 @@ msgstr "Cesta aktualizace obsahuje znak, který nemůže být použit pro spušt
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "Okno může být průhledné pouze tehdy, když GPU jej vykresluje. Povolte vykreslování GPU v Pokročilém."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "Okno nemůže být průhledné na Windows."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "Název okna zahrnuje počet čekajících zmínk a osobních zpráv."
@@ -9521,6 +9517,10 @@ msgstr "Okno"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "Windows"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"

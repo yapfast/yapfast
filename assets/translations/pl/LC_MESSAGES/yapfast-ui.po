@@ -8238,10 +8238,6 @@ msgstr "Ścieżka aktualizacji zawiera znak, z którego nie można uruchomić in
 msgid "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."
 msgstr "Okno może być przejrzyste tylko wtedy, gdy GPU rysuje je. Włącz renderowanie GPU w Zaawansowane."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The window can't be see-through on Windows yet."
-msgstr "Okno nie może być przejrzyste w Windowsie jeszcze."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The window's title counts mentions and DMs waiting either way."
 msgstr "Tytuł okna pokazuje liczbę oczekujących wspomnień i prywatnych wiadomości."
@@ -9521,6 +9517,10 @@ msgstr "Okno"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
 msgstr "Windows"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Windows couldn't confirm the selected backdrop. Check whether a window customization tool overrides Yapfast's settings."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/full.rs
 msgid "Wishlist"
