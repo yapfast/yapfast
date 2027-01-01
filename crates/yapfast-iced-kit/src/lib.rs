@@ -5,6 +5,7 @@
 //! client's own widgets. Each is generic over the message it sends; the
 //! app uses them with its one `Message`. See docs/client/kit.md.
 
+pub mod bidi;
 pub mod canvas;
 pub mod controls;
 pub mod custom_font;
