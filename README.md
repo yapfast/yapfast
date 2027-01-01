@@ -1,13 +1,3 @@
-## نسخة غير رسمية من Yapfast
-
-هذه نسخة متفرعة من [yapfast/yapfast](https://github.com/yapfast/yapfast) تضيف دعم العربية والنصوص ثنائية الاتجاه، وهو الفرق الوحيد عن الأصلية. التعديل نفسه مقترح على المطوّر في [طلب السحب #607](https://github.com/yapfast/yapfast/pull/607)، وما زال مفتوحًا.
-
-ليست هذه إصدارًا رسميًا من Discord ولا من مطوّر Yapfast، والمشروع الأصلي له. إصدارات ويندوز هنا برقم الإصدار الرسمي مع لاحقة `-ar`، وتُبنى من فرع `feat/arabic-bidi-support`.
-
-Unofficial fork of Yapfast. The only change is Arabic and bidirectional text support, proposed upstream in [yapfast/yapfast#607](https://github.com/yapfast/yapfast/pull/607). Not an official Discord or Yapfast release.
-
----
-
 <p align="center">
   <img src="assets/icons/app/icon.svg" width="96" height="96" alt="">
 </p>
