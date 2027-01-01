@@ -2160,17 +2160,19 @@ fn thread_card<'a>(
     } else {
         count.into()
     };
-    let top = row![
-        crate::elide::elide(thread.name.as_str())
-            .size(14)
-            .line_height(18.0)
-            .font(theme.font("body", SEMIBOLD))
-            .color(theme.text),
-        count,
-    ]
-    .spacing(8)
-    .width(Length::Shrink)
-    .height(18);
+    let top = crate::widgets::FitWidth::new(
+        row![
+            crate::elide::elide(thread.name.as_str())
+                .size(14)
+                .line_height(18.0)
+                .font(theme.font("body", SEMIBOLD))
+                .color(theme.text),
+            count,
+        ]
+        .spacing(8)
+        .width(Length::Fill)
+        .height(18),
+    );
     let words = |words: &'a str, ink| {
         crate::elide::elide(words)
             .size(14)
@@ -2253,9 +2255,11 @@ fn thread_card<'a>(
     }
     // As wide as its lines, up to its widest: the name and the newest
     // message are cut to the room the count and the time leave them. Their
-    // text would have it fill its room.
-    // A row's parts widen it as they're pushed: shrunk after them.
-    let bottom = container(bottom.width(Length::Shrink))
+    // text would have it fill its room, while a shrinking row lays them out
+    // before the trailing count and time; FitWidth clears horizontal
+    // compression so both reserve space first.
+    // A row's parts widen it as they're pushed: filled after them.
+    let bottom = container(crate::widgets::FitWidth::new(bottom.width(Length::Fill)))
         .height(18)
         .align_y(Alignment::Center);
     let face = column![top, bottom].spacing(2).width(Length::Shrink);

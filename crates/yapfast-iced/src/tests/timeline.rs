@@ -2504,6 +2504,22 @@ fn a_short_history_sits_on_the_composer_whatever_changes_the_lists_height() {
     check(&mut app, "the composer growing");
 }
 
+/// The bounds of the last text reading `text`, even if clipped.
+fn last_text_bounds(ui: &mut iced_test::Simulator<'_, Message>, text: &str) -> iced::Rectangle {
+    let mut found = None;
+    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        if let iced_test::selector::Candidate::Text {
+            content, bounds, ..
+        } = candidate
+            && content == text
+        {
+            found = Some(bounds);
+        }
+        None::<()>
+    });
+    found.unwrap_or_else(|| panic!("{text:?} isn't in view"))
+}
+
 #[test]
 fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
     use yapfast_core::chat::{ChatMessage, RecentMessage, ThreadLink, ThreadPerson};
@@ -2562,22 +2578,89 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
     });
     let mut ui =
         iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
-    let mut left = None;
-    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
-        if let iced_test::selector::Candidate::Text {
-            content, bounds, ..
-        } = candidate
-            && content == "Let's talk about it"
-        {
-            left = Some(bounds.x);
-        }
-        None::<()>
-    });
-    let left = left.expect("the message in view");
-    let count = super::last(&mut ui, "1 Message \u{203a}");
+    let left = last_text_bounds(&mut ui, "Let's talk about it").x;
+    let count = last_text_bounds(&mut ui, "1 Message \u{203a}");
     assert!(
-        count.x < left + 480.0,
+        count.x + count.width <= left + 480.0 + 0.5,
         "{count:?} past the card's 480 from {left}"
+    );
+}
+
+#[test]
+fn a_threads_card_keeps_its_timestamp_inside_its_bounds_and_hitbox() {
+    use yapfast_core::chat::{ChatMessage, RecentMessage, ServerTag, ThreadLink, ThreadPerson};
+    let (mut app, _folder) = preview();
+    let day_ago = app.minute * 1000 - 86_400_000 - 60_000;
+    let recent = RecentMessage {
+        author: ThreadPerson {
+            name: "David".into(),
+            ..Default::default()
+        },
+        tag: Some(ServerTag {
+            text: "YAP".into(),
+            badge: None,
+            guild: None,
+        }),
+        text: "a long newest message preview in this thread ".repeat(6),
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "d:50".into(),
+            id: "50".into(),
+            author: "Sam".into(),
+            body: "Let's talk about it".into(),
+            timestamp: 1,
+            thread: Some(Box::new(ThreadLink {
+                room: "discord:10:1300000000000000000".into(),
+                name: "About it".into(),
+                messages: Some(1),
+                archived: false,
+                recent: Some(recent),
+                active_ms: day_ago,
+            })),
+            ..Default::default()
+        })]);
+    });
+    settle(&mut app);
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let left = last_text_bounds(&mut ui, "Let's talk about it").x;
+    let ago = ui
+        .find("1d ago")
+        .expect("timestamp in view")
+        .visible_bounds()
+        .expect("timestamp visible");
+    assert!(
+        ago.x + ago.width <= left + 480.0 + 0.5,
+        "{ago:?} past the card's 480 from {left}"
+    );
+    let away = iced::Point::new(1.0, 1.0);
+    ui.point_at(away);
+    ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        position: away,
+    })]);
+    let at = ago.center();
+    ui.point_at(at);
+    ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        position: at,
+    })]);
+    ui.simulate(click());
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert!(
+        messages.iter().any(|message| matches!(
+            message,
+            Message::Timeline(crate::timeline::Event::PointThread(item, true))
+                if item.as_ref() == "d:50"
+        )),
+        "hovering {ago:?} did not enter the thread card"
+    );
+    assert!(
+        messages.iter().any(|message| matches!(
+            message,
+            Message::Thread(crate::thread::Event::Open(room))
+                if room == "discord:10:1300000000000000000"
+        )),
+        "clicking {ago:?} did not open the thread"
     );
 }
 
