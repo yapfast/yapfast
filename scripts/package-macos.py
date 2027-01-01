@@ -14,7 +14,12 @@ from tempfile import TemporaryDirectory
 from release_package import ROOT, dependency_notices
 
 ARCHITECTURES = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
-CARGO_OPTIONS = ("--locked", "--no-default-features", "--features", "desktop,discord,plugins,deep-filter")
+CARGO_OPTIONS = (
+    "--locked",
+    "--no-default-features",
+    "--features",
+    "desktop,discord,plugins,deep-filter",
+)
 
 
 def write_bundle_icon(staging: Path, destination: Path) -> None:
@@ -188,9 +193,7 @@ def main() -> None:
         subprocess.run(["codesign", "--verify", "--strict", app], check=True)
         subprocess.run([executable, "--smoke-test"], check=True)
         # Fails unless the helper can sandbox itself and compile a script.
-        subprocess.run(
-            [plugins, "check-script", "256"], input=b"yapfast.register({});", check=True
-        )
+        subprocess.run([plugins, "check-script", "256"], input=b"yapfast.register({});", check=True)
         archive = staging / f"Yapfast-{version}-macos-{architecture}.zip"
         subprocess.run(["ditto", "-c", "-k", "--keepParent", app, archive], check=True)
         destination = dist / archive.name

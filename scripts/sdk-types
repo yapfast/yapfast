@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Mirror the API 2 wire structs and permission tables used by the SDK."""
+
 import argparse
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 api = root / "crates/yapfast-plugin-api/src"
@@ -46,7 +47,7 @@ def vocabulary():
         ("hookPermissions", permissions(rules, "HookKind", hooks, caps)),
     ]:
         yield f"export const {key} = {json.dumps(values, indent=4)} as const;"
-    yield 'export type Method =\n' + '\n'.join(f'    | "{m}"' for m in methods) + ';'
+    yield "export type Method =\n" + "\n".join(f'    | "{m}"' for m in methods) + ";"
 
 
 def wire_type(t):
@@ -54,19 +55,25 @@ def wire_type(t):
     if t.startswith("Option<"):
         return wire_type(t[7:-1])
     if t.startswith("Vec<"):
-        return 'Array<' + wire_type(t[4:-1]) + '>'
-    if re.fullmatch(r'[uif](?:size|8|16|32|64)', t):
+        return "Array<" + wire_type(t[4:-1]) + ">"
+    if re.fullmatch(r"[uif](?:size|8|16|32|64)", t):
         return "number"
-    if array := re.fullmatch(r'\[(\w+); (\d+)\]', t):
-        return '[' + ', '.join([wire_type(array[1])] * int(array[2])) + ']'
+    if array := re.fullmatch(r"\[(\w+); (\d+)\]", t):
+        return "[" + ", ".join([wire_type(array[1])] * int(array[2])) + "]"
     return {
-        "String": "string", "bool": "boolean", "PluginId": "string",
-        "Value": "Json", "serde_json::Value": "Json", "Network": '"discord" | "matrix"',
-        "(String, String)": "[string, string]", "BTreeMap<String, Value>": "Record<string, Json>",
+        "String": "string",
+        "bool": "boolean",
+        "PluginId": "string",
+        "Value": "Json",
+        "serde_json::Value": "Json",
+        "Network": '"discord" | "matrix"',
+        "(String, String)": "[string, string]",
+        "BTreeMap<String, Value>": "Record<string, Json>",
         "std::collections::BTreeMap<String, String>": "Record<string, string>",
         "serde_json::Map<String, Value>": "Record<string, Json>",
         "crate::assets::AssetKind": '"png" | "jpeg" | "gif" | "webp" | "wav" | "ogg" | "mp3"',
-        "RecordingFormat": '"opus" | "pcm"', "UploadSend": '"original" | "replacement" | "nothing"',
+        "RecordingFormat": '"opus" | "pcm"',
+        "UploadSend": '"original" | "replacement" | "nothing"',
         "Mute": '"off" | "always" | { minutes: number }',
     }.get(t, t)
 
@@ -83,7 +90,13 @@ def records():
                 values = [re.sub(r"(?<!^)([A-Z])", r"_\1", v).lower() for v in variants]
                 yield f"export type {enum} = " + " | ".join(map(json.dumps, values)) + ";"
         for name, body in re.findall(r"pub struct (\w+) \{\n(.*?)\n\}", src, re.S):
-            if module == "account.rs" and name not in {"OAuthRequest", "OAuthToken", "SearchRequest", "SearchPage", "SearchHit"}:
+            if module == "account.rs" and name not in {
+                "OAuthRequest",
+                "OAuthToken",
+                "SearchRequest",
+                "SearchPage",
+                "SearchHit",
+            }:
                 continue
             if module == ui and name not in {"Tree", "Cell", "Row", "Pane"}:
                 continue
@@ -113,14 +126,36 @@ def records():
                 else:
                     # Defaults make a request field optional on input. The host
                     # still serializes defaulted fields in its replies.
-                    defaulted_input = "default" in attrs and name not in {"OAuthToken", "SearchPage"}
-                    optional = "?" if t.startswith("Option<") or defaulted_input or "skip_serializing_if" in attrs else ""
+                    defaulted_input = "default" in attrs and name not in {
+                        "OAuthToken",
+                        "SearchPage",
+                    }
+                    optional = (
+                        "?"
+                        if t.startswith("Option<")
+                        or defaulted_input
+                        or "skip_serializing_if" in attrs
+                        else ""
+                    )
                     fields.append(f"    {key}{optional}: {wire_type(t)};")
                 attrs = ""
-            yield "export type " + name + " = " + "".join(b + " & " for b in bases) + "{\n" + "\n".join(fields) + "\n};"
+            yield (
+                "export type "
+                + name
+                + " = "
+                + "".join(b + " & " for b in bases)
+                + "{\n"
+                + "\n".join(fields)
+                + "\n};"
+            )
 
 
-text = header + 'import type { Json } from "./wire";\n\n' + '\n\n'.join([*vocabulary(), *records()]) + '\n'
+text = (
+    header
+    + 'import type { Json } from "./wire";\n\n'
+    + "\n\n".join([*vocabulary(), *records()])
+    + "\n"
+)
 if args.parse_args().check:
     if out.read_text() != text:
         raise SystemExit("SDK wire types changed. Run scripts/sdk-types and review the SDK.")
