@@ -16,9 +16,28 @@ WIDTH, HEIGHT = 1120, 760
 TICKS = os.sysconf("SC_CLK_TCK")
 
 
-# The other people, the fixture and the tests run from the `fast` profile, which
-# everyday builds keep current. The Yapfast a script measures comes separately,
-# from the `measure` profile.
+def seed_conversation(executable, fixture, extra_messages=None):
+    """Require a populated Matrix history before starting a measurement."""
+    env = dict(os.environ, YAPFAST_TEST_VOICE_ROOT=str(fixture))
+    if extra_messages is not None:
+        env["YAPFAST_TEST_EXTRA_MESSAGES"] = str(extra_messages)
+    test = "matrix_chat::tests::fixture_conversation"
+    result = subprocess.run(
+        [executable, "--exact", test, "--ignored", "--format", "pretty", "--color", "never"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    # libtest also exits successfully when the binary lacks the Matrix feature.
+    if result.returncode or "test result: ok. 1 passed;" not in result.stdout:
+        raise RuntimeError(
+            f"{test} did not pass in {executable}:\n"
+            + result.stdout[-3000:]
+            + result.stderr[-3000:]
+        )
 
 
 def test_binary():
@@ -80,6 +99,17 @@ def provision(env=None):
     raise SystemExit("voice demo did not report its accounts:\n" + output)
 
 
+def memory_mib(path, key):
+    return (
+        next(
+            int(line.split()[1])
+            for line in Path(path).read_text().splitlines()
+            if line.startswith(key)
+        )
+        / 1024
+    )
+
+
 def capture(folder, name):
     time.sleep(0.3)
     with tempfile.TemporaryDirectory(prefix="yapfast-voice-shot-") as temporary:
@@ -112,7 +142,8 @@ def capture(folder, name):
 
 
 def locate_rail(picture, minimum_height=HEIGHT // 2):
-    """Top-left corner of Yapfast's window content in screenshot pixels, found by the rail's exact colour."""
+    """Top-left corner of Yapfast's window content in screenshot pixels, found by the rail's
+    exact colour."""
     # Fresh iced layouts use Bonfire (#121214); older fixtures can keep Yap
     # (#111215). Both rails form the window's long left edge.
     output_width, output_height = (
@@ -332,7 +363,8 @@ class LoadParticipants:
 
 
 class Participant:
-    """One headless person (matrix_voice::tests::stress_participant) in its own process, driven by a command file."""
+    """One headless person (matrix_voice::tests::stress_participant) in its own process, driven
+    by a command file."""
 
     def __init__(self, executable, fixture, account, index, count):
         self.account = account
@@ -370,7 +402,7 @@ class Participant:
             raise RuntimeError(f"participant exited; see {self.account / 'participant.log'}")
         try:
             return json.loads((self.account / "status.json").read_text())
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, json.JSONDecodeError) as _error:
             return {}
 
     def stop(self):

@@ -2,7 +2,8 @@
 """Compare the iced client's memory with Discord alone or Discord and Matrix.
 
 Each build is a `measure` profile binary with different Cargo features (see
-docs/building.md); the comparison is between builds, so LTO isn't needed. All run against test data only: Matrix against the local
+docs/building.md); the comparison is between builds, so LTO isn't needed.
+All run against test data only: Matrix against the local
 stack with a seeded fixture account, Discord against testing/fake_discord.ts.
 Both histories hold the same 60 messages with the same image, file and reply.
 The combined build is measured twice, once with each network's channel open.
@@ -16,7 +17,8 @@ with each feature set, into --builds (target/networks) as yapfast-discord
 and yapfast-combined; docs/measurements/README.md gives the builds.
 The desktop feature always includes Discord, so there is no Matrix-only window.
 Find the yapfast-core test binary with
-`nix develop path:./nix --command cargo test --profile fast --locked -p yapfast-core --features matrix --no-run --message-format short`
+`nix develop path:./nix --command cargo test --profile fast --locked -p yapfast-core
+--features matrix --no-run --message-format short`
 (its "Executable unittests src/lib.rs" line), then run from the repository root:
 
     nix-shell --impure testing/display/shell.nix --run 'scripts/run-framework-isolated
@@ -29,6 +31,7 @@ Find the yapfast-core test binary with
 with the `fast` profile, inside the private session. This script starts
 testing/fake_discord.ts itself.
 """
+
 import argparse
 import hashlib
 import json
@@ -37,35 +40,47 @@ import platform
 import runpy
 import signal
 import subprocess
-import tempfile
 import time
 import urllib.request
+from functools import partial
 from pathlib import Path
 
-from voice_harness import LoadParticipants, test_binary
-from voice_harness import locate_rail as find_rail
+import voice_harness
+from voice_harness import LoadParticipants, seed_conversation, test_binary
 
 ROOT = Path(__file__).resolve().parent.parent
-INPUT = runpy.run_path(str(ROOT / 'scripts/framework-input'))
-INPUT['require_private_display']()
-parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument('--builds', type=Path, default=ROOT / 'target/networks',
-                    help='folder with yapfast-discord and yapfast-combined')
-parser.add_argument('--profile', action='append', choices=['discord', 'combined-discord', 'combined-matrix'])
-parser.add_argument('--renderer', default='software', choices=['gpu', 'software'])
-parser.add_argument('--warmup', type=int, default=20, help='seconds before each sample')
-parser.add_argument('--seconds', type=int, default=30, help='sample length')
-parser.add_argument('--output', type=Path, required=True)
-parser.add_argument('--load-executable', type=Path, help='prebuilt yapfast-core test binary for the Matrix load process')
+INPUT = runpy.run_path(str(ROOT / "scripts/framework-input"))
+INPUT["require_private_display"]()
+parser = argparse.ArgumentParser(
+    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+)
+parser.add_argument(
+    "--builds",
+    type=Path,
+    default=ROOT / "target/networks",
+    help="folder with yapfast-discord and yapfast-combined",
+)
+parser.add_argument(
+    "--profile", action="append", choices=["discord", "combined-discord", "combined-matrix"]
+)
+parser.add_argument("--renderer", default="software", choices=["gpu", "software"])
+parser.add_argument("--warmup", type=int, default=20, help="seconds before each sample")
+parser.add_argument("--seconds", type=int, default=30, help="sample length")
+parser.add_argument("--output", type=Path, required=True)
+parser.add_argument(
+    "--load-executable",
+    type=Path,
+    help="prebuilt yapfast-core test binary for the Matrix load process",
+)
 args = parser.parse_args()
-profiles = args.profile or ['discord', 'combined-discord', 'combined-matrix']
+profiles = args.profile or ["discord", "combined-discord", "combined-matrix"]
 args.output.mkdir(parents=True, exist_ok=True)
 WIDTH, HEIGHT = 1120, 760
 # The fake's ids; see testing/fake_discord.ts.
 DISCORD_PORT = 18400
-DISCORD = f'http://127.0.0.1:{DISCORD_PORT}'
-DISCORD_SERVER = 'discord:1400000000000000100'
-DISCORD_GENERAL = 'discord:1400000000000000100:1400000000000000102'
+DISCORD = f"http://127.0.0.1:{DISCORD_PORT}"
+DISCORD_SERVER = "discord:1400000000000000100"
+DISCORD_GENERAL = "discord:1400000000000000100:1400000000000000102"
 # History length shared by both networks: four fixture messages and 56 more.
 EXTRA_MESSAGES = 56
 # Rail centres: Yapfast lists Matrix servers before Discord ones.
@@ -74,57 +89,83 @@ MATRIX_GENERAL = (141, 148)
 
 
 def provision(executable):
-    output = subprocess.run([str(executable), '--voice-demo'], check=True, capture_output=True, text=True,
-                            cwd=ROOT).stdout
+    output = subprocess.run(
+        [str(executable), "--voice-demo"], check=True, capture_output=True, text=True, cwd=ROOT
+    ).stdout
     for line in output.splitlines():
-        if '--data-dir' in line and line.rstrip().endswith('/alice'):
-            return ROOT / Path(line.split('--data-dir', 1)[1].strip()).parent
-    raise SystemExit('voice demo did not report its accounts:\n' + output)
+        if "--data-dir" in line and line.rstrip().endswith("/alice"):
+            return ROOT / Path(line.split("--data-dir", 1)[1].strip()).parent
+    raise SystemExit("voice demo did not report its accounts:\n" + output)
 
 
-def capture(name):
-    time.sleep(.3)
-    with tempfile.TemporaryDirectory(prefix='yapfast-measure-shot-') as folder:
-        subprocess.run(['weston-screenshooter'], env=dict(os.environ, XDG_PICTURES_DIR=folder),
-                       check=True, timeout=10, capture_output=True)
-        picture = next(Path(folder).glob('*.png'))
-        path = args.output / f'{name}.png'
-        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(picture),
-                        '-vf', 'vflip', str(path)], check=True, timeout=10)
-        return path
-
-
-def locate_rail(picture):
-    return find_rail(picture, minimum_height=HEIGHT - 80)
+capture = partial(voice_harness.capture, args.output)
+locate_rail = partial(voice_harness.locate_rail, minimum_height=HEIGHT - 80)
 
 
 def sample(pid, name, notes):
-    result = json.loads(subprocess.check_output(['python3', str(ROOT / 'scripts/measure-process'), str(pid),
-                                                 '--seconds', str(args.seconds)], text=True))
+    result = json.loads(
+        subprocess.check_output(
+            [
+                "python3",
+                str(ROOT / "scripts/measure-process"),
+                str(pid),
+                "--seconds",
+                str(args.seconds),
+            ],
+            text=True,
+        )
+    )
     result.update(profile=name, **notes)
-    print(json.dumps({key: result[key] for key in ('profile', 'state', 'pss_mib_mean', 'rss_mib_mean',
-                                                    'cpu_percent_one_core')}), flush=True)
+    print(
+        json.dumps(
+            {
+                key: result[key]
+                for key in (
+                    "profile",
+                    "state",
+                    "pss_mib_mean",
+                    "rss_mib_mean",
+                    "cpu_percent_one_core",
+                )
+            }
+        ),
+        flush=True,
+    )
     return result
 
 
 class FakeDiscord:
     def __init__(self, log):
-        self.log = log.open('ab')
-        self.process = subprocess.Popen(['bun', str(ROOT / 'testing/fake_discord.ts'), '--port', str(DISCORD_PORT),
-                                         '--extra', str(EXTRA_MESSAGES)],
-                                        stdout=self.log, stderr=self.log, start_new_session=True)
+        self.log = log.open("ab")
+        self.process = subprocess.Popen(
+            [
+                "bun",
+                str(ROOT / "testing/fake_discord.ts"),
+                "--port",
+                str(DISCORD_PORT),
+                "--extra",
+                str(EXTRA_MESSAGES),
+            ],
+            stdout=self.log,
+            stderr=self.log,
+            start_new_session=True,
+        )
         deadline = time.monotonic() + 15
         while True:
             try:
-                urllib.request.urlopen(f'{DISCORD}/_control/health', timeout=1)
+                urllib.request.urlopen(f"{DISCORD}/_control/health", timeout=1)
                 return
             except OSError:
                 if self.process.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('the fake Discord did not start; see fake-discord.log')
-                time.sleep(.2)
+                    raise RuntimeError(
+                        "the fake Discord did not start; see fake-discord.log"
+                    ) from None
+                time.sleep(0.2)
 
     def control(self, command):
-        urllib.request.urlopen(urllib.request.Request(f'{DISCORD}/_control/{command}', method='POST'), timeout=5)
+        urllib.request.urlopen(
+            urllib.request.Request(f"{DISCORD}/_control/{command}", method="POST"), timeout=5
+        )
 
     def stop(self):
         if self.process.poll() is None:
@@ -136,53 +177,64 @@ class FakeDiscord:
 def remember_discord_channel(data):
     """Clicking the Discord server then opens #general, as after an earlier visit."""
     data.mkdir(parents=True, exist_ok=True)
-    path = data / 'layout.json'
+    path = data / "layout.json"
     layout = json.loads(path.read_text()) if path.exists() else {}
-    layout.setdefault('channels', {})[DISCORD_SERVER] = DISCORD_GENERAL
+    layout.setdefault("channels", {})[DISCORD_SERVER] = DISCORD_GENERAL
     path.write_text(json.dumps(layout))
 
 
 def measure(profile, executable, data, discord, load):
-    environment = dict(os.environ, YAPFAST_UI_TEST_SIZE=f'{WIDTH}x{HEIGHT}',
-                       YAPFAST_DISCORD_TEST_SERVER=DISCORD)
+    environment = dict(
+        os.environ, YAPFAST_UI_TEST_SIZE=f"{WIDTH}x{HEIGHT}", YAPFAST_DISCORD_TEST_SERVER=DISCORD
+    )
     remember_discord_channel(data)
-    log = (args.output / f'{profile}.log').open('wb')
-    process = subprocess.Popen([str(executable), '--renderer', args.renderer, '--data-dir', str(data)],
-                               env=environment, stdout=log, stderr=log, start_new_session=True)
+    log = (args.output / f"{profile}.log").open("wb")
+    process = subprocess.Popen(
+        [str(executable), "--renderer", args.renderer, "--data-dir", str(data)],
+        env=environment,
+        stdout=log,
+        stderr=log,
+        start_new_session=True,
+    )
     results = []
     try:
         time.sleep(12)
         if process.poll() is not None:
-            raise RuntimeError(f'Yapfast exited during startup; see {profile}.log')
-        origin_x, origin_y = locate_rail(capture(f'{profile}-startup'))
+            raise RuntimeError(f"Yapfast exited during startup; see {profile}.log")
+        origin_x, origin_y = locate_rail(capture(f"{profile}-startup"))
 
         def click(point):
-            INPUT['click'](origin_x + point[0], origin_y + point[1])
-            time.sleep(.5)
+            INPUT["click"](origin_x + point[0], origin_y + point[1])
+            time.sleep(0.5)
 
-        if profile == 'combined-matrix':
+        if profile == "combined-matrix":
             click(FIRST_SERVER)
             click(MATRIX_GENERAL)
         else:
-            click(SECOND_SERVER if profile == 'combined-discord' else FIRST_SERVER)
-        notes = {'renderer': args.renderer, 'window': [WIDTH, HEIGHT], 'warmup_seconds': args.warmup,
-                 'binary': executable.name, 'binary_bytes': executable.stat().st_size,
-                 'open_channel': 'Matrix #general' if profile.endswith('matrix') else 'Discord #general'}
+            click(SECOND_SERVER if profile == "combined-discord" else FIRST_SERVER)
+        notes = {
+            "renderer": args.renderer,
+            "window": [WIDTH, HEIGHT],
+            "warmup_seconds": args.warmup,
+            "binary": executable.name,
+            "binary_bytes": executable.stat().st_size,
+            "open_channel": "Matrix #general" if profile.endswith("matrix") else "Discord #general",
+        }
         time.sleep(args.warmup)
-        capture(f'{profile}-idle')
-        results.append(sample(process.pid, profile, dict(notes, state='settled idle')))
+        capture(f"{profile}-idle")
+        results.append(sample(process.pid, profile, dict(notes, state="settled idle")))
 
-        if profile.endswith('matrix'):
-            load.send('chat-start')
+        if profile.endswith("matrix"):
+            load.send("chat-start")
         else:
-            discord.control('chat-start')
+            discord.control("chat-start")
         time.sleep(10)
-        results.append(sample(process.pid, profile, dict(notes, state='a message every 2 s')))
-        if profile.endswith('matrix'):
-            load.send('chat-stop')
+        results.append(sample(process.pid, profile, dict(notes, state="a message every 2 s")))
+        if profile.endswith("matrix"):
+            load.send("chat-stop")
         else:
-            discord.control('chat-stop')
-        capture(f'{profile}-chat')
+            discord.control("chat-stop")
+        capture(f"{profile}-chat")
         click((WIDTH - 19, -20))  # Close on the private window's title bar.
         process.wait(timeout=20)
     finally:
@@ -196,19 +248,26 @@ def measure(profile, executable, data, discord, load):
 def prewarm(executable, data):
     """The first restore after seeding decrypts and stores the whole history,
     and the heap keeps that memory. One unmeasured run does it for every profile."""
-    log = (args.output / 'prewarm.log').open('wb')
-    process = subprocess.Popen([str(executable), '--renderer', args.renderer, '--data-dir', str(data)],
-                               env=dict(os.environ, YAPFAST_UI_TEST_SIZE=f'{WIDTH}x{HEIGHT}',
-                                        YAPFAST_DISCORD_TEST_SERVER=DISCORD),
-                               stdout=log, stderr=log, start_new_session=True)
+    log = (args.output / "prewarm.log").open("wb")
+    process = subprocess.Popen(
+        [str(executable), "--renderer", args.renderer, "--data-dir", str(data)],
+        env=dict(
+            os.environ,
+            YAPFAST_UI_TEST_SIZE=f"{WIDTH}x{HEIGHT}",
+            YAPFAST_DISCORD_TEST_SERVER=DISCORD,
+        ),
+        stdout=log,
+        stderr=log,
+        start_new_session=True,
+    )
     try:
         time.sleep(12)
-        origin_x, origin_y = locate_rail(capture('prewarm'))
+        origin_x, origin_y = locate_rail(capture("prewarm"))
         for point in (FIRST_SERVER, MATRIX_GENERAL):
-            INPUT['click'](origin_x + point[0], origin_y + point[1])
-            time.sleep(.5)
+            INPUT["click"](origin_x + point[0], origin_y + point[1])
+            time.sleep(0.5)
         time.sleep(30)
-        INPUT['click'](origin_x + WIDTH - 19, origin_y - 20)
+        INPUT["click"](origin_x + WIDTH - 19, origin_y - 20)
         process.wait(timeout=20)
     finally:
         if process.poll() is None:
@@ -217,45 +276,58 @@ def prewarm(executable, data):
         log.close()
 
 
-builds = {name: (args.builds / f'yapfast-{name}').resolve() for name in ('discord', 'combined')}
-for name, path in builds.items():
+builds = {name: (args.builds / f"yapfast-{name}").resolve() for name in ("discord", "combined")}
+for path in builds.values():
     if not path.exists():
-        raise SystemExit(f'missing {path}; copy each feature build of target/measure/yapfast there')
+        raise SystemExit(f"missing {path}; copy each feature build of target/measure/yapfast there")
 results = []
 load = discord = None
 executable = str(args.load_executable.resolve()) if args.load_executable else test_binary()
-fixture = provision(builds['combined'])
-print(f'Fixture {fixture}', flush=True)
-subprocess.run([executable, '--exact', 'matrix_chat::tests::fixture_conversation', '--ignored'], check=True,
-               cwd=ROOT, capture_output=True,
-               env=dict(os.environ, YAPFAST_TEST_VOICE_ROOT=str(fixture), YAPFAST_TEST_EXTRA_MESSAGES=str(EXTRA_MESSAGES)))
+fixture = provision(builds["combined"])
+print(f"Fixture {fixture}", flush=True)
+seed_conversation(executable, fixture, EXTRA_MESSAGES)
 try:
-    discord = FakeDiscord(args.output / 'fake-discord.log')
+    discord = FakeDiscord(args.output / "fake-discord.log")
     load = LoadParticipants(executable, fixture)
-    load.wait('ready', 600)
-    prewarm(builds['combined'], fixture / 'alice')
+    load.wait("ready", 600)
+    prewarm(builds["combined"], fixture / "alice")
     for profile in profiles:
-        binary = builds['combined' if profile.startswith('combined') else profile]
+        binary = builds["combined" if profile.startswith("combined") else profile]
         # Discord-only has no Matrix account, so it starts from an empty folder.
-        data = fixture / 'discord-only' if profile == 'discord' else fixture / 'alice'
+        data = fixture / "discord-only" if profile == "discord" else fixture / "alice"
         results += measure(profile, binary, data, discord, load)
         # Restart the fake so every profile starts from the same history.
         discord.stop()
-        discord = FakeDiscord(args.output / 'fake-discord.log')
+        discord = FakeDiscord(args.output / "fake-discord.log")
 finally:
     if load:
         load.stop()
     if discord:
         discord.stop()
-    (args.output / 'results.json').write_text(json.dumps({
-        'recorded_on': time.strftime('%Y-%m-%d'),
-        'binaries': {name: {'path': str(path), 'bytes': path.stat().st_size,
-                            'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
-                     for name, path in builds.items()},
-        'os': f'{platform.system()} {platform.release()}', 'machine': platform.machine(),
-        'isolation': 'Private headless Weston (GL renderer, same GPU), private PulseAudio null sink, private D-Bus without services',
-        'matrix': 'local stack; Alice with a seeded #general (fixture conversation plus 56 messages); Bob posts from a load process',
-        'discord': 'testing/fake_discord.ts; one server with #general (the same 60 messages) and Lounge; Bob posts from the fake',
-        'samples': results,
-    }, indent=2) + '\n')
-    print(f'Results {args.output / "results.json"}', flush=True)
+    (args.output / "results.json").write_text(
+        json.dumps(
+            {
+                "recorded_on": time.strftime("%Y-%m-%d"),
+                "binaries": {
+                    name: {
+                        "path": str(path),
+                        "bytes": path.stat().st_size,
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    }
+                    for name, path in builds.items()
+                },
+                "os": f"{platform.system()} {platform.release()}",
+                "machine": platform.machine(),
+                "isolation": "Private headless Weston (GL renderer, same GPU), "
+                "private PulseAudio null sink, private D-Bus without services",
+                "matrix": "local stack; Alice with a seeded #general (fixture "
+                "conversation plus 56 messages); Bob posts from a load process",
+                "discord": "testing/fake_discord.ts; one server with #general "
+                "(the same 60 messages) and Lounge; Bob posts from the fake",
+                "samples": results,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    print(f"Results {args.output / 'results.json'}", flush=True)
