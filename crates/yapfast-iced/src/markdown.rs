@@ -75,6 +75,12 @@ pub struct Run {
     pub tuck: Tuck,
     /// Tint and initial shown until a mention's picture arrives.
     pub holder: Option<(u32, char)>,
+    /// An inline UI icon drawn in this run's room (`EMOJI_MARK`), tinted
+    /// in the run's ink colour and sized to match the surrounding text.
+    pub icon: Option<yapfast_iced_kit::icons::Icon>,
+    /// Whether this run sits on a mention pill even when its link is a web
+    /// address (such as a Discord channel or message link).
+    pub pill: bool,
 }
 
 /// A mention's pill drawn in two runs, its picture and its words.
@@ -100,10 +106,242 @@ fn pilled(link: &str) -> bool {
         || link == "yapfast:everyone"
 }
 
+fn is_pilled(run: &Run) -> bool {
+    run.pill || run.link.as_deref().is_some_and(pilled)
+}
+
 /// Whether a run's link is a web address, as typed or behind masked words.
 fn web_link(link: &str) -> bool {
     let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
     address.starts_with("https://") || address.starts_with("http://")
+}
+
+/// What a Discord channel or message link points at, as known to the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkRoom<'a> {
+    Known {
+        name: &'a str,
+        icon: yapfast_iced_kit::icons::Icon,
+    },
+    Unknown,
+}
+
+/// The most characters a Discord channel link pill shows before cutting off.
+pub const MAX_CHANNEL_LINK_NAME: usize = 32;
+
+/// Cuts a channel name longer than [`MAX_CHANNEL_LINK_NAME`] characters to fit
+/// in a pill, returning the shown label and whether it was shortened.
+pub fn truncate_channel_name(name: &str) -> (String, bool) {
+    if name.chars().count() > MAX_CHANNEL_LINK_NAME {
+        let prefix: String = name.chars().take(MAX_CHANNEL_LINK_NAME - 1).collect();
+        (format!("{}...", prefix.trim_end()), true)
+    } else {
+        (name.to_owned(), false)
+    }
+}
+
+/// FNV-1a 64-bit hash over the resolved Discord channel/message links in a
+/// body, returning `0` when none matched.
+pub struct LinkHash {
+    state: u64,
+    count: usize,
+}
+
+impl Default for LinkHash {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LinkHash {
+    pub fn new() -> Self {
+        Self {
+            state: 0xcbf2_9ce4_8422_2325,
+            count: 0,
+        }
+    }
+
+    pub fn finish_hash(&self) -> u64 {
+        if self.count == 0 {
+            0
+        } else {
+            self.state.max(1)
+        }
+    }
+}
+
+impl std::hash::Hasher for LinkHash {
+    fn finish(&self) -> u64 {
+        self.finish_hash()
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.state ^= u64::from(byte);
+            self.state = self.state.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+fn feed_link(
+    hash: &mut LinkHash,
+    guild: &str,
+    channel: &str,
+    is_message: bool,
+    room: LinkRoom<'_>,
+) {
+    use std::hash::Hash;
+    hash.count += 1;
+    guild.hash(hash);
+    channel.hash(hash);
+    is_message.hash(hash);
+    match room {
+        LinkRoom::Known { name, icon } => {
+            1u8.hash(hash);
+            icon.hash(hash);
+            name.hash(hash);
+        }
+        LinkRoom::Unknown => {
+            0u8.hash(hash);
+        }
+    }
+}
+
+/// Replaces plain Discord channel and message links in `body` with icon pills
+/// resolved by `lookup`, returning a hash of the resolved links (`0` if none).
+pub fn format_discord_links<'a>(
+    body: &mut Body,
+    mention: u32,
+    lookup: impl Fn(&str, &str) -> Option<LinkRoom<'a>>,
+) -> u64 {
+    let mut hash = LinkHash::new();
+    format_discord_links_into(body, mention, &mut hash, lookup);
+    hash.finish_hash()
+}
+
+/// Like [`format_discord_links`], accumulating matched links into `hash`.
+pub fn format_discord_links_into<'a>(
+    body: &mut Body,
+    mention: u32,
+    hash: &mut LinkHash,
+    lookup: impl Fn(&str, &str) -> Option<LinkRoom<'a>>,
+) {
+    use yapfast_core::discord::{self, DiscordRoute};
+    use yapfast_iced_kit::icons::Icon;
+
+    for part in &mut body.parts {
+        if part.shape == Shape::Code {
+            continue;
+        }
+        let mut runs = Vec::with_capacity(part.runs.len());
+        for run in part.runs.drain(..) {
+            let matched = if !run.code
+                && !run.hidden
+                && run.emoji.is_none()
+                && run.icon.is_none()
+                && !run.pill
+                && run.color.is_none()
+            {
+                run.link
+                    .as_deref()
+                    .filter(|link| !link.starts_with(links::LEAVE) && link.contains('/'))
+                    .and_then(|link| match discord::discord_route(link)? {
+                        DiscordRoute::Channel { guild, channel } => Some((guild, channel, false)),
+                        DiscordRoute::Message { guild, channel, .. } => {
+                            Some((guild, channel, true))
+                        }
+                        _ => None,
+                    })
+            } else {
+                None
+            };
+            let Some((guild, channel, is_message)) = matched else {
+                runs.push(run);
+                continue;
+            };
+            let Some(room) = lookup(&guild, &channel) else {
+                runs.push(run);
+                continue;
+            };
+            feed_link(hash, &guild, &channel, is_message, room);
+            let (icon, label, tip) = match room {
+                LinkRoom::Known { name, icon } => {
+                    let (label, truncated) = truncate_channel_name(name);
+                    (icon, label, truncated.then(|| name.to_owned()))
+                }
+                LinkRoom::Unknown => (Icon::Hash, tr("unknown").to_owned(), None),
+            };
+            let base = Run {
+                link: run.link,
+                color: Some(mention),
+                pill: true,
+                strike: run.strike,
+                tip,
+                ..Run::default()
+            };
+            runs.push(Run {
+                text: EMOJI_MARK_STR.to_owned(),
+                icon: Some(icon),
+                tuck: Tuck::First,
+                ..base.clone()
+            });
+            if is_message {
+                runs.push(Run {
+                    text: format!("\u{2060}\u{00A0}{label}\u{00A0}\u{203A}\u{00A0}\u{2060}"),
+                    tuck: Tuck::Between,
+                    ..base.clone()
+                });
+                runs.push(Run {
+                    text: EMOJI_MARK_STR.to_owned(),
+                    icon: Some(Icon::MessageCircle),
+                    tuck: Tuck::Last,
+                    ..base
+                });
+            } else {
+                runs.push(Run {
+                    text: format!("\u{2060}\u{00A0}{label}"),
+                    tuck: Tuck::Last,
+                    ..base
+                });
+            }
+        }
+        part.runs = runs;
+    }
+}
+
+/// Computes the hash of already-formatted Discord channel/message link pills
+/// across `bodies` using `lookup`, matching [`format_discord_links`].
+pub fn discord_links_hash<'a, 'b>(
+    bodies: impl IntoIterator<Item = &'a Body>,
+    lookup: impl Fn(&str, &str) -> Option<LinkRoom<'b>>,
+) -> u64 {
+    use yapfast_core::discord::{self, DiscordRoute};
+
+    let mut hash = LinkHash::new();
+    for body in bodies {
+        for part in &body.parts {
+            if part.shape == Shape::Code {
+                continue;
+            }
+            for run in &part.runs {
+                if !run.pill || run.tuck != Tuck::First {
+                    continue;
+                }
+                let Some(link) = run.link.as_deref() else {
+                    continue;
+                };
+                let (guild, channel, is_message) = match discord::discord_route(link) {
+                    Some(DiscordRoute::Channel { guild, channel }) => (guild, channel, false),
+                    Some(DiscordRoute::Message { guild, channel, .. }) => (guild, channel, true),
+                    _ => continue,
+                };
+                if let Some(room) = lookup(&guild, &channel) {
+                    feed_link(&mut hash, &guild, &channel, is_message, room);
+                }
+            }
+        }
+    }
+    hash.finish_hash()
 }
 
 /// What a search's found words are marked with in its results. The
@@ -123,7 +361,7 @@ pub fn highlight(body: &mut Body, words: &yapfast_core::search_words::Words) {
         }
         let mut runs = Vec::with_capacity(part.runs.len());
         for run in std::mem::take(&mut part.runs) {
-            let marks = if run.emoji.is_some() || run.hidden {
+            let marks = if run.emoji.is_some() || run.icon.is_some() || run.hidden {
                 Vec::new()
             } else {
                 words.marks(&run.text)
@@ -389,7 +627,13 @@ fn marks(body: &mut Body, marks: &[Mark], item: &str, revealed: &impl Fn(usize) 
             // or send them elsewhere; a mention, a spoiler's cover and the
             // other links Yapfast makes keep theirs.
             let web = run.link.as_deref().is_some_and(web_link);
-            if run.code || (run.link.is_some() && !web) || run.emoji.is_some() || run.hidden {
+            if run.code
+                || (run.link.is_some() && !web)
+                || run.emoji.is_some()
+                || run.icon.is_some()
+                || run.pill
+                || run.hidden
+            {
                 runs.push(run);
                 continue;
             }
@@ -599,7 +843,7 @@ fn set_pictures(body: &mut Body, pictures: &[Picture]) {
         }
         let mut runs = Vec::with_capacity(part.runs.len());
         for run in std::mem::take(&mut part.runs) {
-            if run.code || run.hidden || run.emoji.is_some() {
+            if run.code || run.hidden || run.emoji.is_some() || run.icon.is_some() {
                 runs.push(run);
                 continue;
             }
@@ -608,6 +852,10 @@ fn set_pictures(body: &mut Body, pictures: &[Picture]) {
                     .iter()
                     .filter(|picture| picture.beside == Beside::Link(link.to_owned()))
                     .collect();
+                if beside.is_empty() {
+                    runs.push(run);
+                    continue;
+                }
                 let pill = run.color.is_some() && pilled(link);
                 let tuck = |tuck: Tuck| if pill { tuck } else { Tuck::Alone };
                 let mut run = run;
@@ -747,8 +995,11 @@ impl Run {
             && self.highlight == other.highlight
             && self.motion == other.motion
             && self.tip == other.tip
+            && self.pill == other.pill
             && self.emoji.is_none()
             && other.emoji.is_none()
+            && self.icon.is_none()
+            && other.icon.is_none()
     }
 }
 
@@ -786,11 +1037,18 @@ impl Part {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
-    /// Its custom emoji's names, in order.
+    /// Its custom emoji's names, in order, with `""` for inline icons so
+    /// `EMOJI_MARK` placeholders stay aligned.
     pub fn emoji_names(&self) -> impl Iterator<Item = &str> {
-        self.runs
-            .iter()
-            .filter_map(|run| run.emoji.as_ref().map(|(_, name)| name.as_str()))
+        self.runs.iter().filter_map(|run| {
+            if let Some((_, name)) = &run.emoji {
+                Some(name.as_str())
+            } else if run.icon.is_some() {
+                Some("")
+            } else {
+                None
+            }
+        })
     }
 }
 
@@ -1060,7 +1318,7 @@ pub fn with_emoji(body: &mut Body, emoji: &[yapfast_core::chat::CustomEmoji]) {
         }
         let mut runs = Vec::with_capacity(part.runs.len());
         for run in part.runs.drain(..) {
-            if run.code || run.hidden {
+            if run.code || run.hidden || run.icon.is_some() || run.pill {
                 runs.push(run);
                 continue;
             }
@@ -1112,7 +1370,12 @@ pub fn link_emoji(
                     .find(|emoji| &emoji.text == name)
                     .map(|emoji| yapfast_core::emoji::card::custom_link(&emoji.id));
             }
-            if run.code || run.hidden || run.link.is_some() || run.emoji.is_some() {
+            if run.code
+                || run.hidden
+                || run.link.is_some()
+                || run.emoji.is_some()
+                || run.icon.is_some()
+            {
                 runs.push(run);
                 continue;
             }
@@ -1405,6 +1668,8 @@ fn inline(markdown: &str) -> Vec<Run> {
             round: false,
             tuck: Tuck::Alone,
             holder: None,
+            icon: None,
+            pill: false,
         };
         match runs.last_mut() {
             Some(last) if last.same_style(&run) => last.text.push_str(text),
@@ -1738,14 +2003,15 @@ impl<'c> crate::ctx::Ctx<'c> {
             // A mention of a person, a role or everyone, on a translucent
             // pill of its colour; other coloured text (a notice's names,
             // links and time) shows in the colour alone.
-            if run.link.as_deref().is_some_and(pilled) {
+            if is_pilled(run) {
                 // A pill drawn in several runs (a picture then the words):
                 // each is one piece of it, rounded at the pill's ends only.
                 let chip = theme.surface_radius("mention-chip", 4.0);
+                let end_pad = if run.pill { 4.0 } else { 2.0 };
                 let (round, left, right) = match run.tuck {
-                    Tuck::Alone => ((chip, chip), 2.0, 2.0),
-                    Tuck::First => ((chip, 0.0), 2.0, 0.0),
-                    Tuck::Last => ((0.0, chip), 0.0, 2.0),
+                    Tuck::Alone => ((chip, chip), end_pad, end_pad),
+                    Tuck::First => ((chip, 0.0), end_pad, 0.0),
+                    Tuck::Last => ((0.0, chip), 0.0, end_pad),
                     Tuck::Between => ((0.0, 0.0), 0.0, 0.0),
                 };
                 let (start, end) = round;
@@ -1893,6 +2159,13 @@ impl<'c> crate::ctx::Ctx<'c> {
                     {
                         motions.push((index, motion, span.color.unwrap_or(ink)));
                         span = span.color(Color::TRANSPARENT);
+                    }
+                    if let Some(icon) = run.icon {
+                        let icon_size = (size * 0.94).round().max(1.0);
+                        let rgb = crate::theme::rgb(span.color.unwrap_or(ink));
+                        let handle = self.look.icon(icon, icon_size as u32, rgb);
+                        pictures.push((index, handle));
+                        return span.size(icon_size);
                     }
                     if let Some((url, _)) = &run.emoji {
                         let playing = plays
@@ -2665,5 +2938,218 @@ let x = 1;
         );
         assert!(split_emoji("", &emoji).is_empty());
         assert_eq!(split_emoji("plain", &[]), vec![InlinePart::Text("plain")]);
+    }
+
+    #[test]
+    fn discord_thread_message_link_formats_as_truncated_three_run_pill() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/981509661926785064/1576196187076304991/1588548593122414665";
+        let full_name = "Мл. Офицерская система повышения старшего состава";
+        let mut body = parse(url, &[], 0x112233, "m", |_| false);
+        let mention = 0x5865f2;
+        let hash = format_discord_links(&mut body, mention, |guild, channel| {
+            assert_eq!(guild, "981509661926785064");
+            assert_eq!(channel, "1576196187076304991");
+            Some(LinkRoom::Known {
+                name: full_name,
+                icon: Icon::Thread,
+            })
+        });
+        assert_ne!(hash, 0);
+        let runs = &body.parts[0].runs;
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[0].tuck, Tuck::First);
+        assert_eq!(runs[0].icon, Some(Icon::Thread));
+        assert_eq!(runs[1].tuck, Tuck::Between);
+        assert!(runs[1].text.contains("Мл. Офицерская система повышени..."));
+        assert!(runs[1].text.contains('›'));
+        assert_eq!(runs[2].tuck, Tuck::Last);
+        assert_eq!(runs[2].icon, Some(Icon::MessageCircle));
+        for run in runs {
+            assert!(run.pill);
+            assert!(is_pilled(run));
+            assert_eq!(run.color, Some(mention));
+            assert_eq!(run.link.as_deref(), Some(url));
+            assert_eq!(run.tip.as_deref(), Some(full_name));
+        }
+    }
+
+    #[test]
+    fn discord_channel_link_formats_as_two_run_pill() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/10/20";
+        let mut body = parse(url, &[], 0x112233, "m", |_| false);
+        format_discord_links(&mut body, 0x5865f2, |_, _| {
+            Some(LinkRoom::Known {
+                name: "general",
+                icon: Icon::Hash,
+            })
+        });
+        let runs = &body.parts[0].runs;
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].tuck, Tuck::First);
+        assert_eq!(runs[0].icon, Some(Icon::Hash));
+        assert_eq!(runs[1].tuck, Tuck::Last);
+        assert!(runs[1].text.contains("general"));
+        assert!(!runs[1].text.contains('›'));
+        assert!(runs.iter().all(|run| run.icon != Some(Icon::MessageCircle)));
+        assert!(runs.iter().all(|run| run.tip.is_none()));
+    }
+
+    #[test]
+    fn discord_dm_message_link_uses_at_sign_icon() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/@me/30/40";
+        let mut body = parse(url, &[], 0x112233, "m", |_| false);
+        format_discord_links(&mut body, 0x5865f2, |guild, channel| {
+            assert_eq!((guild, channel), ("@me", "30"));
+            Some(LinkRoom::Known {
+                name: "Alice",
+                icon: Icon::AtSign,
+            })
+        });
+        let runs = &body.parts[0].runs;
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[0].icon, Some(Icon::AtSign));
+        assert!(runs[1].text.contains("Alice"));
+        assert!(runs[1].text.contains('›'));
+        assert_eq!(runs[2].icon, Some(Icon::MessageCircle));
+    }
+
+    #[test]
+    fn discord_unknown_and_missing_channel_links() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/10/20/30";
+        let mut unknown = parse(url, &[], 0x112233, "m", |_| false);
+        format_discord_links(&mut unknown, 0x5865f2, |_, _| Some(LinkRoom::Unknown));
+        let runs = &unknown.parts[0].runs;
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[0].icon, Some(Icon::Hash));
+        assert!(runs[1].text.contains(tr("unknown")));
+        assert!(runs[1].text.contains('›'));
+        assert_eq!(runs[2].icon, Some(Icon::MessageCircle));
+
+        let mut missing = parse(url, &[], 0x112233, "m", |_| false);
+        let hash = format_discord_links(&mut missing, 0x5865f2, |_, _| None);
+        assert_eq!(hash, 0);
+        assert_eq!(missing.plain(), url);
+        assert!(missing.parts[0].runs.iter().all(|run| !run.pill));
+    }
+
+    #[test]
+    fn discord_masked_code_and_spoiler_links_behave_correctly() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/10/20/30";
+        let lookup = |_: &str, _: &str| {
+            Some(LinkRoom::Known {
+                name: "general",
+                icon: Icon::Hash,
+            })
+        };
+
+        let mut masked = parse(&format!("[see here]({url})"), &[], 0x112233, "m", |_| false);
+        assert_eq!(format_discord_links(&mut masked, 0x5865f2, lookup), 0);
+        let see = masked.parts[0]
+            .runs
+            .iter()
+            .find(|run| run.text == "see here")
+            .unwrap();
+        assert!(!see.pill);
+        assert!(see.link.as_deref().unwrap().starts_with(links::LEAVE));
+
+        let mut code = parse(
+            &format!("`{url}`\n```\n{url}\n```"),
+            &[],
+            0x112233,
+            "m",
+            |_| false,
+        );
+        assert_eq!(format_discord_links(&mut code, 0x5865f2, lookup), 0);
+
+        let mut hidden = parse(&format!("||{url}||"), &[], 0x112233, "m", |_| false);
+        assert_eq!(format_discord_links(&mut hidden, 0x5865f2, lookup), 0);
+        assert!(hidden.parts[0].runs.iter().all(|run| !run.pill));
+
+        let mut shown = parse(&format!("||{url}||"), &[], 0x112233, "m", |_| true);
+        assert_ne!(format_discord_links(&mut shown, 0x5865f2, lookup), 0);
+        assert!(shown.parts[0].runs.iter().any(|run| run.pill));
+    }
+
+    #[test]
+    fn discord_pill_and_custom_emoji_keep_emoji_names_aligned() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/10/20/30";
+        let emoji = vec![yapfast_core::chat::CustomEmoji {
+            text: ":wave:".into(),
+            id: "9".into(),
+            animated: false,
+            usable: true,
+            picture: "https://cdn/emojis/9.png".into(),
+        }];
+        let mut body = parse(&format!("{url} :wave:"), &[], 0x112233, "m", |_| false);
+        format_discord_links(&mut body, 0x5865f2, |_, _| {
+            Some(LinkRoom::Known {
+                name: "general",
+                icon: Icon::Hash,
+            })
+        });
+        with_emoji(&mut body, &emoji);
+        let part = &body.parts[0];
+        let marks = part.plain().matches(EMOJI_MARK).count();
+        let names: Vec<_> = part.emoji_names().collect();
+        assert_eq!(marks, names.len());
+        assert_eq!(names, vec!["", "", ":wave:"]);
+    }
+
+    #[test]
+    fn set_pictures_with_no_match_preserves_pill_tuck() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/10/20/30";
+        let mut body = parse(url, &[], 0x112233, "m", |_| false);
+        format_discord_links(&mut body, 0x5865f2, |_, _| {
+            Some(LinkRoom::Known {
+                name: "general",
+                icon: Icon::Hash,
+            })
+        });
+        let before: Vec<_> = body.parts[0].runs.iter().map(|run| run.tuck).collect();
+        let unrelated = vec![Picture {
+            url: "https://cdn/other.png".to_owned(),
+            beside: Beside::Link("https://example.com".to_owned()),
+            after: false,
+            round: false,
+            tip: None,
+        }];
+        set_pictures(&mut body, &unrelated);
+        let after: Vec<_> = body.parts[0].runs.iter().map(|run| run.tuck).collect();
+        assert_eq!(before, after);
+        assert_eq!(after, vec![Tuck::First, Tuck::Between, Tuck::Last]);
+    }
+
+    #[test]
+    fn discord_links_hash_matches_format_and_tracks_room_changes() {
+        use yapfast_iced_kit::icons::Icon;
+        let url = "https://discord.com/channels/10/20/30";
+        let mut body = parse(url, &[], 0x112233, "m", |_| false);
+        let formatted_unknown =
+            format_discord_links(&mut body, 0x5865f2, |_, _| Some(LinkRoom::Unknown));
+        assert_eq!(
+            discord_links_hash([&body], |_, _| Some(LinkRoom::Unknown)),
+            formatted_unknown
+        );
+        let known_a = discord_links_hash([&body], |_, _| {
+            Some(LinkRoom::Known {
+                name: "alpha",
+                icon: Icon::Hash,
+            })
+        });
+        let known_b = discord_links_hash([&body], |_, _| {
+            Some(LinkRoom::Known {
+                name: "beta",
+                icon: Icon::Hash,
+            })
+        });
+        assert_ne!(formatted_unknown, known_a);
+        assert_ne!(known_a, known_b);
     }
 }

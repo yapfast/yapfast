@@ -66,6 +66,9 @@ pub struct Laid {
     pub reply: String,
     /// Discord invite codes found in the message body (for inline invite cards).
     pub invites: Vec<String>,
+    /// Hash of the Discord channel/message link rooms used when laying out
+    /// the message, or `0` when none matched.
+    pub link_rooms: u64,
     /// What plugins drew on the message when its text was laid out — their
     /// marks over its words, their lines and cards under it — as one number,
     /// so a row whose decorations changed is laid out and measured again.
@@ -292,13 +295,62 @@ pub fn same_text(a: &ChatMessage, b: &ChatMessage) -> bool {
             .all(|(a, b)| a.description == b.description && a.fields == b.fields)
 }
 
+/// Looks up a Discord room named by a channel or message link.
+pub fn discord_link_room<'a>(
+    state: &'a AppState,
+    guild: &str,
+    channel: &str,
+) -> Option<markdown::LinkRoom<'a>> {
+    let id = yapfast_core::discord::room_id(guild, channel);
+    if let Some(room) = state.rooms.iter().find(|room| room.id == id) {
+        let icon = if room.locked {
+            yapfast_iced_kit::icons::Icon::Lock
+        } else if room.direct && room.person.is_some() {
+            yapfast_iced_kit::icons::Icon::AtSign
+        } else if room.direct {
+            yapfast_iced_kit::icons::Icon::Dm
+        } else {
+            crate::sidebar::room_icon(room)
+        };
+        Some(markdown::LinkRoom::Known {
+            name: &room.name,
+            icon,
+        })
+    } else if state.discord_linked || state.preview {
+        Some(markdown::LinkRoom::Unknown)
+    } else {
+        None
+    }
+}
+
+/// Whether every Discord channel/message link pill laid out in `laid` still
+/// resolves to the same room names and icons in `state`.
+pub fn laid_links_same(laid: &Laid, state: &AppState) -> bool {
+    if laid.link_rooms == 0 {
+        return true;
+    }
+    let bodies = std::iter::once(&laid.body)
+        .chain(laid.embeds.iter().flat_map(|embed| {
+            std::iter::once(&embed.description)
+                .chain(embed.fields.iter().flat_map(|(name, value)| [name, value]))
+        }))
+        .chain(laid.cards.iter().flatten());
+    markdown::discord_links_hash(bodies, |guild, channel| {
+        discord_link_room(state, guild, channel)
+    }) == laid.link_rooms
+}
+
 /// A message's text laid out: a notice's words, plain text as typed, or
 /// its Markdown with mentions in `mention` (`0xrrggbb`) and its spoilers
 /// covered but those `revealed`; and its embeds' Markdown.
 ///
 /// `colours` answers for a code block's key with what a plugin made of it, so a
 /// fenced block of the message's own text carries its tones.
-pub fn body_of(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each closure supplies a distinct render-time lookup without allocating"
+)]
+pub fn body_of<'a>(
     message: &ChatMessage,
     mention: u32,
     text: u32,
@@ -306,7 +358,9 @@ pub fn body_of(
     revealed: impl Fn(usize) -> bool,
     colours: impl Fn(&str) -> Option<crate::code::Spans>,
     decor: impl Fn(&str) -> (u64, crate::markdown::Decor),
+    link_room: impl Fn(&str, &str) -> Option<markdown::LinkRoom<'a>>,
 ) -> Laid {
+    let mut link_hash = markdown::LinkHash::default();
     let (decor, marks) = if message.notice.is_some() {
         (0, crate::markdown::Decor::default())
     } else {
@@ -349,6 +403,7 @@ pub fn body_of(
         let _ = &colours;
         markdown::with_emoji(&mut body, &emoji);
         markdown::link_emoji(&mut body, &emoji, crate::picker::drawn);
+        markdown::format_discord_links_into(&mut body, mention, &mut link_hash, &link_room);
         markdown::mark(&mut body, &marks, &message.item, &revealed);
         body
     };
@@ -361,9 +416,9 @@ pub fn body_of(
     {
         vec![]
     } else {
-        embed_text(message, mention, revealed)
+        embed_text_into(message, mention, &revealed, &mut link_hash, &link_room)
     };
-    let cards = message
+    let mut cards: Vec<Vec<Body>> = message
         .cards
         .iter()
         // The parser appends link previews after the message's own cards.
@@ -376,6 +431,9 @@ pub fn body_of(
             })
         })
         .collect();
+    for body in cards.iter_mut().flatten() {
+        markdown::format_discord_links_into(body, mention, &mut link_hash, &link_room);
+    }
     let reply = message
         .reply
         .as_ref()
@@ -396,6 +454,7 @@ pub fn body_of(
         cards,
         reply,
         invites,
+        link_rooms: link_hash.finish_hash(),
         decor,
         plugin_hidden: marks.hide,
         plugin_collapsed: marks.hide && marks.collapse,
@@ -441,6 +500,22 @@ pub fn embed_text(
     mention: u32,
     revealed: impl Fn(usize) -> bool,
 ) -> Vec<EmbedText> {
+    embed_text_into(
+        message,
+        mention,
+        revealed,
+        &mut markdown::LinkHash::default(),
+        |_, _| None,
+    )
+}
+
+pub(crate) fn embed_text_into<'a>(
+    message: &ChatMessage,
+    mention: u32,
+    revealed: impl Fn(usize) -> bool,
+    link_hash: &mut markdown::LinkHash,
+    link_room: impl Fn(&str, &str) -> Option<markdown::LinkRoom<'a>>,
+) -> Vec<EmbedText> {
     // Keep embed spoilers separate from the message's own and from plugin marks.
     let mut spoilers = markdown::PLUGIN_SPOILERS / 2;
     let mut laid = |markdown: &str| {
@@ -456,6 +531,7 @@ pub fn embed_text(
         // Discord enlarges emoji-only messages, but keeps embed text inline.
         body.jumbo = false;
         markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
+        markdown::format_discord_links_into(&mut body, mention, link_hash, &link_room);
         body
     };
     message
@@ -841,6 +917,7 @@ mod tests {
             |_| true,
             |_| None,
             |_| (1, decor.clone()),
+            |_, _| None,
         );
         let emoji: Vec<&str> = laid.body.pictures().collect();
         assert_eq!(emoji.len(), 1, "the emoji draws: {:?}", laid.body.plain());
@@ -861,6 +938,7 @@ mod tests {
             |_| true,
             |_| None,
             |_| (0, crate::markdown::Decor::default()),
+            |_, _| None,
         );
         assert!(plain.body.plain().is_empty());
         assert_eq!(plain.attachments(&message), &message.attachments[..]);
@@ -892,6 +970,7 @@ mod tests {
             |_| true,
             |_| None,
             |_| (1, decor.clone()),
+            |_, _| None,
         );
         let emoji: Vec<&str> = laid.body.pictures().collect();
         assert_eq!(emoji.len(), 1);

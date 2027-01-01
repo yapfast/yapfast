@@ -290,10 +290,13 @@ pub fn forum_sync(app: &mut App) {
             if !same {
                 let link = rgb(app.theme.mention);
                 app.forum_post.guidelines = topic.map(|topic| {
-                    let body =
+                    let mut body =
                         crate::markdown::parse(&topic.body, &topic.mentions, link, "topic", |_| {
                             true
                         });
+                    crate::markdown::format_discord_links(&mut body, link, |guild, channel| {
+                        crate::timeline::discord_link_room(state, guild, channel)
+                    });
                     (topic.clone(), body)
                 });
             }

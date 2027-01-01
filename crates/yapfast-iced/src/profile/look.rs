@@ -182,6 +182,9 @@ impl Look {
         let bio = (!profile.bio.trim().is_empty()).then(|| {
             let mut body = crate::markdown::parse(&profile.bio, &[], link, "bio", |_| true);
             crate::markdown::with_emoji(&mut body, &profile.bio_emoji);
+            crate::markdown::format_discord_links(&mut body, link, |guild, channel| {
+                crate::timeline::discord_link_room(state, guild, channel)
+            });
             Arc::new(body)
         });
         Self {

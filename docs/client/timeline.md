@@ -323,7 +323,11 @@ individually, and a vertical bar spans the height of each quote. Inline
 styles form runs, with mentions of people, roles and
 everyone on pills of their colour (a channel's and a notice's coloured text
 in its colour alone),
-links, and spoilers covered until clicked. A web address opens the browser; a
+links, and spoilers covered until clicked. Unmasked Discord channel and
+message links render as mention-coloured pills with the room's icon,
+the channel name (truncated to 32 characters), and for message links a
+`›` and message icon (`markdown.rs`); the original URL stays attached
+for clicking and Copy/Open Link. A web address opens the browser; a
 mention or a notice's name opens the person's card, and a role's mention
 the role's card beside it (`info_cards.rs`):
 the role in its colour, then who Yapfast has seen with it, each opening

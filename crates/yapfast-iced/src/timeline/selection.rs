@@ -241,6 +241,18 @@ fn append_piece(out: &mut String, text: &str, names: &[&str], shown: Part, separ
             })
             .collect()
     };
+    let piece = if piece.contains(['\u{2060}', '\u{00A0}']) {
+        piece
+            .chars()
+            .filter_map(|c| match c {
+                '\u{2060}' => None,
+                '\u{00A0}' => Some(' '),
+                c => Some(c),
+            })
+            .collect()
+    } else {
+        piece
+    };
     if !piece.is_empty() {
         if !out.is_empty() {
             out.push(separator);
@@ -293,6 +305,7 @@ mod tests {
                 |_| false,
                 |_| None,
                 crate::timeline::undecorated,
+                |_, _| None,
             )),
             date: None,
             time: Arc::default(),
@@ -354,6 +367,7 @@ mod tests {
                 |_| false,
                 |_| None,
                 crate::timeline::undecorated,
+                |_, _| None,
             )),
             date: None,
             time: Arc::default(),
@@ -424,6 +438,7 @@ mod tests {
                 |_| false,
                 |_| None,
                 crate::timeline::undecorated,
+                |_, _| None,
             )),
             date: None,
             time: Arc::default(),

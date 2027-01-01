@@ -1250,7 +1250,8 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
         // background and strike must not be drawn over the ellipsis.
         let shown = state.kept.unwrap_or(self.spans.len());
         for (index, span) in self.spans.iter().take(shown).enumerate() {
-            let under = span.underline || hovered == Some(index);
+            let is_picture = self.pictures.iter().any(|(pic, _)| *pic == index);
+            let under = span.underline || (!is_picture && hovered == Some(index));
             if span.highlight.is_none() && !span.strikethrough && !under {
                 continue;
             }
@@ -1463,7 +1464,10 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
         let index = state.tip?;
         let effects = self.decorations.as_deref()?;
         let (_, words) = effects.tips.iter().find(|(tipped, _)| *tipped == index)?;
-        let region = *state.paragraph.span_bounds(index).first()?;
+        let region = *state
+            .paragraph
+            .span_bounds(index + state.lead_spans)
+            .first()?;
         let anchor = region + (layout.bounds().position() - Point::ORIGIN) + translation;
         Some(iced::advanced::overlay::Element::new(Box::new(Tip {
             words,

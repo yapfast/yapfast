@@ -338,7 +338,8 @@ impl App {
         // The lists and the header change with the rooms and servers, not
         // with each message or presence: they're made again only then.
         let key = lists_key(state, &self.theme.id);
-        if self.lists_shown != Some(key) {
+        let lists_changed = self.lists_shown != Some(key);
+        if lists_changed {
             self.lists_shown = Some(key);
             self.make_lists();
         }
@@ -470,7 +471,17 @@ impl App {
         let marks = (state.first_unread.clone(), state.seen.clone());
         let edge_changed = std::mem::take(&mut self.timeline.edge_changed);
         let messages_changed = !Arc::ptr_eq(&self.timeline.messages, &self.client.state().messages);
-        if messages_changed || edge_changed || self.timeline.marks_for != marks {
+        let link_rooms_changed = lists_changed
+            && self
+                .timeline
+                .looks
+                .iter()
+                .any(|look| !timeline::laid_links_same(&look.body, self.client.state()));
+        if messages_changed
+            || edge_changed
+            || self.timeline.marks_for != marks
+            || link_rooms_changed
+        {
             self.timeline.marks_for = marks;
             // While someone reads earlier messages, what they read stays
             // put as messages come, go or change around it.
@@ -941,12 +952,16 @@ impl App {
             };
             old_looks[before].body.decor == key
         };
+        let link_room =
+            |guild: &str, channel: &str| timeline::discord_link_room(state, guild, channel);
+        let links_same = |before: usize| timeline::laid_links_same(&old_looks[before].body, state);
         // Its text the same: its text's layout stays.
         let same_text = |index: usize| {
             before(index).filter(|&before| {
                 timeline::same_text(&old[before], &messages[index])
                     && code_same(&old_looks[before], &colours)
                     && decor_same(before, index)
+                    && links_same(before)
             })
         };
         let (mention, ink, muted) = (
@@ -966,7 +981,7 @@ impl App {
             clock,
             |index| {
                 old_at(index)
-                    .filter(|&before| decor_same(before, index))
+                    .filter(|&before| decor_same(before, index) && links_same(before))
                     .map(|before| &old_looks[before])
             },
             |index| {
@@ -982,6 +997,7 @@ impl App {
                     |spoiler| revealed.contains(&format!("{}/{spoiler}", message.item)),
                     colours,
                     decor,
+                    link_room,
                 ))
             },
         );

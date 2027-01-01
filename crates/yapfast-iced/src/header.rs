@@ -112,7 +112,7 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
         .filter(|_| !room.forum)
         .map(|shown| match &was.topic {
             Some((topic, body)) if Arc::ptr_eq(topic, shown) => (topic.clone(), body.clone()),
-            _ => (shown.clone(), Arc::new(one_line(shown, link))),
+            _ => (shown.clone(), Arc::new(one_line(shown, link, state))),
         });
     let dm_call = room.direct && room.capabilities.dm_calls && !room.request;
     let voice_here = state.voice.room.as_deref() == Some(room.id.as_str());
@@ -199,7 +199,7 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
 }
 
 /// A topic's Markdown on one line, as the header shows it.
-fn one_line(topic: &Topic, link: u32) -> Body {
+fn one_line(topic: &Topic, link: u32, state: &AppState) -> Body {
     let words = topic.body.split_whitespace().collect::<Vec<_>>().join(" ");
     // The mentions' places are in the topic as written; on one line they
     // move, so they're found again by their text.
@@ -215,6 +215,9 @@ fn one_line(topic: &Topic, link: u32) -> Body {
         })
         .collect();
     let mut body = markdown::parse(&words, &mentions, link, "topic", |_| true);
+    markdown::format_discord_links(&mut body, link, |guild, channel| {
+        crate::timeline::discord_link_room(state, guild, channel)
+    });
     for run in body.parts.iter_mut().flat_map(|part| &mut part.runs) {
         if run.text.contains('\n') {
             run.text = run.text.replace('\n', " ");

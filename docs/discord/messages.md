@@ -380,7 +380,10 @@ Yapfast is back, rather than showing an error.
   `flags | SUPPRESS_EMBEDS` (`1 << 2`) to remove every embed on that message
   for everyone, leaving only the raw link without marking the message edited.
 - Discord's own links to a server, channel, message or person open that
-  place in Yapfast, DM links included; an invite opens Join a Server first,
+  place in Yapfast, DM links included (unmasked channel and message links
+  render inline as mention-coloured pills with the room's icon and name,
+  falling back to `unknown` when the room isn't loaded or accessible); an
+  invite opens Join a Server first,
   an event link shows the scheduled event with its Interested button
   ([Event links](servers.md#event-links)), and a gift link
   (`discord.gift/…`, `/gifts/…`) shows the gift and redeems it on the click,
