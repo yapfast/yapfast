@@ -94,8 +94,22 @@ class Helper:
 
     def recv(self, timeout):
         """One frame, or None when nothing arrived within `timeout`."""
-        ready, _, _ = select.select([self.stdout], [], [], timeout)
-        if not ready:
+        if os.name == 'nt':
+            # Windows select only accepts sockets. Peek without consuming the header.
+            import _winapi
+            import msvcrt
+
+            handle = msvcrt.get_osfhandle(self.stdout.fileno())
+            deadline = time.monotonic() + timeout
+            try:
+                while not _winapi.PeekNamedPipe(handle, 0)[0]:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        return None
+                    time.sleep(min(left, 0.005))
+            except BrokenPipeError:
+                return 'closed'
+        elif not select.select([self.stdout], [], [], timeout)[0]:
             return None
         header = self._read(HEADER.size)
         if len(header) < HEADER.size:
