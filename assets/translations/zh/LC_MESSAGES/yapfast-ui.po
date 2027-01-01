@@ -3759,6 +3759,10 @@ msgstr "流媒体模式隐藏"
 msgid "Hide Activity Cards"
 msgstr "隐藏活动卡"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "隐藏聊天"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "共享时隐藏光标"

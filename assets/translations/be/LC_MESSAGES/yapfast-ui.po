@@ -3767,6 +3767,10 @@ msgstr "Схавана рэжымам стрымера"
 msgid "Hide Activity Cards"
 msgstr ""
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Схаваць чат"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr ""

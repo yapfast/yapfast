@@ -1237,19 +1237,20 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
         use iced::advanced::{Renderer as _, text::Renderer as _};
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
-        // Inline code's and spoilers' grounds, struck text's line, and the
-        // line under the link the pointer is on, as iced's rich text draws
-        // them.
+        // Inline code's and spoilers' grounds, struck and underlined text's
+        // lines, and the line under the link the pointer is on, as iced's
+        // rich text draws them.
         let hovered = self.underlined_link(state, cursor, bounds, viewport);
         let translation = bounds.position() - Point::ORIGIN;
-        // Struck text's and the hovered link's lines go over the selection,
-        // as a browser paints text decoration over `::selection`.
+        // Struck and underlined text's and the hovered link's lines go over
+        // the selection, as a browser paints text decoration over
+        // `::selection`.
         let mut lines: Vec<(Rectangle, Color)> = Vec::new();
         // The ellipsis occupies the first hidden span's index. Its
         // background and strike must not be drawn over the ellipsis.
         let shown = state.kept.unwrap_or(self.spans.len());
         for (index, span) in self.spans.iter().take(shown).enumerate() {
-            let under = hovered == Some(index);
+            let under = span.underline || hovered == Some(index);
             if span.highlight.is_none() && !span.strikethrough && !under {
                 continue;
             }

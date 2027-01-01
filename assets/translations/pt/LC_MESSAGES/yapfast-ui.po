@@ -3763,6 +3763,10 @@ msgstr "Oculto por modo do streamer"
 msgid "Hide Activity Cards"
 msgstr "Ocultar Cartões de Atividade"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Ocultar chat"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Ocultar o cursor ao compartilhar"

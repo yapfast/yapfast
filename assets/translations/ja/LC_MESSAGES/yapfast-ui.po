@@ -3759,6 +3759,10 @@ msgstr "ストリーミングモードで隠されています"
 msgid "Hide Activity Cards"
 msgstr "アクティビティカードを非表示"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "チャットを非表示"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "共有中はカーソルを非表示にする"

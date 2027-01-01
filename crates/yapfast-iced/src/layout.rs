@@ -75,6 +75,9 @@ pub struct Layout {
     /// Whether the mouse wheel's notches glide, as Accessibility's Smooth
     /// scrolling chose; unset, they do unless motion is reduced.
     pub smooth_scroll: Option<bool>,
+    /// Whether a touchpad swipe coasts on after the fingers lift. Off by
+    /// default.
+    pub kinetic_scroll: bool,
     /// Reduced motion came on and stilled GIFs, emoji and stickers, as
     /// Discord's client overrides its animation settings then; choosing
     /// when they play, or reduced motion going, lets go of it.

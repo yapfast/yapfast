@@ -3759,6 +3759,10 @@ msgstr "Tersembunyi oleh mode streamer"
 msgid "Hide Activity Cards"
 msgstr "Sembunyikan Kartu Aktivitas"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Sembunyikan obrolan"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Sembunyikan kursor saat berbagi"

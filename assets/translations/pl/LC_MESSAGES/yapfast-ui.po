@@ -3767,6 +3767,10 @@ msgstr "Ukryte w trybie strumienia"
 msgid "Hide Activity Cards"
 msgstr "Ukryj karty aktywności"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Ukryj czat"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Ukryj kursor podczas udostępniania"

@@ -3763,6 +3763,10 @@ msgstr "Akış modu tarafından gizlendi"
 msgid "Hide Activity Cards"
 msgstr "Etkinlik Kartlarını Gizle"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Sohbeti gizle"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Paylaşırken imleci gizle"

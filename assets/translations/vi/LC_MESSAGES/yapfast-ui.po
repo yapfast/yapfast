@@ -3759,6 +3759,10 @@ msgstr "Ẩn bởi chế độ streamer"
 msgid "Hide Activity Cards"
 msgstr "Ẩn Thẻ Hoạt Động"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Ẩn trò chuyện"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Ẩn con trỏ khi chia sẻ"

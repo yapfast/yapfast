@@ -3772,6 +3772,10 @@ msgstr ""
 msgid "Hide Activity Cards"
 msgstr ""
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr ""

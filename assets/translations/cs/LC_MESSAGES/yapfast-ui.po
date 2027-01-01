@@ -3767,6 +3767,10 @@ msgstr "Skryto v režimu streameru"
 msgid "Hide Activity Cards"
 msgstr "Skrýt karty aktivit"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Skrýt chat"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Skryj kurzor při sdílení"
