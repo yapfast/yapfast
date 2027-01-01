@@ -4170,6 +4170,11 @@ pub enum DiscordCommand {
     /// one. [`Event::DiscordAccounts`] follows.
     #[cfg(feature = "discord")]
     Start(crate::discord_link::Connection),
+    /// Refresh the linked accounts without interrupting the active connection.
+    ListAccounts,
+    /// Connect the active account from its saved login, in place of the one
+    /// running: after an import. [`Event::DiscordAccounts`] follows.
+    ConnectSaved,
     /// Retry a disconnected gateway without resetting its limits.
     Reconnect,
     /// Make the linked Discord account with this id the active one and
@@ -6884,11 +6889,17 @@ pub async fn run(
                 }
                 #[cfg(feature = "discord")]
                 Route::Discord => match command {
-                    Command::Discord(DiscordCommand::Start(connection)) => {
-                        // Linking saved the login and made it the active one.
+                    Command::Discord(
+                        command @ (DiscordCommand::Start(_) | DiscordCommand::ConnectSaved),
+                    ) => {
+                        // Linking or importing saved the login and made it the active one.
+                        let connection = match command {
+                            DiscordCommand::Start(connection) => Some(connection),
+                            _ => None,
+                        };
                         let replacing = discord.is_some();
                         connect_discord(
-                            Some(connection),
+                            connection,
                             &mut discord,
                             &mut discord_error,
                             &linked,
@@ -6898,6 +6909,9 @@ pub async fn run(
                         if replacing {
                             let _ = events.send(Event::DiscordSwitched);
                         }
+                        send_discord_accounts(&events);
+                    }
+                    Command::Discord(DiscordCommand::ListAccounts) => {
                         send_discord_accounts(&events);
                     }
                     Command::Discord(DiscordCommand::SwitchAccount(id)) => {

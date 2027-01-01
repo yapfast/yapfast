@@ -240,7 +240,7 @@ impl Application {
                     picker.adding = false;
                     picker.error = Some(error);
                 }
-                None => self.state.notice = Some(error),
+                None => self.state.notice = Some(super::Notice::Error(error)),
             },
         }
     }
@@ -354,7 +354,7 @@ impl Application {
                     edit.saving = false;
                     edit.error = Some(error);
                 }
-                None => self.state.notice = Some(error),
+                None => self.state.notice = Some(Notice::Error(error)),
             },
         }
     }
