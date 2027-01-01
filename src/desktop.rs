@@ -381,6 +381,11 @@ impl yapfast_iced::Desktop for Shell {
 
     #[cfg(target_os = "macos")]
     fn set_application_icon(&self, root: &Path, choice: &IconChoice) {
+        // The bundle's own icon follows macOS's Default, Dark, Clear and
+        // Tinted icon styles; a picture set here would replace it in the Dock.
+        if matches!(choice, IconChoice::Default) && crate::icon::reset_application() {
+            return;
+        }
         crate::icon::set_application(&Artwork::load(root, IconTarget::Application, choice));
     }
 

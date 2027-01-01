@@ -126,7 +126,11 @@ native Rust target and writes `Yapfast-VERSION-macos-ARCH.zip` under
 `target/dist/macos`. Each ZIP contains an ad-hoc-signed `Yapfast.app`
 for macOS 15 or newer, with the license and third-party notices inside.
 The bundle includes the standard Yapfast icon for Finder, converted from the
-shared application artwork.
+shared application artwork. With Xcode 26 or newer the packager also compiles
+`assets/icons/app/Yapfast.icon`, which macOS 26 and newer draw in the Default,
+Dark, Clear and Tinted icon styles. With an older Xcode, or on macOS 15, the
+Finder icon is used. `ICON_DEVELOPER_DIR` picks another Xcode for the icon
+alone; the packaging workflow sets it.
 The plugin helper, `yapfast-plugins`, sits beside `yapfast` in
 `Contents/MacOS` and is signed before the bundle.
 The packager verifies the Mach-O architecture, checks that both binaries link
@@ -409,6 +413,13 @@ changes what it serves.
 `assets/icons/app/icon.svg` is Yapfast's icon: the logo in marigold, its dots in
 on-accent ink, so it reads on a light taskbar as well as a dark one. The UI
 keeps drawing `assets/icons/ui/logo.svg`.
+
+`assets/icons/app/Yapfast.icon` is the same logo as an Icon Composer icon for
+macOS: a dark background with the star and its dots as separate layers. macOS
+derives the Clear and Tinted styles from these layers. Open it in Icon
+Composer (in `Xcode.app/Contents/Applications`) to edit it, or check every
+style with `ictool Yapfast.icon --export-image --platform macOS --rendition
+ClearDark …`.
 
 On Linux the window's app ID is `io.github.yapfast.Yapfast` (`src/icon.rs`).
 Wayland desktops show a window's icon only through the desktop entry of that

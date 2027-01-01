@@ -36,6 +36,44 @@ def write_bundle_icon(staging: Path, destination: Path) -> None:
     raise RuntimeError("The application ICO is missing its 256 × 256 PNG")
 
 
+def write_layered_icon(staging: Path, resources: Path, deployment_target: str) -> bool:
+    """Compile the Icon Composer icon, which macOS 26 draws in its Default, Dark,
+    Clear and Tinted styles. Without Xcode 26 the bundle keeps only the ICNS icon."""
+    env = dict(os.environ)
+    # Lets CI use a newer Xcode for the icon than for the build.
+    if developer_dir := env.get("ICON_DEVELOPER_DIR"):
+        env["DEVELOPER_DIR"] = developer_dir
+    found = subprocess.run(["xcrun", "actool", "--version"], capture_output=True, env=env)
+    version = "0"
+    if found.returncode == 0:
+        version = plistlib.loads(found.stdout)["com.apple.actool.version"]["short-bundle-version"]
+    if int(version.split(".")[0]) < 26:
+        print("The layered icon needs Xcode 26: packaging only the ICNS icon", file=sys.stderr)
+        return False
+    compiled = staging / "icon"
+    compiled.mkdir()
+    subprocess.run(
+        [
+            "xcrun", "actool", ROOT / "assets/icons/app/Yapfast.icon",
+            "--compile", compiled,
+            "--app-icon", "Yapfast",
+            "--include-all-app-icons",
+            "--enable-on-demand-resources", "NO",
+            "--development-region", "en",
+            "--target-device", "mac",
+            "--platform", "macosx",
+            "--minimum-deployment-target", deployment_target,
+            "--output-partial-info-plist", compiled / "partial.plist",
+            "--errors", "--warnings",
+        ],
+        check=True,
+        env=env,
+        stdout=sys.stderr,
+    )
+    shutil.copy2(compiled / "Assets.car", resources)
+    return True
+
+
 def build_release(
     target: str, app_id: str, helper_id: str, core_id: str
 ) -> tuple[Path, Path, Path]:
@@ -179,6 +217,8 @@ def main() -> None:
         info["CFBundleShortVersionString"] = info["CFBundleVersion"] = version.split("-", 1)[0]
         info["LSMinimumSystemVersion"] = deployment_target
         write_bundle_icon(staging, resources / info["CFBundleIconFile"])
+        if write_layered_icon(staging, resources, deployment_target):
+            info["CFBundleIconName"] = "Yapfast"
         with (contents / "Info.plist").open("wb") as plist:
             plistlib.dump(info, plist)
 
