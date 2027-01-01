@@ -93,24 +93,6 @@ fn waits_as_detected_game() {
     let _ = std::io::stdin().read_exact(&mut [0_u8]);
 }
 
-/// The fake Discord, started afresh for each test, so no test sees what
-/// another left. The first in a process lets the fake pick a free port and
-/// points Yapfast at it; the rest take turns on that port, as `cargo test`
-/// runs them. `cargo nextest` runs each test in a process of its own, so
-/// there each test has a port of its own and they run side by side.
-struct Fake {
-    process: std::process::Child,
-    _games: Option<Games>,
-    _turn: tokio::sync::MutexGuard<'static, ()>,
-}
-
-impl Drop for Fake {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
 /// Directories of a test's own for Rich Presence's socket, the game list
 /// and Steam, which turn both on against the fake while it runs.
 struct Games {
@@ -164,7 +146,7 @@ impl Drop for Games {
 /// A test's fake Discord and Alice's session on it, once READY and its
 /// voice states have arrived.
 struct Fixture {
-    _fake: Fake,
+    _fake: support::Fake<Option<Games>>,
     discord: Discord,
     server: &'static str,
     snapshot: Arc<Snapshot>,
@@ -197,70 +179,10 @@ impl Fixture {
     }
 
     async fn open_with(name: &str, games: bool, members: usize, extra: &[&str]) -> Fixture {
-        static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
-        let turn = TURN.lock().await;
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let log =
-            std::fs::File::create(root.join(format!("target/fake-discord-{name}.log"))).unwrap();
-        let port = PORT.get().copied().unwrap_or(0).to_string();
-        let mut process = std::process::Command::new("bun")
-            .args([
-                "testing/fake_discord.ts",
-                "--port",
-                &port,
-                "--members",
-                &members.to_string(),
-            ])
-            .args(extra)
-            .current_dir(&root)
-            .stdout(log.try_clone().unwrap())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .expect("could not start bun testing/fake_discord.ts");
-        // The fake says where it listens once it does; the rest of what it
-        // says goes to the log.
-        let said = process.stderr.take().unwrap();
-        let (listening, address) = tokio::sync::oneshot::channel();
-        std::thread::spawn(move || {
-            use std::io::{BufRead, Write};
-            let mut log = log;
-            let mut listening = Some(listening);
-            for line in std::io::BufReader::new(said).lines().map_while(Result::ok) {
-                let found = line
-                    .strip_prefix("fake Discord on ")
-                    .and_then(|rest| rest.split_whitespace().next());
-                if let (Some(found), Some(listening)) = (found, listening.take()) {
-                    let _ = listening.send(found.to_owned());
-                }
-                let _ = writeln!(log, "{line}");
-            }
-        });
-        let fake = Fake {
-            process,
-            _games: games.then(Games::new),
-            _turn: turn,
-        };
-        let address = timeout(WAIT, address)
-            .await
-            .expect("the fake Discord didn't start")
-            .unwrap_or_else(|_| {
-                panic!("the fake Discord exited; see target/fake-discord-{name}.log")
-            });
-        if PORT.get().is_none() {
-            PORT.set(address.rsplit(':').next().unwrap().parse().unwrap())
-                .unwrap();
-            // SAFETY: the first test of the process sets this, holding the
-            // turn, before anything reads it.
-            unsafe { std::env::set_var("YAPFAST_DISCORD_TEST_SERVER", &address) };
-        }
-        let server = client::test_server().unwrap();
-        assert_eq!(
-            server, address,
-            "the test server was read before the fake started"
-        );
-        // A test that refreshed the login, or failed, may have left another.
-        token::store(client::TEST_TOKEN).unwrap();
+        let members = members.to_string();
+        let mut args = vec!["--members", &members];
+        args.extend_from_slice(extra);
+        let (fake, server) = support::Fake::start(name, &args, || games.then(Games::new)).await;
         let token = token::load().unwrap();
         let discord = Discord::start(token).unwrap();
         let snapshot = snapshot_where(&discord, |snapshot| {

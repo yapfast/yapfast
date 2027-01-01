@@ -1,13 +1,13 @@
 //! Bots' buttons, menus and forms used as Alice against
 //! testing/fake_discord.ts, whose Status Bot answers them; see "Interactions"
-//! at the top of the fake. `scripts/test-fake-discord interaction` runs them.
+//! at the top of the fake. Run the suite with `scripts/test-fake-discord`
+//! or pass a test name filter such as `a_button_click`.
 
 use std::{sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
 use tokio::time::timeout;
 use yapfast_discord::{
-    client,
     interactions::{self, Interaction},
     message::{self, Message, Reply},
     service::{Discord, Live, Snapshot, Status},
@@ -18,24 +18,10 @@ mod support;
 
 use support::{WAIT, control, live_where, snapshot_where};
 
-/// The fake, stopped when the test ends. Tests in one process take turns,
-/// on the port the first one's fake took.
-struct Fake {
-    process: std::process::Child,
-    _turn: tokio::sync::MutexGuard<'static, ()>,
-}
-
-impl Drop for Fake {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
 /// A test's fake Discord and Alice's session on it, with Status Bot's
 /// deploy message posted in #general.
 struct Fixture {
-    _fake: Fake,
+    _fake: support::Fake,
     discord: Discord,
     server: &'static str,
     guild: String,
@@ -44,56 +30,7 @@ struct Fixture {
 
 impl Fixture {
     async fn start(name: &str) -> Fixture {
-        static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
-        let turn = TURN.lock().await;
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let log =
-            std::fs::File::create(root.join(format!("target/fake-discord-{name}.log"))).unwrap();
-        let port = PORT.get().copied().unwrap_or(0).to_string();
-        let mut process = std::process::Command::new("bun")
-            .args(["testing/fake_discord.ts", "--port", &port])
-            .current_dir(&root)
-            .stdout(log.try_clone().unwrap())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .expect("could not start bun testing/fake_discord.ts");
-        let said = process.stderr.take().unwrap();
-        let (listening, address) = tokio::sync::oneshot::channel();
-        std::thread::spawn(move || {
-            use std::io::{BufRead, Write};
-            let mut log = log;
-            let mut listening = Some(listening);
-            for line in std::io::BufReader::new(said).lines().map_while(Result::ok) {
-                let found = line
-                    .strip_prefix("fake Discord on ")
-                    .and_then(|rest| rest.split_whitespace().next());
-                if let (Some(found), Some(listening)) = (found, listening.take()) {
-                    let _ = listening.send(found.to_owned());
-                }
-                let _ = writeln!(log, "{line}");
-            }
-        });
-        let fake = Fake {
-            process,
-            _turn: turn,
-        };
-        let address = timeout(WAIT, address)
-            .await
-            .expect("the fake Discord didn't start")
-            .unwrap_or_else(|_| {
-                panic!("the fake Discord exited; see target/fake-discord-{name}.log")
-            });
-        if PORT.get().is_none() {
-            PORT.set(address.rsplit(':').next().unwrap().parse().unwrap())
-                .unwrap();
-            // SAFETY: the first test of the process sets this, holding the
-            // turn, before anything reads it.
-            unsafe { std::env::set_var("YAPFAST_DISCORD_TEST_SERVER", &address) };
-        }
-        let server = client::test_server().unwrap();
-        assert_eq!(server, address);
-        token::store(client::TEST_TOKEN).unwrap();
+        let (fake, server) = support::Fake::start(name, &[], || ()).await;
         let discord = Discord::start(token::load().unwrap()).unwrap();
         let snapshot = snapshot_where(&discord, |snapshot| snapshot.status == Status::Online).await;
         let guild = snapshot.servers[0].id.clone();
