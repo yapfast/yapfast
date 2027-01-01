@@ -74,15 +74,15 @@ impl App {
             }) => zoom_press(key, physical_key, modifiers),
             _ => None,
         });
-        let mut subscriptions = vec![
-            keys,
-            delete_key,
-            fonts,
-            system_theme(),
-            drops,
-            Self::shell_subscription(),
-        ];
-        if !self.recording_keybind() {
+        let mut subscriptions = vec![fonts, system_theme(), drops, Self::shell_subscription()];
+        // While the overlay has the keyboard, no key is the window's.
+        let overlaid = crate::overlay::has_keys(self);
+        if overlaid {
+            subscriptions.push(crate::overlay::keys());
+        } else {
+            subscriptions.extend([keys, delete_key]);
+        }
+        if !self.recording_keybind() && !overlaid {
             subscriptions.extend([zooms, crate::window_bar::history_keys()]);
         }
         // `--theme-dev`: its folder looked at twice a second, as Slint's,
@@ -164,7 +164,7 @@ impl App {
             }
             _ => None,
         }));
-        if !self.recording_keybind() {
+        if !self.recording_keybind() && !overlaid {
             subscriptions.push(iced::event::listen_with(
                 |event, status, window| match event {
                     iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -181,7 +181,7 @@ impl App {
         // Ctrl+K (⌘K on macOS) opens the quick switcher wherever the keys are, and Ctrl+F
         // or Ctrl+Shift+F goes to the conversation's search, as Discord's
         // binds are: Ctrl+F fills in a server channel's `in:` first.
-        if crate::signin::workspace(self) && !self.recording_keybind() {
+        if crate::signin::workspace(self) && !self.recording_keybind() && !overlaid {
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key,
@@ -195,7 +195,7 @@ impl App {
         }
         // A dialog's field keeps Escape to itself, only letting go of the
         // keys: while a dialog with one is open, Escape closes the dialog.
-        if self.field_keeps_escape() {
+        if self.field_keeps_escape() && !overlaid {
             subscriptions.push(iced::event::listen_with(|event, status, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: key @ keyboard::Key::Named(key::Named::Escape),
@@ -217,6 +217,13 @@ impl App {
             subscriptions.push(
                 iced::time::every(Duration::from_secs(1))
                     .map(|_| Message::Call(crate::call::Event::Second)),
+            );
+        }
+        // A stream not watched has its preview asked for again.
+        if (shown || self.overlay.open) && crate::call::previews::waits(self) {
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(30))
+                    .map(|_| Message::Call(crate::call::Event::Previews)),
             );
         }
         // The recording bar's clock goes on while a plugin records.
@@ -256,7 +263,9 @@ impl App {
         subscriptions.extend(crate::plugin_toasts::subscriptions(self));
         // Every key, for the plugins that listen (`key_down`, `key_up`).
         #[cfg(feature = "plugins")]
-        subscriptions.extend(crate::plugin_keys::subscription(self));
+        if !overlaid {
+            subscriptions.extend(crate::plugin_keys::subscription(self));
+        }
         // The Installed tab and a plugin's page show what each plugin costs
         // now, which moves every second.
         #[cfg(feature = "plugins")]
@@ -272,7 +281,9 @@ impl App {
             }));
         }
         subscriptions.extend(crate::arrange::arrange_subscription(self));
-        subscriptions.extend(crate::keybinds::window_keys(self));
+        if !overlaid {
+            subscriptions.extend(crate::keybinds::window_keys(self));
+        }
         subscriptions.extend(crate::rail::drag_subscription(self));
         subscriptions.extend(crate::row_drag::subscription(self));
         subscriptions.extend(crate::pane_fold::subscription(self));

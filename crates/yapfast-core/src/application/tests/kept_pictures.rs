@@ -739,3 +739,24 @@ fn pictures_a_plugin_draws_stay_when_many_have_arrived() {
         "the rest still went"
     );
 }
+
+#[test]
+fn the_accounts_moving_banner_stays_while_the_overlay_shows_it() {
+    let mut app = connected();
+    let moving = "https://cdn.example/banners/1/a_moves.gif?size=480";
+    app.state.account_profile = Some(Arc::new(Profile {
+        banner: Some("https://cdn.example/banners/1/a_moves.png?size=480".into()),
+        ..Default::default()
+    }));
+    app.dispatch(Action::MoveOwnBanner(true));
+    app.dispatch(Action::LoadPictures(vec![moving.into()]));
+    app.apply(Event::Picture {
+        url: moving.into(),
+        picture: Arc::new(Picture::default()),
+    });
+    app.request_pictures();
+    assert!(app.state.pictures.contains_key(moving));
+    app.dispatch(Action::MoveOwnBanner(false));
+    app.request_pictures();
+    assert!(!app.state.pictures.contains_key(moving), "it's large");
+}

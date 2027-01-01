@@ -1081,6 +1081,10 @@ async fn attempt(
                                 sharing.source_title = Some(title.into());
                             }
                         }
+                        Some(Report::Remembered(token)) => {
+                            state.screen = Some(token);
+                            Chosen::write(remembered, state);
+                        }
                         Some(Report::SourceSize { width, height }) => {
                             if let Some(sharing) = &mut state.sharing {
                                 sharing.source_size = Some((width, height));
@@ -1238,6 +1242,7 @@ async fn attempt(
                             | Report::Sharing { .. }
                             | Report::SourceSize { .. }
                             | Report::SourceTitle(_)
+                            | Report::Remembered(_)
                             | Report::Sending(_)
                             | Report::Preview { .. }
                             | Report::Opened { .. }

@@ -90,6 +90,8 @@ pub struct App {
     pub mentions_seen:
         std::sync::Arc<Vec<(String, std::sync::Arc<yapfast_core::chat::ChatMessage>)>>,
     pub bar_drag: crate::window_bar::Drag,
+    /// The Game Overlay (`overlay/`).
+    pub overlay: crate::overlay::Overlay,
     /// A look at the releases nobody asked for is under way, whose newer
     /// release a notification tells of (`settings/updates.rs`).
     pub announce_updates: bool,
@@ -403,6 +405,7 @@ impl App {
             mentions_of: None,
             mentions_seen: Default::default(),
             bar_drag: Default::default(),
+            overlay: Default::default(),
             announce_updates: false,
             update_available: false,
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),
@@ -671,7 +674,12 @@ impl App {
         #[cfg(feature = "plugins")]
         crate::menus::keep_plugin_rows(&self.layout);
         let task = self.handle_message(message);
-        let task = Task::batch([task, self.settle(), crate::call::fit_screen(self)]);
+        let task = Task::batch([
+            task,
+            self.settle(),
+            crate::call::fit_screen(self),
+            crate::overlay::settle(self),
+        ]);
         // A protected screen opened or closed: the theme shown follows.
         #[cfg(feature = "plugins")]
         if self.looks.dressed.is_some() {
@@ -1135,6 +1143,7 @@ impl App {
                 Task::none()
             }
             Message::Call(event) => crate::call::update(self, event),
+            Message::Overlay(event) => crate::overlay::update(self, event),
             Message::Privacy(event) => crate::privacy::update(self, event),
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),

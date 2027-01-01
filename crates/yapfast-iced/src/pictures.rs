@@ -461,7 +461,8 @@ pub enum Mark {
 pub use crate::icons::Icon;
 
 /// Whether moving pictures play, as Accessibility's Animate choice (or
-/// reduced motion stilling them) and the window's focus say, and not while
+/// reduced motion stilling them) and the focus of the window or the open Game
+/// Overlay say, and not while
 /// nobody is using Yapfast, whatever Animate says (`crate::away`); while
 /// they don't, each shows its first frame and nothing asks for frames.
 pub fn plays(app: &App) -> bool {
@@ -469,7 +470,9 @@ pub fn plays(app: &App) -> bool {
         return false;
     }
     match app.layout.animate() {
-        crate::layout::Animate::Focused | crate::layout::Animate::Hover => app.shell.focused,
+        crate::layout::Animate::Focused | crate::layout::Animate::Hover => {
+            app.shell.focused || app.overlay.open
+        }
         crate::layout::Animate::Always => true,
         crate::layout::Animate::Never => false,
     }

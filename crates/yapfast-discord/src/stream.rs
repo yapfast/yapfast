@@ -29,6 +29,22 @@ pub fn parse(key: &str) -> Option<(&str, &str, &str)> {
     }
 }
 
+/// What a stream's preview's address starts with until Discord says where
+/// the picture is; [`crate::service::Discord::download`] asks.
+const PREVIEW: &str = "discord-stream-preview:";
+
+/// An address standing for the preview Discord has of the stream `key`, as
+/// it was at `asked`: another time is another address, asked for again.
+pub fn preview(key: &str, asked: u64) -> String {
+    format!("{PREVIEW}{key}?{asked}")
+}
+
+/// The stream whose preview an address of [`preview`] stands for.
+pub(crate) fn previewed(url: &str) -> Option<&str> {
+    let (key, _) = url.strip_prefix(PREVIEW)?.split_once('?')?;
+    parse(key).map(|_| key)
+}
+
 /// What the stream connection needs, like [`crate::service::VoiceServer`]
 /// for a call.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -105,6 +121,9 @@ mod tests {
         assert_eq!(super::key(PRIVATE, "2", "3"), "call:2:3");
         assert_eq!(parse("call:2:3"), Some((PRIVATE, "2", "3")));
         assert_eq!(parse("guild:1:2"), None);
+        assert_eq!(previewed(&preview(&key, 60)), Some("guild:1:2:3"));
+        assert_ne!(preview(&key, 60), preview(&key, 120));
+        assert_eq!(previewed("https://cdn.discordapp.com/icons/1/a.png"), None);
     }
 
     #[test]

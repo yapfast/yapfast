@@ -31,6 +31,9 @@ pub enum Start {
 pub struct Launch {
     pub token: Option<String>,
     pub link: Option<String>,
+    /// What `--overlay` asked for instead of the window.
+    #[cfg(feature = "desktop")]
+    pub overlay: Option<yapfast_iced::OverlayAsk>,
 }
 
 /// A running Yapfast's hold on its folder, while it's the first there.
@@ -51,6 +54,7 @@ pub fn claim(root: &Path, alone: bool, background: bool, link: Option<String>) -
         Launch {
             token: activation_token(),
             link,
+            ..Launch::default()
         },
     )
 }
@@ -112,6 +116,49 @@ impl Instance {
     }
 }
 
+/// Hands the running Yapfast what `--overlay` asked. It neither waits nor
+/// starts Yapfast.
+#[cfg(all(any(unix, windows), feature = "desktop"))]
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "used by the Windows --overlay CLI")
+)]
+pub fn ask_overlay(root: &Path, ask: yapfast_iced::OverlayAsk) -> std::io::Result<()> {
+    self::ask(
+        root,
+        &Launch {
+            overlay: Some(ask),
+            ..Launch::default()
+        },
+    )
+}
+
+#[cfg(feature = "desktop")]
+#[cfg_attr(
+    not(any(unix, windows)),
+    allow(dead_code, reason = "used by Unix and Windows --overlay IPC")
+)]
+fn overlay_word(ask: yapfast_iced::OverlayAsk) -> &'static str {
+    use yapfast_iced::OverlayAsk;
+    match ask {
+        OverlayAsk::Toggle => "toggle",
+        OverlayAsk::Open => "open",
+        OverlayAsk::Close => "close",
+    }
+}
+
+#[cfg(feature = "desktop")]
+#[cfg_attr(
+    not(any(unix, windows)),
+    allow(dead_code, reason = "used by Unix and Windows --overlay IPC")
+)]
+pub fn overlay_ask(word: &str) -> Option<yapfast_iced::OverlayAsk> {
+    use yapfast_iced::OverlayAsk;
+    [OverlayAsk::Toggle, OverlayAsk::Open, OverlayAsk::Close]
+        .into_iter()
+        .find(|ask| overlay_word(*ask) == word)
+}
+
 /// The token the desktop launched this start with, which lets the window
 /// shown take the focus: Wayland's xdg-activation or X11's startup
 /// notification.
@@ -154,6 +201,10 @@ fn ask(root: &Path, launch: &Launch) -> std::io::Result<()> {
 /// with `-` for either it hasn't got. Neither has whitespace.
 #[cfg(unix)]
 fn launch_line(launch: &Launch) -> String {
+    #[cfg(feature = "desktop")]
+    if let Some(ask) = launch.overlay {
+        return format!("overlay {}", overlay_word(ask));
+    }
     format!(
         "open {} {}",
         launch.token.as_deref().unwrap_or("-"),
@@ -165,8 +216,17 @@ fn launch_line(launch: &Launch) -> String {
 #[cfg(unix)]
 fn launch_from_line(line: &str) -> Option<Launch> {
     let mut words = line.split_whitespace();
-    if words.next() != Some("open") {
-        return None;
+    match words.next() {
+        Some("open") => {}
+        #[cfg(feature = "desktop")]
+        Some("overlay") => {
+            let ask = overlay_ask(words.next()?)?;
+            return words.next().is_none().then(|| Launch {
+                overlay: Some(ask),
+                ..Launch::default()
+            });
+        }
+        _ => return None,
     }
     let field = |word: Option<&str>| match word {
         None | Some("-") => None,
@@ -177,7 +237,11 @@ fn launch_from_line(line: &str) -> Option<Launch> {
     if words.next().is_some() {
         return None;
     }
-    Some(Launch { token, link })
+    Some(Launch {
+        token,
+        link,
+        ..Launch::default()
+    })
 }
 
 #[cfg(unix)]
@@ -269,6 +333,19 @@ mod windows {
             if event.is_null() {
                 return Err(std::io::Error::last_os_error());
             }
+            #[cfg(feature = "desktop")]
+            if let Some(ask) = launch.overlay {
+                if let Err(error) = super::queue_overlay(root, ask) {
+                    CloseHandle(event);
+                    return Err(error);
+                }
+            } else if let Some(link) = launch.link.as_deref()
+                && let Err(error) = super::queue_link(root, link)
+            {
+                CloseHandle(event);
+                return Err(error);
+            }
+            #[cfg(not(feature = "desktop"))]
             if let Some(link) = launch.link.as_deref()
                 && let Err(error) = super::queue_link(root, link)
             {
@@ -340,14 +417,30 @@ mod windows {
                     while unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) }
                         == WAIT_OBJECT_0 + 1
                     {
+                        #[cfg(feature = "desktop")]
+                        let overlays = super::drain_overlay_queue(&root);
                         let links = super::drain_link_queue(&root);
+                        #[cfg(feature = "desktop")]
+                        for ask in &overlays {
+                            opened(super::Launch {
+                                overlay: Some(*ask),
+                                ..super::Launch::default()
+                            });
+                        }
                         if links.is_empty() {
-                            opened(super::Launch::default());
+                            #[cfg(feature = "desktop")]
+                            let had_overlay = !overlays.is_empty();
+                            #[cfg(not(feature = "desktop"))]
+                            let had_overlay = false;
+                            if !had_overlay {
+                                opened(super::Launch::default());
+                            }
                         } else {
                             for link in links {
                                 opened(super::Launch {
                                     token: None,
                                     link: Some(link),
+                                    ..super::Launch::default()
                                 });
                             }
                         }
@@ -391,6 +484,16 @@ const LINK_QUEUE: &str = "instance-links";
 /// never reads a half-written link.
 #[cfg(any(windows, test))]
 fn queue_link(root: &Path, link: &str) -> std::io::Result<()> {
+    queue_item(root, "link", link)
+}
+
+#[cfg(all(any(windows, test), feature = "desktop"))]
+fn queue_overlay(root: &Path, ask: yapfast_iced::OverlayAsk) -> std::io::Result<()> {
+    queue_item(root, "overlay", overlay_word(ask))
+}
+
+#[cfg(any(windows, test))]
+fn queue_item(root: &Path, ext: &str, content: &str) -> std::io::Result<()> {
     let folder = root.join(LINK_QUEUE);
     std::fs::create_dir_all(&folder)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -400,36 +503,47 @@ fn queue_link(root: &Path, link: &str) -> std::io::Result<()> {
         .map(|duration| duration.as_nanos())
         .unwrap_or_default();
     let path = folder.join(format!(
-        "{stamp:020}-{}-{next:020}.link",
+        "{stamp:020}-{}-{next:020}.{ext}",
         std::process::id()
     ));
     let waiting = path.with_extension("tmp");
-    std::fs::write(&waiting, link)?;
+    std::fs::write(&waiting, content)?;
     std::fs::rename(&waiting, &path)
+}
+
+/// Takes the overlay commands waiting on `root`, oldest first.
+#[cfg(all(any(windows, test), feature = "desktop"))]
+fn drain_overlay_queue(root: &Path) -> Vec<yapfast_iced::OverlayAsk> {
+    drain_items(root, "overlay")
+        .into_iter()
+        .filter_map(|word| overlay_ask(&word))
+        .collect()
 }
 
 /// Takes the links waiting on `root`, oldest first.
 #[cfg(any(windows, test))]
 fn drain_link_queue(root: &Path) -> Vec<String> {
+    drain_items(root, "link")
+}
+
+#[cfg(any(windows, test))]
+fn drain_items(root: &Path, ext: &str) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(root.join(LINK_QUEUE)) else {
         return Vec::new();
     };
     let mut paths: Vec<_> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "link")
-        })
+        .filter(|path| path.extension().is_some_and(|extension| extension == ext))
         .collect();
     paths.sort();
     paths
         .into_iter()
         .filter_map(|path| {
-            let link = std::fs::read_to_string(&path).ok()?;
+            let item = std::fs::read_to_string(&path).ok()?;
             let _ = std::fs::remove_file(&path);
-            let link = link.trim();
-            (!link.is_empty() && link.len() <= 4096).then(|| link.to_owned())
+            let item = item.trim();
+            (!item.is_empty() && item.len() <= 4096).then(|| item.to_owned())
         })
         .collect()
 }
@@ -526,6 +640,7 @@ mod tests {
         Launch {
             token: token.map(str::to_owned),
             link: link.map(str::to_owned),
+            ..Launch::default()
         }
     }
 
@@ -633,5 +748,27 @@ mod tests {
                 listener: Some(_)
             })
         ));
+    }
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod windows_overlay_tests {
+    use super::*;
+
+    #[test]
+    fn queued_overlay_commands_are_taken_in_order() {
+        let root = tempfile::tempdir().unwrap();
+        queue_overlay(root.path(), yapfast_iced::OverlayAsk::Open).unwrap();
+        queue_overlay(root.path(), yapfast_iced::OverlayAsk::Toggle).unwrap();
+        queue_overlay(root.path(), yapfast_iced::OverlayAsk::Close).unwrap();
+        assert_eq!(
+            drain_overlay_queue(root.path()),
+            [
+                yapfast_iced::OverlayAsk::Open,
+                yapfast_iced::OverlayAsk::Toggle,
+                yapfast_iced::OverlayAsk::Close,
+            ]
+        );
+        assert!(drain_overlay_queue(root.path()).is_empty());
     }
 }

@@ -141,7 +141,7 @@ async fn run(
                     (detector, activity)
                 }).await?;
                 detector = scanned.0;
-                detected.publish(detector.detected());
+                detected.publish(detector.detected(), detector.processes());
                 shown.send_if_modified(|previous| {
                     if *previous == scanned.1 { false } else { *previous = scanned.1; true }
                 });
@@ -442,6 +442,15 @@ impl Detector {
         names.dedup();
         names.truncate(DETECTED_MOST);
         names
+    }
+
+    /// The programs taken for games, by their process ids.
+    fn processes(&self) -> Vec<u32> {
+        self.known
+            .iter()
+            .filter(|(_, known)| known.game.is_some())
+            .map(|(pid, _)| *pid)
+            .collect()
     }
 
     /// Takes the list of what is never shown as the game played. Every

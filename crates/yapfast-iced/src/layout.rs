@@ -251,6 +251,8 @@ pub struct Layout {
     pub sticker_favorites: Vec<KeptSticker>,
     /// The Keybinds page's keybinds, in its order.
     pub keybinds: Vec<Binding>,
+    /// The Game Overlay: whether it's on, and how its widgets were left.
+    pub overlay: crate::overlay::Kept,
     /// The plugin keybind actions whose suggested keys were offered once
     /// (`keybinds[].default`), so one the person removed isn't bound again.
     pub plugin_keybind_defaults: Vec<yapfast_core::keybinds::PluginAction>,

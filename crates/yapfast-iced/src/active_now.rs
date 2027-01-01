@@ -129,7 +129,7 @@ pub fn active_now_pictures(app: &App) -> Vec<String> {
 }
 
 /// "13m", "1h", "2d", as Discord's Active Now times a game.
-fn since(seconds: u64) -> String {
+pub(crate) fn since(seconds: u64) -> String {
     match seconds {
         seconds if seconds < 3600 => format!("{}m", (seconds / 60).max(1)),
         seconds if seconds < 86400 => format!("{}h", seconds / 3600),

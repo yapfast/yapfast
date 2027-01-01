@@ -209,6 +209,10 @@ impl yapfast_iced::Desktop for Shell {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .listen(move |launch| {
+                if let Some(ask) = launch.overlay {
+                    tell(Heard::Overlay(ask));
+                    return;
+                }
                 tell(Heard::Launched {
                     token: launch.token,
                     link: launch.link,
@@ -447,6 +451,44 @@ impl yapfast_iced::Desktop for Shell {
         crate::idle::time()
     }
 
+    #[cfg(windows)]
+    fn watch_front(&self, tell: Tell) -> Option<Box<dyn std::any::Any>> {
+        Some(Box::new(crate::front::watch(tell)?))
+    }
+
+    #[cfg(windows)]
+    fn take_overlay_keys(&self, take: bool) {
+        keybinds::take_overlay_keys(take);
+    }
+
+    #[cfg(windows)]
+    fn overlay_monitor(&self) -> Option<([f32; 2], [f32; 2])> {
+        let (rc, scale) = overlay_monitor_rect(crate::front::target_hwnd())?;
+        let origin = [rc.left as f32 / scale, rc.top as f32 / scale];
+        let size = [
+            (rc.right - rc.left) as f32 / scale,
+            (rc.bottom - rc.top) as f32 / scale,
+        ];
+        Some((origin, size))
+    }
+
+    #[cfg(windows)]
+    fn place_overlay(
+        &self,
+        window: &dyn yapfast_iced::Window,
+        interactive: bool,
+        size: Option<[f32; 2]>,
+    ) {
+        if let Some(hwnd) = win32(window) {
+            place_overlay_win32(hwnd, interactive, size);
+        }
+    }
+
+    #[cfg(windows)]
+    fn release_overlay(&self) {
+        release_overlay_win32();
+    }
+
     #[cfg(target_os = "linux")]
     fn color_schemes(&self) -> Option<yapfast_iced::ColorSchemes> {
         Some(crate::color_scheme::changes())
@@ -494,6 +536,173 @@ fn win32(window: &dyn yapfast_iced::Window) -> Option<windows_sys::Win32::Founda
     match handle.as_raw() {
         raw_window_handle::RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as _),
         _ => None,
+    }
+}
+
+/// Physical bounds (`rcMonitor`) and DPI scale (`dpi / 96.0`) of the monitor
+/// holding `target`, falling back to the primary monitor.
+#[cfg(windows)]
+fn overlay_monitor_rect(
+    target: Option<windows_sys::Win32::Foundation::HWND>,
+) -> Option<(windows_sys::Win32::Foundation::RECT, f32)> {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+            MonitorFromPoint, MonitorFromWindow,
+        },
+        UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+    };
+    // SAFETY: Win32 monitor queries only read display metadata for valid/null handles.
+    unsafe {
+        let monitor = target
+            .map(|hwnd| MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))
+            .filter(|monitor| !monitor.is_null())
+            .unwrap_or_else(|| MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY));
+        if monitor.is_null() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..std::mem::zeroed()
+        };
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+        let mut dpi_x = 96u32;
+        let mut dpi_y = 96u32;
+        let scale = if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) == 0
+            && dpi_x > 0
+        {
+            dpi_x as f32 / 96.0
+        } else {
+            1.0
+        };
+        Some((info.rcMonitor, scale))
+    }
+}
+
+/// Configures the Game Overlay window as a topmost, transparent Win32 tool
+/// window on the active monitor. When `!interactive`, keeps pointer and focus
+/// with the game (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`); when `interactive`,
+/// clears them and focuses the overlay so the user can interact without
+/// Alt+Tabbing.
+#[cfg(windows)]
+fn place_overlay_win32(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    interactive: bool,
+    size: Option<[f32; 2]>,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+        SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT,
+    };
+    // SAFETY: `hwnd` is a live window of this thread's, as winit hands it.
+    unsafe {
+        if interactive {
+            let fg = GetForegroundWindow();
+            if !fg.is_null() && fg != hwnd {
+                crate::front::remember_target_hwnd(fg);
+            }
+        }
+        crate::front::set_overlay_hwnd(hwnd);
+
+        let base = (WS_EX_TOOLWINDOW | WS_EX_LAYERED) as isize;
+        let passthrough = (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT) as isize;
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let next = if interactive {
+            (style | base) & !passthrough
+        } else {
+            style | base | passthrough
+        };
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+
+        let target = crate::front::target_hwnd().or(Some(hwnd));
+        let Some((rc, scale)) = overlay_monitor_rect(target) else {
+            return;
+        };
+        let full_w = (rc.right - rc.left).max(1);
+        let full_h = (rc.bottom - rc.top).max(1);
+        let (w, h) = match size {
+            Some([width, height]) => (
+                ((width * scale).round() as i32).clamp(1, full_w),
+                ((height * scale).round() as i32).clamp(1, full_h),
+            ),
+            None => (full_w, full_h),
+        };
+        let mut flags = SWP_FRAMECHANGED | SWP_SHOWWINDOW;
+        if !interactive {
+            flags |= SWP_NOACTIVATE;
+        }
+        SetWindowPos(hwnd, HWND_TOPMOST, rc.left, rc.top, w, h, flags);
+        if interactive {
+            focus_overlay_win32(hwnd);
+        } else if GetForegroundWindow() == hwnd {
+            restore_game_focus_win32();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn focus_overlay_win32(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::{
+        System::Threading::{AttachThreadInput, GetCurrentThreadId},
+        UI::{
+            Input::KeyboardAndMouse::SetFocus,
+            WindowsAndMessaging::{
+                BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
+                SetForegroundWindow,
+            },
+        },
+    };
+    // SAFETY: `hwnd` is a live window owned by the current UI thread.
+    unsafe {
+        if SetForegroundWindow(hwnd) != 0 && GetForegroundWindow() == hwnd {
+            SetFocus(hwnd);
+            return;
+        }
+        let fg = GetForegroundWindow();
+        let fg_thread = if fg.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(fg, std::ptr::null_mut())
+        };
+        let our_thread = GetCurrentThreadId();
+        let attached = fg_thread != 0
+            && fg_thread != our_thread
+            && AttachThreadInput(our_thread, fg_thread, 1) != 0;
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
+        if attached {
+            AttachThreadInput(our_thread, fg_thread, 0);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn restore_game_focus_win32() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    if let Some(target) = crate::front::target_hwnd() {
+        // SAFETY: `target_hwnd()` verified `IsWindow(target) != 0`.
+        unsafe {
+            SetForegroundWindow(target);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn release_overlay_win32() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let had_focus = crate::front::overlay_hwnd()
+        // SAFETY: `GetForegroundWindow` takes no pointers.
+        .is_some_and(|hwnd| unsafe { GetForegroundWindow() } == hwnd);
+    crate::front::clear_overlay_hwnd();
+    if had_focus {
+        restore_game_focus_win32();
     }
 }
 
