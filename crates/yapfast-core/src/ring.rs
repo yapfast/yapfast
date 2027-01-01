@@ -3,6 +3,7 @@
 //! on the speakers chosen for calls.
 
 use std::{
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,7 +13,10 @@ use std::{
 
 use anyhow::{Context, Result};
 
-use crate::audio_io::{Output, RATE};
+use crate::{
+    audio_io::{Output, RATE},
+    sounds::{self, SoundSet},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -26,48 +30,26 @@ impl Tone {
     pub const ALL: [Self; 2] = [Self::Incoming, Self::Outgoing];
 }
 
-/// One repetition of a tone, stereo at 48 kHz: its notes, then a pause.
-fn pattern(tone: Tone) -> Arc<[i16]> {
-    // Each note: frequency, start and length in seconds.
-    let (notes, length, loudness): (&[(f32, f32, f32)], f32, f32) = match tone {
-        // A rising arpeggio, twice, as a phone's ring rises.
-        Tone::Incoming => (
-            &[
-                (659.25, 0.0, 0.16),
-                (830.61, 0.16, 0.16),
-                (987.77, 0.32, 0.3),
-                (659.25, 0.8, 0.16),
-                (830.61, 0.96, 0.16),
-                (987.77, 1.12, 0.3),
-            ],
-            3.0,
-            0.3,
-        ),
-        // Two soft notes, then a long wait.
-        Tone::Outgoing => (&[(440.0, 0.0, 0.35), (659.25, 0.4, 0.5)], 3.0, 0.16),
-    };
-    let mut samples: Arc<[i16]> =
-        std::iter::repeat_n(0, (length * RATE as f32) as usize * 2).collect();
-    let frames = Arc::get_mut(&mut samples)
-        .expect("new tone")
-        .as_chunks_mut::<2>()
-        .0;
-    for &(frequency, start, duration) in notes {
-        let first = (start * RATE as f32) as usize;
-        let count = (duration * RATE as f32) as usize;
-        for index in 0..count {
-            let time = index as f32 / RATE as f32;
-            // A quick attack and a smooth decay, so notes don't click.
-            let envelope = (time / 0.01).min(1.0) * (1.0 - index as f32 / count as f32).powi(2);
-            let wave = (std::f32::consts::TAU * frequency * time).sin()
-                + 0.25 * (std::f32::consts::TAU * 2.0 * frequency * time).sin();
-            if let Some(pair) = frames.get_mut(first + index) {
-                let sample = (loudness * envelope * wave / 1.25 * f32::from(i16::MAX)) as i16;
-                *pair = [pair[0].saturating_add(sample); 2];
-            }
-        }
+/// How long a repetition lasts at least, in seconds: its notes, then quiet.
+const REPETITION: usize = 3;
+
+/// The sound set a tone plays in while neither the user nor the theme has
+/// one.
+static SET: std::sync::RwLock<SoundSet> = std::sync::RwLock::new(SoundSet::NewKalimba);
+
+/// Rings with `set`'s instrument from the next ring or preview on.
+pub fn set_sound_set(set: SoundSet) {
+    if let Ok(mut current) = SET.write() {
+        *current = set;
     }
-    samples
+}
+
+/// One repetition of a tone on `set`'s instrument, stereo at 48 kHz.
+fn pattern(set: SoundSet, tone: Tone) -> Arc<[i16]> {
+    sounds::render_ring(set, tone)
+        .into_iter()
+        .map(|sample| (sample * f32::from(i16::MAX)) as i16)
+        .collect()
 }
 
 /// A theme's own ring and ringback, as 48 kHz interleaved stereo, in place
@@ -82,29 +64,56 @@ pub fn set_themed(tone: Tone, samples: Option<Arc<[i16]>>) {
     }
 }
 
-/// The user's own files for the ring and ringback, as 48 kHz interleaved
-/// stereo, ahead of a theme's; none rings as without them.
-static CUSTOM: std::sync::RwLock<[Option<Arc<[i16]>>; 2]> = std::sync::RwLock::new([None, None]);
+/// A file of 48 kHz interleaved stereo 16-bit little-endian samples to ring
+/// with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Custom {
+    pub file: PathBuf,
+    /// It repeats as soon as it ends, rather than every [`REPETITION`].
+    pub gapless: bool,
+}
+
+/// The user's own files for the ring and ringback, ahead of a theme's; none
+/// rings as without them. Each is read as it rings.
+static CUSTOM: std::sync::RwLock<[Option<Custom>; 2]> = std::sync::RwLock::new([None, None]);
 
 /// Rings with the user's own files, incoming then outgoing, from the next
 /// ring or preview on.
-pub fn set_custom(tones: [Option<Arc<[i16]>>; 2]) {
+pub fn set_custom(tones: [Option<Custom>; 2]) {
     if let Ok(mut custom) = CUSTOM.write() {
         *custom = tones;
     }
 }
 
 /// One repetition of what rings for `tone`, and the silence after it: the
-/// user's file, padded to the tone's three seconds, a theme's sound, or the
-/// tone.
+/// user's file, a theme's sound, or the tone in the sound set.
 fn repetition(tone: Tone) -> (Arc<[i16]>, usize) {
-    if let Some(samples) = CUSTOM
+    let padded = |samples: Arc<[i16]>| {
+        let pause = (REPETITION * RATE as usize * 2).saturating_sub(samples.len());
+        (samples, pause)
+    };
+    let custom = CUSTOM
         .read()
         .ok()
-        .and_then(|custom| custom[tone as usize].clone())
-    {
-        let pause = (3 * RATE as usize * 2).saturating_sub(samples.len());
-        return (samples, pause);
+        .and_then(|custom| custom[tone as usize].clone());
+    if let Some(Custom { file, gapless }) = custom {
+        match std::fs::read(&file) {
+            Ok(bytes) if bytes.len() >= 4 => {
+                let samples = bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|sample| i16::from_le_bytes(*sample))
+                    .collect();
+                return if gapless {
+                    (samples, 0)
+                } else {
+                    padded(samples)
+                };
+            }
+            Ok(_) => tracing::warn!(?tone, "the call tone's file is empty"),
+            Err(error) => tracing::warn!(?tone, %error, "could not read the call tone's file"),
+        }
     }
     if let Some(samples) = THEMED
         .read()
@@ -113,7 +122,8 @@ fn repetition(tone: Tone) -> (Arc<[i16]>, usize) {
     {
         return (samples, 0);
     }
-    (pattern(tone), 0)
+    let set = SET.read().map(|set| *set).unwrap_or_default();
+    padded(pattern(set, tone))
 }
 
 /// Plays a tone over and over until dropped.
@@ -206,20 +216,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tones_sound_then_pause_without_clipping() {
-        for tone in [Tone::Incoming, Tone::Outgoing] {
-            let samples = pattern(tone);
-            assert_eq!(samples.len(), 3 * RATE as usize * 2);
-            let peak = samples
-                .iter()
-                .map(|sample| f32::from(sample.unsigned_abs()) / f32::from(i16::MAX))
-                .fold(0.0f32, f32::max);
-            assert!(peak > 0.1 && peak < 1.0, "{tone:?} peaks at {peak}");
-            let tail = &samples[samples.len() - RATE as usize * 2..];
-            assert!(
-                tail.iter().all(|sample| *sample == 0),
-                "{tone:?} ends quiet"
-            );
+    fn every_set_rings_then_pauses_without_clipping() {
+        for set in SoundSet::ALL {
+            for tone in Tone::ALL {
+                let samples = pattern(set, tone);
+                let seconds = samples.len() as f32 / 2.0 / RATE as f32;
+                assert!(
+                    seconds > 0.5 && seconds < REPETITION as f32 - 0.5,
+                    "{set:?} {tone:?} lasts {seconds} s"
+                );
+                let peak = samples
+                    .iter()
+                    .map(|sample| f32::from(sample.unsigned_abs()) / f32::from(i16::MAX))
+                    .fold(0.0f32, f32::max);
+                assert!(peak > 0.1 && peak < 0.5, "{set:?} {tone:?} peaks at {peak}");
+            }
         }
+    }
+
+    #[test]
+    fn a_missing_file_rings_with_the_tone() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("ring.pcm");
+        let custom = |gapless| {
+            let file = file.clone();
+            set_custom([Some(Custom { file, gapless }), None]);
+            repetition(Tone::Incoming)
+        };
+        assert!(custom(false).0.len() > 4, "the tone");
+        std::fs::write(&file, [1, 0, 255, 255]).unwrap();
+        let (samples, pause) = custom(false);
+        assert_eq!(*samples, [1, -1]);
+        assert_eq!(pause, REPETITION * RATE as usize * 2 - 2);
+        assert_eq!(custom(true).1, 0);
+        set_custom([None, None]);
     }
 }

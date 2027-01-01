@@ -92,10 +92,10 @@ impl std::fmt::Display for Closed {
 impl std::error::Error for Closed {}
 
 impl Closed {
-    /// Close codes after which the session can't resume: an unknown sequence
-    /// number, or a session that timed out.
+    /// Close codes after which the session can't resume: not authenticated,
+    /// an unknown sequence number, or a session that timed out.
     fn ends_session(&self) -> bool {
-        self.is_final() || matches!(self.code, 4007 | 4009)
+        self.is_final() || matches!(self.code, 4003 | 4007 | 4009)
     }
 }
 
@@ -474,7 +474,7 @@ impl Gateway {
             }
             tracing::trace!(
                 measured = measured.is_some(),
-                ?regions,
+                regions = regions.len(),
                 "preferring Discord voice regions"
             );
         };
@@ -502,10 +502,24 @@ impl Gateway {
         });
         if let Some((channel, ranges)) = list {
             subscription["channels"] = json!({channel: ranges});
+            subscription["thread_member_lists"] = json!([]);
         }
         self.send(
             GUILD_SUBSCRIPTIONS_BULK,
             json!({"subscriptions": {guild_id: subscription}}),
+        )
+        .await
+    }
+
+    /// Subscribes to the complete participant list of a thread. Discord
+    /// answers with THREAD_MEMBER_LIST_UPDATE.
+    pub async fn subscribe_thread_members(&mut self, guild: &str, thread: &str) -> Result<()> {
+        self.send(
+            GUILD_SUBSCRIPTIONS_BULK,
+            json!({"subscriptions": {guild: {
+                "typing": true, "activities": true, "threads": true,
+                "channels": {}, "thread_member_lists": [thread]
+            }}}),
         )
         .await
     }
@@ -776,7 +790,7 @@ impl Connection {
                     Some(Command::Send(PRESENCE_UPDATE, data)) => self.presence = Some(data),
                     Some(Command::Send(op, data)) => {
                         if free_at > Instant::now() {
-                            tracing::warn!("holding back a gateway command to stay under Discord's limit");
+                            tracing::debug!(op, "gateway command deferred");
                         }
                         *held = Some((op, data));
                     }
@@ -886,7 +900,11 @@ impl Connection {
         else {
             return Err(lost);
         };
-        tracing::info!(error = %lost, "resuming the Discord gateway session");
+        tracing::debug!(
+            close_code = lost.downcast_ref::<Closed>().map(|closed| closed.code),
+            failure = websocket::failure(&lost),
+            "resuming gateway session"
+        );
         let url = format!("{}{QUERY}", resume_url.trim_end_matches('/'));
         loop {
             if self.resumes >= RESUME_TRIES {
@@ -901,7 +919,11 @@ impl Connection {
             self.resumes += 1;
             match self.reconnect(&url, &session_id).await {
                 Ok(()) => return Ok(()),
-                Err(error) => tracing::warn!(%error, "could not resume the gateway session"),
+                Err(error) => tracing::debug!(
+                    attempt = self.resumes,
+                    failure = websocket::failure(&error),
+                    "gateway resume failed"
+                ),
             }
         }
     }
@@ -999,7 +1021,7 @@ impl Inflater {
             }
             &self.partial
         };
-        let inflated = inflate(&mut self.zlib, compressed, &mut self.inflated);
+        let inflated = inflate(&mut self.zlib, compressed, &mut self.inflated, MAX_PAYLOAD);
         let payload = inflated.and_then(|()| {
             serde_json::from_slice(&self.inflated).context("could not understand Discord's gateway")
         });
@@ -1015,13 +1037,21 @@ impl Inflater {
 }
 
 /// Inflates all of `compressed` into `out`.
-fn inflate(zlib: &mut flate2::Decompress, mut compressed: &[u8], out: &mut Vec<u8>) -> Result<()> {
+fn inflate(
+    zlib: &mut flate2::Decompress,
+    mut compressed: &[u8],
+    out: &mut Vec<u8>,
+    limit: usize,
+) -> Result<()> {
     loop {
         if out.len() == out.capacity() {
-            if out.len() >= MAX_PAYLOAD {
+            if out.len() >= limit {
                 bail!("Discord's gateway sent too much at once");
             }
-            out.reserve((compressed.len() * 4).clamp(16 << 10, MAX_PAYLOAD - out.len()));
+            let remaining = limit - out.len();
+            // Keep geometric growth, but never double past the payload limit.
+            let estimate = compressed.len().saturating_mul(4).max(16 << 10);
+            out.reserve_exact(out.len().max(estimate).min(remaining));
         }
         let (read, written) = (zlib.total_in(), out.len());
         zlib.decompress_vec(compressed, out, flate2::FlushDecompress::Sync)
@@ -1322,10 +1352,10 @@ mod tests {
             code,
             reason: String::new(),
         };
-        for code in [1000, 1001, 1006, 4000, 4001, 4002, 4003, 4005, 4008] {
+        for code in [1000, 1001, 1006, 4000, 4001, 4002, 4005, 4008] {
             assert!(!closed(code).ends_session(), "{code} resumes");
         }
-        for code in [4007, 4009] {
+        for code in [4003, 4007, 4009] {
             assert!(closed(code).ends_session(), "{code} identifies again");
             assert!(!closed(code).is_final(), "{code} identifies again");
         }
@@ -1344,15 +1374,17 @@ mod tests {
         let mut peer = discord.accept(SLOW_HEARTBEAT).await;
         assert_eq!(peer.command().await["op"], RESUME);
 
-        // A timed out session identifies again.
-        peer.close(4009).await;
-        let error = next(&mut gateway).await.err().unwrap();
-        let closed = error.downcast_ref::<Closed>().expect("closed");
-        assert_eq!(closed.code, 4009);
-        assert!(!closed.is_final());
+        // An unauthenticated or timed out session cannot resume.
+        for code in [4003, 4009] {
+            peer.close(code).await;
+            let error = next(&mut gateway).await.err().unwrap();
+            let closed = error.downcast_ref::<Closed>().expect("closed");
+            assert_eq!(closed.code, code);
+            assert!(!closed.is_final());
+            (gateway, peer) = discord.session(SLOW_HEARTBEAT, limiter()).await;
+        }
 
         // A refused login stops.
-        let (mut gateway, mut peer) = discord.session(SLOW_HEARTBEAT, limiter()).await;
         peer.close(4004).await;
         let error = next(&mut gateway).await.err().unwrap();
         assert!(error.downcast_ref::<Closed>().is_some_and(Closed::is_final));
@@ -1680,6 +1712,19 @@ mod tests {
             .unwrap();
         assert!(out.ends_with(&FLUSHED));
         out
+    }
+
+    #[test]
+    fn inflation_stops_at_the_limit_even_when_less_than_a_chunk_remains() {
+        let limit = 64 << 10;
+        for size in [limit - 1, limit + 1] {
+            let mut encoder = flate2::Compress::new(flate2::Compression::fast(), true);
+            let data = deflated(&mut encoder, &json!("a".repeat(size - 2)));
+            let mut out = Vec::with_capacity(limit - 4096);
+            let result = inflate(&mut flate2::Decompress::new(true), &data, &mut out, limit);
+            assert_eq!(result.is_ok(), size < limit);
+            assert_eq!(out.len(), size.min(limit));
+        }
     }
 
     #[test]

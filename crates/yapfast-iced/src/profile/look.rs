@@ -9,6 +9,7 @@ use iced::Color;
 use yapfast_core::{
     application::{ActivityButtonPress, AppState, MenuChoice, ProfileView, Relation},
     chat::{Activities, Activity, Presence, Profile, Wishlist},
+    i18n::{self, tr},
 };
 
 use super::Event;
@@ -44,12 +45,12 @@ impl Offer {
             Offer::None => return None,
             Offer::Friends => (
                 Icon::Check,
-                "Friends",
+                tr("Friends"),
                 Some(Message::Profile(Event::More(id.to_owned()))),
             ),
-            Offer::Sent => (Icon::UserPlus, "Friend Request Sent", None),
-            Offer::Accept => (Icon::UserPlus, "Accept Friend Request", befriend()),
-            Offer::Add => (Icon::UserPlus, "Add Friend", befriend()),
+            Offer::Sent => (Icon::UserPlus, tr("Friend Request Sent"), None),
+            Offer::Accept => (Icon::UserPlus, tr("Accept Friend Request"), befriend()),
+            Offer::Add => (Icon::UserPlus, tr("Add Friend"), befriend()),
         })
     }
 }
@@ -229,14 +230,14 @@ impl Look {
             note_editable: discord && !own,
             accent: profile.accent,
             message_hint: if can_message {
-                format!("Message @{}", profile.name)
+                i18n::fill(tr("Message @{}"), &[&profile.name])
             } else {
                 String::new()
             },
-            mutual_friends: mutual_count(profile.friends.len(), "Friend"),
-            mutual_servers: mutual_count(profile.servers.len(), "Server"),
-            friends_label: mutual_label(mutuals_known, profile.friends.len(), "Friend"),
-            servers_label: mutual_label(mutuals_known, profile.servers.len(), "Server"),
+            mutual_friends: mutual_count(profile.friends.len(), true),
+            mutual_servers: mutual_count(profile.servers.len(), false),
+            friends_label: mutual_label(mutuals_known, profile.friends.len(), true),
+            servers_label: mutual_label(mutuals_known, profile.servers.len(), false),
             mutuals_known,
             tabs,
             recent_known: !discord || state.preview || profile.recent_came,
@@ -252,7 +253,7 @@ impl Look {
                     .unwrap_or_default()
             },
             note: if view.loading && !view.kept {
-                "Loading the profile...".to_owned()
+                tr("Loading the profile...").to_owned()
             } else {
                 view.note.clone().unwrap_or_default()
             },
@@ -448,7 +449,7 @@ pub fn activity_look(activity: &Activity, user: Option<&str>) -> Option<Activity
 fn party_line(state: Option<&str>, party: Option<(u64, u64)>) -> Option<String> {
     let (size, most) = party?;
     let count = match (size, most) {
-        (size, most) if size > 0 && most > 0 => Some(format!("{size} of {most}")),
+        (size, most) if size > 0 && most > 0 => Some(i18n::fill(tr("{0} of {1}"), &[&size, &most])),
         (size, _) if size > 0 => Some(size.to_string()),
         _ => None,
     };
@@ -492,19 +493,23 @@ pub fn timer(seconds: u64) -> String {
 }
 
 /// "1 Mutual Friend" or "5 Mutual Servers", as the card's line says it.
-fn mutual_count(count: usize, what: &str) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} Mutual {what}{plural}")
+fn mutual_count(count: usize, friends: bool) -> String {
+    if friends {
+        i18n::trn("{n} Mutual Friend", "{n} Mutual Friends", count)
+    } else {
+        i18n::trn("{n} Mutual Server", "{n} Mutual Servers", count)
+    }
 }
 
 /// A mutual tab's name, as the client's: none till Discord has said, then
 /// how many.
-fn mutual_label(known: bool, count: usize, what: &str) -> String {
-    match (known, count) {
-        (false, _) => format!("Mutual {what}s"),
-        (true, 0) => format!("No Mutual {what}s"),
-        (true, 1) => format!("1 Mutual {what}"),
-        (true, count) => format!("{count} Mutual {what}s"),
+fn mutual_label(known: bool, count: usize, friends: bool) -> String {
+    match (known, count, friends) {
+        (false, _, true) => tr("Mutual Friends").to_owned(),
+        (false, _, false) => tr("Mutual Servers").to_owned(),
+        (true, 0, true) => tr("No Mutual Friends").to_owned(),
+        (true, 0, false) => tr("No Mutual Servers").to_owned(),
+        (true, count, friends) => mutual_count(count, friends),
     }
 }
 
@@ -515,11 +520,11 @@ fn wishlist_note(profile: &Profile) -> &'static str {
         .as_ref()
         .is_some_and(|place| place.private);
     match &profile.wishlist {
-        Wishlist::Unasked | Wishlist::Loading => "Loading the wishlist...",
-        Wishlist::Hidden => "This wishlist is private.",
-        Wishlist::Failed => "Couldn't load the wishlist.",
+        Wishlist::Unasked | Wishlist::Loading => tr("Loading the wishlist..."),
+        Wishlist::Hidden => tr("This wishlist is private."),
+        Wishlist::Failed => tr("Couldn't load the wishlist."),
         Wishlist::Loaded(items) if private && !items.is_empty() => {
-            "Your wishlist is private: only you can see it."
+            tr("Your wishlist is private: only you can see it.")
         }
         Wishlist::Loaded(_) => "",
     }
@@ -529,10 +534,10 @@ fn wishlist_note(profile: &Profile) -> &'static str {
 pub fn time_ago(at: u64) -> String {
     let minutes = yapfast_core::clock::now_ms().saturating_sub(at) / 60_000;
     match minutes {
-        0 => "Just now".to_owned(),
-        1..60 => format!("{minutes}m ago"),
-        60..1440 => format!("{}h ago", minutes / 60),
-        _ => format!("{}d ago", minutes / 1440),
+        0 => tr("Just now").to_owned(),
+        1..60 => i18n::fill(tr("{}m ago"), &[&minutes]),
+        60..1440 => i18n::fill(tr("{}h ago"), &[&(minutes / 60)]),
+        _ => i18n::fill(tr("{}d ago"), &[&(minutes / 1440)]),
     }
 }
 
@@ -571,6 +576,45 @@ pub struct Inks {
     pub tile: Color,
     pub field: Color,
     pub message: Color,
+}
+
+/// `theme` as it paints on a person's own profile colours, light or dark:
+/// the card's inks for words, its tiles and fields for grounds, the wash
+/// that lifts a row the card's own, as [`Inks::new`] works them out. What a
+/// plugin draws on such a card paints with it.
+#[cfg(feature = "plugins")]
+pub fn on_card(theme: &crate::theme::Theme, light: bool) -> crate::theme::Theme {
+    let alpha = |black: bool, a: f32| Color {
+        a,
+        ..if black { Color::BLACK } else { Color::WHITE }
+    };
+    let mut card = theme.clone();
+    card.dark = !light;
+    card.text = alpha(light, 0.96);
+    card.secondary = alpha(light, 0.88);
+    card.muted = alpha(light, 0.76);
+    card.faint = alpha(light, 0.5);
+    card.hover = alpha(light, if light { 0.08 } else { 0.04 });
+    card.row_hover = card.hover;
+    card.active = alpha(light, 0.12);
+    card.line = alpha(light, 0.16);
+    card.edge = alpha(light, 0.16);
+    card.overlay = alpha(light, 1.0);
+    card.raised = if light {
+        alpha(false, 0.24)
+    } else {
+        alpha(false, 0.08)
+    };
+    card.sunken = if light {
+        alpha(false, 0.3)
+    } else {
+        alpha(true, 0.2)
+    };
+    card.field = card.sunken;
+    // A button's face a wash of the card's ink, as the card's own buttons.
+    card.button_default = alpha(light, if light { 0.1 } else { 0.14 });
+    card.button_default_hover = alpha(light, if light { 0.16 } else { 0.22 });
+    card.worked_out()
 }
 
 impl Inks {

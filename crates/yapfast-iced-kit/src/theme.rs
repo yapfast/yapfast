@@ -274,6 +274,22 @@ pub enum Close {
 }
 
 impl Motion {
+    /// Nothing moves: popups and toasts come and go at once, and nothing
+    /// lifts, grows, glows or sinks under the pointer.
+    pub fn still(self) -> Self {
+        Self {
+            quick: Duration::ZERO,
+            popup: Duration::ZERO,
+            hover_in: Duration::ZERO,
+            hover_out: Duration::ZERO,
+            hover: Hover::None,
+            press: Press::None,
+            open: Transition::None,
+            close: Close::None,
+            ..self
+        }
+    }
+
     pub fn hover_duration(self, entering: bool) -> Duration {
         if self.hover == Hover::None {
             Duration::ZERO
@@ -417,6 +433,11 @@ macro_rules! for_theme_colours {
         danger,
         danger_hover,
         on_danger,
+        mention_direct,
+        mention_everyone,
+        mention_role,
+        mention_low,
+        on_mention,
         live,
         loud,
         link,
@@ -478,6 +499,12 @@ macro_rules! declare_theme {
             pub composer: Color,
             pub placeholder: Color,
             pub danger_text: Color,
+            /// A divider on a raised settings card.
+            pub raised_line: Color,
+            /// An idle form field's outline on the settings pane.
+            pub form_outline: Color,
+            /// An interactive control's outline on a raised settings card.
+            pub raised_control_outline: Color,
             /// The channel list's inks: a read channel's name, glyph and a
             /// category's name, and the open or unread channel's name. Bonfire
             /// draws Discord's, measured; other themes the muted and text
@@ -525,6 +552,9 @@ macro_rules! declare_theme {
                     composer: Color::TRANSPARENT,
                     placeholder: Color::TRANSPARENT,
                     danger_text: Color::TRANSPARENT,
+                    raised_line: Color::TRANSPARENT,
+                    form_outline: Color::TRANSPARENT,
+                    raised_control_outline: Color::TRANSPARENT,
                     channel_read: Color::TRANSPARENT,
                     channel_white: Color::TRANSPARENT,
                     nav_read: Color::TRANSPARENT,
@@ -900,9 +930,17 @@ impl Theme {
             .map_or_else(Spacing::default, |metrics| metrics.spacing)
     }
 
+    /// How popups, toasts and what's under the pointer move: the
+    /// package's way or the stock one, and not at all with Reduce motion.
     pub fn motion(&self) -> Motion {
-        self.metrics()
-            .map_or_else(Motion::default, |metrics| metrics.motion)
+        let motion = self
+            .metrics()
+            .map_or_else(Motion::default, |metrics| metrics.motion);
+        if self.reduced_motion {
+            motion.still()
+        } else {
+            motion
+        }
     }
 
     /// A text role's face and weight. Readable text restores Wired's face
@@ -1066,6 +1104,9 @@ impl Theme {
                 self.chat,
                 4.5,
             ),
+            raised_line: readable_on(self.line, self.raised, 1.3),
+            form_outline: readable_on(self.outline, self.panel, 3.0),
+            raised_control_outline: readable_on(self.line, self.raised, 3.0),
             channel_read: if self.bonfire {
                 crate::style::hex(0x81828a)
             } else {

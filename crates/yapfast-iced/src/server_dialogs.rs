@@ -1,10 +1,11 @@
-//! The dialogs a Discord server's, category's or channel's menu opens: the
-//! invite link, Join a Server and a clicked invite's, and making, copying
-//! or deleting a channel or category, which asks before leaving a server or
-//! group too, a group's Edit Group, and whether a channel dragged into a
-//! category takes its permissions. What each shows and does is the core's
-//! (`state.invite`, `state.join`, `state.channel_dialog`, `state.leave`,
-//! `state.group_edit`, `state.move_sync`);
+//! The dialogs a Discord server's, category's, channel's or rail folder's
+//! menu opens: the invite link, Join a Server and a clicked invite's, making,
+//! copying or deleting a channel or category, which asks before leaving a
+//! server or group too, a group's Edit Group, a folder's Folder Settings,
+//! and whether a channel dragged into a category takes its permissions. What
+//! each shows and does is the core's (`state.invite`, `state.join`,
+//! `state.channel_dialog`, `state.leave`, `state.group_edit`,
+//! `state.folder_settings`, `state.move_sync`);
 //! the dialogs keep only what's being chosen or typed in them
 //! ([`Dialogs`]), from when the core opens one to when it closes it. Each
 //! is drawn in `dialog::dialog`'s frame; Escape or a click outside closes
@@ -16,8 +17,9 @@ use iced::{
     widget::{Id, Space, button, column, container, operation, row, stack, text, tooltip},
 };
 use yapfast_core::{
-    application::{Action, AppState, ChannelAsk, INVITE_AGES, INVITE_USES},
+    application::{Action, AppState, ChannelAsk, FOLDER_COLORS, INVITE_AGES, INVITE_USES},
     chat::{ChannelKind, ChannelSettings, ServerPrivacy},
+    i18n::{self, later, tr},
 };
 
 use crate::{
@@ -40,7 +42,11 @@ const LINK: f32 = 44.0;
 const JOIN_FIELD: &str = "join-invite";
 const CREATE_SERVER_FIELD: &str = "create-server-name";
 const CHANNEL_FIELD: &str = "channel-name";
+const FOLDER_FIELD: &str = "folder-name";
 pub const GROUP_NAME_FIELD: &str = "group-edit-name";
+/// Folder Settings' colour swatches: their side, and the gap between them.
+const SWATCH: f32 = 28.0;
+const SWATCH_GAP: f32 = 8.0;
 /// Edit Group's icon, as Discord's dialog draws it, and the pencil on it.
 const GROUP_ICON: f32 = 120.0;
 const GROUP_PENCIL: f32 = 32.0;
@@ -50,9 +56,15 @@ const DISCARD_WIDTH: f32 = 400.0;
 /// The choices for a new invite link, as Discord's dialog words them, in
 /// the order of `INVITE_AGES` and `INVITE_USES`.
 const AGES: [&str; 7] = [
-    "30 min", "1 hr", "6 hr", "12 hr", "1 day", "7 days", "Never",
+    later("30 min"),
+    later("1 hr"),
+    later("6 hr"),
+    later("12 hr"),
+    later("1 day"),
+    later("7 days"),
+    later("Never"),
 ];
-const USES: [&str; 7] = ["No limit", "1", "5", "10", "25", "50", "100"];
+const USES: [&str; 7] = [later("No limit"), "1", "5", "10", "25", "50", "100"];
 
 /// What's being chosen or typed in the open dialogs.
 #[derive(Default)]
@@ -72,6 +84,8 @@ pub struct Dialogs {
     create_shown: bool,
     /// Whether Edit Group showed at the last sync.
     group_shown: bool,
+    /// Whether Folder Settings showed at the last sync.
+    folder_shown: bool,
 }
 
 struct InviteChoice {
@@ -83,6 +97,7 @@ struct InviteChoice {
 struct ChannelDraft {
     name: String,
     voice: bool,
+    tags: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +123,7 @@ pub enum Event {
     CloseCreate,
     ChannelName(String),
     ChannelVoice(bool),
+    ThreadTag(String),
     SaveChannel,
     CloseChannel,
     Leave,
@@ -129,6 +145,13 @@ pub enum Event {
     CloseGroup,
     DiscardGroup,
     KeepEditingGroup,
+    /// Folder Settings: its name typed, a colour picked (none for Discord's
+    /// default), Done, Delete folder, or closed.
+    FolderName(String),
+    FolderColor(Option<u32>),
+    SaveFolder,
+    DeleteFolder,
+    CloseFolder,
 }
 
 fn message(event: Event) -> Message {
@@ -145,6 +168,7 @@ pub fn is_open(state: &AppState) -> bool {
         || state.server_privacy.is_some()
         || state.move_sync.is_some()
         || state.group_edit.is_some()
+        || state.folder_settings.is_some()
 }
 
 /// The pictures the dialogs show: the server an invite is to, and the
@@ -172,7 +196,8 @@ impl Dialogs {
     /// (a copy's name from its channel, Join's field empty) and goes when it
     /// closes. An opening dialog's field takes the keys, else nothing under
     /// it does.
-    pub fn sync(&mut self, state: &AppState) -> Task<Message> {
+    pub fn sync(&mut self, app: &yapfast_core::application::Application) -> Task<Message> {
+        let state = &app.state;
         let local = &mut *self;
         let mut focus = None;
         match &state.invite {
@@ -207,8 +232,20 @@ impl Dialogs {
                         .map(|settings| settings.name.clone())
                         .unwrap_or_default(),
                     voice: asked.kind == ChannelKind::Voice,
+                    tags: match &asked.ask {
+                        ChannelAsk::EditThreadTags(room) => app
+                            .thread_tags(room)
+                            .map(|(_, tags)| tags)
+                            .unwrap_or_default(),
+                        _ => vec![],
+                    },
                 });
-                let named = !matches!(asked.ask, ChannelAsk::Delete(_));
+                let named = matches!(
+                    asked.ask,
+                    ChannelAsk::Create { .. }
+                        | ChannelAsk::Duplicate(_)
+                        | ChannelAsk::EditThread(_)
+                );
                 focus = Some(if named { CHANNEL_FIELD } else { NOBODY });
             }
             Some(_) => {}
@@ -231,6 +268,11 @@ impl Dialogs {
             focus = Some(GROUP_NAME_FIELD);
         }
         local.group_shown = state.group_edit.is_some();
+        // Folder Settings' name field takes the keys too.
+        if state.folder_settings.is_some() && !local.folder_shown {
+            focus = Some(FOLDER_FIELD);
+        }
+        local.folder_shown = state.folder_settings.is_some();
         match focus {
             Some(id) => operation::focus(Id::new(id)),
             None => Task::none(),
@@ -302,8 +344,8 @@ impl Dialogs {
                 return Task::perform(
                     async {
                         rfd::AsyncFileDialog::new()
-                            .set_title("Upload Server Icon")
-                            .add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp"][..])
+                            .set_title(tr("Upload Server Icon"))
+                            .add_filter(tr("Pictures"), &["png", "jpg", "jpeg", "gif", "webp"][..])
                             .pick_file()
                             .await
                             .map(|file| file.path().to_owned())
@@ -329,6 +371,17 @@ impl Dialogs {
                 }
                 return Task::none();
             }
+            Event::ThreadTag(tag) => {
+                if let Some(draft) = &mut local.channel {
+                    if let Some(at) = draft.tags.iter().position(|picked| picked == &tag) {
+                        draft.tags.remove(at);
+                    } else if draft.tags.len() < yapfast_core::application::POST_TAGS {
+                        draft.tags.push(tag);
+                    }
+                }
+                *cx.dirty = true;
+                return Task::none();
+            }
             Event::SaveChannel => {
                 let saving = cx
                     .state()
@@ -339,6 +392,15 @@ impl Dialogs {
                     return Task::none();
                 };
                 if saving {
+                    return Task::none();
+                }
+                if cx
+                    .state()
+                    .channel_dialog
+                    .as_ref()
+                    .is_some_and(|asked| matches!(asked.ask, ChannelAsk::EditThreadTags(_)))
+                {
+                    cx.dispatch(Action::SaveThreadTags(draft.tags.clone()));
                     return Task::none();
                 }
                 Action::SaveChannel {
@@ -366,8 +428,8 @@ impl Dialogs {
                 return Task::perform(
                     async {
                         rfd::AsyncFileDialog::new()
-                            .set_title("Edit Group Icon")
-                            .add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp"][..])
+                            .set_title(tr("Edit Group Icon"))
+                            .add_filter(tr("Pictures"), &["png", "jpg", "jpeg", "gif", "webp"][..])
                             .pick_file()
                             .await
                             .map(|file| file.path().to_owned())
@@ -383,6 +445,11 @@ impl Dialogs {
             Event::CloseGroup => Action::CloseGroupEdit,
             Event::DiscardGroup => Action::DiscardGroupEdit,
             Event::KeepEditingGroup => Action::KeepEditingGroup,
+            Event::FolderName(name) => Action::FolderSettingsName(name),
+            Event::FolderColor(color) => Action::FolderSettingsColor(color),
+            Event::SaveFolder => Action::SaveFolderSettings,
+            Event::DeleteFolder => Action::DeleteFolder,
+            Event::CloseFolder => Action::CloseFolderSettings,
         };
         cx.dispatch(action);
         if !is_open(cx.state()) {
@@ -395,7 +462,12 @@ impl Dialogs {
     /// a channel dialog or a leave without a field.
     pub fn key(&mut self, named: Option<key::Named>, cx: &mut Cx<'_>) -> Task<Message> {
         let state = cx.state();
-        let (close, enter) = if let Some(edit) = &state.group_edit {
+        let (close, enter) = if let Some(dialog) = &state.folder_settings {
+            (
+                Event::CloseFolder,
+                (!dialog.saving).then_some(Event::SaveFolder),
+            )
+        } else if let Some(edit) = &state.group_edit {
             if edit.discarding {
                 (Event::KeepEditingGroup, None)
             } else {
@@ -443,6 +515,9 @@ struct View<'a> {
 impl<'a> View<'a> {
     fn view(self) -> Option<Element<'a, Message>> {
         let state = self.cx.state;
+        if state.folder_settings.is_some() {
+            return self.folder_view();
+        }
         if state.group_edit.is_some() {
             return self.group_edit_view();
         }
@@ -480,27 +555,33 @@ impl<'a> View<'a> {
         };
         let link = invite.link.as_deref().unwrap_or_default();
         let copied = !link.is_empty() && choice.copied.as_deref() == Some(link);
-        let shown = if invite.making {
-            text("Making a link...").color(theme.muted)
+        // Streamer mode covers the link itself; Copy still copies it.
+        let shown: Element<'a, Message> = if invite.making {
+            text(tr("Making a link..."))
+                .color(theme.muted)
+                .size(15)
+                .wrapping(text::Wrapping::None)
+                .into()
         } else {
-            text(link).color(theme.text)
+            self.cx.cover(
+                crate::privacy::Detail::Invites,
+                text(link)
+                    .color(theme.text)
+                    .size(15)
+                    .wrapping(text::Wrapping::None),
+            )
         };
         let sunken = theme.sunken;
         let copy = action(
             theme,
-            if copied { "Copied" } else { "Copy" },
+            if copied { tr("Copied") } else { tr("Copy") },
             if copied { Kind::Plain } else { Kind::Primary },
             (!link.is_empty()).then(|| message(Event::Copy(link.to_owned()))),
         );
         let link_box = container(
-            row![
-                container(shown.size(15).wrapping(text::Wrapping::None))
-                    .width(Length::Fill)
-                    .clip(true),
-                copy
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            row![container(shown).width(Length::Fill).clip(true), copy]
+                .spacing(8)
+                .align_y(Alignment::Center),
         )
         .padding(iced::Padding {
             left: 12.0,
@@ -512,20 +593,19 @@ impl<'a> View<'a> {
         .style(move |_| rounded(sunken, 8));
         let mut body = vec![
             self.cx.look.dialog_head(
-                format!("Invite friends to {}", invite.server),
+                i18n::fill(tr("Invite friends to {}"), &[&invite.server]),
                 message(Event::CloseInvite),
             ),
-            form::note(theme, format!("They'll land in {place}.")),
-            form::heading(theme, "INVITE LINK"),
+            form::note(theme, i18n::fill(tr("They'll land in {}."), &[&place])),
+            form::heading(theme, tr("INVITE LINK")),
             link_box.into(),
         ];
         if invite.link.is_some() {
             body.push(form::note(
                 theme,
-                format!(
-                    "This link {}{}.",
-                    lasts(invite.max_age),
-                    works(invite.max_uses)
+                i18n::fill(
+                    tr("This link {0}{1}."),
+                    &[&lasts(invite.max_age), &works(invite.max_uses)],
                 ),
             ));
         }
@@ -533,25 +613,25 @@ impl<'a> View<'a> {
             body.push(form::note_in(error.as_str(), theme.danger));
         }
         body.extend([
-            form::heading(theme, "EXPIRE AFTER"),
-            controls::choices(theme, &AGES, choice.age, |index| {
+            form::heading(theme, tr("EXPIRE AFTER")),
+            controls::choices(theme, &AGES.map(tr), choice.age, |index| {
                 message(Event::InviteAge(index))
             }),
-            form::heading(theme, "MAX NUMBER OF USES"),
-            controls::choices(theme, &USES, choice.uses, |index| {
+            form::heading(theme, tr("MAX NUMBER OF USES")),
+            controls::choices(theme, &USES.map(tr), choice.uses, |index| {
                 message(Event::InviteUses(index))
             }),
             buttons([
                 action(
                     theme,
-                    "Done",
+                    tr("Done"),
                     Kind::Ghost,
                     Some(message(Event::CloseInvite)),
                 )
                 .into(),
                 action(
                     theme,
-                    "Generate a new link",
+                    tr("Generate a new link"),
                     Kind::Plain,
                     (!invite.making).then(|| message(Event::Remake)),
                 )
@@ -576,9 +656,9 @@ impl<'a> View<'a> {
         let preview = join.preview.as_ref();
         let busy = join.resolving || join.joining;
         let title = if join.from_link {
-            "You've been invited to join a server"
+            tr("You've been invited to join a server")
         } else {
-            "Join a Server"
+            tr("Join a Server")
         };
         let mut body = vec![
             self.cx
@@ -589,22 +669,25 @@ impl<'a> View<'a> {
             body.extend([
                 form::note(
                     theme,
-                    "Paste an invite link or code to join a server you were invited to.",
+                    tr("Paste an invite link or code to join a server you were invited to."),
                 ),
-                form::heading(theme, "INVITE LINK"),
-                form::field(theme, JOIN_FIELD, "https://discord.gg/yapfast", typed)
-                    .padding([8.0, 10.0])
-                    .on_input_maybe(
-                        (!join.joining).then_some(|link| message(Event::JoinLink(link))),
-                    )
-                    .on_submit(message(Event::Find))
-                    .into(),
+                form::heading(theme, tr("INVITE LINK")),
+                self.cx.private_shape(
+                    crate::privacy::Detail::Invites,
+                    form::field(theme, JOIN_FIELD, "https://discord.gg/yapfast", typed)
+                        .padding([8.0, 10.0])
+                        .on_input_maybe(
+                            (!join.joining).then_some(|link| message(Event::JoinLink(link))),
+                        )
+                        .on_submit(message(Event::Find)),
+                    4.0,
+                ),
             ]);
         }
         if let Some(preview) = preview {
             let detail = match (preview.members, preview.online) {
                 (Some(members), Some(online)) if members >= 5 || online > 0 => {
-                    format!("{online} online, {members} members")
+                    i18n::fill(tr("{0} online, {1} members"), &[&online, &members])
                 }
                 _ if preview.voice => preview.channel.clone(),
                 _ => format!("#{}", preview.channel),
@@ -621,13 +704,13 @@ impl<'a> View<'a> {
             );
         }
         let status = if join.captcha.is_some() {
-            "Discord asks for a captcha first. Solve it in your browser."
+            tr("Discord asks for a captcha first. Solve it in your browser.")
         } else if join.joining {
-            "Joining..."
+            tr("Joining...")
         } else if join.resolving {
-            "Looking up the invite..."
+            tr("Looking up the invite...")
         } else if join.member {
-            "You're already in this server."
+            tr("You're already in this server.")
         } else {
             ""
         };
@@ -638,21 +721,21 @@ impl<'a> View<'a> {
             body.push(form::note_in(error.as_str(), theme.danger));
         }
         let confirm = if join.member {
-            "Open Server"
+            tr("Open Server")
         } else if preview.is_some() {
-            "Join in Browser"
+            tr("Join in Browser")
         } else if join.from_link {
             ""
         } else {
-            "Find Invite"
+            tr("Find Invite")
         };
         let mut row_ = vec![
             action(
                 theme,
                 if confirm.is_empty() {
-                    "Close"
+                    tr("Close")
                 } else {
-                    "Cancel"
+                    tr("Cancel")
                 },
                 Kind::Ghost,
                 Some(message(Event::CloseJoin)),
@@ -663,7 +746,7 @@ impl<'a> View<'a> {
             row_.push(
                 action(
                     theme,
-                    "Open the captcha again",
+                    tr("Open the captcha again"),
                     Kind::Plain,
                     Some(message(Event::OpenCaptcha)),
                 )
@@ -674,7 +757,7 @@ impl<'a> View<'a> {
             row_.push(
                 action(
                     theme,
-                    "Create a Server",
+                    tr("Create a Server"),
                     Kind::Plain,
                     (!busy).then(|| message(Event::SwitchToCreate)),
                 )
@@ -731,7 +814,7 @@ impl<'a> View<'a> {
         };
         let mut icon_actions = row![action(
             theme,
-            "Upload Icon",
+            tr("Upload Icon"),
             Kind::Plain,
             (!busy).then(|| message(Event::PickServerIcon)),
         )]
@@ -740,7 +823,7 @@ impl<'a> View<'a> {
         if dialog.icon.is_some() {
             icon_actions = icon_actions.push(action(
                 theme,
-                "Remove",
+                tr("Remove"),
                 Kind::Danger,
                 (!busy).then(|| message(Event::CreateServerIcon(None))),
             ));
@@ -749,7 +832,7 @@ impl<'a> View<'a> {
             .spacing(14)
             .align_y(Alignment::Center);
         let can_create = !busy && dialog.name.trim().chars().count() >= 2;
-        let name_field = form::field(theme, CREATE_SERVER_FIELD, "Server name", &dialog.name)
+        let name_field = form::field(theme, CREATE_SERVER_FIELD, tr("Server name"), &dialog.name)
             .padding([8.0, 10.0])
             .on_input(|name| message(Event::CreateServerName(name)));
         let name_field = if can_create {
@@ -759,21 +842,23 @@ impl<'a> View<'a> {
         };
         let mut body = vec![
             self.cx.look.dialog_head(
-                "Customize Your Server".to_owned(),
+                tr("Customize Your Server").to_owned(),
                 message(Event::CloseCreate),
             ),
             form::note(
                 theme,
-                "Give your new server a personality with a name and an icon. You can always change it later.",
+                tr(
+                    "Give your new server a personality with a name and an icon. You can always change it later.",
+                ),
             ),
             icon_row.into(),
-            form::heading(theme, "SERVER NAME"),
+            form::heading(theme, tr("SERVER NAME")),
             name_field.into(),
         ];
         if dialog.reading_icon {
-            body.push(form::note(theme, "Reading picture..."));
+            body.push(form::note(theme, tr("Reading picture...")));
         } else if dialog.creating {
-            body.push(form::note(theme, "Creating server..."));
+            body.push(form::note(theme, tr("Creating server...")));
         }
         if let Some(error) = &dialog.error {
             body.push(form::note_in(error.as_str(), theme.danger));
@@ -781,14 +866,14 @@ impl<'a> View<'a> {
         body.push(buttons([
             action(
                 theme,
-                "Join a Server",
+                tr("Join a Server"),
                 Kind::Ghost,
                 (!busy).then(|| message(Event::SwitchToJoin)),
             )
             .into(),
             action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 (!dialog.creating).then(|| message(Event::CloseCreate)),
             )
@@ -796,9 +881,9 @@ impl<'a> View<'a> {
             action(
                 theme,
                 if dialog.creating {
-                    "Creating..."
+                    tr("Creating...")
                 } else {
-                    "Create"
+                    tr("Create")
                 },
                 Kind::Primary,
                 can_create.then(|| message(Event::CreateServer)),
@@ -810,6 +895,110 @@ impl<'a> View<'a> {
             body,
             NARROW,
             message(Event::CloseCreate),
+        ))
+    }
+
+    /// Folder Settings for a Discord rail folder: its name, its colour from
+    /// Discord's 21 swatches (the first is its default), Delete folder to
+    /// take it apart, Cancel and Done. A colour another client picked that
+    /// isn't one of the swatches shows as a swatch of its own after them.
+    fn folder_view(self) -> Option<Element<'a, Message>> {
+        let dialog = self.cx.state.folder_settings.as_ref()?;
+        let theme = self.cx.look.theme;
+        let ready = !dialog.saving;
+        let chosen = dialog.color.unwrap_or(FOLDER_COLORS[0]);
+        let own = dialog.color.filter(|color| !FOLDER_COLORS.contains(color));
+        let swatch = |rgb: u32, picked: bool, color: Option<u32>| -> Element<'a, Message> {
+            let face: Element<'a, Message> = if picked {
+                self.cx
+                    .look
+                    .glyph(Icon::Check, 14, iced::Color::WHITE)
+                    .into()
+            } else {
+                Space::new().into()
+            };
+            button(container(face).center_x(SWATCH).center_y(SWATCH))
+                .padding(0)
+                .width(SWATCH)
+                .height(SWATCH)
+                .on_press_maybe(ready.then(|| message(Event::FolderColor(color))))
+                .style(move |_, _| button::Style {
+                    background: Some(crate::style::hex(rgb).into()),
+                    border: crate::style::round(4),
+                    ..Default::default()
+                })
+                .into()
+        };
+        let mut colours: Vec<Element<'a, Message>> = FOLDER_COLORS
+            .iter()
+            .enumerate()
+            .map(|(index, rgb)| {
+                // The first swatch is Discord's default colour, which the
+                // settings leave out.
+                let color = (index > 0).then_some(*rgb);
+                swatch(*rgb, chosen == *rgb, color)
+            })
+            .collect();
+        if let Some(rgb) = own {
+            colours.push(swatch(rgb, true, Some(rgb)));
+        }
+        let swatches = iced::widget::Row::from_vec(colours)
+            .spacing(SWATCH_GAP)
+            .wrap()
+            .vertical_spacing(SWATCH_GAP);
+        let mut body = vec![
+            self.cx.look.dialog_head(
+                tr("Folder settings").to_owned(),
+                message(Event::CloseFolder),
+            ),
+            form::heading(theme, tr("FOLDER NAME")),
+            form::field(theme, FOLDER_FIELD, tr("Server Folder"), &dialog.name)
+                .padding([8.0, 10.0])
+                .on_input(|name| message(Event::FolderName(name)))
+                .on_submit(message(Event::SaveFolder))
+                .into(),
+            form::heading(theme, tr("FOLDER COLOR")),
+            swatches.into(),
+        ];
+        if dialog.saving {
+            body.push(form::note(theme, tr("Saving...")));
+        }
+        if let Some(error) = &dialog.error {
+            body.push(form::note_in(error.as_str(), theme.danger));
+        }
+        // Delete folder sits apart at the left; Cancel and Done at the right,
+        // as the dialog's other action.
+        body.push(
+            row![
+                action(
+                    theme,
+                    tr("Delete folder"),
+                    Kind::Danger,
+                    ready.then(|| message(Event::DeleteFolder)),
+                ),
+                Space::new().width(Length::Fill),
+                action(
+                    theme,
+                    tr("Cancel"),
+                    Kind::Ghost,
+                    Some(message(Event::CloseFolder)),
+                ),
+                action(
+                    theme,
+                    tr("Done"),
+                    Kind::Primary,
+                    ready.then(|| message(Event::SaveFolder)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        );
+        Some(crate::theme_art::framed_dialog(
+            self.cx,
+            body,
+            NARROW,
+            message(Event::CloseFolder),
         ))
     }
 
@@ -860,7 +1049,7 @@ impl<'a> View<'a> {
                 .padding(0)
                 .on_press_maybe((!busy).then(|| message(Event::PickGroupIcon)))
                 .style(|_, _| button::Style::default()),
-            controls::tip(theme, "Edit Group Icon"),
+            controls::tip(theme, tr("Edit Group Icon")),
             tooltip::Position::Bottom,
         );
         let shows_icon = match &edit.icon {
@@ -871,7 +1060,7 @@ impl<'a> View<'a> {
         if shows_icon {
             icon_section = icon_section.push(action(
                 theme,
-                "Remove Icon",
+                tr("Remove Icon"),
                 Kind::Danger,
                 (!busy).then(|| message(Event::GroupIcon(None))),
             ));
@@ -888,14 +1077,14 @@ impl<'a> View<'a> {
         let mut body = vec![
             self.cx
                 .look
-                .dialog_head("Edit Group", message(Event::CloseGroup)),
+                .dialog_head(tr("Edit Group"), message(Event::CloseGroup)),
             container(icon_section).center_x(Length::Fill).into(),
             field.into(),
         ];
         if edit.reading_icon {
-            body.push(form::note(theme, "Reading picture..."));
+            body.push(form::note(theme, tr("Reading picture...")));
         } else if edit.saving {
-            body.push(form::note(theme, "Saving..."));
+            body.push(form::note(theme, tr("Saving...")));
         }
         if let Some(error) = &edit.error {
             body.push(form::note_in(error.as_str(), theme.danger));
@@ -903,14 +1092,14 @@ impl<'a> View<'a> {
         body.push(buttons([
             action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 (!edit.saving).then(|| message(Event::CloseGroup)),
             )
             .into(),
             action(
                 theme,
-                "Save",
+                tr("Save"),
                 Kind::Primary,
                 (changed && !busy).then(|| message(Event::SaveGroup)),
             )
@@ -924,24 +1113,25 @@ impl<'a> View<'a> {
         let ask = crate::theme_art::framed_dialog(
             self.cx,
             [
-                self.cx
-                    .look
-                    .dialog_head("Discard unsaved changes?", message(Event::KeepEditingGroup)),
+                self.cx.look.dialog_head(
+                    tr("Discard unsaved changes?"),
+                    message(Event::KeepEditingGroup),
+                ),
                 form::note(
                     theme,
-                    "You have unsaved changes. Are you sure you want to discard them?",
+                    tr("You have unsaved changes. Are you sure you want to discard them?"),
                 ),
                 buttons([
                     action(
                         theme,
-                        "Keep Editing",
+                        tr("Keep Editing"),
                         Kind::Ghost,
                         Some(message(Event::KeepEditingGroup)),
                     )
                     .into(),
                     action(
                         theme,
-                        "Discard",
+                        tr("Discard"),
                         Kind::Danger,
                         Some(message(Event::DiscardGroup)),
                     )
@@ -961,9 +1151,25 @@ impl<'a> View<'a> {
         let draft = self.s.channel.as_ref()?;
         let theme = self.cx.look.theme;
         let category = asked.kind == ChannelKind::Category;
-        let thing = if category { "category" } else { "channel" };
+        let room = match &asked.ask {
+            ChannelAsk::EditThread(room)
+            | ChannelAsk::EditThreadTags(room)
+            | ChannelAsk::ArchiveThread { room, .. }
+            | ChannelAsk::Delete(room) => Some(room.as_str()),
+            _ => None,
+        };
+        let thread = room.is_some_and(|room| self.cx.app.is_thread(room));
+        let thing = if room.is_some_and(|room| thread && self.cx.app.is_forum_post(room)) {
+            tr("post")
+        } else if thread {
+            tr("thread")
+        } else if category {
+            tr("category")
+        } else {
+            tr("channel")
+        };
         let named = |name: &str| {
-            if asked.kind == ChannelKind::Text {
+            if asked.kind == ChannelKind::Text && !thread {
                 format!("#{name}")
             } else {
                 name.to_owned()
@@ -971,29 +1177,51 @@ impl<'a> View<'a> {
         };
         let (title, detail, confirm) = match &asked.ask {
             ChannelAsk::Create { .. } => (
-                format!("Create {thing}"),
+                i18n::fill(tr("Create {}"), &[&thing]),
                 if asked.name.is_empty() {
-                    format!("In {}", asked.server_name)
+                    i18n::fill(tr("In {}"), &[&asked.server_name])
                 } else {
-                    format!("In {}", asked.name)
+                    i18n::fill(tr("In {}"), &[&asked.name])
                 },
-                format!("Create {thing}"),
+                i18n::fill(tr("Create {}"), &[&thing]),
             ),
             ChannelAsk::Duplicate(_) => (
-                "Duplicate channel".to_owned(),
-                format!(
-                    "A copy of {}, with its settings and permissions, in the same category.",
-                    named(&asked.name)
+                tr("Duplicate channel").to_owned(),
+                i18n::fill(
+                    tr("A copy of {}, with its settings and permissions, in the same category."),
+                    &[&named(&asked.name)],
                 ),
-                "Create channel".to_owned(),
+                tr("Create channel").to_owned(),
             ),
+            ChannelAsk::EditThread(_) => (
+                i18n::fill(tr("Edit {}"), &[&thing]),
+                String::new(),
+                tr("Save").to_owned(),
+            ),
+            ChannelAsk::EditThreadTags(_) => (
+                tr("Edit tags").to_owned(),
+                String::new(),
+                tr("Save").to_owned(),
+            ),
+            ChannelAsk::ArchiveThread { archived, .. } => {
+                let verb = if *archived {
+                    tr("Close {}")
+                } else {
+                    tr("Reopen {}")
+                };
+                (
+                    i18n::fill(verb, &[&thing]),
+                    asked.name.clone(),
+                    i18n::fill(verb, &[&thing]),
+                )
+            }
             ChannelAsk::Delete(_) => (
-                format!("Delete {thing}"),
-                format!(
-                    "Are you sure you want to delete {}? This cannot be undone.",
-                    named(&asked.name)
+                i18n::fill(tr("Delete {}"), &[&thing]),
+                i18n::fill(
+                    tr("Are you sure you want to delete {}? This cannot be undone."),
+                    &[&named(&asked.name)],
                 ),
-                format!("Delete {thing}"),
+                i18n::fill(tr("Delete {}"), &[&thing]),
             ),
         };
         let deleting = matches!(asked.ask, ChannelAsk::Delete(_));
@@ -1002,24 +1230,56 @@ impl<'a> View<'a> {
             self.cx
                 .look
                 .dialog_head(title, message(Event::CloseChannel)),
-            form::note(theme, detail),
         ];
+        if !detail.is_empty() {
+            body.push(form::note(theme, detail));
+        }
         if matches!(asked.ask, ChannelAsk::Create { .. }) && !category {
             body.extend([
-                form::heading(theme, "CHANNEL TYPE"),
+                form::heading(theme, tr("CHANNEL TYPE")),
                 controls::choices(
                     theme,
-                    &["Text", "Voice"],
+                    &[tr("Text"), tr("Voice")],
                     usize::from(draft.voice),
                     |index| message(Event::ChannelVoice(index == 1)),
                 ),
             ]);
         }
-        if !deleting {
-            let (field, placeholder) = if category {
-                ("CATEGORY NAME", "New Category")
+        if let ChannelAsk::EditThreadTags(room) = &asked.ask
+            && let Some((info, _)) = self.cx.app.thread_tags(room)
+        {
+            let manages = self
+                .cx
+                .app
+                .may(room, yapfast_core::chat::Permission::ManageThreads);
+            let tags = info.tags.into_iter().map(|tag| {
+                let selected = draft.tags.contains(&tag.id);
+                let enabled = ready
+                    && (manages || !tag.moderated)
+                    && (selected || draft.tags.len() < yapfast_core::application::POST_TAGS);
+                iced::widget::checkbox(selected)
+                    .label(tag.name)
+                    .on_toggle_maybe(
+                        enabled.then_some(move |_| message(Event::ThreadTag(tag.id.clone()))),
+                    )
+                    .into()
+            });
+            body.push(
+                container(iced::widget::scrollable(column(tags).spacing(8)))
+                    .max_height(280)
+                    .into(),
+            );
+        }
+        if matches!(
+            asked.ask,
+            ChannelAsk::Create { .. } | ChannelAsk::Duplicate(_) | ChannelAsk::EditThread(_)
+        ) {
+            let (field, placeholder) = if thread {
+                (tr("TITLE"), tr("Title"))
+            } else if category {
+                (tr("CATEGORY NAME"), tr("New Category"))
             } else {
-                ("CHANNEL NAME", "new-channel")
+                (tr("CHANNEL NAME"), "new-channel")
             };
             body.extend([
                 form::heading(theme, field),
@@ -1036,7 +1296,7 @@ impl<'a> View<'a> {
         body.push(buttons([
             action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 Some(message(Event::CloseChannel)),
             )
@@ -1066,18 +1326,32 @@ impl<'a> View<'a> {
     fn leave_view(self) -> Option<Element<'a, Message>> {
         let leave = self.cx.state.leave.as_ref()?;
         let theme = self.cx.look.theme;
-        let what = if leave.group { "group" } else { "server" };
+        let what = if leave.group {
+            tr("group")
+        } else {
+            tr("server")
+        };
         let ready = !leave.leaving;
         let mut body = vec![
             self.cx.look.dialog_head(
-                format!("Leave '{}'", leave.name),
+                i18n::fill(tr("Leave '{}'"), &[&leave.name]),
                 message(Event::CloseLeave),
             ),
             form::note(
                 theme,
-                format!(
-                    "Are you sure you want to leave {}? You won't be able to rejoin this {what} unless you are re-invited.",
-                    leave.name
+                i18n::fill(
+                    // Two texts, not one with the kind slotted in: a language
+                    // may word "this group" and "this server" differently.
+                    if leave.group {
+                        tr(
+                            "Are you sure you want to leave {}? You won't be able to rejoin this group unless you are re-invited.",
+                        )
+                    } else {
+                        tr(
+                            "Are you sure you want to leave {}? You won't be able to rejoin this server unless you are re-invited.",
+                        )
+                    },
+                    &[&leave.name],
                 ),
             ),
         ];
@@ -1091,7 +1365,7 @@ impl<'a> View<'a> {
                                 ..iced::Padding::ZERO
                             }
                         ),
-                        text("Leave without notifying other members")
+                        text(tr("Leave without notifying other members"))
                             .size(14)
                             .color(theme.secondary)
                             .width(Length::Fill)
@@ -1111,14 +1385,14 @@ impl<'a> View<'a> {
         body.push(buttons([
             action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 Some(message(Event::CloseLeave)),
             )
             .into(),
             action(
                 theme,
-                format!("Leave {what}"),
+                i18n::fill(tr("Leave {}"), &[&what]),
                 Kind::Danger,
                 ready.then(|| message(Event::Leave)),
             )
@@ -1154,13 +1428,14 @@ impl<'a> View<'a> {
             .view(self.cx.look)
         };
         let mut body = vec![
-            self.cx
-                .look
-                .dialog_head("Privacy settings".to_owned(), message(Event::ClosePrivacy)),
+            self.cx.look.dialog_head(
+                tr("Privacy settings").to_owned(),
+                message(Event::ClosePrivacy),
+            ),
             form::note(theme, dialog.name.as_str()),
             toggle(
-                "Direct Messages",
-                "Allow DMs from other members in this server",
+                tr("Direct Messages"),
+                tr("Allow DMs from other members in this server"),
                 privacy.direct_messages,
                 true,
                 ServerPrivacy {
@@ -1169,8 +1444,8 @@ impl<'a> View<'a> {
                 },
             ),
             toggle(
-                "Message requests",
-                "Filter messages from server members you may not know.",
+                tr("Message requests"),
+                tr("Filter messages from server members you may not know."),
                 privacy.direct_messages && privacy.message_requests,
                 privacy.direct_messages,
                 ServerPrivacy {
@@ -1179,7 +1454,7 @@ impl<'a> View<'a> {
                 },
             ),
             toggle(
-                "Share my activity",
+                tr("Share my activity"),
                 "Share activity information from games and connected apps I use, \
                  including when and how I engage.",
                 privacy.activity_status,
@@ -1190,8 +1465,8 @@ impl<'a> View<'a> {
                 },
             ),
             toggle(
-                "Activity joining",
-                "Allow users to join your activity in this server.",
+                tr("Activity joining"),
+                tr("Allow users to join your activity in this server."),
                 privacy.activity_joining,
                 true,
                 ServerPrivacy {
@@ -1205,7 +1480,7 @@ impl<'a> View<'a> {
         }
         body.push(buttons([action(
             theme,
-            "Done",
+            tr("Done"),
             Kind::Primary,
             Some(message(Event::ClosePrivacy)),
         )
@@ -1229,27 +1504,27 @@ impl<'a> View<'a> {
         let theme = self.cx.look.theme;
         let body = vec![
             self.cx.look.dialog_head(
-                "Sync permissions?".to_owned(),
+                tr("Sync permissions?").to_owned(),
                 message(Event::MoveSync(None)),
             ),
             form::note(
                 theme,
-                format!(
-                    "Would you like to sync {} permissions with {}?",
-                    asked.channel, asked.category
+                i18n::fill(
+                    tr("Would you like to sync {0} permissions with {1}?"),
+                    &[&asked.channel, &asked.category],
                 ),
             ),
             buttons([
                 action(
                     theme,
-                    "Keep Current Permissions",
+                    tr("Keep Current Permissions"),
                     Kind::Ghost,
                     Some(message(Event::MoveSync(Some(false)))),
                 )
                 .into(),
                 action(
                     theme,
-                    "Sync Permissions",
+                    tr("Sync Permissions"),
                     Kind::Primary,
                     Some(message(Event::MoveSync(Some(true)))),
                 )
@@ -1268,12 +1543,20 @@ impl<'a> View<'a> {
 /// How long an invite link lasts, as the dialog says it.
 fn lasts(age: u32) -> String {
     match age {
-        0 => "never expires".to_owned(),
-        1800 => "expires in 30 minutes".to_owned(),
-        3600 => "expires in an hour".to_owned(),
-        86_400 => "expires in a day".to_owned(),
-        age if age % 86_400 == 0 => format!("expires in {} days", age / 86_400),
-        age => format!("expires in {} hours", age / 3600),
+        0 => tr("never expires").to_owned(),
+        1800 => tr("expires in 30 minutes").to_owned(),
+        3600 => tr("expires in an hour").to_owned(),
+        86_400 => tr("expires in a day").to_owned(),
+        age if age % 86_400 == 0 => i18n::trn(
+            "expires in {n} day",
+            "expires in {n} days",
+            (age / 86_400) as usize,
+        ),
+        age => i18n::trn(
+            "expires in {n} hour",
+            "expires in {n} hours",
+            (age / 3600) as usize,
+        ),
     }
 }
 
@@ -1281,7 +1564,7 @@ fn lasts(age: u32) -> String {
 fn works(uses: u32) -> String {
     match uses {
         0 => String::new(),
-        1 => " and works once".to_owned(),
-        uses => format!(" and works {uses} times"),
+        1 => tr(" and works once").to_owned(),
+        uses => i18n::trn(" and works {n} time", " and works {n} times", uses as usize),
     }
 }

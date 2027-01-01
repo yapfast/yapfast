@@ -132,7 +132,9 @@ pub fn to_native(pixels: &mut [u8]) {
 /// An SVG `size` square in its own colours, premultiplied BGRA.
 pub fn svg_drawn(svg: &str, size: u32) -> Canvas {
     let mut canvas = Canvas::new(size, size);
-    let Ok(tree) = usvg::Tree::from_str(svg, &usvg::Options::default()) else {
+    let Ok(tree) =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+    else {
         return canvas;
     };
     let Some(mut pixmap) = tiny_skia::Pixmap::new(size, size) else {
@@ -159,7 +161,9 @@ pub fn svg_icon(svg: &str, size: u32, rgb: u32) -> Canvas {
     let mut canvas = Canvas::new(size, size);
     let color = format!("#{rgb:06x}");
     let svg = svg.replace("currentColor", &color);
-    let Ok(tree) = usvg::Tree::from_str(&svg, &usvg::Options::default()) else {
+    let Ok(tree) =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+    else {
         return canvas;
     };
     let Some(mut pixmap) = tiny_skia::Pixmap::new(size, size) else {
@@ -206,5 +210,25 @@ mod tests {
         assert_eq!(at(8, 2), (0x23, 0xa5, 0x5a, 255));
         let (r, g, b, _) = at(7, 10);
         assert!(r > 200 && g > 200 && b > 200, "{:?}", at(7, 10));
+    }
+
+    /// Vencord's platform marks keep their hollow parts see-through: a screen
+    /// or a phone's home dot lets the ground show, and the phone, drawn on a
+    /// square, stands centred with room either side.
+    #[test]
+    fn a_platform_mark_is_an_outline_with_see_through_insides() {
+        let alpha = |svg: &str, size: usize, x: usize, y: usize| {
+            let canvas = svg_icon(svg, size as u32, 0x23a55a);
+            canvas.pixels[(y * size + x) * 4 + 3]
+        };
+        let desktop = include_str!("../../../assets/icons/ui/platform-desktop.svg");
+        assert_eq!(alpha(desktop, 24, 3, 10), 255, "the frame");
+        assert_eq!(alpha(desktop, 24, 12, 9), 0, "the screen is hollow");
+        let phone = include_str!("../../../assets/icons/ui/platform-mobile.svg");
+        assert_eq!(alpha(phone, 30, 6, 12), 255, "the bezel");
+        assert_eq!(alpha(phone, 30, 15, 12), 0, "the screen is hollow");
+        assert_eq!(alpha(phone, 30, 15, 25), 0, "the home dot is hollow");
+        assert_eq!(alpha(phone, 30, 15, 21), 255, "the chin between them");
+        assert_eq!(alpha(phone, 30, 2, 15), 0, "room either side of the phone");
     }
 }

@@ -23,6 +23,7 @@ use crate::{
     pictures::Icon,
     popover::{Popover, Side},
 };
+use yapfast_core::i18n::tr;
 
 /// Room kept under a row as its edit opens, so the field is in view as it
 /// grows from the message's text.
@@ -136,13 +137,13 @@ pub fn inline_edit<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let emoji = crate::composer::composer_button(
         ctx,
         Icon::Smile,
-        "Add an emoji",
+        tr("Add an emoji"),
         18,
         tint,
         Some(Message::Write(Event::EditEmoji)),
     );
     let line = row![
-        field,
+        ctx.cover_edit(field),
         container(emoji).padding(Padding::ZERO.bottom(BUTTON_INSET))
     ]
     .spacing(6)
@@ -176,10 +177,10 @@ pub fn inline_edit<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         .style(ink_style(theme.link, theme.text))
     };
     let hint = row![
-        words("escape to"),
-        link("cancel", Event::CancelEdit),
-        words("\u{2022} enter to"),
-        link("save", Event::SaveEdit),
+        words(tr("escape to")),
+        link(tr("cancel"), Event::CancelEdit),
+        words(tr("\u{2022} enter to")),
+        link(tr("save"), Event::SaveEdit),
     ]
     .spacing(3);
     column![container(frame).width(Length::Fill), hint]

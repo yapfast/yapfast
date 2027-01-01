@@ -12,7 +12,11 @@ use iced::{
     widget::{Space, column, container, row, stack},
     window,
 };
-use yapfast_core::{application::Action, voice::SharePhase};
+use yapfast_core::{
+    application::Action,
+    i18n::{self, tr},
+    voice::SharePhase,
+};
 
 use crate::{
     app::{App, Message},
@@ -87,7 +91,7 @@ pub fn tile_of_key(key: &str) -> Option<Focus> {
 /// someone's without one.
 pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
     match tile {
-        Focus::OwnScreen | Focus::Stream(_) => "Pop Out Stream",
+        Focus::OwnScreen | Focus::Stream(_) => tr("Pop Out Stream"),
         Focus::Person(id) => {
             let filming = app
                 .client
@@ -95,11 +99,11 @@ pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
                 .voice
                 .participants
                 .iter()
-                .any(|person| &person.id == id && person.video.is_some());
+                .any(|person| &person.id == id && stage::camera_shown(app, person));
             if filming {
-                "Pop Out Video"
+                tr("Pop Out Video")
             } else {
-                "Pop Out User"
+                tr("Pop Out User")
             }
         }
     }
@@ -229,14 +233,26 @@ pub(super) fn on_top(app: &mut App, id: window::Id) -> Task<Message> {
 
 /// The window's title, as Discord's: their name, or their stream's.
 pub fn title(app: &App, id: window::Id) -> String {
+    if app
+        .ctx()
+        .privacy
+        .covers(crate::privacy::Detail::DisplayNames)
+    {
+        return "Yapfast".to_owned();
+    }
     let voice = &app.client.state().voice;
-    let name_of =
-        |found: Option<&yapfast_core::voice::Participant>| found.map(|person| person.user.clone());
+    let name_of = |found: Option<&yapfast_core::voice::Participant>| {
+        found.map(|person| {
+            app.layout
+                .display_name(app.client.state(), &person.person, &person.user)
+                .to_owned()
+        })
+    };
     let named = find(app, id).and_then(|popout| match &popout.tile {
         Focus::OwnScreen => name_of(voice.participants.iter().find(|person| person.local))
-            .map(|name| format!("{name}'s Stream")),
+            .map(|name| i18n::fill(tr("{}'s Stream"), &[&name])),
         Focus::Stream(user) => name_of(voice.participants.iter().find(|person| &person.id == user))
-            .map(|name| format!("{name}'s Stream")),
+            .map(|name| i18n::fill(tr("{}'s Stream"), &[&name])),
         Focus::Person(user) => name_of(voice.participants.iter().find(|person| &person.id == user)),
     });
     named.unwrap_or_else(|| "Yapfast".to_owned())
@@ -262,10 +278,9 @@ pub fn view(app: &App, id: window::Id) -> Element<'_, Message> {
         && let Some(menu) = crate::menus::view(menu, app.ctx())
     {
         layers = layers
-            .push(crate::controls::outside(
-                Message::Menu(crate::menus::Event::Close),
-                false,
-            ))
+            .push(crate::controls::outside_menu(Message::Menu(
+                crate::menus::Event::Close,
+            )))
             .push(menu);
     }
     layers.width(Length::Fill).height(Length::Fill).into()
@@ -286,29 +301,33 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             framed,
             move |notches, at| Message::Call(Event::PopoutZoom(id, notches, at)),
             move |by: Vector| Message::Call(Event::PopoutPan(id, by)),
+            None,
         ))
     };
     let mut zooms = false;
     let mut viewers = None;
+    let mut streamer = None;
     let mut on_press = None;
     let (tile, right) = match &popout.tile {
         Focus::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
-            let status = stage::share_status(voice);
+            let status = stage::own_screen_status(app);
             let framed = stream(OWN_SCREEN);
             zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers =
                 sharing.and_then(|sharing| stage::stream_viewers(app, &sharing.viewers, None));
-            let content =
-                framed.unwrap_or_else(|| tile::note(look, Some(Icon::ScreenShare), status));
+            let content = framed.unwrap_or_else(|| stage::own_screen_note(app, size.height));
+            if app.call.hide_own_screen {
+                on_press = Some(Message::Call(Event::ToggleOwnScreen));
+            }
             let local = voice.participants.iter().find(|person| person.local);
             (
                 Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
                     look,
                     Vec::new(),
-                    "Your screen",
+                    tr("Your screen"),
                     live,
                     note,
                 )),
@@ -316,17 +335,24 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             )
         }
         Focus::Stream(user) => {
-            let name = person_of(user).map_or("", |person| person.user.as_str());
+            let person = person_of(user);
+            let name = person.map_or("", |person| {
+                app.layout
+                    .display_name(app.client.state(), &person.person, &person.user)
+            });
             let content = match voice
                 .watching
                 .iter()
                 .find(|watching| &watching.user == user)
             {
                 Some(watching) => {
+                    streamer = person;
                     viewers = stage::stream_viewers(app, &watching.viewers, Some(&watching.user));
                     let framed = stream(&stage::stream_key(user));
                     zooms = framed.is_some();
-                    framed.unwrap_or_else(|| tile::note(look, None, stage::watch_status(watching)))
+                    framed.unwrap_or_else(|| {
+                        tile::note(look, None, stage::watch_status(app, watching))
+                    })
                 }
                 // Not watched (stopped elsewhere): a click watches it, as
                 // Discord's pop-out does.
@@ -335,7 +361,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                     container(
                         column![
                             look.glyph(Icon::ScreenShare, 30, NOTE),
-                            tile::pill("Watch Stream", theme.danger, theme.on_danger),
+                            tile::pill(tr("Watch Stream"), theme.danger, theme.on_danger),
                         ]
                         .spacing(10)
                         .align_x(Alignment::Center),
@@ -345,12 +371,15 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 }
             };
             (
-                Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
-                    look,
-                    vec![(Icon::ScreenShare, Color::WHITE)],
-                    name,
-                    true,
-                    None,
+                Tile::new(size, content, Some(Color::BLACK)).chip(app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    tile::chip(
+                        look,
+                        vec![(Icon::ScreenShare, Color::WHITE)],
+                        name,
+                        true,
+                        None,
+                    ),
                 )),
                 Some(user.clone()),
             )
@@ -359,21 +388,24 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             let Some(person) = person_of(user) else {
                 return Space::new().into();
             };
-            let filmed = person
-                .video
-                .as_ref()
-                .and_then(|_| stage::frame(app, &person.id, None));
+            let name = app
+                .layout
+                .display_name(app.client.state(), &person.person, &person.user);
+            let filmed = stage::camera_shown(app, person)
+                .then(|| stage::frame(app, &person.id, None))
+                .flatten();
             let (content, ground) = match filmed {
                 Some(filmed) => (filmed, Color::BLACK),
                 None => {
                     let side = (size.height * 0.3).clamp(40.0, 160.0).round();
                     let opacity = if person.connected { 1.0 } else { 0.5 };
-                    let avatar = app.ctx().avatar(
+                    let avatar = app.ctx().avatar_animated(
                         person.avatar.as_deref(),
-                        &person.user,
+                        name,
                         side,
                         side / 2.0,
                         opacity,
+                        stage::speaking(person),
                     );
                     (container(avatar).center(Length::Fill).into(), theme.raised)
                 }
@@ -386,37 +418,52 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 marks.push((Icon::HeadphoneOff, theme.danger));
             }
             let said = stage::status(person);
-            let note =
-                (!matches!(said, "Muted" | "Deafened" | "Speaking" | "Listening")).then_some(said);
+            let note = (![tr("Muted"), tr("Deafened"), tr("Speaking"), tr("Listening")]
+                .contains(&said))
+            .then_some(said);
             (
                 Tile::new(size, content, Some(ground))
                     .ring(stage::speaking(person).then_some(theme.live))
-                    .chip(tile::chip_in(
-                        look,
-                        marks,
-                        &person.user,
-                        stage::call_name_font(app, &person.person),
-                        false,
-                        note,
+                    .chip(app.ctx().cover(
+                        crate::privacy::Detail::DisplayNames,
+                        tile::chip_in(
+                            look,
+                            marks,
+                            name,
+                            stage::call_name_font(app, &person.person),
+                            false,
+                            note,
+                            None,
+                        ),
                     )),
                 Some(person.id.clone()),
             )
         }
     };
     let mut tile = tile.square();
+    let held = streamer.is_some_and(|person| stage::volume_open(app, &person.person));
+    let zoom = zooms.then_some(popout.zoom);
+    let volume = streamer.map(|person| stage::volume_room(app, person, size.width, 2, zoom));
     if let Some(viewers) = viewers {
-        tile = tile.top_right(viewers);
+        tile = tile.top_right(match volume {
+            Some((_, true)) => Space::new().into(),
+            _ => viewers,
+        });
     }
-    // Under the pointer, as Discord's: a stream's zoom, Stay On Top and
-    // Return.
-    if popout.pointed {
+    // Under the pointer, as Discord's: a stream's volume, its zoom, Stay On
+    // Top and Return.
+    if popout.pointed || held {
+        if let (Some(person), Some((room, _))) = (streamer, volume) {
+            let pointed = popout.pointed;
+            tile = tile.top_right(stage::volume_control(app, &person.person, room, pointed));
+        }
         if zooms {
             tile = tile.top_right(stage::zoom_controls(app, popout.zoom, Some(id)));
         }
         let (icon, label) = if popout.on_top {
-            (Icon::PinOff, "Remove From Top")
+            (Icon::PinOff, tr("Remove From Top"))
         } else {
-            (Icon::Pin, "Stay On Top")
+            (Icon::Pin, tr("Stay On Top"))
         };
         tile = tile.top_right(
             row![
@@ -424,7 +471,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 tile::glass_button(
                     look,
                     Icon::WindowReturn,
-                    "Return to Yapfast",
+                    tr("Return to Yapfast"),
                     Message::Call(Event::PopoutReturn(id)),
                 ),
             ]

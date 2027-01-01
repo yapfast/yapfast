@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::{FILE_CARD_WIDTH, FILE_ICON, PLAY_BADGE, STICKER, reveal_key};
+use yapfast_core::i18n::{self, tr};
 
 /// A message's files shown as cards in `placement`, with their places
 /// among its attachments.
@@ -112,25 +113,30 @@ fn cells<'a>(
             });
         let shot = match natural {
             Some(natural) => {
-                let ground = ctx.look.theme.raised;
-                container(
+                let tile = container(
                     ctx.shot(
                         Shot::new(attachment.preview.as_ref(), natural)
                             .fit(media::Fit::Contain)
-                            .covered(covered),
+                            .covered(covered)
+                            .worded(cover_words(ctx, message)),
                     ),
                 )
                 .width(cell.width)
                 .height(cell.height)
                 .align_x(Alignment::Center)
-                .align_y(Alignment::Center)
-                .style(move |_| crate::style::rounded(ground, CELL_RADIUS))
-                .into()
+                .align_y(Alignment::Center);
+                if attachment.preview.is_none() {
+                    let ground = ctx.look.theme.raised;
+                    tile.style(move |_| rounded(ground, CELL_RADIUS)).into()
+                } else {
+                    tile.into()
+                }
             }
             None => ctx.shot(
                 Shot::new(attachment.preview.as_ref(), cell.size())
                     .radius(CELL_RADIUS)
-                    .covered(covered),
+                    .covered(covered)
+                    .worded(cover_words(ctx, message)),
             ),
         };
         let mut shot: Element<'a, Message> = if covered {
@@ -160,7 +166,7 @@ fn cells<'a>(
                 .look
                 .icon_button(
                     Icon::Download,
-                    format!("Save {}", attachment.name),
+                    i18n::fill(tr("Save {}"), &[&attachment.name]),
                     Message::Image(crate::image_viewer::Event::Save(message.item.clone(), at)),
                 )
                 .size(SAVE_BUTTON, 20)
@@ -233,10 +239,10 @@ fn favorite_star<'a>(
         (
             Icon::StarFilled,
             crate::style::hex(crate::style::CROWN),
-            "Remove from Favorites",
+            tr("Remove from Favorites"),
         )
     } else {
-        (Icon::Star, theme.secondary, "Add to Favorites")
+        (Icon::Star, theme.secondary, tr("Add to Favorites"))
     };
     let star = ctx
         .look
@@ -253,14 +259,48 @@ fn favorite_star<'a>(
         .into()
 }
 
-/// Whether a message's attachment `at` is a spoiler not yet uncovered.
+/// Whether a message's attachment `at` is a spoiler not yet uncovered, or a
+/// picture a plugin covers (`blur_media`) not yet clicked.
 pub fn covered(ctx: crate::ctx::Ctx<'_>, message: &ChatMessage, at: usize) -> bool {
-    message.attachments[at].spoiler
+    (message.attachments[at].spoiler || plugin_blurs(ctx, message))
         && !ctx
             .lanes
             .timeline
             .revealed
             .contains(&reveal_key(&message.item, at))
+}
+
+/// The words a plugin's cover over this message's pictures says, when it
+/// gave some: the cover says "SPOILER" otherwise.
+pub fn cover_words<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Option<&'a str> {
+    plugin_words(ctx, message)
+}
+
+#[cfg(feature = "plugins")]
+fn plugin_words<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Option<&'a str> {
+    ctx.state
+        .plugin_slots
+        .as_ref()
+        .and_then(|slots| slots.cover_words(&message.item))
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_words<'a>(_: crate::ctx::Ctx<'a>, _: &ChatMessage) -> Option<&'a str> {
+    None
+}
+
+/// Whether a plugin covers this message's pictures until they are clicked.
+#[cfg(feature = "plugins")]
+fn plugin_blurs(ctx: crate::ctx::Ctx<'_>, message: &ChatMessage) -> bool {
+    ctx.state
+        .plugin_slots
+        .as_ref()
+        .is_some_and(|slots| slots.hidden(&message.item).blur)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_blurs(_: crate::ctx::Ctx<'_>, _: &ChatMessage) -> bool {
+    false
 }
 
 /// A message's picture `at`, drawn as `shot`: while covered a click
@@ -317,11 +357,11 @@ pub(super) fn media_press<'a>(
 pub(super) fn stickers<'a>(
     ctx: crate::ctx::Ctx<'a>,
     message: &'a ChatMessage,
+    attachments: &'a [yapfast_core::chat::Attachment],
 ) -> Option<Element<'a, Message>> {
     let mut stickers = row![].spacing(8);
     let mut any = false;
-    for (index, attachment) in message
-        .attachments
+    for (index, attachment) in attachments
         .iter()
         .enumerate()
         .filter(|(_, attachment)| attachment.placement == Placement::Sticker)
@@ -344,6 +384,11 @@ pub(super) fn stickers<'a>(
         ));
         let pressable = iced::widget::mouse_area(shown)
             .on_press(open)
+            .on_right_press(Message::Image(crate::image_viewer::Event::Menu(
+                message.item.clone(),
+                index,
+                false,
+            )))
             .interaction(iced::mouse::Interaction::Pointer);
         stickers = stickers.push(crate::widgets::Spot::new(pressable, ctx.link_spot).by_press());
     }
@@ -384,8 +429,8 @@ pub fn file_row<'a>(
     let theme = ctx.look.theme;
     let size = attachment.size.map(chat::file_size);
     let detail = match (attachment.image, attachment.preview_failed, size) {
-        (true, true, Some(size)) => format!("{size} · Preview unavailable"),
-        (true, true, None) => "Preview unavailable".to_owned(),
+        (true, true, Some(size)) => i18n::fill(tr("{} · Preview unavailable"), &[&size]),
+        (true, true, None) => tr("Preview unavailable").to_owned(),
         (_, _, Some(size)) => size,
         _ => String::new(),
     };
@@ -410,7 +455,7 @@ pub fn file_row<'a>(
         ctx.look
             .icon_button(
                 Icon::Download,
-                "Save",
+                tr("Save"),
                 Message::Image(crate::image_viewer::Event::Save(item.to_owned(), index))
             )
             .size(32.0, 20),

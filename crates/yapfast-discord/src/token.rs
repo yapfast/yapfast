@@ -12,14 +12,23 @@
 //! linked before there could be several, under `discord-token`, becomes an
 //! account of its own the first time they're read, linked as the marker
 //! beside it, `discord-token-origin`, says.
+//!
+//! A Linux desktop without a keyring can keep them in a file only the
+//! person's user reads instead ([`keep_in_file`]), once they choose it where
+//! linking says none is running.
 
 use std::{
     collections::HashMap,
     fmt::Write as _,
-    sync::{Mutex, MutexGuard, OnceLock},
+    io::Write as _,
+    path::PathBuf,
+    sync::{
+        Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use base64::{
     Engine,
     engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD},
@@ -116,8 +125,198 @@ fn origin_in(marker: Option<&str>, token: &str) -> Origin {
     Origin::named(how)
 }
 
+/// Why Linux's keyring can't take or give a login, said so the person can
+/// act on it. Linking offers the guide to setting one up beside it; see
+/// `yapfast_core::application::KEYRING_GUIDE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyringTrouble {
+    /// No Secret Service answers on the session bus, as on a window manager
+    /// set up without GNOME Keyring or KWallet. The store is looked for once,
+    /// so one installed since is found by the next start.
+    Missing,
+    /// One answers but won't open: locked with the prompt dismissed, or
+    /// without a default keyring yet.
+    Locked,
+}
+
+impl std::fmt::Display for KeyringTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Missing => {
+                "Yapfast keeps your login in the system keyring, and none is running. \
+                 Link your account again to keep it in a file, or install a keyring \
+                 and restart Yapfast."
+            }
+            Self::Locked => {
+                "The system keyring is locked, so Yapfast can't reach your login. \
+                 Unlock it and try again."
+            }
+        })
+    }
+}
+
+impl std::error::Error for KeyringTrouble {}
+
+/// What the credential store refused: on Linux a [`KeyringTrouble`] when
+/// that's why, otherwise `what`. Log the classification and operation.
+fn refused(error: &keyring::Error, what: &'static str) -> anyhow::Error {
+    let trouble = match error {
+        keyring::Error::NoDefaultStore => Some(KeyringTrouble::Missing),
+        keyring::Error::NoStorageAccess(_) => Some(KeyringTrouble::Locked),
+        _ => None,
+    };
+    let kind = match trouble {
+        Some(KeyringTrouble::Missing) => "unavailable",
+        Some(KeyringTrouble::Locked) => "access_denied",
+        None => "other",
+    };
+    tracing::warn!(
+        operation = what,
+        kind,
+        "Discord credential store request failed"
+    );
+    match trouble {
+        Some(trouble) if cfg!(target_os = "linux") => trouble.into(),
+        _ => anyhow!(what),
+    }
+}
+
 fn named(account: &str) -> Result<Entry> {
-    Entry::new(SERVICE, account).map_err(|_| anyhow!("could not access the OS credential store"))
+    Entry::new(SERVICE, account)
+        .map_err(|error| refused(&error, "could not access the OS credential store"))
+}
+
+/// Whether a login could be saved, asked before linking shows a code: one
+/// scanned and confirmed starts a session on Discord, which is lost if its
+/// login can't be kept. With the test server, `YAPFAST_DISCORD_TEST_NO_KEYRING`
+/// answers as a Linux desktop without a keyring does, until [`keep_in_file`].
+pub fn check() -> Result<()> {
+    if crate::client::test_server().is_some() {
+        return match std::env::var_os("YAPFAST_DISCORD_TEST_NO_KEYRING") {
+            Some(set) if !set.is_empty() && !TEST_IN_FILE.load(Ordering::Relaxed) => {
+                Err(KeyringTrouble::Missing.into())
+            }
+            _ => Ok(()),
+        };
+    }
+    match InFile::chosen() {
+        Some(file) => file.items().map(drop).inspect_err(|error| {
+            tracing::warn!(failure = ?crate::api::request_failure(error), "login file check failed");
+        }),
+        None => named(INDEX).map(drop),
+    }
+}
+
+/// [`keep_in_file`] was chosen in a run with the test server, whose logins
+/// stay in memory.
+static TEST_IN_FILE: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the logins in a file from now on, as the person chose where linking
+/// said no keyring is running: `discord-logins.json` in Yapfast's data
+/// folder, which only their user reads. The file being there is the choice,
+/// so it holds across restarts, and through a keyring installed since.
+pub fn keep_in_file() -> Result<()> {
+    if crate::client::test_server().is_some() {
+        TEST_IN_FILE.store(true, Ordering::Relaxed);
+        return Ok(());
+    }
+    if !cfg!(target_os = "linux") {
+        bail!("logins are kept in a file only on Linux");
+    }
+    let _guard = GUARD
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let file = InFile(crate::cache::logins_file().context("Yapfast has no data folder")?);
+    if file.0.exists() {
+        return Ok(());
+    }
+    file.replace(&HashMap::new())
+}
+
+/// Whether the logins are kept in a file, for the settings to say where they
+/// are.
+pub fn kept_in_file() -> bool {
+    if crate::client::test_server().is_some() {
+        return TEST_IN_FILE.load(Ordering::Relaxed);
+    }
+    InFile::chosen().is_some()
+}
+
+/// The credentials in one JSON file, by name, that only the person's user
+/// reads: what a Linux desktop without a keyring keeps them in, once chosen.
+struct InFile(PathBuf);
+
+impl InFile {
+    /// The file, when the person chose it: it's there.
+    fn chosen() -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let path = crate::cache::logins_file()?;
+        path.symlink_metadata().is_ok().then_some(Self(path))
+    }
+
+    /// What it holds. A link in its place, or a file others can read, is
+    /// refused: something else put it there, or opened it up.
+    fn items(&self) -> Result<HashMap<String, String>> {
+        let metadata = self
+            .0
+            .symlink_metadata()
+            .context("could not read the file your login is kept in")?;
+        if !metadata.is_file() {
+            bail!("the file your login is kept in isn't a file");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o077 != 0 {
+                bail!(
+                    "the file your login is kept in can be read by other users; \
+                     make it readable only by you, with chmod 600"
+                );
+            }
+        }
+        let bytes =
+            std::fs::read(&self.0).context("could not read the file your login is kept in")?;
+        if bytes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        serde_json::from_slice(&bytes).context("the file your login is kept in is damaged")
+    }
+
+    /// Writes `items` in its place whole: a new file, readable by its owner
+    /// only as a temporary file is made, moved over the old one.
+    fn replace(&self, items: &HashMap<String, String>) -> Result<()> {
+        let folder = self.0.parent().context("Yapfast has no data folder")?;
+        let mut file = tempfile::NamedTempFile::new_in(folder)
+            .context("could not make the file your login is kept in")?;
+        file.write_all(&serde_json::to_vec(items)?)
+            .and_then(|()| file.as_file().sync_all())
+            .context("could not write the file your login is kept in")?;
+        file.persist(&self.0)
+            .map_err(|_| anyhow!("could not save the file your login is kept in"))?;
+        Ok(())
+    }
+}
+
+impl Vault for InFile {
+    fn read(&self, name: &str) -> Result<Option<String>> {
+        Ok(self.items()?.remove(name))
+    }
+
+    fn write(&self, name: &str, value: &str) -> Result<()> {
+        let mut items = self.items()?;
+        items.insert(name.to_owned(), value.to_owned());
+        self.replace(&items)
+    }
+
+    fn delete(&self, name: &str) -> Result<()> {
+        let mut items = self.items()?;
+        match items.remove(name) {
+            Some(_) => self.replace(&items),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Where the credentials are kept: the OS credential store, or, with the test
@@ -136,20 +335,29 @@ impl Vault for Os {
         match named(name)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => bail!("could not read the login from the OS credential store"),
+            Err(error) => Err(refused(
+                &error,
+                "could not read the login from the OS credential store",
+            )),
         }
     }
 
     fn write(&self, name: &str, value: &str) -> Result<()> {
-        named(name)?
-            .set_password(value)
-            .map_err(|_| anyhow!("could not save the login in the OS credential store"))
+        named(name)?.set_password(value).map_err(|error| {
+            refused(
+                &error,
+                "could not save the login in the OS credential store",
+            )
+        })
     }
 
     fn delete(&self, name: &str) -> Result<()> {
         match named(name)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(_) => bail!("could not remove the login from the OS credential store"),
+            Err(error) => Err(refused(
+                &error,
+                "could not remove the login from the OS credential store",
+            )),
         }
     }
 }
@@ -236,6 +444,8 @@ fn with_vault<T>(run: impl FnOnce(&dyn Vault) -> Result<T>) -> Result<T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if crate::client::test_server().is_some() {
         run(test_vault())
+    } else if let Some(file) = InFile::chosen() {
+        run(&file)
     } else {
         run(&Os)
     }
@@ -277,6 +487,7 @@ impl Index {
 /// switcher shows of it.
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
+    /// Empty after Discord rejected this login. The row stays available for relinking.
     token: String,
     /// [`Origin::name`]; empty, or missing, when Yapfast can't tell.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -294,6 +505,7 @@ struct Saved {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Linked {
     pub id: String,
+    pub needs_login: bool,
     /// Such as `derfayberr`; empty until the account has connected once.
     pub username: String,
     pub name: String,
@@ -473,6 +685,7 @@ fn listing_in(vault: &dyn Vault) -> Result<Listing> {
         };
         accounts.push(Linked {
             id: id.clone(),
+            needs_login: saved.token.is_empty(),
             username: saved.username,
             name: saved.name,
             avatar: saved.avatar,
@@ -492,17 +705,25 @@ fn forget_in(vault: &dyn Vault, id: &str) -> Result<(bool, Option<String>)> {
     index.ids.retain(|other| other != id);
     vault.delete(&account_name(id))?;
     if was_active {
-        index.active = index.ids.first().cloned();
+        index.active = None;
+        for other in &index.ids {
+            if read_saved(vault, other)?.is_some_and(|saved| !saved.token.is_empty()) {
+                index.active = Some(other.clone());
+                break;
+            }
+        }
+        write_index(vault, &index)?;
+        return Ok((true, index.active));
     }
     write_index(vault, &index)?;
-    Ok((was_active, index.active().map(str::to_owned)))
+    Ok((false, index.active().map(str::to_owned)))
 }
 
 /// Links the account `token` belongs to, linked as `origin`, and makes it the
 /// active one; one linked already takes the login and how it came.
 pub fn store_as(token: &str, origin: Origin) -> Result<()> {
     let token = clean(token)?;
-    with_vault(|vault| link(vault, &token, true, Some(origin)).map(drop))
+    with_vault(|vault| link(vault, token, true, Some(origin)).map(drop))
 }
 
 /// Links the account `token` belongs to, and makes it the active one, not
@@ -510,22 +731,47 @@ pub fn store_as(token: &str, origin: Origin) -> Result<()> {
 /// linked, and a new one is [`Origin::Unknown`].
 pub fn store(token: &str) -> Result<()> {
     let token = clean(token)?;
-    with_vault(|vault| link(vault, &token, true, None).map(drop))
+    with_vault(|vault| link(vault, token, true, None).map(drop))
 }
 
 /// Discord refreshed the login `earlier` to `token`: its account keeps it,
 /// where it was in the list, whether it's the active one and how it was
 /// linked. Nothing is linked if the account was logged out meanwhile.
 pub fn refresh(earlier: &str, token: &str) -> Result<()> {
+    refresh_if(earlier, token, || true)
+}
+
+/// Publish the refresh under the same lock as the write, so even an immediate
+/// rejection of the new credential clears the right saved login.
+pub(crate) fn refresh_if(earlier: &str, token: &str, publish: impl FnOnce() -> bool) -> Result<()> {
     with_vault(|vault| {
-        let index = read_index(vault)?;
-        let Some(id) = locate(vault, &index, earlier)? else {
-            return Ok(());
-        };
-        let mut saved = read_saved(vault, &id)?.unwrap_or_default();
-        token.clone_into(&mut saved.token);
-        write_saved(vault, &id, &saved)
+        if publish() {
+            replace_login(vault, earlier, token)?;
+        }
+        Ok(())
     })
+}
+
+/// Forget only the rejected credential, preserving the account and its name.
+pub(crate) fn reject(token: &str) -> Result<()> {
+    with_vault(|vault| replace_login(vault, token, ""))
+}
+
+fn replace_login(vault: &dyn Vault, earlier: &str, replacement: &str) -> Result<()> {
+    let index = read_index(vault)?;
+    let Some(id) = locate(vault, &index, earlier)? else {
+        return Ok(());
+    };
+    // Two logins for the same user have the same account id. A delayed
+    // refresh or rejection belongs only to the exact login that was used.
+    if let Some(mut saved) = read_saved(vault, &id)?
+        && saved.token == earlier
+        && !earlier.is_empty()
+    {
+        replacement.clone_into(&mut saved.token);
+        write_saved(vault, &id, &saved)?;
+    }
+    Ok(())
 }
 
 /// Keeps what the account switcher shows of the account `token` belongs to,
@@ -595,14 +841,17 @@ pub fn switch(id: &str) -> Result<()> {
         if !index.ids.iter().any(|other| other == id) {
             bail!("That account isn't linked on this device.");
         }
+        if read_saved(vault, id)?.is_none_or(|saved| saved.token.is_empty()) {
+            bail!("Link that Discord account again before switching to it.");
+        }
         index.active = Some(id.to_owned());
         write_index(vault, &index)
     })
 }
 
 /// Forgets the account `id`, and the files kept for it if it was the active
-/// one. The active account after is the first left if it was, and none if
-/// that was the last; otherwise it's the one that was.
+/// one. Removing the active account selects the first remaining account
+/// with a saved login, if any.
 pub fn forget_account(id: &str) -> Result<Option<String>> {
     let (was_active, active) = with_vault(|vault| forget_in(vault, id))?;
     if was_active {
@@ -618,6 +867,21 @@ pub(crate) fn cache_key() -> Result<crate::cache::Key> {
     if crate::client::test_server().is_some() {
         return Ok([7; 32]);
     }
+    // Without a keyring the key is in the file with the logins, beside what
+    // it encrypts: the files are then as private as that one, no more.
+    if InFile::chosen().is_some() {
+        return with_vault(|vault| {
+            if let Some(key) = vault
+                .read(CACHE_KEY)?
+                .and_then(|hex| crate::cache::read_key(&hex))
+            {
+                return Ok(key);
+            }
+            let key = crate::cache::new_key();
+            vault.write(CACHE_KEY, &crate::cache::write_key(&key))?;
+            Ok(key)
+        });
+    }
     let entry = named(CACHE_KEY)?;
     match entry.get_password() {
         Ok(hex) => {
@@ -626,13 +890,23 @@ pub(crate) fn cache_key() -> Result<crate::cache::Key> {
             }
         }
         Err(keyring::Error::NoEntry) => {}
-        Err(_) => bail!("could not read the cache key from the OS credential store"),
+        Err(error) => {
+            return Err(refused(
+                &error,
+                "could not read the cache key from the OS credential store",
+            ));
+        }
     }
     // None yet, or one that isn't a key: what it encrypted can't be read.
     let key = crate::cache::new_key();
     entry
         .set_password(&crate::cache::write_key(&key))
-        .map_err(|_| anyhow!("could not save the cache key in the OS credential store"))?;
+        .map_err(|error| {
+            refused(
+                &error,
+                "could not save the cache key in the OS credential store",
+            )
+        })?;
     Ok(key)
 }
 
@@ -652,12 +926,12 @@ pub fn forget() -> Result<()> {
 
 /// Accept the header value as copied from browser developer tools, with or
 /// without surrounding quotes or whitespace.
-pub fn clean(token: &str) -> Result<String> {
+pub fn clean(token: &str) -> Result<&str> {
     let token = token.trim().trim_matches(['"', '\'']).trim();
     if token.is_empty() || token.contains(char::is_whitespace) {
         bail!("That doesn't look like a Discord token.");
     }
-    Ok(token.to_owned())
+    Ok(token)
 }
 
 #[cfg(test)]
@@ -676,6 +950,70 @@ mod tests {
             .into_iter()
             .map(|account| account.id)
             .collect()
+    }
+
+    #[test]
+    fn a_missing_or_locked_keyring_says_what_to_do_on_linux() {
+        let locked = || keyring::Error::NoStorageAccess("locked".into());
+        let trouble = |error: &keyring::Error| {
+            refused(error, "could not save the login")
+                .downcast_ref::<KeyringTrouble>()
+                .copied()
+        };
+        if cfg!(target_os = "linux") {
+            assert_eq!(
+                trouble(&keyring::Error::NoDefaultStore),
+                Some(KeyringTrouble::Missing)
+            );
+            assert_eq!(trouble(&locked()), Some(KeyringTrouble::Locked));
+        } else {
+            assert_eq!(trouble(&keyring::Error::NoDefaultStore), None);
+            assert_eq!(trouble(&locked()), None);
+        }
+        // Anything else keeps the words of what was being done.
+        let other = refused(
+            &keyring::Error::TooLong("secret".into(), 4),
+            "could not save the login",
+        );
+        assert_eq!(other.to_string(), "could not save the login");
+    }
+
+    #[test]
+    fn a_file_keeps_the_logins_for_its_owner_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = InFile(folder.path().join("discord-logins.json"));
+        file.replace(&HashMap::new()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file.0).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // It links, lists and forgets accounts as the keyring does.
+        let first = login("100000000000000001", "a.b");
+        link(&file, &first, true, Some(Origin::Qr)).unwrap();
+        link(&file, &login("100000000000000002", "c.d"), false, None).unwrap();
+        assert_eq!(ids(&file), ["100000000000000001", "100000000000000002"]);
+        assert_eq!(
+            read_saved(&file, "100000000000000001")
+                .unwrap()
+                .unwrap()
+                .token,
+            first
+        );
+        file.write(CACHE_KEY, "00").unwrap();
+        forget_in(&file, "100000000000000001").unwrap();
+        assert_eq!(ids(&file), ["100000000000000002"]);
+        assert_eq!(file.read(CACHE_KEY).unwrap().as_deref(), Some("00"));
+        file.delete(CACHE_KEY).unwrap();
+        assert_eq!(file.read(CACHE_KEY).unwrap(), None);
+        // Opened up to other users, it's refused and not read.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file.0, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(file.read(INDEX).is_err());
+        }
     }
 
     #[test]
@@ -906,6 +1244,31 @@ mod tests {
         let hash = marker(Origin::Qr, "abc.def.ghi").unwrap();
         let odd = hash.replacen("qr", "phone", 1);
         assert_eq!(origin_in(Some(&odd), "abc.def.ghi"), Origin::Unknown);
+    }
+
+    #[test]
+    fn only_the_matching_login_can_be_refreshed_or_rejected() {
+        let vault = Memory::default();
+        let old = login("100000000000000001", "old");
+        let fresh = login("100000000000000001", "fresh");
+        let id = link(&vault, &old, true, Some(Origin::Pasted)).unwrap();
+        link(&vault, &fresh, true, Some(Origin::Qr)).unwrap();
+        replace_login(&vault, &old, "late").unwrap();
+        replace_login(&vault, &old, "").unwrap();
+        assert_eq!(read_saved(&vault, &id).unwrap().unwrap().token, fresh);
+        assert_eq!(origin_in_vault(&vault, &id).unwrap(), Origin::Qr);
+
+        let other = link(&vault, "other", true, None).unwrap();
+        replace_login(&vault, &fresh, "").unwrap();
+        replace_login(&vault, &fresh, "late").unwrap();
+        let listing = listing_in(&vault).unwrap();
+        assert_eq!(listing.active.as_ref(), Some(&other));
+        assert!(listing.accounts[0].needs_login);
+        assert!(!listing.accounts[1].needs_login);
+        assert!(read_saved(&vault, &id).unwrap().unwrap().token.is_empty());
+        assert_eq!(forget_in(&vault, &other).unwrap(), (true, None));
+        link(&vault, &fresh, true, Some(Origin::Qr)).unwrap();
+        assert!(!listing_in(&vault).unwrap().accounts[0].needs_login);
     }
 
     #[test]

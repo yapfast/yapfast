@@ -1396,3 +1396,105 @@ async fn gives_up_the_server_as_discords_client_does() {
     post_control(server, "/_control/guild-reset", "");
     snapshot_where(discord, owner(bob)).await;
 }
+
+/// Folder Settings: a folder's name and colour saved to the account's
+/// settings, a refused write put back, and a folder taken apart, its servers
+/// left where they were.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn edits_a_folders_name_colour_and_takes_it_apart() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start_with(
+        "edits_a_folders_name_colour_and_takes_it_apart",
+        &["--folders", "--servers", "7"],
+    )
+    .await;
+    let status = || -> settings::StatusSettings {
+        let answer: serde_json::Value =
+            serde_json::from_str(&control(server, "GET", "/_control/settings", "")).unwrap();
+        settings::read(answer["settings"].as_str().unwrap())
+    };
+    let before_status = status();
+    let order = |snapshot: &Snapshot| -> Vec<String> {
+        snapshot
+            .servers
+            .iter()
+            .map(|server| server.id.clone())
+            .collect()
+    };
+    // The fake's `--folders` settings: "Games", in Discord's red, and a
+    // second folder with no name or colour of its own.
+    let initial = snapshot_where(&discord, |snapshot| snapshot.folders.len() == 2).await;
+    let before = initial.folders.clone();
+    assert_eq!(
+        (
+            before[0].id.as_str(),
+            before[0].name.as_deref(),
+            before[0].color
+        ),
+        ("1", Some("Games"), Some(0xed4245))
+    );
+    assert_eq!(
+        (
+            before[1].id.as_str(),
+            before[1].name.as_deref(),
+            before[1].color
+        ),
+        ("2", None, None)
+    );
+
+    // A new name and colour, which every client on the account sees: the
+    // order, the folder's servers, the other folder and the rest of the
+    // settings stay as they were.
+    discord
+        .edit_folder("1", Some("Play"), Some(0x1abc9c), false)
+        .await
+        .unwrap();
+    let named = snapshot_where(&discord, |snapshot| {
+        snapshot.folders.first().is_some_and(|folder| {
+            folder.name.as_deref() == Some("Play") && folder.color == Some(0x1abc9c)
+        })
+    })
+    .await;
+    assert_eq!(order(&named), order(&initial));
+    assert_eq!(named.folders[0].id, "1");
+    assert_eq!(named.folders[0].servers, before[0].servers);
+    assert_eq!(named.folders[1], before[1]);
+    assert_eq!(status(), before_status, "the rest of the settings stay");
+
+    // A write Discord refuses is put back as it was.
+    post_control(server, "/_control/settings", r#"{"reject_next":true}"#);
+    assert!(
+        discord
+            .edit_folder("1", Some("Nope"), None, false)
+            .await
+            .is_err()
+    );
+    let refused = snapshot_where(&discord, |snapshot| {
+        snapshot.folders.first().is_some_and(|folder| {
+            folder.name.as_deref() == Some("Play") && folder.color == Some(0x1abc9c)
+        })
+    })
+    .await;
+    assert_eq!(refused.folders, named.folders);
+    assert_eq!(order(&refused), order(&initial));
+    assert_eq!(status(), before_status);
+
+    // Taking the second folder apart leaves its servers in their places, on
+    // their own, and the first folder as it was.
+    discord.edit_folder("2", None, None, true).await.unwrap();
+    let taken = snapshot_where(&discord, |snapshot| snapshot.folders.len() == 1).await;
+    assert_eq!(taken.folders[0], named.folders[0]);
+    assert_eq!(order(&taken), order(&initial));
+    assert_eq!(status(), before_status);
+    // The account's settings hold that same list, as Discord keeps it.
+    let answer: serde_json::Value =
+        serde_json::from_str(&control(server, "GET", "/_control/settings", "")).unwrap();
+    let list = settings::server_list(answer["settings"].as_str().unwrap()).unwrap();
+    assert_eq!(list.order, order(&initial));
+    assert_eq!(list.folders, [named.folders[0].clone()]);
+}

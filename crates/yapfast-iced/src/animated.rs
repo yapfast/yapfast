@@ -3,7 +3,7 @@
 //! that has fallen due, decoded by its [`Player`].
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     sync::{
         Arc,
@@ -101,6 +101,39 @@ pub struct Playing {
 /// A moving picture by its core picture and the size it's drawn at.
 pub type PlayKey = (usize, u32, u32);
 
+/// Limit simultaneous preview decodes without skipping animation frames.
+/// Carry the oldest outstanding deadline to the next redraw so a busy
+/// first row cannot continually displace tiles lower down.
+#[derive(Default)]
+struct PreviewWork {
+    redraw: Option<Instant>,
+    spent: Duration,
+    // After a full viewport jump, most new tiles will soon leave again.
+    jumped: bool,
+    moving: bool,
+    priority: Option<Instant>,
+    waiting: Option<Instant>,
+}
+
+impl PreviewWork {
+    fn admit(&mut self, now: Instant, due: Instant) -> bool {
+        if self.redraw != Some(now) {
+            self.redraw = Some(now);
+            self.spent = Duration::ZERO;
+            self.moving = std::mem::take(&mut self.jumped);
+            self.priority = self.waiting.take();
+        }
+        if self.moving
+            || self.spent >= Duration::from_micros(1500)
+            || self.priority.is_some_and(|first| due > first)
+        {
+            self.waiting = Some(self.waiting.map_or(due, |first| first.min(due)));
+            return false;
+        }
+        true
+    }
+}
+
 /// Moving pictures playing, one player for each picture and size however
 /// many places show it, and those the view being built shows: the others'
 /// players go as each view ends.
@@ -108,12 +141,23 @@ pub type PlayKey = (usize, u32, u32);
 pub struct Players {
     playing: RefCell<HashMap<PlayKey, Playing>>,
     shown: RefCell<HashSet<PlayKey>>,
+    // All picker tiles get the same redraw timestamp, even when the view
+    // is rebuilt between input and paint.
+    preview_work: RefCell<PreviewWork>,
+    /// Shown by what was built after its view ended: `responsive` content,
+    /// built as it's laid out, and other windows. The next view can't see
+    /// them coming, so it keeps their players, and the one after lets go
+    /// of those that weren't built again.
+    late: RefCell<HashSet<PlayKey>>,
+    /// Whether a view is being built.
+    building: Cell<bool>,
 }
 
 impl Players {
     /// A view begins: what it shows is noted afresh.
     pub fn begin(&self) {
-        self.shown.borrow_mut().clear();
+        *self.shown.borrow_mut() = self.late.take();
+        self.building.set(true);
     }
 
     /// `picture` playing in the view being built, drawn at `at` within a
@@ -127,23 +171,39 @@ impl Players {
         cover: bool,
         media: MediaLook,
     ) -> Animated<'_> {
-        let animated = Animated::new(picture.clone(), size, at, cover, media, &self.playing);
-        self.shown.borrow_mut().insert(animated.key());
+        let animated = Animated::new(picture.clone(), size, at, cover, media, self);
+        let shown = if self.building.get() {
+            &self.shown
+        } else {
+            &self.late
+        };
+        shown.borrow_mut().insert(animated.key());
         animated
     }
 
     /// A view was built: the players of what it didn't show go.
     pub fn end(&self) {
+        self.building.set(false);
         let shown = self.shown.borrow();
         self.playing
             .borrow_mut()
             .retain(|key, _| shown.contains(key));
     }
 
+    /// Limit uncached animation work for this redraw and the next input
+    /// pass. The picker can rebuild between input and paint.
+    pub fn jumped(&self) {
+        let mut work = self.preview_work.borrow_mut();
+        work.jumped = true;
+        work.moving = true;
+    }
+
     /// Every player goes.
     pub fn clear(&self) {
+        *self.preview_work.borrow_mut() = PreviewWork::default();
         self.playing.borrow_mut().clear();
         self.shown.borrow_mut().clear();
+        self.late.borrow_mut().clear();
     }
 
     #[cfg(test)]
@@ -182,10 +242,12 @@ pub struct Animated<'a> {
     radius: [f32; 4],
     opacity: f32,
     on_hover: bool,
+    preview: bool,
+    paused: bool,
     /// What shows until the first frame.
     still: Option<Handle>,
     media: MediaLook,
-    playing: &'a RefCell<HashMap<PlayKey, Playing>>,
+    players: &'a Players,
 }
 
 impl<'a> Animated<'a> {
@@ -195,7 +257,7 @@ impl<'a> Animated<'a> {
         at: Rectangle,
         cover: bool,
         media: MediaLook,
-        playing: &'a RefCell<HashMap<PlayKey, Playing>>,
+        players: &'a Players,
     ) -> Self {
         Self {
             picture,
@@ -205,9 +267,11 @@ impl<'a> Animated<'a> {
             radius: [0.0; 4],
             opacity: 1.0,
             on_hover: false,
+            preview: false,
+            paused: false,
             still: None,
             media,
-            playing,
+            players,
         }
     }
 
@@ -241,12 +305,25 @@ impl<'a> Animated<'a> {
         self
     }
 
+    /// Holds the still frame and schedules no redraws while `paused` is
+    /// true, keeping any already-decoded frames warm until playback resumes.
+    pub fn paused(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
+    }
+
     /// Whether it plays now, laid out at `origin`: always, or for one
     /// that plays on hover, while `cursor` is over it in `viewport`.
     fn active(&self, origin: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
-        !self.on_hover
-            || (cursor.is_over(*viewport)
-                && cursor.is_over(self.at + Vector::new(origin.x, origin.y)))
+        !self.paused
+            && (!self.on_hover
+                || (cursor.is_over(*viewport)
+                    && cursor.is_over(self.at + Vector::new(origin.x, origin.y))))
+    }
+
+    pub fn preview(mut self, preview: bool) -> Self {
+        self.preview = preview;
+        self
     }
 
     pub fn still(mut self, still: Option<Handle>) -> Self {
@@ -374,6 +451,16 @@ impl Animated<'_> {
     /// made, and when the next falls due is said. One out of `viewport`
     /// makes nothing and asks for nothing.
     fn step(&self, origin: Point, viewport: &Rectangle, now: Instant) -> Option<Instant> {
+        self.step_at_scale(origin, viewport, now, crate::widgets::pixel_scale())
+    }
+
+    fn step_at_scale(
+        &self,
+        origin: Point,
+        viewport: &Rectangle,
+        now: Instant,
+        scale: f32,
+    ) -> Option<Instant> {
         // Rows built in the margin around the viewport don't play.
         let bounds = self.at + Vector::new(origin.x, origin.y);
         if !bounds.intersects(viewport) {
@@ -381,7 +468,6 @@ impl Animated<'_> {
         }
         let key = self.key();
         // At the window's pixels, so the renderer copies it in unstretched.
-        let scale = crate::widgets::pixel_scale();
         let (to_width, to_height) = (
             crate::pictures::window_pixels(self.at.width as u32, scale),
             crate::pictures::window_pixels(self.at.height as u32, scale),
@@ -392,19 +478,37 @@ impl Animated<'_> {
             .animation
             .as_ref()
             .map_or(0, |animation| animation.delays.len());
-        let mut playing = self.playing.borrow_mut();
+        let mut playing = self.players.playing.borrow_mut();
         // Cached frames have the look and scale they were made at: a theme
         // or scale changed since starts the picture again.
         if playing
             .get(&key)
-            .is_some_and(|entry| entry.reserved.is_some() && entry.made_for != made_for)
+            .is_some_and(|entry| entry.made_for != made_for)
         {
             playing.remove(&key);
         }
         let entry = match playing.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let player = Player::new(&self.picture)?;
+                let (player, first) = if self.preview && total_frames > 1 {
+                    let pixels = crate::pictures::themed_native(&self.picture, self.media);
+                    let from = (self.picture.width, self.picture.height);
+                    let to = (to_width, to_height);
+                    let handle = if from != to {
+                        Handle::from_rgba(
+                            to_width,
+                            to_height,
+                            paint::fitted(&pixels, from, to, self.cover),
+                        )
+                    } else if let std::borrow::Cow::Owned(pixels) = pixels {
+                        Handle::from_rgba(to_width, to_height, pixels)
+                    } else {
+                        crate::pictures::shared(&self.picture)
+                    };
+                    (Player::preview(&self.picture, now)?, Some(handle))
+                } else {
+                    (Player::new(&self.picture, now)?, None)
+                };
                 let frame_bytes = (to_width as usize) * (to_height as usize) * 4;
                 let total_bytes = total_frames.saturating_mul(frame_bytes);
                 let reserved = (total_frames > 1 && total_bytes <= MAX_FRAME_CACHE_BYTES)
@@ -412,8 +516,12 @@ impl Animated<'_> {
                     .flatten();
                 entry.insert(Playing {
                     player,
-                    frame: None,
-                    cached_frames: Vec::new(),
+                    cached_frames: if reserved.is_some() {
+                        first.iter().cloned().collect()
+                    } else {
+                        Vec::new()
+                    },
+                    frame: first,
                     cached_all: false,
                     reserved,
                     made_for,
@@ -423,6 +531,20 @@ impl Animated<'_> {
         if let Some(due) = entry.player.due()
             && due <= now + Duration::from_millis(4)
         {
+            // Show the current frame while waiting. First frames, cached
+            // frames and animations outside the picker never wait.
+            let work = if self.preview && !entry.cached_all && entry.frame.is_some() {
+                let mut work = self.players.preview_work.borrow_mut();
+                if !work.admit(now, due) {
+                    // A jump leaves the thumbnail in place. Retry on the next
+                    // frame even if the scroll stops without another event.
+                    let delay = if work.moving { 16 } else { 1 };
+                    return Some(now + Duration::from_millis(delay));
+                }
+                Some(Instant::now())
+            } else {
+                None
+            };
             if entry.cached_all {
                 if let Some(idx) = entry.player.advance(due.max(now))
                     && let Some(cached) = entry.cached_frames.get(idx)
@@ -460,6 +582,9 @@ impl Animated<'_> {
                 }
                 entry.frame = Some(handle);
             }
+            if let Some(started) = work {
+                self.players.preview_work.borrow_mut().spent += started.elapsed();
+            }
         }
         entry.player.due()
     }
@@ -468,7 +593,7 @@ impl Animated<'_> {
     /// `origin`.
     fn paint(&self, renderer: &mut Renderer, origin: Point, active: bool) {
         let bounds = self.at + Vector::new(origin.x, origin.y);
-        let playing = self.playing.borrow();
+        let playing = self.players.playing.borrow();
         let frame = if active {
             playing
                 .get(&self.key())
@@ -492,6 +617,107 @@ impl<'a, M: 'a> From<Animated<'a>> for Element<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jumping_limits_preview_work_only_until_motion_stops() {
+        let players = Players::default();
+        let now = Instant::now();
+        assert!(players.preview_work.borrow_mut().admit(now, now));
+        players.jumped();
+        let mut work = players.preview_work.borrow_mut();
+        assert!(!work.admit(now, now));
+        let next = now + Duration::from_millis(16);
+        assert!(!work.admit(next, now));
+        let idle = next + Duration::from_millis(16);
+        assert!(work.admit(idle, now));
+    }
+
+    #[test]
+    fn picker_decode_budget_prioritizes_waiting_tiles_and_recovers_when_they_leave() {
+        let mut work = PreviewWork::default();
+        let now = Instant::now();
+        let next = now + Duration::from_millis(16);
+        assert!(work.admit(now, now));
+        work.spent = Duration::from_millis(2);
+        assert!(!work.admit(now, now));
+        assert!(!work.admit(next, next));
+        assert!(work.admit(next, now));
+        // If the tile due at next has left, a newer tile still gets a turn.
+        let later = next + Duration::from_millis(16);
+        assert!(!work.admit(later, later));
+        assert!(work.admit(later + Duration::from_millis(16), later));
+    }
+
+    #[test]
+    fn picker_replaces_the_displayed_frame_when_the_window_changes_scale() {
+        let picture = Arc::new(
+            yapfast_core::chat::decode_picture(
+                include_bytes!("../../../testing/fixtures/gifs/hello.gif"),
+                64,
+                64,
+            )
+            .unwrap(),
+        );
+        let players = Players::default();
+        let size = Size::new(96., 96.);
+        let at = Rectangle::with_size(size);
+        let tile = players
+            .animated(&picture, size, at, false, MediaLook::default())
+            .preview(true);
+        let now = Instant::now();
+        for (scale, side) in [(1., 96), (1.25, 120), (1.5, 144), (1., 96)] {
+            tile.step_at_scale(Point::ORIGIN, &at, now, scale).unwrap();
+            let mut playing = players.playing.borrow_mut();
+            let entry = playing.get_mut(&tile.key()).unwrap();
+            let Some(Handle::Rgba { width, height, .. }) = &entry.frame else {
+                panic!("missing preview")
+            };
+            assert_eq!((*width, *height), (side, side));
+            // Even a single displayed frame must follow the next scale change.
+            entry.cached_frames.clear();
+            entry.reserved = None;
+        }
+    }
+
+    #[test]
+    fn picker_preview_matches_animation_timing_and_releases_its_cache() {
+        let picture = Arc::new(
+            yapfast_core::chat::decode_picture(
+                include_bytes!("../../../testing/fixtures/gifs/hello.gif"),
+                64,
+                64,
+            )
+            .unwrap(),
+        );
+        let mut normal = Player::new(&picture, Instant::now()).unwrap();
+        let mut now = normal.due().unwrap();
+        let mut preview = Player::preview(&picture, now).unwrap();
+        let _ = normal.next(now).unwrap();
+        assert_eq!(preview.due(), normal.due());
+        for _ in 1..picture.animation.as_ref().unwrap().delays.len() {
+            now = normal.due().unwrap();
+            assert_eq!(normal.next(now), preview.next(now));
+            assert_eq!(preview.due(), normal.due());
+        }
+        let players = Players::default();
+        let size = Size::new(96., 96.);
+        let at = Rectangle::with_size(size);
+        // Built within its view, as the picker's tiles are.
+        players.begin();
+        let tile = players
+            .animated(&picture, size, at, false, MediaLook::default())
+            .preview(true);
+        players.end();
+        let held = frame_cache_held().load(Ordering::Relaxed);
+        for _ in 0..picture.animation.as_ref().unwrap().delays.len() {
+            now = tile.step(Point::ORIGIN, &at, now).unwrap();
+        }
+        assert!(players.is_cached(&tile.key()));
+        players.begin();
+        players.end();
+        assert!(players.is_empty());
+        assert_eq!(frame_cache_held().load(Ordering::Relaxed), held);
+    }
 
     #[test]
     fn animation_on_hover_only_schedules_frames_under_the_pointer() {

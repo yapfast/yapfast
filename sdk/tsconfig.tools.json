@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["bun"], "skipLibCheck": true, "allowImportingTsExtensions": true },
+  "include": ["cli/**/*.ts", "tests/**/*.test.ts", "build.ts", "testing.ts"]
+}

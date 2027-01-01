@@ -10,6 +10,7 @@ use iced::{
 use yapfast_core::{
     application::{ProfileEditor, ProfileText},
     chat::ProfilePicture,
+    i18n::tr,
 };
 
 use crate::profile::Mode;
@@ -19,7 +20,7 @@ use crate::{
     fonts::{BOLD, SEMIBOLD},
     pictures::Icon,
     style::{hex, rounded, scrollbar},
-    widgets::{At, Hooks, Inner, Pic, PlateRow, Renderer, Wrap},
+    widgets::{At, Hooks, Inner, Pic, PlateRow, Renderer, Stateless, Wrap},
 };
 
 use super::{Editor, Event, Pop, SHOP, SIDE, TILE, message};
@@ -45,7 +46,7 @@ pub(super) fn sliding_panel<'a>(
 struct SlidingPanel(f32);
 
 impl Hooks<Message> for SlidingPanel {
-    type State = ();
+    type State = Stateless;
     const NESTS: bool = true;
 
     fn size(&self, _: Size<Length>) -> Size<Length> {
@@ -71,7 +72,7 @@ impl Hooks<Message> for SlidingPanel {
 
     fn update(
         &mut self,
-        _: &mut (),
+        _: &mut Stateless,
         _: &iced::Event,
         _: At,
         shell: &mut Shell<'_, Message>,
@@ -82,7 +83,7 @@ impl Hooks<Message> for SlidingPanel {
         }
     }
 
-    fn interaction(&self, _: &(), _: At, child: mouse::Interaction) -> mouse::Interaction {
+    fn interaction(&self, _: &Stateless, _: At, child: mouse::Interaction) -> mouse::Interaction {
         if self.overlays() {
             child
         } else {
@@ -90,7 +91,13 @@ impl Hooks<Message> for SlidingPanel {
         }
     }
 
-    fn draw(&self, _: &(), renderer: &mut Renderer, at: At, child: &mut dyn FnMut(&mut Renderer)) {
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
         use iced::advanced::Renderer as _;
         renderer.with_layer(at.bounds, child);
     }
@@ -236,7 +243,7 @@ pub(super) fn customize<'a>(
         Some(still) => Pic::new(still, Size::new(100.0, 100.0)).radius(6.0).into(),
         // One that's set but switched off isn't "no banner".
         None if accent.is_none() && profile.banner.is_none() => {
-            text("No banner").size(13).color(theme.muted).into()
+            text(tr("No banner")).size(13).color(theme.muted).into()
         }
         None => Space::new().into(),
     };
@@ -251,7 +258,9 @@ pub(super) fn customize<'a>(
         ctx,
         match crate::profile::cosmetic::effect_tile(ctx, shown, Size::new(TILE, 100.0)) {
             Some(tile) => tile,
-            None if profile.effect.is_some() => text("Effect on").size(13).color(theme.text).into(),
+            None if profile.effect.is_some() => {
+                text(tr("Effect on")).size(13).color(theme.text).into()
+            }
             None => plus(),
         },
         100.0,
@@ -261,15 +270,11 @@ pub(super) fn customize<'a>(
     let frame = cell(ctx, plus(), 100.0, None, shop());
     let line = theme.line;
     let head = row![
-        text("Main Profile")
-            .size(16)
-            .font(SEMIBOLD)
-            .color(theme.text)
-            .width(Length::Fill),
+        super::profile_choice(ctx, editor, core),
         ctx.look
             .icon_button(
                 Icon::ChevronsRight,
-                "Hide Styles",
+                tr("Hide Styles"),
                 message(Event::Side(false))
             )
             .size(30.0, 16)
@@ -283,15 +288,18 @@ pub(super) fn customize<'a>(
     .height(50)
     .align_y(Alignment::Center);
     let list = column![
-        group("Nameplate", nameplate),
+        group(tr("Nameplate"), nameplate),
         group(
-            "Avatar & Decoration",
+            tr("Avatar & Decoration"),
             row![avatar, decoration].spacing(8).into()
         ),
-        group("Display Name Style", style),
-        group("Theme & Banner", row![theme_cell, banner].spacing(8).into()),
+        group(tr("Display Name Style"), style),
         group(
-            "Profile Effect & Frame",
+            tr("Theme & Banner"),
+            row![theme_cell, banner].spacing(8).into()
+        ),
+        group(
+            tr("Profile Effect & Frame"),
             row![effect, frame].spacing(8).into()
         ),
     ]
@@ -375,9 +383,23 @@ pub(super) fn show_styles<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
     });
     iced::widget::tooltip(
         face,
-        controls::tip(theme, "Show Styles"),
+        controls::tip(theme, tr("Show Styles")),
         iced::widget::tooltip::Position::Top,
     )
     .gap(6)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Element, Message, SIDE, SlidingPanel, Space, Wrap, column};
+    use iced::advanced::widget::Tree;
+
+    #[test]
+    fn styles_panel_replaces_the_settings_sidebar() {
+        let sidebar: Element<'_, Message> = column![Space::new()].into();
+        let panel: Element<'_, Message> = Wrap::new(Space::new(), SlidingPanel(SIDE + 1.0)).into();
+        let mut tree = Tree::new(&sidebar);
+        tree.diff(&panel);
+    }
 }

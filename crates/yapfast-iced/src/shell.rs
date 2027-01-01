@@ -4,7 +4,7 @@
 //! own parts are the root crate's (`desktop.rs`); this decides when each is
 //! used.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::{
     Size, Subscription, Task,
@@ -16,7 +16,7 @@ use yapfast_core::{application::Action, chat::Alert, sounds::Sound, voice, zoom}
 use crate::{
     after,
     app::{App, Message},
-    desktop::{self, ABOUT, Heard, IconTarget, Notifier, Tell, Tray, TrayChoice},
+    desktop::{self, ABOUT, Heard, IconTarget, Notifier, Tell, Tray, TrayChoice, TrayVoice},
 };
 
 /// The least size the window lays out in.
@@ -56,6 +56,8 @@ pub struct Shell {
     pub(crate) launcher_unread: Option<(u64, i64)>,
     pub focused: bool,
     pub minimized: bool,
+    /// Distinguishes a new minimization from an earlier timer still pending.
+    pub(crate) minimize_count: u64,
     pub maximized: bool,
     pub full_screen: bool,
     /// The size the window had while it wasn't maximized, which one made
@@ -74,6 +76,9 @@ pub struct Shell {
     /// room under the title bar.
     pub frame: Size,
     pub tray: Option<Box<dyn Tray>>,
+    pub(crate) application_icon_theme: Option<&'static str>,
+    pub(crate) tray_voice: TrayVoice,
+    pub(crate) tray_voice_until: Option<Instant>,
     pub notifier: Option<Box<dyn Notifier>>,
     /// A Discord link handed to this start or a later one, kept until
     /// Discord is online and nothing is open over the window.
@@ -103,7 +108,22 @@ pub struct Shell {
     pub bar_under_frame: bool,
     /// That the GPU failed to start, until the banner is dismissed.
     pub gpu_notice: bool,
+    /// Plugins' notifications that asked for a click, by the name the
+    /// notifier was handed for each in place of a room ([`PLUGIN_ALERT`]),
+    /// the newest last and at most [`PLUGIN_ALERTS`] of them.
+    pub plugin_alerts: std::collections::VecDeque<(String, yapfast_core::chat::PluginAlert)>,
+    /// The count those names are made from.
+    pub plugin_alerts_made: u64,
 }
+
+/// What a plugin's notification that asked for a click is handed to the
+/// notifier as, in place of its room, with a count after it: its click comes
+/// back as this, and only the shell knows which plugin it is for.
+pub const PLUGIN_ALERT: &str = "yapfast:plugin-alert:";
+
+/// How many plugins' notifications are kept for their clicks; an older one's
+/// click opens the window and nothing more.
+const PLUGIN_ALERTS: usize = 32;
 
 /// Something the desktop or the window's frame did.
 #[derive(Clone, Debug)]
@@ -117,6 +137,9 @@ pub enum Event {
     Closed(window::Id),
     /// The window's memory is due to be given back.
     Release,
+    TrayVoiceExpired,
+    /// Still minimized after a pause.
+    MinimizedFor(u64),
     /// The zoom level's note is due to go.
     ZoomNoted(u64),
     /// The display's scale factor, as the window opened or moved to
@@ -128,6 +151,9 @@ pub enum Event {
     Placed(window::Id),
     /// Where the window's frame is, as the desktop read it.
     At(window::Id, Option<[i32; 2]>),
+    /// The desktop set the window's size, the same one or another, so it may
+    /// be full screen or maximized now; heard on Linux only.
+    Configured(window::Id),
     /// The scale of the monitor the window is on, as the desktop read it.
     MonitorScaled(window::Id, Option<f32>),
     /// The banner that the GPU failed to start, dismissed.
@@ -162,6 +188,33 @@ pub fn read_system_motion() -> Task<Message> {
     )
 }
 
+const TRAY_UNREAD_LIMIT: u64 = if cfg!(target_os = "macos") {
+    100
+} else if cfg!(windows) {
+    10
+} else {
+    1
+};
+
+fn tray_voice(voice: &voice::State) -> TrayVoice {
+    if voice.phase != voice::Phase::Connected {
+        return TrayVoice::Disconnected;
+    }
+    let local = voice.participants.iter().find(|person| person.local);
+    if voice.deafened || local.is_some_and(|person| person.deafened || person.server_deafened) {
+        TrayVoice::Deafened
+    } else if voice.muted
+        || local
+            .is_some_and(|person| person.muted || person.server_muted || person.speaking_blocked)
+    {
+        TrayVoice::Muted
+    } else if local.is_some_and(crate::call::speaking) {
+        TrayVoice::Speaking
+    } else {
+        TrayVoice::Idle
+    }
+}
+
 impl App {
     /// Starts the tray, notifications and listening for later starts, then
     /// opens the window, unless this start goes to the tray.
@@ -172,17 +225,23 @@ impl App {
         });
         let desktop = desktop::desktop();
         desktop.start(tell.clone());
-        let (source, choice) = self.layout.prefs.tray_artwork();
-        self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
+        let theme = self.themes.chosen_id();
+        let prefs = &self.layout.prefs;
+        self.shell.application_icon_theme = prefs.application_icon_theme(theme);
+        desktop.set_application_icon(self.client.root(), &prefs.application_artwork(theme));
+        let (source, choice) = prefs.tray_artwork(theme);
+        self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, &choice);
         self.shell.notifier = desktop.notifier(self.client.root(), tell);
         self.shell.pending_link = start.link;
         self.shell.gpu_notice = start.gpu_failed;
         self.shell.fixed_size = start.fixed_size;
         self.place_as_kept();
         if let Some(tray) = &self.shell.tray {
+            self.shell.tray_voice = tray_voice(&self.client.state().voice);
             tray.show(
-                self.desktop_unread(1) > 0,
+                self.desktop_unread(TRAY_UNREAD_LIMIT) as u8,
                 self.client.state().voice.active(),
+                self.shell.tray_voice,
             );
         }
         // Once at start with the check on.
@@ -259,8 +318,19 @@ impl App {
                 }
                 Task::none()
             }
+            Event::TrayVoiceExpired => self.shell_sync(),
             Event::Release => {
-                desktop::desktop().release_memory();
+                if self.shell.window.is_none() {
+                    desktop::desktop().release_memory();
+                }
+                Task::none()
+            }
+            Event::MinimizedFor(count) => {
+                if self.shell.minimized && self.shell.minimize_count == count {
+                    self.win.pictures.forget();
+                    self.win.icons.forget();
+                    self.client.dispatch(Action::ReleasePreviews);
+                }
                 Task::none()
             }
             Event::DismissGpuNotice => {
@@ -283,6 +353,13 @@ impl App {
                 Task::none()
             }
             Event::Placed(id) => Task::batch([Self::read_monitor_scale(id), Self::read_place(id)]),
+            Event::Configured(id) => {
+                if self.shell.window == Some(id) {
+                    crate::window_bar::read_window_state(self)
+                } else {
+                    Task::none()
+                }
+            }
             Event::At(id, at) => {
                 // None while it's maximized, minimized or full screen: the
                 // place it goes back to stands.
@@ -305,6 +382,8 @@ impl App {
                 Task::none()
             }
             Event::Resized(size) => {
+                let columns = crate::discover::columns(self.window.width);
+                let members = crate::header::members_shown(self);
                 self.shell.frame = size;
                 // Glass shows its old blur stretched, and bakes the new one
                 // off the window's thread once the size rests.
@@ -325,10 +404,25 @@ impl App {
                 let fitted = crate::active_now::active_now_fits(self.ctx());
                 crate::window_bar::fit_window(self);
                 crate::playback::resize_full_clip(self);
-                if crate::active_now::active_now_fits(self.ctx()) == fitted {
+                // Changing the number of cards per row can change the visible
+                // servers without changing the list's height or scroll offset.
+                let reflow = columns != crate::discover::columns(self.window.width)
+                    && crate::friends::dm_screen(self)
+                        == Some(yapfast_core::application::DmScreen::Discover);
+                let active_changed = crate::active_now::active_now_fits(self.ctx()) != fitted;
+                let members_changed = crate::header::members_shown(self) != members;
+                if !active_changed && !reflow && !members_changed {
                     return Task::batch([glass, crate::window_bar::read_window_state(self)]);
                 }
-                crate::active_now::active_now_sync(self);
+                if members_changed {
+                    self.show_roster(false);
+                }
+                if active_changed {
+                    crate::active_now::active_now_sync(self);
+                }
+                if reflow {
+                    crate::discover::sync_pictures(self);
+                }
                 Task::batch([
                     glass,
                     crate::window_bar::read_window_state(self),
@@ -360,6 +454,18 @@ impl App {
         }
     }
 
+    /// Brief switches back and forth keep the renderer's caches warm.
+    pub(crate) fn set_minimized(&mut self, minimized: bool) -> Task<Message> {
+        if std::mem::replace(&mut self.shell.minimized, minimized) || !minimized {
+            return Task::none();
+        }
+        self.shell.minimize_count += 1;
+        after(
+            Duration::from_secs(3),
+            Message::Shell(Event::MinimizedFor(self.shell.minimize_count)),
+        )
+    }
+
     /// The window took the focus or lost it, or there's no window to have
     /// it. The core hears, which asks Discord for the Activity panel's feed
     /// only while someone may be looking, and counts the open conversation
@@ -369,6 +475,9 @@ impl App {
             self.shell.minimized = false;
         }
         if std::mem::replace(&mut self.shell.focused, focused) != focused {
+            if !focused {
+                crate::playback::close_volume_popups(self);
+            }
             self.client.dispatch(Action::WindowFocused(focused));
             let reads = self.reads();
             self.client.dispatch(Action::Reading(reads));
@@ -503,6 +612,59 @@ impl App {
                 }
                 Task::none()
             }
+            Heard::Opened(room) if room.starts_with(PLUGIN_ALERT) => {
+                // A button's press names its notification and the button.
+                let (room, button) = match room.split_once('\u{1f}') {
+                    Some((room, button)) => (room.to_owned(), Some(button.to_owned())),
+                    None => (room, None),
+                };
+                let open = self.open_window();
+                let Some(at) = self
+                    .shell
+                    .plugin_alerts
+                    .iter()
+                    .position(|(name, _)| *name == room)
+                else {
+                    return open;
+                };
+                let Some((_, mut alert)) = self.shell.plugin_alerts.remove(at) else {
+                    return open;
+                };
+                // Yapfast's own notification with a plugin's buttons on it
+                // (`notification_pre_show`): a click on it opens its room as
+                // any of Yapfast's own does; only a button is the plugin's.
+                if button.is_none()
+                    && alert.own
+                    && let Some(room) = alert.room.take()
+                {
+                    let closed = self.close_settings();
+                    self.client.dispatch(Action::OpenChat(room));
+                    return Task::batch([open, closed, self.sync()]);
+                }
+                // A button opens no room: it is the plugin's to answer.
+                if let Some(button) = button {
+                    alert.id = button;
+                    alert.room = None;
+                }
+                let closed = if alert.room.is_some() {
+                    self.close_settings()
+                } else {
+                    Task::none()
+                };
+                #[cfg(feature = "plugins")]
+                self.client
+                    .dispatch(Action::PluginInput(yapfast_core::plugins::Input::Clicked {
+                        plugin: alert.plugin,
+                        notification: true,
+                        id: alert.id,
+                        room: alert.room,
+                        message: None,
+                        toast: None,
+                    }));
+                #[cfg(not(feature = "plugins"))]
+                let _ = alert;
+                Task::batch([open, closed, self.sync()])
+            }
             Heard::Opened(room) => {
                 let open = self.open_window();
                 // The notification of a newer release opens About.
@@ -526,7 +688,11 @@ impl App {
                 Task::batch([self.open_window(), self.open_pending_link()])
             }
             Heard::Updates => crate::updates::updates_heard(self),
+            Heard::DiscordLinksChanged => {
+                self.settings_event(crate::settings::Event::PlatformChanged)
+            }
             Heard::Drag(drag) => self.dragged(drag),
+            Heard::SystemMotion(reduced) => self.shell_event(Event::SystemMotion(Some(reduced))),
         }
     }
 
@@ -627,18 +793,33 @@ impl App {
 
     /// The app's own icon, which its windows carry, a pop-out's too.
     pub(crate) fn window_icon(&self) -> Option<window::Icon> {
-        let (pixels, width, height) = desktop::desktop()
-            .window_icon(self.client.root(), &self.layout.prefs.application_icon)?;
+        let choice = self
+            .layout
+            .prefs
+            .application_artwork(self.themes.chosen_id());
+        let (pixels, width, height) =
+            desktop::desktop().window_icon(self.client.root(), &choice)?;
         window::icon::from_rgba(pixels, width, height).ok()
     }
 
-    pub(crate) fn change_desktop_icon(&self, target: IconTarget) -> Task<Message> {
+    pub(crate) fn theme_icon_changed(&self) -> bool {
+        self.layout
+            .prefs
+            .application_icon_theme(self.themes.chosen_id())
+            != self.shell.application_icon_theme
+    }
+
+    pub(crate) fn change_desktop_icon(&mut self, target: IconTarget) -> Task<Message> {
         let prefs = &self.layout.prefs;
+        let theme = self.themes.chosen_id();
+        if target == IconTarget::Application {
+            self.shell.application_icon_theme = prefs.application_icon_theme(theme);
+        }
         if (target == IconTarget::Tray || prefs.tray_uses_application_icon())
             && let Some(tray) = &self.shell.tray
         {
-            let (source, choice) = prefs.tray_artwork();
-            tray.set_icon(self.client.root(), source, choice);
+            let (source, choice) = prefs.tray_artwork(theme);
+            tray.set_icon(self.client.root(), source, &choice);
         }
         if target == IconTarget::Application
             && let Some(id) = self.shell.window
@@ -656,7 +837,11 @@ impl App {
     #[cfg(windows)]
     fn set_native_window_icon(&self, id: window::Id, unread: u8) -> Task<Message> {
         let root = self.client.root().to_owned();
-        let choice = self.layout.prefs.application_icon.clone();
+        let choice = self
+            .layout
+            .prefs
+            .application_artwork(self.themes.chosen_id())
+            .into_owned();
         window::run(id, move |window| {
             desktop::desktop().set_window_icon(window, &root, &choice, unread);
         })
@@ -768,6 +953,7 @@ impl App {
         if self.shell.window.is_none() {
             return Task::none();
         }
+        self.client.dispatch(Action::ReleasePreviews);
         Task::batch([
             self.drop_window(),
             after(RELEASE_AFTER, Message::Shell(Event::Release)),
@@ -813,7 +999,9 @@ impl App {
         self.shell.full_screen = false;
         crate::call::popups::close_popup(self);
         self.call.details.pointed = false;
-        self.profiles.card = None;
+        if self.profiles.card.take().is_some() {
+            self.client.dispatch(Action::CloseProfile);
+        }
         let mut cx = crate::ctx::cx!(self);
         let crate::app::Window {
             menu,
@@ -895,17 +1083,36 @@ impl App {
         #[cfg(target_os = "linux")]
         let unread = self.sync_launcher_unread();
         #[cfg(not(target_os = "linux"))]
-        let unread = if cfg!(windows) {
-            self.desktop_unread(10)
-        } else if self.shell.tray.is_some() {
-            self.desktop_unread(1)
+        let unread = if cfg!(windows) || self.shell.tray.is_some() {
+            self.desktop_unread(TRAY_UNREAD_LIMIT)
         } else {
             0
         };
-        if let Some(tray) = &self.shell.tray {
-            tray.show(unread > 0, self.client.state().voice.active());
-        }
         let mut tasks = Vec::new();
+        if let Some(tray) = &self.shell.tray {
+            let voice = &self.client.state().voice;
+            let current = tray_voice(voice);
+            if current == TrayVoice::Idle && self.shell.tray_voice == TrayVoice::Speaking {
+                let now = Instant::now();
+                let until = self.shell.tray_voice_until.get_or_insert_with(|| {
+                    let delay = Duration::from_millis(300);
+                    tasks.push(after(delay, Message::Shell(Event::TrayVoiceExpired)));
+                    now + delay
+                });
+                if now >= *until {
+                    self.shell.tray_voice = current;
+                    self.shell.tray_voice_until = None;
+                }
+            } else {
+                self.shell.tray_voice = current;
+                self.shell.tray_voice_until = None;
+            }
+            #[cfg(target_os = "linux")]
+            let unread = u8::from(unread > 0);
+            #[cfg(not(target_os = "linux"))]
+            let unread = unread as u8;
+            tray.show(unread, voice.active(), self.shell.tray_voice);
+        }
         #[cfg(windows)]
         let unread = unread as u8;
         #[cfg(windows)]
@@ -938,40 +1145,72 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// A new message the core says to tell of: it sounds unless it's in the
-    /// conversation in front (a call rings instead); while Yapfast isn't in
+    /// A new message the core says to tell of: it sounds, in the conversation
+    /// in front only if asked for (a call rings instead); while Yapfast isn't in
     /// front, a notification shows, as the settings allow, and on Windows
     /// the taskbar flashes with it, as Discord's client flashes only there
     /// and only with a notification. Linux skips the attention request: on
     /// Wayland, winit's attention request is an xdg-activation, which some
     /// compositors answer by focusing the window and switching to its
     /// workspace.
-    fn alert(&self, alert: Alert) -> Task<Message> {
+    fn alert(&mut self, mut alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
-        if !alert.call && !reading {
-            crate::call::play(
+        // Streamer mode may keep notifications back, or let them say only
+        // that something came, and may silence their sounds.
+        let (kept_back, anonymous) = crate::privacy::notifications(self);
+        let sounds = !reading || self.layout.prefs.sound_in_current_channel;
+        if !alert.call && !alert.quiet && sounds {
+            crate::call::play_at(
                 self,
-                if alert.mention {
+                if reading {
+                    Sound::CurrentChannel
+                } else if alert.mention {
                     Sound::Mention
                 } else {
                     Sound::Message
                 },
+                alert.volume.map_or(1.0, |volume| f32::from(volume) / 100.0),
             );
         }
         let prefs = &self.layout.prefs;
         let mut task = Task::none();
-        if prefs.notifications.unwrap_or(true)
-            && !focused
-            && let Some(notifier) = &self.shell.notifier
+        if flashes(alert.call, prefs.flash_taskbar)
+            && let Some(id) = self.shell.window
         {
-            if flashes(alert.call, prefs.flash_taskbar)
-                && let Some(id) = self.shell.window
-            {
-                task =
-                    window::request_user_attention(id, Some(window::UserAttention::Informational));
+            task = window::request_user_attention(id, Some(window::UserAttention::Informational));
+        }
+        if prefs.notifications.unwrap_or(true)
+            && !kept_back
+            && !focused
+            && self.shell.notifier.is_some()
+        {
+            let mut text = prefs.notification_text.unwrap_or(true);
+            if anonymous {
+                text = false;
+                let title = if alert.call {
+                    "Incoming call"
+                } else {
+                    "New message"
+                };
+                title.clone_into(&mut alert.title);
+                alert.body.clear();
+                alert.picture = None;
             }
-            notifier.show(alert, prefs.notification_text.unwrap_or(true));
+            // A plugin's notification that asked for a click goes under a name
+            // of its own, so its click reaches the plugin and not the room.
+            if let Some(from) = alert.plugin.clone().filter(|from| from.click) {
+                self.shell.plugin_alerts_made += 1;
+                let name = format!("{PLUGIN_ALERT}{}", self.shell.plugin_alerts_made);
+                if self.shell.plugin_alerts.len() == PLUGIN_ALERTS {
+                    self.shell.plugin_alerts.pop_front();
+                }
+                self.shell.plugin_alerts.push_back((name.clone(), from));
+                alert.room = name;
+            }
+            if let Some(notifier) = &self.shell.notifier {
+                notifier.show(alert, text);
+            }
         }
         task
     }
@@ -1043,11 +1282,18 @@ impl App {
             .iter()
             .map(|room| room.mentions)
             .sum();
-        match waiting {
+        let title = match waiting {
             0 => "Yapfast".to_owned(),
             1..=99 => format!("({waiting}) Yapfast"),
             _ => "(99+) Yapfast".to_owned(),
+        };
+        // A plugin's few words go after Yapfast's own, after a dot, so the
+        // title still starts with what Yapfast says.
+        #[cfg(feature = "plugins")]
+        if let Some(shown) = &self.client.state().plugin_title {
+            return format!("{title} · {}", shown.suffix);
         }
+        title
     }
 
     /// The zoom, which iced multiplies the window's own scale by, and the
@@ -1154,6 +1400,11 @@ impl App {
                 if cfg!(windows) =>
             {
                 Some(Message::Shell(Event::Placed(id)))
+            }
+            // Wayland's compositor answers full screen later, and says so
+            // with a resize even where the size stays.
+            iced::Event::Window(window::Event::Resized(_)) if cfg!(target_os = "linux") => {
+                Some(Message::Shell(Event::Configured(id)))
             }
             _ => None,
         })

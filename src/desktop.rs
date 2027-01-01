@@ -11,7 +11,11 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-use yapfast_core::{chat::Alert, runtime::BackgroundRuntime};
+use yapfast_core::{
+    chat::Alert,
+    i18n::{self, tr},
+    runtime::BackgroundRuntime,
+};
 use yapfast_iced::{
     Autostart, Heard, IconChoice, IconTarget, Offered, Tell, TrayChoice, UpdateChoices,
     UpdateStatus, UpdatesShown,
@@ -44,8 +48,9 @@ pub struct Shell {
 /// tasks write their results here.
 #[derive(Default)]
 struct Updating {
-    /// The releases GitHub listed, or why it couldn't.
-    found: Option<Result<Vec<Release>, String>>,
+    /// The last successful list of releases, kept across failed checks.
+    found: Option<Vec<Release>>,
+    check_error: String,
     checking: bool,
     /// The last look's task and the last update's: dropping one stops it,
     /// and a finished one is replaced by the next.
@@ -55,6 +60,19 @@ struct Updating {
     install_error: String,
     /// An update that is ready for `main` to finish once the window closes.
     prepared: Option<Prepared>,
+}
+
+impl Updating {
+    fn checked(&mut self, found: Result<Vec<Release>, String>) {
+        self.checking = false;
+        match found {
+            Ok(found) => {
+                self.found = Some(found);
+                self.check_error.clear();
+            }
+            Err(error) => self.check_error = error,
+        }
+    }
 }
 
 impl Shell {
@@ -142,8 +160,19 @@ impl yapfast_iced::Tray for Tray {
         self.0.available()
     }
 
-    fn show(&self, unread: bool, call: bool) {
-        self.0.show(crate::tray::Shown { unread, call });
+    fn show(&self, unread: u8, call: bool, voice: yapfast_iced::TrayVoice) {
+        #[cfg(not(target_os = "macos"))]
+        let unread = unread > 0;
+        let voice = if cfg!(target_os = "macos") {
+            yapfast_iced::TrayVoice::Disconnected
+        } else {
+            voice
+        };
+        self.0.show(crate::tray::Shown {
+            unread,
+            call,
+            voice,
+        });
     }
 
     fn set_icon(&self, root: &Path, source: IconTarget, choice: &IconChoice) {
@@ -168,6 +197,14 @@ impl yapfast_iced::Desktop for Shell {
         #[cfg(target_os = "linux")]
         watch_wayland_drops(tell.clone());
         let _ = self.tell.set(tell.clone());
+        #[cfg(target_os = "macos")]
+        crate::motion::watch(tell.clone());
+        #[cfg(target_os = "macos")]
+        watch_for_termination();
+        #[cfg(target_os = "macos")]
+        if !self.preview {
+            crate::protocol::macos::listen(tell.clone());
+        }
         self.instance
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -206,6 +243,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn notifier(&self, root: &Path, tell: Tell) -> Option<Box<dyn yapfast_iced::Notifier>> {
+        #[cfg(target_os = "macos")]
+        if self.preview {
+            return None;
+        }
         let notifier =
             crate::notify::Notifier::start(Arc::new(move |room| tell(Heard::Opened(room))), root);
         Some(Box::new(Notifier(notifier)))
@@ -223,8 +264,16 @@ impl yapfast_iced::Desktop for Shell {
         window: &dyn yapfast_iced::Window,
         scale: f64,
     ) -> Option<Box<dyn yapfast_iced::PointerAt>> {
-        crate::drop::Pointer::of(window, scale)
-            .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            crate::drop::Pointer::of(window, scale)
+                .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = (window, scale);
+            None
+        }
     }
 
     fn blur_behind(
@@ -327,10 +376,15 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn supports_desktop_icons(&self) -> bool {
-        cfg!(any(windows, target_os = "linux"))
+        cfg!(any(windows, target_os = "linux", target_os = "macos"))
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    fn set_application_icon(&self, root: &Path, choice: &IconChoice) {
+        crate::icon::set_application(&Artwork::load(root, IconTarget::Application, choice));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn icon_preview(
         &self,
         root: &Path,
@@ -365,6 +419,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn discord_links(&self, root: &Path) -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        if !crate::protocol::macos::available() {
+            return None;
+        }
         (crate::protocol::SUPPORTED && !self.preview)
             .then(|| crate::protocol::discord_enabled(root))
     }
@@ -437,6 +495,28 @@ fn win32(window: &dyn yapfast_iced::Window) -> Option<windows_sys::Win32::Founda
         raw_window_handle::RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as _),
         _ => None,
     }
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_watch_for_termination(callback: extern "C" fn());
+}
+
+/// AppKit posts `NSApplicationWillTerminateNotification` for Cmd+Q, the
+/// application menu's Quit and a logout, and exits before iced's event loop
+/// returns. The observer runs the same end-of-run work the code after the
+/// loop does. The tray's Quit and Restart end through iced instead and reach
+/// it after the loop returns.
+#[cfg(target_os = "macos")]
+fn watch_for_termination() {
+    extern "C" fn ended() {
+        yapfast_iced::run_ended();
+    }
+
+    // SAFETY: called from `Shell::start` on AppKit's main thread before the
+    // event loop runs. The observer lives for the process and its callback
+    // has no borrowed state.
+    unsafe { yapfast_watch_for_termination(ended) };
 }
 
 /// Files dragged over a Wayland window, through Iced's clipboard device.
@@ -529,7 +609,7 @@ fn install_offer(release: &Release) -> (bool, String) {
             let megabytes = target.asset().size.div_ceil(1_000_000);
             (
                 true,
-                format!("{megabytes} MB. Yapfast restarts when it's done."),
+                i18n::fill(tr("{} MB. Yapfast restarts when it's done."), &[&megabytes]),
             )
         }
         Err(_) if update::source().manager().is_some() => (false, String::new()),
@@ -553,8 +633,7 @@ impl yapfast_iced::Updates for Shell {
             let mut updating = shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            updating.checking = false;
-            updating.found = Some(found);
+            updating.checked(found);
             drop(updating);
             if let Some(tell) = tell {
                 tell(Heard::Updates);
@@ -572,19 +651,18 @@ impl yapfast_iced::Updates for Shell {
     fn shown(&self, choices: &UpdateChoices) -> UpdatesShown {
         let updating = self.lock_updates();
         let mut shown = UpdatesShown {
-            manager: update::source().manager().unwrap_or_default().to_owned(),
+            manager: tr(update::source().manager().unwrap_or_default()).to_owned(),
+            error: updating.check_error.clone(),
             install_error: updating.install_error.clone(),
             installing: updating.installing.is_some() || updating.prepared.is_some(),
             ..UpdatesShown::default()
         };
         shown.status = match &updating.found {
             _ if updating.checking => UpdateStatus::Checking,
+            None if !shown.error.is_empty() => UpdateStatus::Failed,
             None => UpdateStatus::Idle,
-            Some(Err(why)) => {
-                shown.error.clone_from(why);
-                UpdateStatus::Failed
-            }
-            Some(Ok(found)) => match outcome(choices, found) {
+            Some(found) => match outcome(choices, found) {
+                None | Some(Outcome::UpToDate) if !shown.error.is_empty() => UpdateStatus::Failed,
                 None | Some(Outcome::UpToDate) => UpdateStatus::Current,
                 Some(Outcome::FromSource) => UpdateStatus::Source,
                 Some(Outcome::Available(release)) => {
@@ -605,27 +683,26 @@ impl yapfast_iced::Updates for Shell {
         if let Some(installing) = &updating.installing {
             let (stage, fraction) = installing.read();
             (shown.install_text, shown.install_progress) = match (stage, fraction) {
-                (Stage::Starting, _) => ("Preparing…".to_owned(), -1.0),
-                (Stage::Downloading, Some(done)) => {
-                    (format!("Downloading {:.0}%", done * 100.0), done)
-                }
-                (Stage::Downloading, None) => ("Downloading".to_owned(), -1.0),
-                (Stage::Testing, _) => ("Checking the update…".to_owned(), -1.0),
-                (Stage::Installing, _) => ("Restarting…".to_owned(), 1.0),
+                (Stage::Starting, _) => (tr("Preparing…").to_owned(), -1.0),
+                (Stage::Downloading, Some(done)) => (
+                    i18n::fill(tr("Downloading {}%"), &[&format!("{:.0}", done * 100.0)]),
+                    done,
+                ),
+                (Stage::Downloading, None) => (tr("Downloading").to_owned(), -1.0),
+                (Stage::Testing, _) => (tr("Checking the update…").to_owned(), -1.0),
+                (Stage::Installing, _) => (tr("Restarting…").to_owned(), 1.0),
                 (Stage::Cancelled, _) => (String::new(), -1.0),
             };
             shown.can_cancel = matches!(stage, Stage::Starting | Stage::Downloading);
         } else if updating.prepared.is_some() {
-            (shown.install_text, shown.install_progress) = ("Restarting…".to_owned(), 1.0);
+            (shown.install_text, shown.install_progress) = (tr("Restarting…").to_owned(), 1.0);
         }
         shown
     }
 
     fn offered(&self, choices: &UpdateChoices) -> Option<Offered> {
         let updating = self.lock_updates();
-        let Some(Ok(found)) = &updating.found else {
-            return None;
-        };
+        let found = updating.found.as_ref()?;
         let (release, skipped) = match outcome(choices, found)? {
             Outcome::Available(release) => (release, false),
             Outcome::Skipped(release) => (release, true),
@@ -643,7 +720,7 @@ impl yapfast_iced::Updates for Shell {
         if updating.installing.is_some() || updating.prepared.is_some() {
             return;
         }
-        let Some(Ok(found)) = &updating.found else {
+        let Some(found) = &updating.found else {
             return;
         };
         let Some(Outcome::Available(release)) = outcome(choices, found) else {
@@ -722,6 +799,7 @@ impl yapfast_iced::Updates for Shell {
     }
 }
 
+#[cfg(any(target_os = "linux", windows))]
 impl yapfast_iced::PointerAt for crate::drop::Pointer {
     fn at(&self) -> Option<(f64, f64)> {
         crate::drop::Pointer::at(self)
@@ -755,5 +833,33 @@ fn pasted_files(pasted: &Mutex<Option<tempfile::TempDir>>) -> Option<Vec<PathBuf
             Some(vec![path])
         }
         paste::Clipboard::Other => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_release_check_keeps_the_last_successful_result() {
+        let mut updating = Updating::default();
+        let release = Release {
+            version: Version::parse("v9.0.0").unwrap(),
+            tag: "v9.0.0".into(),
+            page: String::new(),
+            assets: Vec::new(),
+            notes: String::new(),
+        };
+        updating.checked(Ok(vec![release.clone()]));
+        updating.checking = true;
+        updating.checked(Err("offline".into()));
+
+        assert!(!updating.checking);
+        assert_eq!(updating.check_error, "offline");
+        assert_eq!(updating.found.as_deref(), Some(&[release][..]));
+
+        updating.checked(Ok(Vec::new()));
+        assert!(updating.check_error.is_empty());
+        assert_eq!(updating.found.as_deref(), Some(&[][..]));
     }
 }

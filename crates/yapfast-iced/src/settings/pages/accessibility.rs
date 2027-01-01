@@ -1,11 +1,13 @@
 //! Accessibility, laid out as Discord's page: a preview, the text size in
-//! chat, and reduced motion with when GIFs, emoji and stickers play; and
-//! what reduced motion changes as it comes and goes.
+//! chat, Discord's Chat Message Display and Space Between Message Groups,
+//! and reduced motion with when GIFs, emoji and stickers play; and what
+//! reduced motion changes as it comes and goes.
 
 use iced::{
     Element,
     widget::{column, row, text},
 };
+use yapfast_core::i18n::tr;
 
 use super::{ANIMATES, Pref, pref};
 use crate::settings::{Card, Drop, Key, Page};
@@ -15,8 +17,9 @@ use crate::{
     ctx::{Cx, Pref as Shown, Request},
     fonts::MEDIUM,
     form,
-    layout::{AnimationKind, SCROLL_SPEEDS, TEXT_SIZES},
+    layout::{AnimationKind, GROUP_SPACINGS, SCROLL_SPEEDS, TEXT_SIZES},
 };
+use yapfast_core::themes::layout::MessageStyle;
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn accessibility_page(self) -> Element<'a, Message> {
@@ -24,14 +27,14 @@ impl<'a> Page<'a> {
         let layout = self.cx.layout;
         let size = super::message_size(&layout.prefs);
         let preview = column![
-            text("Preview").size(14).font(MEDIUM).color(theme.muted),
+            text(tr("Preview")).size(14).font(MEDIUM).color(theme.muted),
             self.sample(vec![
-                text("what happened to all the beans")
+                text(tr("what happened to all the beans"))
                     .size(size)
                     .color(theme.text)
                     .into(),
                 row![
-                    text("here's a link ").size(size).color(theme.text),
+                    text(tr("here's a link ")).size(size).color(theme.text),
                     text("https://discord.com/accessibility")
                         .size(size)
                         .color(theme.link),
@@ -50,7 +53,7 @@ impl<'a> Page<'a> {
             .map(|&size| (u32::from(size - least), format!("{size}px")))
             .collect();
         let text_size = slider(
-            "Text size in chat",
+            tr("Text size in chat"),
             u32::from(px - least),
             u32::from(most - least),
             move |value| pref(Pref::TextPx(least.saturating_add(value as u8))),
@@ -68,7 +71,7 @@ impl<'a> Page<'a> {
             .map(|(index, speed)| (index as u32, format!("{speed}%")))
             .collect();
         let scroll_speed = slider(
-            "Scroll speed",
+            tr("Scroll speed"),
             speed_index as u32,
             (SCROLL_SPEEDS.len() - 1) as u32,
             |index| pref(Pref::ScrollSpeed(index as usize)),
@@ -77,6 +80,44 @@ impl<'a> Page<'a> {
         .marks(speed_marks)
         .inline()
         .view(theme);
+        // Discord's Chat Message Display (`messageDisplayCompact`) and
+        // Space Between Message Groups, which sticks to its marks and,
+        // unset, is the display's own: 16 px in Default, none in Compact.
+        let compact = layout.prefs.message_display_compact;
+        let spacing = layout
+            .prefs
+            .group_spacing()
+            .unwrap_or(if compact { 0 } else { 16 });
+        let group_spacing = slider(
+            tr("Space between message groups"),
+            u32::from(spacing),
+            u32::from(GROUP_SPACINGS[GROUP_SPACINGS.len() - 1]),
+            |value| {
+                let nearest = GROUP_SPACINGS
+                    .iter()
+                    .copied()
+                    .min_by_key(|mark| (i64::from(*mark) - i64::from(value)).abs())
+                    .unwrap_or(0);
+                pref(Pref::GroupSpacing(Some(nearest)))
+            },
+        )
+        .step(1)
+        .marks(
+            GROUP_SPACINGS
+                .iter()
+                .map(|&px| (u32::from(px), format!("{px}px")))
+                .collect(),
+        )
+        .inline()
+        .view(theme);
+        // A theme with its own message layout keeps it.
+        let own_layout = compact
+            && self
+                .cx
+                .themes
+                .package_layout(&theme.id)
+                .and_then(|layout| layout.messages)
+                .is_some_and(|style| style != MessageStyle::Flat);
         let reduced = layout.reduced_motion();
         let sync = layout.sync_reduced_motion;
         let animate = ANIMATES
@@ -99,19 +140,44 @@ impl<'a> Page<'a> {
                     .below(scroll_speed)
                     .view(look),
             );
+        let mut display = self.row(Key::ChatDisplay).end(self.end_dropdown(
+            Drop::ChatDisplay,
+            &[tr("Default"), tr("Compact")],
+            usize::from(compact),
+            |index| pref(Pref::CompactDisplay(index == 1)),
+        ));
+        if own_layout {
+            display = display.hint(tr(
+                "Your theme lays messages out its own way, so they keep its layout.",
+            ));
+        }
+        let density = self.card(Card::Density).push(display.view(look)).push(
+            self.row(Key::GroupSpacing)
+                .end(value(format!("{spacing}px")))
+                .below(group_spacing)
+                .view(look),
+        );
         let motion = self
             .card(Card::Motion)
             .push(self.flip(Key::ReducedMotion, reduced, Pref::ReducedMotion))
-            .push(self.flip(Key::SyncReducedMotion, sync, Pref::SyncReducedMotion));
+            .push(self.flip(Key::SyncReducedMotion, sync, Pref::SyncReducedMotion))
+            .push(self.flip(Key::SmoothScroll, layout.smooth_scroll(), |on| {
+                Pref::SmoothScroll(Some(on))
+            }))
+            .push(self.flip(
+                Key::KineticScroll,
+                layout.kinetic_scroll,
+                Pref::KineticScroll,
+            ));
         let stilled = layout.animate_stilled && reduced;
         let mut plays = self.card(Card::Animations).push(
             self.row(Key::Animations)
                 .off(stilled.then_some(
-                    "This setting has been automatically disabled because of your Reduced Motion setting.",
+                    tr("This setting has been automatically disabled because of your Reduced Motion setting."),
                 ))
                 .end(self.end_choice(
                     Drop::Animations,
-                    &["While Yapfast is focused", "Always", "Never", "On hover"],
+                    &[tr("While Yapfast is focused"), tr("Always"), tr("Never"), tr("On hover")],
                     animate,
                     form::ROW_END,
                     true,
@@ -134,6 +200,7 @@ impl<'a> Page<'a> {
         form::sections(
             std::iter::once(preview.into())
                 .chain(reading.view(look))
+                .chain(density.view(look))
                 .chain(motion.view(look))
                 .chain(plays.view(look)),
         )

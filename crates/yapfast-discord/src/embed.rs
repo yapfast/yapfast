@@ -124,6 +124,9 @@ pub struct Parsed {
     pub embeds: Vec<Embed>,
     pub pictures: Vec<Attachment>,
     pub hides: Vec<String>,
+    /// Each picture linked on its own, by its place in `pictures`, with the
+    /// link it came from.
+    pub linked: Vec<(usize, String)>,
 }
 
 pub fn parse(embeds: &Value) -> Parsed {
@@ -131,6 +134,7 @@ pub fn parse(embeds: &Value) -> Parsed {
         embeds: Vec::new(),
         pictures: Vec::new(),
         hides: Vec::new(),
+        linked: Vec::new(),
     };
     for embed in embeds.as_array().into_iter().flatten() {
         let kind = embed["type"].as_str().unwrap_or("rich");
@@ -154,13 +158,18 @@ pub fn parse(embeds: &Value) -> Parsed {
                             .or(embed["url"].as_str())
                             .map(Into::into);
                     }
+                    if let Some(link) = &url {
+                        parsed.linked.push((parsed.pictures.len(), link.clone()));
+                    }
                     parsed.pictures.push(picture);
                     parsed.hides.extend(url);
                 }
                 continue;
             }
             "rich" | "article" | "link" | "video" => {}
-            // Automod notices, poll results and the like.
+            // Component embeds (`type: "components"`) are parsed in `message.rs`
+            // via `components::Parsed::append`; automod notices, poll results
+            // and the like are skipped here.
             _ => continue,
         }
         // A post with several pictures comes as one embed per picture, the

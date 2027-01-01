@@ -39,6 +39,9 @@ pub enum Route {
     },
     /// A person's profile.
     User { user: String },
+    /// `yapfast://plugin-oauth/<plugin>?…`: a service's server handing a
+    /// plugin's sign-in its token back, with the query as it came.
+    PluginSignIn { plugin: String, query: String },
 }
 
 /// The route a Discord link names, when Yapfast can open it itself.
@@ -79,6 +82,15 @@ fn route(url: &Url) -> Option<Route> {
         return crate::oauth::Request::parse(query).map(|_| Route::Authorize {
             query: query.to_owned(),
         });
+    }
+    if url.scheme() == "yapfast" && url.host_str() == Some("plugin-oauth") {
+        return match segments.as_slice() {
+            [plugin] if plugin.len() <= 128 => Some(Route::PluginSignIn {
+                plugin: (*plugin).to_owned(),
+                query: url.query().unwrap_or_default().to_owned(),
+            }),
+            _ => None,
+        };
     }
     match url.scheme() {
         "http" | "https" => {
@@ -201,7 +213,10 @@ fn place(guild: &str) -> bool {
 /// gives them. This accepts the short ids of tests as readily as today's
 /// nineteen-digit ones.
 fn snowflake(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 20 && id.bytes().all(|byte| byte.is_ascii_digit())
+    !id.is_empty()
+        && id.len() <= 20
+        && id.bytes().all(|byte| byte.is_ascii_digit())
+        && id.parse::<u64>().is_ok()
 }
 
 #[cfg(test)]
@@ -375,6 +390,8 @@ mod tests {
             "https://discord.com/channels/10//12",
             "https://discord.com/users/not-a-user",
             "https://discord.com/users/123456789012345678901",
+            "https://discord.com/users/18446744073709551616",
+            "https://discord.com/users/99999999999999999999",
             "discord.gg/vanity",
             "javascript://discord.com/channels/10/11",
         ] {
@@ -404,5 +421,19 @@ mod tests {
         ] {
             assert!(!on_discord(page), "{page}");
         }
+    }
+
+    #[test]
+    fn a_plugins_sign_in_comes_back_by_its_own_link() {
+        assert_eq!(
+            parse("yapfast://plugin-oauth/com.example.r?provider=reviewdb&state=s1&token=t"),
+            Some(Route::PluginSignIn {
+                plugin: "com.example.r".into(),
+                query: "provider=reviewdb&state=s1&token=t".into(),
+            })
+        );
+        assert_eq!(parse("yapfast://plugin-oauth/"), None);
+        assert_eq!(parse("yapfast://plugin-oauth/a/b?token=t"), None);
+        assert_eq!(parse("discord://plugin-oauth/com.example.r?token=t"), None);
     }
 }

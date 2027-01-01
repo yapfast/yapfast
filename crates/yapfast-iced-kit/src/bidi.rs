@@ -56,10 +56,7 @@ pub fn caret_point(
         // Track trailing visual edge of the line as a fallback when `index`
         // points past a stripped CR or line-end boundary.
         let trailing_x = if run.rtl {
-            run.glyphs
-                .iter()
-                .map(|g| g.x)
-                .fold(f32::INFINITY, f32::min)
+            run.glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min)
         } else {
             run.glyphs
                 .iter()
@@ -227,7 +224,10 @@ pub fn line_selection_rects(
             let f0 = cluster_fraction(run.text, glyph.start, glyph.end, o_start);
             let f1 = cluster_fraction(run.text, glyph.start, glyph.end, o_end);
             if glyph.level.is_rtl() {
-                (glyph.x + glyph.w * (1.0 - f1), glyph.x + glyph.w * (1.0 - f0))
+                (
+                    glyph.x + glyph.w * (1.0 - f1),
+                    glyph.x + glyph.w * (1.0 - f0),
+                )
             } else {
                 (glyph.x + glyph.w * f0, glyph.x + glyph.w * f1)
             }
@@ -292,7 +292,10 @@ fn merge_segments(mut segments: Vec<(f32, f32)>, y: f32, height: f32) -> Vec<Rec
             let right = (last.x + last.width).max(x1);
             last.width = right - last.x;
         } else {
-            rects.push(Rectangle::new(Point::new(x0, y), Size::new(x1 - x0, height)));
+            rects.push(Rectangle::new(
+                Point::new(x0, y),
+                Size::new(x1 - x0, height),
+            ));
         }
     }
     rects
@@ -312,13 +315,7 @@ mod tests {
         let mut buffer = Buffer::new(system.raw(), Metrics::new(16.0, 22.0));
         buffer.set_size(system.raw(), Some(width), None);
         buffer.set_wrap(system.raw(), Wrap::WordOrGlyph);
-        buffer.set_text(
-            system.raw(),
-            text,
-            &Attrs::new(),
-            Shaping::Advanced,
-            None,
-        );
+        buffer.set_text(system.raw(), text, &Attrs::new(), Shaping::Advanced, None);
         buffer.shape_until_scroll(system.raw(), false);
         buffer
     }
@@ -457,7 +454,10 @@ mod tests {
         attrs.add_span(plain.len()..full.len(), &Attrs::new().metadata(1));
         buffer.set_rich_text(
             system.raw(),
-            [(plain, Attrs::new().metadata(0)), (link, Attrs::new().metadata(1))],
+            [
+                (plain, Attrs::new().metadata(0)),
+                (link, Attrs::new().metadata(1)),
+            ],
             &Attrs::new(),
             Shaping::Advanced,
             None,

@@ -351,8 +351,11 @@ pub fn prime_setting() -> Option<Prime> {
 pub(crate) fn with_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     match proxy().map(|proxy| proxy.for_reqwest()) {
         Some(Ok(proxy)) => builder.proxy(proxy),
-        Some(Err(error)) => {
-            tracing::warn!(%error, "the proxy setting can't be used; connecting directly");
+        Some(Err(_)) => {
+            tracing::warn!(
+                kind = "invalid_proxy",
+                "proxy rejected; connecting directly"
+            );
             builder
         }
         None => builder,
@@ -374,6 +377,17 @@ pub(crate) async fn prime(udp: &UdpSocket, prime: &Prime) {
         "voice UDP primed before address discovery"
     );
     tokio::time::sleep(prime.delay.min(MOST_DELAY)).await;
+}
+
+/// Whether a UDP datagram was sent. A full Winsock send queue drops
+/// this datagram while the socket can still send the next one.
+pub(crate) fn udp_packet_sent(result: std::io::Result<usize>) -> std::io::Result<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        // WSAENOBUFS
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(10055) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

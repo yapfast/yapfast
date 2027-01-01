@@ -2,7 +2,52 @@
 
 use super::{members, *};
 
+/// A DM call that started ringing this account: the room, the caller (id
+/// and name) when known, and whether it is a group's call.
+#[cfg(feature = "plugins")]
+type RingingCall = (String, Option<(String, String)>, bool);
+
 impl Application {
+    /// Tells Discord of the person's absence as the window reports it, with
+    /// the plugins' say (`presence.idle_options`, with the plugin system):
+    /// `stay` keeps the last absence past the window's return until
+    /// `presence.wake`, and `after_minutes` sets when idle shows. The plugins
+    /// hear `idle_change` as the absence starts or ends.
+    pub(super) fn tell_discord_away(&mut self, since: Option<u64>, show_idle: bool) -> Vec<Effect> {
+        #[cfg(feature = "plugins")]
+        let (stay, idle_after_ms) = {
+            let options = self.plugin_idle_options();
+            (
+                options.is_some_and(|options| options.stay),
+                options
+                    .and_then(|options| options.after_minutes)
+                    .map(|minutes| u64::from(minutes) * 60_000),
+            )
+        };
+        #[cfg(not(feature = "plugins"))]
+        let (stay, idle_after_ms) = (false, None);
+        let since = match since {
+            None if stay => self.state.away_since,
+            since => since,
+        };
+        let was_away = self.state.away_since.is_some();
+        self.state.away_since = since;
+        let mut effects = self.feed_quiet_since(since);
+        effects.push(Effect::Backend(Command::Discord(
+            DiscordCommand::Inactive {
+                since,
+                show_idle,
+                idle_after_ms,
+            },
+        )));
+        #[cfg(feature = "plugins")]
+        if was_away != since.is_some() {
+            self.plugins_idle_change(since);
+        }
+        #[cfg(not(feature = "plugins"))]
+        let _ = was_away;
+        effects
+    }
     pub(super) fn open_dm_screen(&mut self, screen: DmScreen) -> Vec<Effect> {
         if self.state.dm_screen == Some(screen)
             || self.state.navigation != Navigation::DirectMessages
@@ -209,16 +254,38 @@ impl Application {
             self.discord_index
                 .update(snapshot, self.state.show_hidden_channels);
             // A call that starts ringing this account notifies once, unless
-            // it's set to Do Not Disturb.
+            // it's set to Do Not Disturb or a plugin keeps the room's calls
+            // quiet; plugins hear of it either way.
             let silent = self.state.do_not_disturb();
+            #[cfg(feature = "plugins")]
+            let mut started: Vec<RingingCall> = Vec::new();
             for room in self.discord_index.rooms() {
+                #[cfg(feature = "plugins")]
+                let quiet = self.state.plugin_quiet_calls.contains(&room.id);
+                #[cfg(not(feature = "plugins"))]
+                let quiet = false;
+                if room.incoming
+                    && !rung.contains(&room.id)
+                    && self.state.voice.room.as_ref() != Some(&room.id)
+                {
+                    #[cfg(feature = "plugins")]
+                    started.push((
+                        room.id.clone(),
+                        room.people
+                            .first()
+                            .map(|caller| (caller.id.clone(), caller.name.clone())),
+                        room.person.is_none(),
+                    ));
+                }
                 if room.incoming
                     && !silent
+                    && !quiet
                     && !rung.contains(&room.id)
                     && self.state.voice.room.as_ref() != Some(&room.id)
                 {
                     let caller = room.people.first();
                     effects.push(Effect::Notify(chat::Alert {
+                        plugin: None,
                         room: room.id.clone(),
                         title: room.name.clone(),
                         body: match caller {
@@ -233,8 +300,14 @@ impl Application {
                             .and_then(|avatar| self.state.pictures.get(avatar).cloned()),
                         call: true,
                         mention: false,
+                        quiet: false,
+                        volume: None,
                     }));
                 }
+            }
+            #[cfg(feature = "plugins")]
+            for (room, caller, group) in started {
+                self.plugins_call_incoming(room, caller, group);
             }
         }
         effects.extend(self.show_lists());
@@ -269,16 +342,20 @@ impl Application {
                 *link = DiscordLink::Starting;
                 return vec![Effect::LinkDiscord];
             }
+            Progress::NoKeyring => *link = DiscordLink::NoKeyring,
             Progress::Failed(error) => *link = DiscordLink::Failed(error),
-            Progress::Linked => {
+            Progress::Checking => *link = DiscordLink::Checking,
+            Progress::Linked(connection) => {
                 self.state.discord_link = None;
                 self.state.discord_linked = true;
                 // A running Yapfast connects the account; one without Matrix
                 // signs in with it.
                 return if self.state.account.is_some() {
-                    vec![Effect::Backend(Command::Discord(DiscordCommand::Start))]
+                    vec![Effect::Backend(Command::Discord(DiscordCommand::Start(
+                        connection,
+                    )))]
                 } else {
-                    self.start(chat::Start::Restore)
+                    self.start(chat::Start::Discord(connection))
                 };
             }
         }
@@ -398,6 +475,7 @@ impl Application {
         };
         let mut server = None;
         let text = match ask {
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => None,
             PersonAsk::Nickname => match friend {
                 Some(friend) => Some(friend.nickname.clone().unwrap_or_default()),
@@ -473,6 +551,7 @@ impl Application {
                 self.state.person_dialog = None;
                 return self.call_person(user);
             }
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => DiscordCommand::SetNote { user, note: text },
             PersonAsk::Nickname => DiscordCommand::SetNickname {
                 user,
@@ -559,7 +638,6 @@ impl Application {
         if self.state.preview {
             return vec![];
         }
-        tracing::info!(?query, "asking for recent mentions");
         vec![Effect::Backend(Command::Discord(
             DiscordCommand::RecentMentions(query),
         ))]
@@ -578,7 +656,7 @@ impl Application {
             // One that came after the account was unlinked isn't kept.
             Ok(_) if self.state.discord_user.is_none() => {}
             Ok(_) if self.state.recent_mentions_query.as_ref() != Some(&query) => {
-                tracing::info!(?query, "dropped recent mentions for an old filter");
+                tracing::trace!("discarded stale mentions");
             }
             Ok(mentions) => {
                 let mut kept: Vec<_> = mentions
@@ -587,12 +665,10 @@ impl Application {
                     .collect();
                 kept.sort_by_key(|(_, message)| std::cmp::Reverse(message.timestamp));
                 kept.truncate(RECENT_MENTIONS);
-                tracing::info!(kept = kept.len(), "listed recent mentions");
+                tracing::debug!(kept = kept.len(), "loaded recent mentions");
                 self.state.recent_mentions = Arc::new(kept);
             }
-            Err(error) => {
-                tracing::warn!(%error, "could not list recent mentions");
-            }
+            Err(_) => {}
         }
     }
 
@@ -603,7 +679,33 @@ impl Application {
         snapshot: Arc<yapfast_discord::service::Snapshot>,
     ) -> Vec<Effect> {
         let connections_changed = snapshot.connections_changed;
+        let new_session = !self.state.discord_online || self.state.discord_user != snapshot.user_id;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
+        self.state.discord_stopped = match &snapshot.status {
+            yapfast_discord::service::Status::Stopped { reason, relink } => {
+                if *relink
+                    && let Some(account) = self
+                        .state
+                        .discord_accounts
+                        .iter_mut()
+                        .find(|account| account.id == self.state.discord_active)
+                {
+                    account.needs_login = true;
+                }
+                Some(super::DiscordStopped {
+                    reason: reason.clone(),
+                    relink: *relink,
+                })
+            }
+            _ => None,
+        };
+        // The account is ready when Discord's gateway first says so, which is
+        // the moment `startup_timing` measures to.
+        if self.state.discord_online {
+            crate::startup::ready();
+            #[cfg(feature = "plugins")]
+            self.plugins_startup_timing();
+        }
         if let Some(account) = &snapshot.account {
             self.state.account_username =
                 Some(account.username.clone()).filter(|name| !name.is_empty());
@@ -625,7 +727,7 @@ impl Application {
             self.state.account_status = Some(match &snapshot.status {
                 Status::Online => "Online".into(),
                 Status::Connecting => "Connecting to Discord...".into(),
-                Status::Offline(reason) => reason.clone(),
+                Status::Offline(reason) | Status::Stopped { reason, .. } => reason.clone(),
             });
         }
         self.state.discord_linked = true;
@@ -643,6 +745,12 @@ impl Application {
             self.forget_activity_links();
         }
         self.state.discord_user.clone_from(&snapshot.user_id);
+        #[cfg(feature = "plugins")]
+        if let Some(user) = self.state.discord_user.clone()
+            && let Some(trusted) = self.plugin_account_waiting.take()
+        {
+            self.plugins_account_ready(&user, trusted);
+        }
         self.state.discord_presence = crate::chat::AccountPresence::from_wire(&snapshot.presence);
         if !Arc::ptr_eq(&self.state.discord_friends, &snapshot.friends) {
             self.state.discord_friends = snapshot.friends.clone();
@@ -651,7 +759,11 @@ impl Application {
         use yapfast_discord::service::Snapshot;
         // The tracker shares each list of people between snapshots while it
         // stays the same, so one the last snapshot shared shows already.
-        let earlier = self.discord.as_deref();
+        // Owned, not borrowed from `self`: the blocked change below
+        // re-filters the timeline, which needs `&mut self` while the
+        // comparisons after it still read `earlier`.
+        let earlier_owned = self.discord.clone();
+        let earlier = earlier_owned.as_deref();
         let changed = |same: fn(&Snapshot, &Snapshot) -> bool| {
             earlier.is_none_or(|earlier| !same(earlier, &snapshot))
         };
@@ -667,6 +779,14 @@ impl Application {
                 })
                 .collect();
             self.state.people_changed();
+            // The open timeline was republished before this snapshot, its
+            // flags read against the list it replaces: read them again,
+            // hidden or only collapsed.
+            let all = match self.with_blocked.take() {
+                Some((all, shown)) if std::sync::Arc::ptr_eq(&shown, &self.state.messages) => all,
+                _ => self.state.messages.clone(),
+            };
+            self.state.messages = self.without_blocked(all);
         }
         if changed(|a, b| Arc::ptr_eq(&a.ignored_list, &b.ignored_list)) {
             self.state.discord_ignored_list = snapshot
@@ -851,6 +971,18 @@ impl Application {
         }
         effects.extend(self.ask_activity());
         effects.extend(self.connections_changed(connections_changed));
+        // The session has installed the presence filter before the first
+        // online snapshot reaches us. A different account starts without consent.
+        if new_session
+            && self.state.discord_online
+            && !self.state.preview
+            && let Some(user) = &self.state.discord_user
+            && self.activity_history.contains(user)
+        {
+            effects.push(Effect::Backend(Command::Discord(
+                DiscordCommand::ActivityHistory(Some(user.clone())),
+            )));
+        }
         effects
     }
 
@@ -931,6 +1063,8 @@ impl Application {
         }
         let state = &mut self.state;
         state.manage_accounts = None;
+        // The account now connecting says for itself whether it stops.
+        state.discord_stopped = None;
         state.connected_apps = Default::default();
         state.add_friend = None;
         state.status_editor = None;
@@ -964,6 +1098,7 @@ impl Application {
         state.account_decoration = None;
         state.account_nameplate = None;
         state.account_profile = None;
+        state.account_card_open = false;
         state.discord_presence = None;
         state.pending_watch = None;
         state.pending_camera = None;
@@ -1008,6 +1143,11 @@ impl Application {
         {
             self.state.sending = None;
             self.sent_draft = None;
+            self.sent_reply = None;
+            #[cfg(feature = "plugins")]
+            {
+                self.pending_send = None;
+            }
             self.sent_files.clear();
         }
         self.forwards
@@ -1040,6 +1180,7 @@ impl Application {
         }
         self.state.person_dialog = None;
         self.state.server_privacy = None;
+        self.state.folder_settings = None;
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;

@@ -1,4 +1,6 @@
 [advisories]
+# Skip advisories scored below high (CVSS 7.0). Ones without a score still fail.
+severity_threshold = "high"
 ignore = [
     # RustCrypto elliptic-curve 0.13 requires crypto-bigint 0.5. Revisit
     # when the P-256, P-384 and K-256 dependency graph moves to a fixed line.

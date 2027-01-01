@@ -195,7 +195,7 @@ fn one_line(content: Cow<'_, str>) -> Cow<'_, str> {
 
 /// Where to cut `content`, shaped in `whole`, so that it and an ellipsis
 /// `tail` wide fit in `room`: the end of the last logical cluster that does.
-fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
+pub(crate) fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
     let budget = room - tail;
     let Some(run) = whole.buffer().layout_runs().next() else {
         return 0;
@@ -438,12 +438,27 @@ impl<M> Widget<M, Theme, Renderer> for Elide<'_> {
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_ref::<State>();
+        let bounds = layout.bounds();
+        // Where its glyphs lie, for streamer mode's cover, before its words.
+        let x = if self.centred {
+            bounds.x + (bounds.width - state.width).max(0.0) / 2.0
+        } else {
+            bounds.x
+        };
+        let mut found = Vec::new();
+        crate::widgets::cover::runs(
+            &state.shown,
+            iced::Point::new(x, bounds.y),
+            Some(bounds),
+            &mut found,
+        );
+        operation.custom(None, bounds, &mut crate::widgets::cover::Probe(found));
         let shown = if self.hover_effect.is_some() {
             &self.content
         } else {
             state.cut.as_deref().unwrap_or(&self.content)
         };
-        operation.text(None, layout.bounds(), shown);
+        operation.text(None, bounds, shown);
     }
 }
 
@@ -492,12 +507,18 @@ mod tests {
         let line: iced::Element<'_, Message> = container(elide(content)).width(120.0).into();
         let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 60.0), line);
         let shown = ui.find(|candidate: Candidate<'_>| match candidate {
-            Candidate::Text { content: shown_text, .. } => shown_text
+            Candidate::Text {
+                content: shown_text,
+                ..
+            } => shown_text
                 .strip_suffix(super::ELLIPSIS)
                 .filter(|prefix| !prefix.is_empty() && content.starts_with(prefix))
                 .map(|_| ()),
             _ => None,
         });
-        assert!(shown.is_ok(), "RTL text should keep leading Arabic words before ellipsis");
+        assert!(
+            shown.is_ok(),
+            "RTL text should keep leading Arabic words before ellipsis"
+        );
     }
 }

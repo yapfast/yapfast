@@ -15,6 +15,7 @@ use iced::{
 use yapfast_core::{
     application::{AppState, Relation},
     chat::{Presence, Topic},
+    i18n::{self, tr},
 };
 
 use crate::{
@@ -33,12 +34,13 @@ use crate::{
 };
 
 /// The header's height; the line under it is one more pixel.
-pub const HEIGHT: f32 = 50.0;
+pub const HEIGHT: f32 = 49.0;
 /// A DM's avatar, and the icons before a name.
 const AVATAR: f32 = 26.0;
 const ROOM_ICON: u32 = 22;
 pub const BUTTON: f32 = 30.0;
 const GLYPH: u32 = 20;
+pub const VOICE_CHAT_TOGGLE: &str = "voice-chat-toggle";
 
 /// What the header shows of the open room.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,6 +64,8 @@ pub struct Header {
     pub activity: Status,
     pub can_call: bool,
     pub call_going: bool,
+    /// A camera or screen share makes Join Video Call available.
+    pub call_video: bool,
     /// Whether the call can be joined now: Discord online, no call
     /// joining or leaving. The call buttons are greyed while it can't.
     pub can_join: bool,
@@ -112,6 +116,7 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
         });
     let dm_call = room.direct && room.capabilities.dm_calls && !room.request;
     let voice_here = state.voice.room.as_deref() == Some(room.id.as_str());
+    let can_call = dm_call && !voice_here;
     let notify = yapfast_core::application::MenuChoice::ChannelNotifications;
     // Discord's forum post has its bell too, which mutes the post.
     let post = parent.as_ref().is_some_and(|(_, _, forum)| *forum)
@@ -144,8 +149,13 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
         } else {
             Status::default()
         },
-        can_call: dm_call && !voice_here,
+        can_call,
         call_going: !room.people.is_empty(),
+        call_video: can_call
+            && room
+                .people
+                .iter()
+                .any(|person| person.video || person.streaming),
         can_join: state.can_join_voice(&room.id),
         voice_chat: (!room.direct && room.voice_chat()).then_some(state.voice_chat),
         befriend: room
@@ -173,9 +183,8 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
         members_n: room.members,
         members: match room.members {
             _ if room.forum => String::new(),
-            0 => "Members".to_owned(),
-            1 => "1 member".to_owned(),
-            count => format!("{count} members"),
+            0 => tr("Members").to_owned(),
+            count => i18n::trn("{n} member", "{n} members", count as usize),
         },
         profile_available: state.one_to_one().is_some(),
         search: state.conversation_that(|can| can.search).map(|_| {
@@ -184,7 +193,7 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
                 .as_deref()
                 .and_then(|place| state.servers.iter().find(|server| server.id == place))
                 .map_or(room.name.as_str(), |server| server.name.as_str());
-            format!("Search {looks_in}")
+            i18n::fill(tr("Search {}"), &[&looks_in])
         }),
     }
 }
@@ -214,19 +223,20 @@ fn one_line(topic: &Topic, link: u32) -> Body {
     body
 }
 
-/// The narrowest window that shows the member list beside the timeline.
-pub const MEMBERS_MIN_WINDOW: f32 = 1000.0;
+/// A narrow window opens the member list over the chat, leaving the
+/// timeline and composer their full width.
+pub fn members_fit(app: &App) -> bool {
+    app.window.width >= 1000.0
+}
 
-/// Whether the member list shows beside the timeline.
+/// Until the first toggle, show the list only where it fits beside the chat.
 pub fn members_shown(app: &App) -> bool {
     app.header.members_available
-        && !app.roster.hidden
-        // As Discord: a window too narrow to keep the conversation a
-        // usable width hides the list (the header's button still opens
-        // it once the window is wider).
-        && app.window.width >= MEMBERS_MIN_WINDOW
+        && app.roster.open.unwrap_or_else(|| members_fit(app))
         && !crate::thread::aside_shown(app)
         && !crate::search::search_shown(app)
+        // A plugin may hide the pane (`ui.hide_parts` `members`).
+        && !app.plugin_hides_pane(crate::app::HiddenPane::Members)
 }
 
 /// Discord's small round dot between a name and its topic, with room
@@ -250,6 +260,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let header = ctx.header;
     let theme = ctx.look.theme;
     let mut head = row![].spacing(10).align_y(Alignment::Center);
+    // Streamer mode covers who a DM is with here as in the DM list: the
+    // face with the avatars, the name with the display names and what
+    // they're up to with the statuses.
+    let private = |detail: crate::privacy::Detail, child: Element<'a, Message>| {
+        if header.direct {
+            ctx.cover(detail, child)
+        } else {
+            child
+        }
+    };
     let mut face = header.direct.then(|| {
         ctx.face(
             Face::new(header.avatar.as_deref(), &header.name, AVATAR)
@@ -264,7 +284,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if header.edit_group.is_none()
         && let Some(face) = face.take()
     {
-        head = head.push(face);
+        head = head.push(private(crate::privacy::Detail::Avatars, face));
     }
     if let Some((id, name, forum)) = &header.parent {
         let icon = if *forum { Icon::ForumPost } else { Icon::Hash };
@@ -293,10 +313,17 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         head = head.push(ctx.look.glyph(icon, ROOM_ICON, theme.channel_read));
     }
     let fills = header.topic.is_none() && header.activity.is_empty();
+    let display_name = ctx
+        .state
+        .selected_room()
+        .and_then(|room| room.person.as_deref())
+        .map_or(header.name.as_str(), |user| {
+            ctx.layout.display_name(ctx.state, user, &header.name)
+        });
     let header_name = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Header,
-        &header.name,
+        display_name,
     );
     let name = container(crate::theme_effects::slot(
         crate::theme_effects::label(
@@ -315,9 +342,9 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if let Some(room) = &header.edit_group {
         let mut group = row![].spacing(10).align_y(Alignment::Center);
         if let Some(face) = face.take() {
-            group = group.push(face);
+            group = group.push(private(crate::privacy::Detail::Avatars, face));
         }
-        group = group.push(name);
+        group = group.push(private(crate::privacy::Detail::DisplayNames, name.into()));
         let edit = tooltip(
             button(container(group).clip(true))
                 .padding([4, 6])
@@ -325,16 +352,19 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                     crate::server_dialogs::Event::EditGroup(room.clone()),
                 ))
                 .style(controls::lit_style(None, theme.hover, 6.0)),
-            controls::tip(theme, "Edit Group"),
+            controls::tip(theme, tr("Edit Group")),
             tooltip::Position::Bottom,
         );
         head = head.push(container(edit).width(Length::Fill).clip(true));
     } else {
-        head = head.push(if fills {
-            name.width(Length::Fill)
-        } else {
-            name
-        });
+        head = head.push(private(
+            crate::privacy::Detail::DisplayNames,
+            if fills {
+                name.width(Length::Fill).into()
+            } else {
+                name.into()
+            },
+        ));
     }
     if let Some((_, topic)) = &header.topic {
         // A click shows it in full under the line, as Discord does;
@@ -349,15 +379,17 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         head = head.push(dot(theme)).push(ctx.spot(line));
     } else if !header.activity.is_empty() {
         head = head.push(
-            container(
+            container(private(
+                crate::privacy::Detail::Statuses,
                 container(
                     ctx.status_line(&header.activity, StatusInk::under_name(ctx.look.theme, 1.0)),
                 )
                 .padding([0, 10])
                 .height(24)
                 .align_y(Alignment::Center)
-                .style(move |_| rounded(theme.raised, 12)),
-            )
+                .style(move |_| rounded(theme.raised, 12))
+                .into(),
+            ))
             .width(Length::Fill),
         );
     }
@@ -445,6 +477,9 @@ fn topic_line<'a>(ctx: crate::ctx::Ctx<'a>, topic: &'a Body) -> Element<'a, Mess
             yapfast_core::themes::package::art::TextRole::Body,
         ))
         .starts(false)
+        // Too long for the room beside the buttons, as Discord's, it ends
+        // in an ellipsis.
+        .ellipsis()
         .into()
 }
 
@@ -488,7 +523,7 @@ fn labelled_topic_line<'a>(ctx: crate::ctx::Ctx<'a>, topic: &'a Body) -> Element
 fn header_icon_button<'a>(
     ctx: crate::ctx::Ctx<'a>,
     icon: Icon,
-    label: &'static str,
+    label: impl Into<std::borrow::Cow<'a, str>>,
     message: impl Into<Option<Message>>,
     lit: bool,
 ) -> Element<'a, Message> {
@@ -521,14 +556,14 @@ pub fn bar_tools<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         header_icon_button(
             ctx,
             Icon::Inbox,
-            "Inbox",
+            tr("Inbox"),
             Message::Bar(crate::window_bar::Event::Inbox),
             inbox_open,
         ),
         header_icon_button(
             ctx,
             Icon::Help,
-            "Help",
+            tr("Help"),
             Message::Bar(crate::window_bar::Event::Help),
             false,
         ),
@@ -541,35 +576,48 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
     let theme = ctx.look.theme;
     let shown = ctx.open.members;
     let members = if shown {
-        "Hide member list"
+        tr("Hide member list")
     } else {
-        "Show member list"
+        tr("Show member list")
     };
     let mut buttons: Vec<Element<'a, Message>> = Vec::new();
     // A voice channel's chat, or its call again.
     if let Some(chat) = header.voice_chat {
-        let (icon, label) = if chat {
-            (Icon::Volume, "Show voice channel")
+        let (icon, label) = if crate::call::stage::stream_chat(ctx.state, ctx.call) {
+            (Icon::Forum, tr("Hide chat"))
+        } else if chat {
+            (Icon::Volume, tr("Show voice channel"))
         } else {
-            (Icon::Forum, "Open chat")
+            (Icon::Forum, tr("Open chat"))
         };
         buttons.push(
-            ctx.look
-                .face_button(
-                    ctx.look.glyph(icon, GLYPH, theme.secondary),
-                    BUTTON,
-                    label,
-                    Message::Side(crate::sidebar::Event::VoiceChat(!chat)),
-                )
-                .below()
-                .into(),
+            container(
+                ctx.look
+                    .face_button(
+                        ctx.look.glyph(
+                            icon,
+                            GLYPH,
+                            if chat {
+                                theme.channel_white
+                            } else {
+                                theme.secondary
+                            },
+                        ),
+                        BUTTON,
+                        label,
+                        Message::Side(crate::sidebar::Event::VoiceChat(!chat)),
+                    )
+                    .below(),
+            )
+            .id(iced::widget::Id::new(VOICE_CHAT_TOGGLE))
+            .into(),
         );
     }
     if header.can_call {
         let label = if header.call_going {
-            "Join Voice Call"
+            tr("Join Voice Call")
         } else {
-            "Start Voice Call"
+            tr("Start Voice Call")
         };
         let call = |video| {
             header
@@ -583,11 +631,16 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             call(false),
             false,
         ));
-        if !header.call_going {
+        let video = match (header.call_going, header.call_video) {
+            (true, false) => None,
+            (true, true) => Some(tr("Join Video Call")),
+            (false, _) => Some(tr("Start Video Call")),
+        };
+        if let Some(label) = video {
             buttons.push(header_icon_button(
                 ctx,
                 Icon::Video,
-                "Start Video Call",
+                label,
                 call(true),
                 false,
             ));
@@ -600,7 +653,7 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         let open = ctx.state.thread_list().is_some();
         push(
             Icon::Thread,
-            "Threads",
+            tr("Threads"),
             Message::Popover(crate::header_popovers::Event::Threads),
             open,
         );
@@ -609,27 +662,32 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         if header.muted {
             push(
                 Icon::BellOff,
-                "Notification settings, muted",
+                tr("Notification settings, muted"),
                 Message::Bell,
                 false,
             );
         } else {
-            push(Icon::Bell, "Notification settings", Message::Bell, false);
+            push(
+                Icon::Bell,
+                tr("Notification settings"),
+                Message::Bell,
+                false,
+            );
         }
     }
     if header.can_pin {
         push(
             Icon::Pin,
-            "Pinned messages",
+            tr("Pinned messages"),
             Message::Popover(crate::header_popovers::Event::Pins),
             false,
         );
     }
     if let Some(one_to_one) = header.add_people {
         let label = if one_to_one {
-            "Add friends to DM"
+            tr("Add friends to DM")
         } else {
-            "Add friends to the group"
+            tr("Add friends to the group")
         };
         push(
             Icon::UserPlus,
@@ -653,14 +711,18 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
     if header.thread {
         push(
             Icon::Ellipsis,
-            "More",
+            tr("More"),
             Message::Popover(crate::header_popovers::Event::ThreadMore),
             false,
         );
     }
     if header.profile_available {
         let open = ctx.state.profile_panel;
-        let label = if open { "Hide profile" } else { "Show profile" };
+        let label = if open {
+            tr("Hide profile")
+        } else {
+            tr("Show profile")
+        };
         push(
             Icon::User,
             label,
@@ -672,6 +734,13 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         buttons.push(members_toggle(ctx, members, shown));
     }
     if let Some(placeholder) = &header.search {
+        // Streamer mode keeps who a DM is with out of the search box too.
+        let placeholder =
+            if header.direct && ctx.privacy.covers(crate::privacy::Detail::DisplayNames) {
+                "Search"
+            } else {
+                placeholder.as_str()
+            };
         buttons.push(crate::search::header_search(
             ctx.searching,
             placeholder,
@@ -692,6 +761,62 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             .align_y(Alignment::Center)
             .into(),
         );
+    }
+    // The buttons plugins put at the end of the header, after Yapfast's.
+    #[cfg(feature = "plugins")]
+    if let Some(overrides) = ctx.plugins_ui {
+        let target = ctx
+            .state
+            .selected_room()
+            .map_or("", |room| room.id.as_str());
+        for (button, plugin) in &overrides.header {
+            if let Some((plugin, input)) =
+                crate::plugins_ui::chosen(overrides, *plugin, &button.action, target)
+            {
+                // With an icon, one of the header's own icon buttons, its
+                // label and plugin in its tooltip; else its words, named on
+                // hover, so a plugin's button can't pass for Yapfast's own.
+                let icon = button
+                    .icon
+                    .as_deref()
+                    .and_then(crate::plugin_tree::kit_icon);
+                buttons.push(match icon {
+                    Some(icon) => header_icon_button(
+                        ctx,
+                        icon,
+                        if ctx.layout.plugin_credits {
+                            format!(
+                                "{} \u{b7} {}",
+                                button.label,
+                                crate::plugin_slots::credit_line(&plugin.name)
+                            )
+                        } else {
+                            button.label.clone()
+                        },
+                        Some(Message::Plugin(input)),
+                        false,
+                    ),
+                    None => {
+                        let action = controls::action(
+                            theme,
+                            button.label.clone(),
+                            controls::Kind::Ghost,
+                            Some(Message::Plugin(input)),
+                        )
+                        .small();
+                        match crate::plugin_slots::credit_tip(ctx, plugin) {
+                            Some(credit) => iced::widget::tooltip(
+                                action,
+                                controls::tip(theme, credit),
+                                iced::widget::tooltip::Position::Bottom,
+                            )
+                            .into(),
+                            None => action.into(),
+                        }
+                    }
+                });
+            }
+        }
     }
     buttons
 }

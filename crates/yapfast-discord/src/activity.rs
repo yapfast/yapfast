@@ -21,6 +21,10 @@ const BUTTONS: usize = 2;
 /// What an application's icon's address starts with until Discord says
 /// which picture it is; [`crate::service::Discord::download`] asks.
 const ICON: &str = "discord-app-icon:";
+/// What the media proxy is asked for a moving picture as it is, and for one
+/// as an animated WebP.
+const MOVING: &str = "animated=true";
+const MOVING_WEBP: &str = "format=webp&animated=true";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -588,7 +592,13 @@ pub(crate) fn asset(application: Option<&str>, key: &str) -> Option<Box<str>> {
         if !plain(path, b"./%=&?:+~") {
             return None;
         }
-        format!("{}/{path}", ready::media())
+        let query = moving_query(path);
+        let separator = match (query, path.contains('?')) {
+            ("", _) => "",
+            (_, true) => "&",
+            (_, false) => "?",
+        };
+        format!("{}/{path}{separator}{query}", ready::media())
     } else if let Some((service, id)) = key.split_once(':') {
         if !plain(id, b"") {
             return None;
@@ -616,6 +626,20 @@ pub(crate) fn asset(application: Option<&str>, key: &str) -> Option<Box<str>> {
     Some(url.into())
 }
 
+/// What a picture's address at `path` through the media proxy asks for so
+/// that it moves, as Discord's client does: a GIF as an animated WebP, a WebP
+/// or AVIF animated. An AVIF comes as WebP too, which Yapfast decodes.
+fn moving_query(path: &str) -> &'static str {
+    let path = path.to_ascii_lowercase();
+    if path.ends_with(".gif") || path.ends_with(".avif") {
+        MOVING_WEBP
+    } else if path.ends_with(".webp") {
+        MOVING
+    } else {
+        ""
+    }
+}
+
 /// An address standing for an application's icon, once it's named by id.
 pub(crate) fn application_icon(id: &str) -> Option<Box<str>> {
     id.bytes()
@@ -640,7 +664,8 @@ pub(crate) fn icon_url(application: &Value) -> Option<String> {
 /// The address of a smaller copy of an activity's picture, for where it shows
 /// small: decoded, Spotify's 640px cover takes 1.6 MiB and its 64px one 16 KiB.
 /// YouTube's thumbnail goes from 480px wide to 120px, and the media proxy's
-/// picture to 96px. An address of Discord's own CDN is 160px already.
+/// picture to 96px, one frame of it. An address of Discord's own CDN is 160px
+/// already.
 pub fn small_picture(url: &str) -> Cow<'_, str> {
     const SPOTIFY: &str = "https://i.scdn.co/image/ab67616d0000b273";
     if let Some(cover) = url.strip_prefix(SPOTIFY) {
@@ -652,8 +677,14 @@ pub fn small_picture(url: &str) -> Cow<'_, str> {
     {
         return format!("https://i.ytimg.com/vi/{video}/default.jpg").into();
     }
-    if url.starts_with(ready::media()) && !url.contains('?') {
-        return format!("{url}?width=96&height=96").into();
+    if url.starts_with(ready::media()) {
+        let (path, format) = match url.split_once('?') {
+            None => (url, ""),
+            Some((path, MOVING)) => (path, ""),
+            Some((path, MOVING_WEBP)) => (path, "format=webp&"),
+            Some(_) => return url.into(),
+        };
+        return format!("{path}?{format}width=96&height=96").into();
     }
     url.into()
 }
@@ -877,6 +908,35 @@ mod tests {
         );
         let icon = "https://cdn.discordapp.com/app-icons/42/abc.png?size=160";
         assert_eq!(small_picture(icon), icon);
+    }
+
+    #[test]
+    fn proxied_activity_pictures_come_animated() {
+        let path = "external/a/https/example.com/cover";
+        for (extension, asks, small) in [
+            (
+                "gif",
+                "?format=webp&animated=true",
+                "?format=webp&width=96&height=96",
+            ),
+            (
+                "GIF",
+                "?format=webp&animated=true",
+                "?format=webp&width=96&height=96",
+            ),
+            (
+                "avif",
+                "?format=webp&animated=true",
+                "?format=webp&width=96&height=96",
+            ),
+            ("webp", "?animated=true", "?width=96&height=96"),
+            ("png", "", "?width=96&height=96"),
+        ] {
+            let plain = format!("{}/{path}.{extension}", ready::media());
+            let url = image(Some("42"), &format!("mp:{path}.{extension}")).unwrap();
+            assert_eq!(*url, *format!("{plain}{asks}"));
+            assert_eq!(small_picture(&url), format!("{plain}{small}"));
+        }
     }
 
     #[test]

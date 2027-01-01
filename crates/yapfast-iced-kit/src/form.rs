@@ -31,6 +31,9 @@ use crate::{
 pub const COLUMN: f32 = 696.0;
 pub const PAGE_SIDE: f32 = 24.0;
 pub const PAGE_TOP: f32 = 64.0;
+/// The room above the title of a page that is mostly a long list to browse
+/// (Plugins): the list gets the height a roomy top would take.
+pub const PAGE_TOP_LIST: f32 = 24.0;
 pub const PAGE_BOTTOM: f32 = 56.0;
 /// Between a page's groups, and between the parts of a group.
 pub const GAP: f32 = 16.0;
@@ -44,6 +47,12 @@ pub const BOX: f32 = 36.0;
 pub const DROPDOWN: f32 = 32.0;
 /// A dropdown's list at its tallest.
 const LIST: f32 = 320.0;
+/// The widest a dropdown's list grows to show its longest option whole.
+const LIST_WIDEST: f32 = 480.0;
+/// What a 14 px letter of an option's name takes, and what a row takes besides
+/// its name: its tick's slot, its sides, the list's padding and its scrollbar.
+const OPTION_LETTER: f32 = 8.0;
+const OPTION_SIDES: f32 = 64.0;
 
 /// A page's title: 24 px bold.
 pub fn title<'a, M: Clone + 'a>(
@@ -164,7 +173,7 @@ pub struct Switch<'a, M> {
 pub fn new_tag<'a, M: Clone + 'a>(theme: &crate::theme::Theme) -> Element<'a, M> {
     let accent = theme.accent;
     container(
-        text("NEW")
+        text(crate::words::say("NEW"))
             .size(10)
             .font(theme.font("small", crate::fonts::BOLD))
             .color(theme.on_accent),
@@ -384,21 +393,18 @@ pub fn toggle<'a, M: Clone + 'a>(theme: &Theme, on: bool, message: Option<M>) ->
         .width(KNOB)
         .height(KNOB)
         .style(move |_| rounded(knob_ink, KNOB / 2.0));
-    let (field, active, accent, accent_hover, line) = (
-        theme.field,
-        theme.active,
-        theme.accent,
-        theme.accent_hover,
-        theme.line,
-    );
+    let (field, active, accent, accent_hover) =
+        (theme.field, theme.active, theme.accent, theme.accent_hover);
     let border = theme.surface_border(
         "toggle",
         TOGGLE_HEIGHT / 2.0,
         1.0,
         if on && enabled {
             Color::TRANSPARENT
+        } else if enabled {
+            theme.raised_control_outline
         } else {
-            line
+            theme.line
         },
     );
     let shadow = theme.surface_shadow("toggle", iced::Shadow::default());
@@ -458,6 +464,14 @@ pub struct Dropdown<'a, M> {
     height: f32,
     enabled: bool,
     placeholder: &'a str,
+    /// A picture before each option's name, by its place (a server's icon,
+    /// a person's avatar), when any is given.
+    pictures: Vec<Option<iced::widget::image::Handle>>,
+    /// A checkbox at the end of each option, by its place: ticked or not,
+    /// or none for a plain row. For choices that stack, as a list of tags.
+    ticks: Vec<Option<bool>>,
+    /// What the face says instead of the chosen option's name.
+    label: Option<String>,
 }
 
 pub fn dropdown<'a, M: Clone + 'a>(
@@ -477,8 +491,14 @@ pub fn dropdown<'a, M: Clone + 'a>(
         height: DROPDOWN,
         enabled: true,
         placeholder: "",
+        pictures: Vec::new(),
+        ticks: Vec::new(),
+        label: None,
     }
 }
+
+/// How large a dropdown's pictures are drawn, and how round.
+const PICTURE: f32 = 20.0;
 
 impl<'a, M: Clone + 'a> Dropdown<'a, M> {
     /// Taller than [`DROPDOWN`], as one a row's field stretches.
@@ -504,10 +524,34 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         self
     }
 
+    /// A picture before each option's name, by its place; `None` keeps the
+    /// picture's room, so the names line up.
+    pub fn pictures(mut self, pictures: Vec<Option<iced::widget::image::Handle>>) -> Self {
+        self.pictures = pictures;
+        self
+    }
+
+    /// A checkbox at the end of each option, by its place (`None` for a row
+    /// with none): the options are on or off, several at once, and a pick
+    /// is a toggle the caller answers without closing the list.
+    pub fn ticks(mut self, ticks: Vec<Option<bool>>) -> Self {
+        self.ticks = ticks;
+        self
+    }
+
+    /// The face says `label` rather than the chosen option's name.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
     pub fn view(self, look: Look<'a>) -> Element<'a, M> {
         let theme = look.theme;
         let enabled = self.enabled && !self.options.is_empty();
-        let chosen = self.current.and_then(|index| self.options.get(index));
+        let chosen = self
+            .label
+            .as_ref()
+            .or_else(|| self.current.and_then(|index| self.options.get(index)));
         let shown = chosen
             .cloned()
             .unwrap_or_else(|| self.placeholder.to_owned());
@@ -518,13 +562,34 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         } else {
             theme.text
         };
+        let pictured = self.pictures.iter().any(Option::is_some);
+        let picture_of = |index: Option<usize>| -> Option<Element<'a, M>> {
+            if !pictured {
+                return None;
+            }
+            let handle = index.and_then(|index| self.pictures.get(index).cloned().flatten());
+            Some(match handle {
+                Some(handle) => iced::widget::image(handle)
+                    .width(PICTURE)
+                    .height(PICTURE)
+                    .border_radius(PICTURE / 2.0)
+                    .into(),
+                None => Space::new().width(PICTURE).height(PICTURE).into(),
+            })
+        };
         // The chevron keeps its place however long the choice's name.
         let face = row![
             container(
-                text(shown)
-                    .size(14)
-                    .color(ink)
-                    .wrapping(text::Wrapping::None)
+                row![]
+                    .push(picture_of(self.current))
+                    .push(
+                        text(shown)
+                            .size(14)
+                            .color(ink)
+                            .wrapping(text::Wrapping::None)
+                    )
+                    .spacing(8)
+                    .align_y(Alignment::Center)
             )
             .width(Length::Fill)
             .clip(true),
@@ -569,6 +634,35 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         let list = (self.open && enabled).then(|| {
             let mut rows = column![].spacing(2);
             for (index, option) in self.options.iter().enumerate() {
+                if pictured {
+                    // A picture before the name: the menu's row, drawn here
+                    // so the picture sits inside its lit face.
+                    let chosen = Some(index) == self.current;
+                    let (hover, text_ink) = (theme.hover, theme.text);
+                    let line = row![]
+                        .push(picture_of(Some(index)))
+                        .push(
+                            text(option.clone())
+                                .size(14)
+                                .font(if chosen { BOLD } else { iced::Font::default() })
+                                .color(text_ink)
+                                .wrapping(text::Wrapping::None),
+                        )
+                        .spacing(8)
+                        .align_y(Alignment::Center);
+                    rows = rows.push(
+                        button(line)
+                            .padding([6, 8])
+                            .width(Length::Fill)
+                            .on_press((self.pick)(index))
+                            .style(move |_, status| button::Style {
+                                background: (chosen || lights(status)).then(|| hover.into()),
+                                border: Border::default().rounded(4),
+                                ..Default::default()
+                            }),
+                    );
+                    continue;
+                }
                 let item = Item {
                     label: option.clone().into(),
                     icon: None,
@@ -576,10 +670,10 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
                     slot: false,
                     disabled: false,
                     subtitle: None,
-                    check: if Some(index) == self.current {
-                        Check::Current
-                    } else {
-                        Check::None
+                    check: match self.ticks.get(index).copied().flatten() {
+                        Some(ticked) => Check::Box(ticked),
+                        None if Some(index) == self.current => Check::Current,
+                        None => Check::None,
                     },
                 };
                 rows = rows.push(look.menu_item(item, Light::Pointer, (self.pick)(index)));
@@ -596,8 +690,22 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
                 .style(controls::menu_panel(theme)),
             )
         });
+        // The list is as wide as the box, wider where a name is longer, so no
+        // name is cut off.
+        let longest = self
+            .options
+            .iter()
+            .map(|option| {
+                option
+                    .chars()
+                    .map(|letter| if letter.is_ascii() { 1.0 } else { 2.0 })
+                    .sum::<f32>()
+            })
+            .fold(0.0, f32::max);
+        let wanted =
+            longest * OPTION_LETTER + OPTION_SIDES + if pictured { PICTURE + 8.0 } else { 0.0 };
         Popover::new(base, list, Side::Below)
-            .width(Width::Same)
+            .width(Width::Fit(wanted.min(LIST_WIDEST)))
             .gap(4.0)
             .outside(self.toggle)
             .into()
@@ -739,9 +847,11 @@ pub fn capture<'a, M: Clone + 'a>(
     width: f32,
 ) -> Element<'a, M> {
     let box_ = match recorded {
-        Some(recorded) if recorded.is_empty() => readout(theme, "", "Press a key...", true),
+        Some(recorded) if recorded.is_empty() => {
+            readout(theme, "", crate::words::say("Press a key..."), true)
+        }
         Some(recorded) => readout(theme, "", recorded, true),
-        None => readout(theme, keys, "No keybind set", false),
+        None => readout(theme, keys, crate::words::say("No keybind set"), false),
     };
     box_.width(width).into()
 }
@@ -751,7 +861,7 @@ pub fn field<'a, M: Clone + 'a>(
     theme: &Theme,
     id: impl Into<iced::widget::Id>,
     placeholder: &'a str,
-    value: &'a str,
+    value: &str,
 ) -> text_input::TextInput<'a, M> {
     controls::field(theme, id, placeholder, value, false, true).size(15)
 }
@@ -764,7 +874,16 @@ pub fn entry<'a, M: Clone + 'a>(
     placeholder: &'a str,
     value: &'a str,
 ) -> text_input::TextInput<'a, M> {
-    controls::field(theme, id, placeholder, value, false, true).padding([9.6, 12.0])
+    text_input(placeholder, value)
+        .id(id)
+        .size(16)
+        .padding([9.6, 12.0])
+        .style(controls::field_style_with_border(
+            theme,
+            theme.sunken,
+            true,
+            Some(theme.form_outline),
+        ))
 }
 
 /// A colour's pad over its code's field, on a raised card 240 px wide, as
@@ -895,7 +1014,11 @@ impl<'a, M: Clone + 'a> ColourRow<'a, M> {
                 .wrapping(text::Wrapping::None)
         ];
         if self.wrong {
-            words = words.push(text("Not a colour").size(12).color(theme.danger));
+            words = words.push(
+                text(crate::words::say("Not a colour"))
+                    .size(12)
+                    .color(theme.danger),
+            );
         }
         let ground = if self.wrong {
             Color {
@@ -1072,7 +1195,7 @@ impl<'a, M: Clone + 'a> Section<'a, M> {
         if !open {
             return Some(head.into());
         }
-        let line = theme.line;
+        let line = theme.raised_line;
         let mut rows = column![];
         for (index, part) in self.rows.into_iter().enumerate() {
             if index > 0 {
@@ -1267,7 +1390,14 @@ impl<'a, M: Clone + 'a> Row<'a, M> {
                     .padding(0)
                     .on_press(toggle)
                     .style(|_, _| button::Style::default()),
-                controls::tip(theme, if open { "Show less" } else { "Show more" }),
+                controls::tip(
+                    theme,
+                    if open {
+                        crate::words::say("Show less")
+                    } else {
+                        crate::words::say("Show more")
+                    },
+                ),
                 iced::widget::tooltip::Position::Top,
             ));
             long = open.then_some(words);
@@ -1340,22 +1470,31 @@ impl<M: Clone> Unsaved<M> {
         } = self;
         let red = shake.red;
         let (raised, edge, danger) = (theme.raised, theme.edge, theme.danger);
-        let offset = shake.offset();
+        // With Reduce motion it only goes red.
+        let offset = if theme.reduced_motion {
+            0.0
+        } else {
+            shake.offset()
+        };
         let bar = row![
-            text("Careful — you have unsaved changes!")
+            text(crate::words::say("Careful — you have unsaved changes!"))
                 .size(14)
                 .font(SEMIBOLD)
                 .color(if red { theme.on_danger } else { theme.text })
                 .width(Length::Fill),
             controls::action(
                 theme,
-                "Reset",
+                crate::words::say("Reset"),
                 controls::Kind::Ghost,
                 (may_reset && !saving).then_some(undo),
             ),
             controls::action(
                 theme,
-                if saving { "Saving..." } else { "Save Changes" },
+                if saving {
+                    crate::words::say("Saving...")
+                } else {
+                    crate::words::say("Save Changes")
+                },
                 controls::Kind::Primary,
                 (may_save && !saving).then_some(save),
             ),
@@ -1480,6 +1619,7 @@ pub fn area<'a, M: Clone + 'a>(
         placeholder: theme.token_colour("placeholder", theme.muted),
         selection: theme.token_colour("selection", theme.selection),
     };
+    let border = theme.surface_border("field", AREA_RADIUS, 1.0, theme.form_outline);
     let field = crate::field::Field::new(
         draft,
         iced::widget::Id::new(id),
@@ -1492,7 +1632,11 @@ pub fn area<'a, M: Clone + 'a>(
     .font(theme.font("body", REGULAR))
     .line_height(AREA_LINE)
     .lines(AREA_LINES)
-    .padding(iced::Padding::from([8.0, 10.0]))
+    // The outline shares the padding so all four lines still fit.
+    .padding(iced::Padding::from([
+        8.0 - border.width,
+        10.0 - border.width,
+    ]))
     .radius(AREA_RADIUS)
     .ring(crate::style::faded(
         theme.token_colour("focus-ring", theme.accent),
@@ -1500,18 +1644,25 @@ pub fn area<'a, M: Clone + 'a>(
     ));
     let sunken = theme.sunken;
     let count = if left < 0 {
-        text(format!("Too long by {}", -left))
+        text(crate::words::say_with("Too long by {}", -left))
             .size(12)
             .color(theme.danger)
     } else {
-        text(format!("{left} left")).size(12).color(theme.muted)
+        text(crate::words::say_with("{} left", left))
+            .size(12)
+            .color(theme.muted)
     };
     column![
         container(field)
             .height(AREA_HEIGHT)
             .width(Length::Fill)
+            .padding(border.width)
             .clip(true)
-            .style(move |_| rounded(sunken, AREA_RADIUS)),
+            .style(move |_| container::Style {
+                background: Some(sunken.into()),
+                border,
+                ..Default::default()
+            }),
         container(count).align_right(Length::Fill)
     ]
     .spacing(4)

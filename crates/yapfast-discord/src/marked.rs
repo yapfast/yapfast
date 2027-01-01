@@ -6,6 +6,7 @@
 use std::{ops::Deref, sync::Arc};
 
 use crate::{
+    mention_kind::MentionKinds,
     notifications::Notifications,
     ready::{Access, Channel, Server},
 };
@@ -61,6 +62,9 @@ pub struct ChannelMarks {
     pub unread: bool,
     /// Unread messages that mention this account.
     pub mentions: u64,
+    /// How many of those are of each kind; see [`Self::mention_kinds`].
+    #[serde(default, skip_serializing_if = "MentionKinds::is_empty")]
+    pub kinds: MentionKinds,
     /// The snowflake of the last message this account read there, or 0.
     pub last_read: u64,
     /// A thread gone quiet; see [`crate::ready::Thread::quiet_at`].
@@ -69,6 +73,15 @@ pub struct ChannelMarks {
     /// joined it. A forum post it never opened shows as new, rather than
     /// unread.
     pub opened: bool,
+}
+
+impl ChannelMarks {
+    /// The kinds of its mentions, all direct where they don't add up to the
+    /// count: a count Discord gave without messages, or marks saved before
+    /// the kinds.
+    pub fn mention_kinds(&self) -> MentionKinds {
+        self.kinds.matching(self.mentions)
+    }
 }
 
 /// A channel or thread of a [`MarkedServer`], with its marks.
@@ -87,7 +100,7 @@ impl ServerMarks {
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads);
+            .chain(server.threads.iter());
         let at = channels.position(|channel| channel.id == id)?;
         let count = server.text_channels.len() + server.voice_channels.len() + server.threads.len();
         if self.channels.len() < count {
@@ -141,7 +154,7 @@ impl MarkedServer {
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads)
+            .chain(server.threads.iter())
             .map(channel)
             .collect();
         Self {
@@ -222,7 +235,7 @@ mod tests {
         let server = Server {
             text_channels: vec![channel("11"), channel("12")],
             voice_channels: vec![channel("21")],
-            threads: vec![channel("31")],
+            threads: vec![channel("31")].into(),
             ..Default::default()
         };
         let marked = MarkedServer::marked(server, ServerMarks::default(), |channel| ChannelMarks {

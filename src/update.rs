@@ -12,6 +12,8 @@
 
 use std::cmp::Ordering;
 
+use yapfast_core::i18n::{later, tr};
+
 use crate::build_info::Channel;
 
 pub mod install;
@@ -375,6 +377,8 @@ pub fn decide(
 pub enum Source {
     /// A Linux AppImage, which replaces itself with a newer file.
     AppImage,
+    /// A native application bundle from the macOS ZIP.
+    MacApp,
     /// Windows' installer, whose newer installer replaces the program.
     Installer,
     /// A package manager owns the files, and updates them: its name.
@@ -410,7 +414,7 @@ pub fn classify(exe: &str, appimage: bool, flatpak: bool) -> Source {
         ("/scoop/", "Scoop"),
         ("/chocolatey/", "Chocolatey"),
         ("/winget/packages/", "WinGet"),
-        ("/windowsapps/", "the Microsoft Store"),
+        ("/windowsapps/", later("the Microsoft Store")),
         ("/nix/store/", "Nix"),
         ("/snap/", "Snap"),
         ("/homebrew/", "Homebrew"),
@@ -423,10 +427,13 @@ pub fn classify(exe: &str, appimage: bool, flatpak: bool) -> Source {
     // Distribution packages install under /usr, which a person doesn't
     // unpack into.
     if path.starts_with("/usr/") && !path.starts_with("/usr/local/") {
-        return Source::Manager("your package manager");
+        return Source::Manager(later("your package manager"));
     }
     if inside("/appdata/local/programs/") || inside("/program files") {
         return Source::Installer;
+    }
+    if path.ends_with(".app/contents/macos/yapfast") {
+        return Source::MacApp;
     }
     Source::Other
 }
@@ -455,6 +462,32 @@ pub(crate) fn client() -> Result<reqwest::Client, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Maximum size accepted for GitHub's releases listing (30 entries).
+const RELEASES_LIMIT: u64 = 4 << 20;
+
+/// Reads a response body up to `limit` bytes, stripping the URL from errors.
+async fn read_limited(mut response: reqwest::Response, limit: u64) -> Result<Vec<u8>, String> {
+    const TOO_LARGE: &str = later("The release list is too large to be right.");
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit)
+    {
+        return Err(tr(TOO_LARGE).into());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| error.without_url().to_string())?
+    {
+        if (bytes.len() as u64).saturating_add(chunk.len() as u64) > limit {
+            return Err(tr(TOO_LARGE).into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 /// Asks GitHub for the releases: one request, with no account or identifier
 /// beyond the program's name and version.
 pub async fn check() -> Result<Vec<Release>, String> {
@@ -466,7 +499,7 @@ pub async fn check() -> Result<Vec<Release>, String> {
         .await
         .and_then(|response| response.error_for_status())
         .map_err(|error| error.without_url().to_string())?;
-    let body = response.bytes().await.map_err(|error| error.to_string())?;
+    let body = read_limited(response, RELEASES_LIMIT).await?;
     parse_releases(&body).map_err(|error| error.to_string())
 }
 

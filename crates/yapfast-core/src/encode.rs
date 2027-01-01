@@ -49,6 +49,33 @@ type Drain = unsafe extern "C" fn(*mut Raw, *mut c_uchar, usize) -> c_long;
 type SetBitrate = unsafe extern "C" fn(*mut Raw, c_uint) -> c_int;
 type Free = unsafe extern "C" fn(*mut Raw);
 
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_aom_new(
+        width: c_uint,
+        height: c_uint,
+        fps: c_uint,
+        kbps: c_uint,
+        threads: c_uint,
+    ) -> *mut Raw;
+    fn yapfast_aom_encode(
+        encoder: *mut Raw,
+        y: *const c_uchar,
+        ys: c_int,
+        u: *const c_uchar,
+        us: c_int,
+        v: *const c_uchar,
+        vs: c_int,
+        pts: c_longlong,
+        duration: c_ulong,
+        key: c_int,
+        is_key: *mut c_int,
+    ) -> c_long;
+    fn yapfast_aom_drain(encoder: *mut Raw, out: *mut c_uchar, capacity: usize) -> c_long;
+    fn yapfast_aom_set_bitrate(encoder: *mut Raw, kbps: c_uint) -> c_int;
+    fn yapfast_aom_free(encoder: *mut Raw);
+}
+
 unsafe extern "C" {
     fn yapfast_vp8_new(
         width: c_uint,
@@ -99,6 +126,18 @@ unsafe extern "C" {
     fn yapfast_h264_drain(encoder: *mut Raw, out: *mut c_uchar, capacity: usize) -> c_long;
     fn yapfast_h264_set_bitrate(encoder: *mut Raw, kbps: c_uint) -> c_int;
     fn yapfast_h264_free(encoder: *mut Raw);
+}
+
+#[cfg(hwenc_desktop)]
+unsafe extern "C" {
+    fn yapfast_hwenc_desktop(
+        encoder: *mut Raw,
+        src: *const crate::picture::RawPicture,
+        bgra: *const u8,
+        stride: c_int,
+        keyframe: c_int,
+        is_key: *mut c_int,
+    ) -> c_long;
 }
 
 #[cfg(hwenc)]
@@ -187,7 +226,13 @@ type Opened = (*mut Raw, Encode, Drain, SetBitrate, Free, String);
 impl Encoder {
     /// An encoder for `width` by `height` frames, which must be even. With
     /// a hardware preset, H264 goes to the GPU's encoder where there is one, and to
-    /// x264 otherwise. H265 and AV1 have only the GPU's.
+    /// x264 otherwise. H265 needs a hardware encoder. AV1 can also use
+    /// libaom on macOS.
+    ///
+    /// A GPU encoder is closed before the next opens. NVIDIA's driver, 595.104
+    /// at least, keeps a thread that reads the process's first encoder every
+    /// ten seconds, and goes on reading it once it's closed while a later one
+    /// is open: the process then dies of a segmentation fault.
     pub fn new(
         codec: Codec,
         width: u32,
@@ -234,7 +279,7 @@ impl Encoder {
 
     /// Whether the GPU encodes.
     pub(crate) fn hardware(&self) -> bool {
-        !matches!(self.engine.as_str(), "libvpx" | "x264")
+        !matches!(self.engine.as_str(), "libvpx" | "x264" | "libaom")
     }
 
     /// Puts `opened` in place of the encoder running now.
@@ -306,6 +351,53 @@ impl Encoder {
         self.collect(encoded?)
     }
 
+    /// Convert or scale into FFmpeg's own writable buffer. The caller keeps
+    /// the source until submission completes, including a possible x264 retry.
+    #[cfg(hwenc_desktop)]
+    pub(crate) fn desktop(
+        &mut self,
+        pixels: &[u8],
+        stride: u32,
+        scaled_from: Option<&I420Buffer>,
+        keyframe: bool,
+    ) -> Result<Option<Frame>> {
+        if !self.hardware()
+            || stride > i32::MAX as u32
+            || stride < self.width.saturating_mul(4)
+            || pixels.len() < stride as usize * self.height as usize
+        {
+            bail!("invalid desktop frame");
+        }
+        let raw = scaled_from.map(|p| {
+            let (y, u, v) = p.data();
+            let (ys, us, vs) = p.strides();
+            crate::picture::I420 {
+                width: p.width(),
+                height: p.height(),
+                y,
+                u,
+                v,
+                strides: [ys, us, vs],
+            }
+            .raw()
+        });
+        let mut key = 0;
+        // SAFETY: both sources outlive the call. The native side reads either
+        // the supplied I420 planes or the checked packed rows, never both.
+        let written = unsafe {
+            yapfast_hwenc_desktop(
+                self.raw,
+                raw.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
+                pixels.as_ptr(),
+                stride as i32,
+                keyframe.into(),
+                &mut key,
+            )
+        };
+        let encoded = self.encoded(written, key)?;
+        self.collect(encoded)
+    }
+
     /// Encodes an I420 picture of the encoder's size, like [`Self::encode`].
     pub fn encode_i420(
         &mut self,
@@ -335,6 +427,7 @@ impl Encoder {
         if picture.width < self.width || picture.height < self.height {
             bail!("a picture smaller than the encoder's");
         }
+        debug_assert!(!picture.is_nv12(), "encoder requires planar I420");
         let [y_stride, u_stride, v_stride] = picture.strides;
         let encoded = self.encode_planes(
             [
@@ -395,6 +488,10 @@ impl Encoder {
                 &mut is_key,
             )
         };
+        self.encoded(written, is_key)
+    }
+
+    fn encoded(&self, written: c_long, is_key: c_int) -> Result<Option<(usize, bool)>> {
         match written {
             #[cfg(hwenc)]
             ..0 if self.hardware() => {
@@ -485,7 +582,17 @@ fn open_software(
             yapfast_h264_free,
             "x264".into(),
         ),
-        Codec::H265 | Codec::Av1 => bail!(
+        #[cfg(target_os = "macos")]
+        Codec::Av1 => (
+            // SAFETY: plain values.
+            unsafe { yapfast_aom_new(width, height, fps, kbps, threads) },
+            yapfast_aom_encode,
+            yapfast_aom_drain,
+            yapfast_aom_set_bitrate,
+            yapfast_aom_free,
+            "libaom".into(),
+        ),
+        _ => bail!(
             "{} encodes only on a GPU, and this one has no encoder for it",
             codec.name()
         ),
@@ -617,6 +724,33 @@ mod tests {
         assert_eq!(keys[..3], [true, false, true]);
     }
 
+    #[cfg(hwenc_desktop)]
+    #[test]
+    fn desktop_input_decodes_with_and_without_scaling() {
+        let mut encoder =
+            test_encoder(Codec::H264, Effort::Light, (640, 360), Some(Effort::Light)).unwrap();
+        if !encoder.hardware() {
+            return;
+        }
+        let bgra = [0, 0, 255, 255].repeat(1280 * 720);
+        let mut source = I420Buffer::new(1280, 720);
+        let (ys, us, vs) = source.strides();
+        let (y, u, v) = source.data_mut();
+        yuv_helper::argb_to_i420(&bgra, 5120, y, ys, u, us, v, vs, 1280, 720);
+        let mut decoder = Decoder::new(Codec::H264).unwrap();
+        for input in [None, Some(&source)] {
+            if input.is_some() && !encoder.engine().ends_with("_nvenc") {
+                continue;
+            }
+            let packet = encoder.desktop(&bgra, 5120, input, true).unwrap().unwrap();
+            assert!(packet.keyframe);
+            let decoded = decoder.decode(&packet.data).unwrap().unwrap();
+            assert_eq!((decoded.width, decoded.height), (640, 360));
+            let p = decoded.i420();
+            assert!(p.y[0].abs_diff(82) < 6 && p.v[0] > 220 && p.u[0] < 110);
+        }
+    }
+
     /// Main profile H264 at `size` that decodes: parameter sets and an IDR
     /// first, a forced IDR third. Returns the engine.
     fn check_h264(effort: Effort, size: (u32, u32), hardware: Option<Effort>) -> String {
@@ -691,12 +825,17 @@ mod tests {
         assert_eq!(keys[..3], [true, false, true]);
     }
 
-    /// AV1 on the GPU, where it has an encoder for it: a sequence header
+    /// AV1 with libaom on macOS or a hardware encoder where one opens: a sequence header
     /// before the first frame and the forced keyframe, not the delta, and
     /// OBUs that packetize whole.
     #[test]
-    fn encodes_av1_on_the_gpu() {
+    fn encodes_av1_when_available() {
+        #[cfg(not(target_os = "macos"))]
         assert!(Encoder::new(Codec::Av1, 320, 180, 30, 500, Effort::Light, None).is_err());
+        #[cfg(target_os = "macos")]
+        let encoder = test_encoder(Codec::Av1, Effort::Light, (320, 180), None)
+            .expect("macOS software AV1 encoder");
+        #[cfg(not(target_os = "macos"))]
         let Ok(encoder) = test_encoder(Codec::Av1, Effort::Light, (320, 180), Some(Effort::High))
         else {
             eprintln!("no GPU encoder for AV1 here");
@@ -707,8 +846,8 @@ mod tests {
         let sequence = |data| {
             yapfast_discord::rtp::obu_elements(data)
                 .expect("OBUs within the frame")
-                .first()
-                .is_some_and(|element| (element[0] >> 3) & 0x0f == 1)
+                .iter()
+                .any(|element| (element[0] >> 3) & 0x0f == 1)
         };
         let keys: Vec<bool> = frames.iter().map(|(key, _)| *key).collect();
         assert_eq!(keys[..3], [true, false, true]);

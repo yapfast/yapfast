@@ -96,6 +96,37 @@ fn escape_in_the_composer_cancels_a_reply_and_keeps_the_draft() {
     );
 }
 
+/// An edit the core begins without the window (a plugin's
+/// `discord.start_edit`, a double click on one's own message) opens in its
+/// row, as the pencil's does: the core had it and the window never showed it.
+#[test]
+fn an_edit_the_core_began_opens_in_its_row() {
+    let (mut app, _folder) = preview();
+    let item = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.own && message.can_edit && !message.deleted)
+        .expect("a message of one's own")
+        .item
+        .clone();
+    assert!(app.composer.editing.is_none());
+    app.client
+        .dispatch(yapfast_core::application::Action::Edit(item.clone()));
+    let _ = app.sync();
+    assert_eq!(app.composer.editing.as_deref(), Some(item.as_str()));
+    let body = app
+        .client
+        .state()
+        .message(&item)
+        .expect("the message")
+        .body
+        .clone();
+    assert_eq!(app.composer.edit.text(), body, "with its text in the field");
+}
+
 #[test]
 fn up_in_an_empty_composer_edits_ones_last_message_in_its_row() {
     let (mut app, _folder) = preview();
@@ -255,11 +286,26 @@ fn forward_in_a_messages_menu_opens_the_dialog_which_ticks_and_closes() {
 }
 
 #[test]
-fn alt_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
+fn ctrl_up_in_an_inline_edit_keeps_focus_in_the_edit() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        ui.tap_key(keyboard::Key::Named(key::Named::ArrowUp));
+    });
+    interact(&mut app, |ui| {
+        ui.click(Id::new(EDIT)).expect("the edit's field");
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
+    });
+    assert!(app.keyed.is_none());
+    assert!(app.composer.editing.is_some());
+}
+
+#[test]
+fn ctrl_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
+    let (mut app, _folder) = preview();
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     let newest = app.timeline.messages.last().expect("messages").item.clone();
     assert_eq!(
@@ -312,7 +358,7 @@ fn typing_with_nothing_focused_goes_to_the_composer() {
     window_key(&mut app, letter("x"));
     app.call.popup = None;
     // Nor with Ctrl held, nor keys that write nothing, nor Enter.
-    window_chord(&mut app, letter("x"), keyboard::Modifiers::CTRL);
+    window_chord(&mut app, letter("x"), keyboard::Modifiers::COMMAND);
     window_key(&mut app, keyboard::Key::Named(key::Named::ArrowDown));
     window_key(&mut app, keyboard::Key::Named(key::Named::Enter));
     assert_eq!(app.composer.draft.text(), "Hello");
@@ -355,7 +401,7 @@ fn ctrl_v_with_nothing_focused_pastes_in_the_composer() {
     // with a message focused goes to the composer.
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     assert!(app.keyed.is_some());
     assert!(paste(&mut app) > 0);
@@ -367,7 +413,7 @@ fn stepping_through_the_messages_only_letters_and_digits_leave_them() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     assert!(app.keyed.is_some());
     window_key(&mut app, keyboard::Key::Character("?".into()));
@@ -443,6 +489,27 @@ fn an_at_words_suggestions_follow_the_members_as_they_change() {
         crate::composer::Writing::Draft
     ));
     assert!(shows(&app, "Zoe"), "suggested once she's a member");
+}
+
+/// The list of suggestions over the composer covers who's typing, as
+/// Discord's does, so the line never shows cut in the gap under it.
+#[test]
+fn suggestions_over_the_composer_hide_whos_typing() {
+    let (mut app, _folder) = preview();
+    super::change(&mut app, |state| {
+        let room = state.selected.clone().expect("a room open");
+        state.typing.insert(room, vec!["Zebedee".into()]);
+    });
+    assert!(shows(&app, "Zebedee"), "typing while nothing is suggested");
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.typewrite("hi @");
+    });
+    assert!(crate::suggest::suggesting(
+        app.ctx(),
+        crate::composer::Writing::Draft
+    ));
+    assert!(!shows(&app, "Zebedee"), "covered while the list shows");
 }
 
 #[test]
@@ -651,6 +718,60 @@ fn the_timed_out_line_follows_the_twelve_hour_clock() {
         &app,
         "You're timed out in this server until 2:30 PM."
     ));
+}
+
+/// Discord refused the saved login. The banner on chat and Friends offers
+/// "Link again", which opens the linking steps in Manage Accounts. A
+/// connection stopped for another reason says why, with no button.
+#[test]
+fn a_refused_login_says_to_link_again() {
+    use yapfast_core::{application::DiscordStopped, chat::Event};
+    let (mut app, _folder) = with_commands(0);
+    let refused = "Discord refused the saved login. Link your Discord account again.";
+    super::change(&mut app, |state| {
+        state.discord_online = false;
+        state.discord_stopped = Some(DiscordStopped {
+            reason: "Restart Yapfast to try again.".into(),
+            relink: false,
+        });
+    });
+    assert!(shows(&app, "Restart Yapfast to try again."));
+    assert!(!shows(&app, "Link again"));
+    super::change(&mut app, |state| {
+        state.discord_stopped = Some(DiscordStopped {
+            reason: refused.into(),
+            relink: true,
+        });
+    });
+    assert!(shows(&app, refused));
+    assert!(!shows(
+        &app,
+        "Discord is disconnected. Yapfast is reconnecting."
+    ));
+    app.client.apply(Event::DiscordAccounts {
+        accounts: vec![yapfast_core::chat::DiscordAccount {
+            needs_login: false,
+            id: "1".into(),
+            username: "alex_main".into(),
+            name: "alex_main".into(),
+            avatar: None,
+        }],
+        active: "1".into(),
+    });
+    super::change(&mut app, |state| {
+        use yapfast_core::application::{DmScreen, Navigation};
+        state.navigation = Navigation::DirectMessages;
+        state.selected = None;
+        state.dm_screen = Some(DmScreen::Friends);
+    });
+    let _ = app.sync();
+    assert!(shows(&app, refused));
+    interact(&mut app, |ui| {
+        ui.click("Link again").expect("Link again");
+    });
+    assert!(app.client.state().manage_accounts.is_some());
+    assert!(shows(&app, "Link your Discord account with your phone."));
+    assert!(!shows(&app, "Add Account"));
 }
 
 /// With Matrix, the strip over the composer says nothing of encryption

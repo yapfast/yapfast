@@ -102,6 +102,37 @@ fn selection_is_visible_over_an_inline_code_background() {
 }
 
 #[test]
+fn a_markdown_quote_draws_a_bar_beside_its_text() {
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        let mut message = (**state.messages.last().expect("preview message")).clone();
+        message.body = "> foo\nbar".into();
+        message.formatted = true;
+        state.messages = Arc::new(vec![Arc::new(message)]);
+    });
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let mut bounds = |text: &str| {
+        ui.find(text)
+            .expect("message text")
+            .visible_bounds()
+            .expect("text visible in the timeline")
+    };
+    let quote = bounds("foo");
+    let plain = bounds("bar");
+    let (width, _, pixels) = drawn(&mut ui);
+    let gutter = iced::Rectangle {
+        x: plain.x,
+        y: quote.y,
+        width: quote.x - plain.x,
+        height: quote.height,
+    };
+    assert!(gutter.width > 0.0);
+    let count = coloured_pixels(&pixels, width, gutter, app.theme.reply_spine);
+    assert!(count > 80, "quote bar has {count} pixels at {gutter:?}");
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",
@@ -607,7 +638,7 @@ fn the_history_edge_offers_earlier_messages_then_shows_them_loading() {
         older.id = "older".into();
         older.item = "older".into();
         older.body = "From long ago".into();
-        older.timestamp -= 3600;
+        older.timestamp = older.timestamp.saturating_sub(3600);
         assert!(older.timestamp < moved[0].timestamp);
         let mut messages = vec![Arc::new(older)];
         messages.extend(moved);
@@ -1602,7 +1633,7 @@ fn who_used_an_apps_command_opens_their_card_and_the_command_is_written_in_the_c
         .sender
         .clone();
     alter(&mut app, text, |message| {
-        message.used = Some(yapfast_core::chat::UsedCommand {
+        message.used = Some(Box::new(yapfast_core::chat::UsedCommand {
             user: "Sam Carter".into(),
             sender: sam.clone(),
             avatar: None,
@@ -1610,7 +1641,7 @@ fn who_used_an_apps_command_opens_their_card_and_the_command_is_written_in_the_c
             name: "/ping".into(),
             slash: Some("ping".into()),
             target: None,
-        });
+        }));
     });
     assert!(shows(&app, "used"));
     interact(&mut app, |ui| {
@@ -1700,7 +1731,7 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     let starts = |app: &crate::app::App| {
         hover_bar_acts(app, "d:50").iter().any(|message| {
-            matches!(message, Message::Menu(Event::Act(MenuAct::NewThread, item, _)) if item == "d:50")
+            matches!(message, Message::Menu(Event::Act(act, item, _)) if matches!(**act, MenuAct::NewThread) && item == "d:50")
         })
     };
     assert!(starts(&app), "Create Thread under Shift");
@@ -1710,14 +1741,16 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     // Nor on a message that has a thread already.
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     change(&mut app, |state| {
-        state.messages = Arc::new(vec![message(Some(yapfast_core::chat::ThreadLink {
-            room: "discord:10:60".into(),
-            name: "About it".into(),
-            messages: None,
-            archived: false,
-            recent: None,
-            active_ms: 0,
-        }))]);
+        state.messages = Arc::new(vec![message(Some(Box::new(
+            yapfast_core::chat::ThreadLink {
+                room: "discord:10:60".into(),
+                name: "About it".into(),
+                messages: None,
+                archived: false,
+                recent: None,
+                active_ms: 0,
+            },
+        )))]);
     });
     assert!(!starts(&app), "the message has its thread");
 }
@@ -1904,6 +1937,30 @@ fn the_authors_name_is_underlined_under_the_pointer() {
         iced::Size::new(name.width, name.height * 0.3 + 2.0),
     );
     assert!(super::hover_draws(&mut ui, name.center(), under));
+}
+
+#[test]
+fn underlined_text_shows_its_line() {
+    let pixels = |body: &str| {
+        let (mut app, _folder) = preview();
+        change(&mut app, |state| {
+            state.messages = Arc::new(vec![Arc::new(yapfast_core::chat::ChatMessage {
+                item: "line".into(),
+                author: "Alice".into(),
+                formatted: true,
+                body: body.into(),
+                ..Default::default()
+            })]);
+        });
+        // Tall enough for the message under the channel's start.
+        let size = iced::Size::new(1120.0, 1100.0);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        assert!(ui.find("words").is_ok());
+        drawn(&mut ui).2
+    };
+    // The same words in the same place: only the line differs.
+    assert!(pixels("words") == pixels("words"));
+    assert!(pixels("words") != pixels("__words__"));
 }
 
 #[test]
@@ -2096,6 +2153,109 @@ fn an_animated_custom_emoji_plays_in_text_and_its_reaction_with_one_player_for_i
         state.messages = Arc::new(messages);
     });
     assert_eq!(playing(&app), (Vec::new(), false));
+}
+
+fn reply_quote() -> (crate::app::App, tempfile::TempDir) {
+    use yapfast_core::chat::{ChatMessage, Reply};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![
+            Arc::new(ChatMessage {
+                item: "original".into(),
+                author: "Sam".into(),
+                body: "Original message".into(),
+                ..Default::default()
+            }),
+            Arc::new(ChatMessage {
+                item: "answer".into(),
+                author: "Alex".into(),
+                body: "Answer".into(),
+                reply: Some(Reply {
+                    item: Some("original".into()),
+                    author: "Sam".into(),
+                    body: "Quoted original".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ]);
+    });
+    (app, _folder)
+}
+
+#[test]
+fn pressing_a_reply_quote_jumps_to_its_original_message() {
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Left,
+        ))]);
+    });
+    assert_eq!(
+        app.client
+            .state()
+            .jump
+            .as_ref()
+            .map(|(item, _)| item.as_str()),
+        Some("original")
+    );
+}
+
+#[test]
+fn a_reply_quote_owns_the_mouse_release_and_accepts_only_completed_taps() {
+    use iced::{Event, event::Status, mouse, touch};
+
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        let id = touch::Finger(0);
+        let press = Event::Touch(touch::Event::FingerPressed {
+            id,
+            position: quote,
+        });
+        ui.simulate([
+            press.clone(),
+            Event::Touch(touch::Event::FingerLost {
+                id,
+                position: quote,
+            }),
+            press,
+        ]);
+        ui.point_at(iced::Point::ORIGIN);
+        ui.simulate([Event::Touch(touch::Event::FingerLifted {
+            id,
+            position: iced::Point::ORIGIN,
+        })]);
+    });
+    assert!(app.client.state().jump.is_none());
+    interact(&mut app, |ui| {
+        let position = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(position);
+        let id = touch::Finger(0);
+        ui.simulate([
+            Event::Touch(touch::Event::FingerPressed { id, position }),
+            Event::Touch(touch::Event::FingerLifted { id, position }),
+        ]);
+    });
+    assert!(app.client.state().jump.is_some());
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        let left = mouse::Button::Left;
+        assert_eq!(
+            ui.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(left)),
+                Event::Mouse(mouse::Event::ButtonReleased(left)),
+            ]),
+            [Status::Captured, Status::Captured],
+            "a plugin listening for row clicks must not hear a reply link"
+        );
+    });
 }
 
 #[test]
@@ -2356,14 +2516,14 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
             author: "Sam".into(),
             body: "Let's talk about it".into(),
             timestamp: 1,
-            thread: Some(ThreadLink {
+            thread: Some(Box::new(ThreadLink {
                 room: "discord:10:1300000000000000000".into(),
                 name: name.into(),
                 messages,
                 archived: false,
                 recent,
                 active_ms: day_ago,
-            }),
+            })),
             ..Default::default()
         })
     };
@@ -2419,6 +2579,170 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
         count.x < left + 480.0,
         "{count:?} past the card's 480 from {left}"
     );
+}
+
+#[test]
+fn ctrl_c_copies_the_command_selected_in_an_embed_field() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{ChatMessage, Embed, EmbedField};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "bot-card".into(),
+            author: "Bot".into(),
+            embeds: vec![Embed {
+                description: "How to use the bot".into(),
+                fields: vec![EmbedField {
+                    name: "Command".into(),
+                    value: "`/ping`".into(),
+                    inline: false,
+                }],
+                ..Embed::default()
+            }],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    interact(&mut app, |ui| {
+        let bounds = ui
+            .find("/ping")
+            .expect("command in the embed")
+            .visible_bounds()
+            .expect("command in view");
+        ui.point_at(iced::Point::new(bounds.x + 6.0, bounds.center_y()));
+        ui.simulate((0..3).flat_map(|_| {
+            [
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]
+        }));
+    });
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("/ping")
+    );
+    let copy = app.update(Message::Pressed(
+        keyboard::Key::Character("c".into()),
+        keyboard::Modifiers::CTRL,
+        keyboard::key::Physical::Code(keyboard::key::Code::KeyC),
+        None,
+    ));
+    assert_eq!(super::clipboard_writes(copy), ["/ping"]);
+}
+
+#[test]
+fn dragging_an_inline_embed_field_stays_in_its_column() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{ChatMessage, Embed, EmbedField};
+
+    let (mut app, _folder) = preview();
+    let field = |name: &str, value: &str| EmbedField {
+        name: name.into(),
+        value: value.into(),
+        inline: true,
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "inline-fields".into(),
+            author: "Bot".into(),
+            embeds: vec![Embed {
+                description: "Server status".into(),
+                fields: vec![
+                    field("Uptime", "99.98%"),
+                    field("Players", "42"),
+                    field("Region", "Europe"),
+                ],
+                ..Embed::default()
+            }],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    interact(&mut app, |ui| {
+        let bounds = ui.find("99.98%").unwrap().visible_bounds().unwrap();
+        ui.point_at(iced::Point::new(bounds.x + 1.0, bounds.center_y()));
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonPressed(Button::Left))]);
+    });
+    interact(&mut app, |ui| {
+        let bounds = ui.find("99.98%").unwrap().visible_bounds().unwrap();
+        let position = iced::Point::new(
+            bounds.x + 60.0_f32.min(bounds.width - 1.0),
+            bounds.center_y(),
+        );
+        ui.point_at(position);
+        ui.simulate([iced::Event::Mouse(Mouse::CursorMoved { position })]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("99.98%")
+    );
+}
+#[test]
+fn nested_card_text_has_distinct_selection_parts() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{Card, CardRow, ChatMessage};
+
+    let (mut app, _folder) = preview();
+    let card = |text: &str| Card {
+        framed: true,
+        rows: vec![CardRow::Text {
+            text: text.into(),
+            beside: None,
+        }],
+        ..Card::default()
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "nested-cards".into(),
+            author: "Bot".into(),
+            cards: vec![card("First card"), card("Second card")],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    let mut parts = Vec::new();
+    for words in ["First card", "Second card"] {
+        interact(&mut app, |ui| {
+            let bounds = ui.find(words).unwrap().visible_bounds().unwrap();
+            ui.point_at(iced::Point::new(bounds.x + 6.0, bounds.center_y()));
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonPressed(Button::Left))]);
+        });
+        parts.push(crate::timeline::lanes(&app).marks().unwrap().0.part);
+        interact(&mut app, |ui| {
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+        });
+    }
+    assert!(parts[0] < parts[1]);
+}
+#[test]
+fn a_removable_embeds_description_can_be_wider_than_its_title() {
+    let (mut app, _folder) = preview();
+    let description = "A modern Rust-based DAW and plugins for recording, MIDI editing, \
+                       automation, and music production. Open source, transparent, and community-driven.";
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(yapfast_core::chat::ChatMessage {
+            item: "card".into(),
+            author: "Sam".into(),
+            body: "https://maolan.rs/".into(),
+            can_suppress_embeds: true,
+            embeds: vec![yapfast_core::chat::Embed {
+                provider: "Maolan".into(),
+                title: "Maolan".into(),
+                url: "https://maolan.rs/".into(),
+                description: description.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })]);
+    });
+    interact(&mut app, |ui| {
+        let bounds = ui.find(description).expect("description").bounds();
+        assert!(bounds.width > 250.0 && bounds.height < 120.0, "{bounds:?}");
+    });
 }
 
 /// A link's card in a packaged theme is at most as wide as Discord's, the
@@ -2629,4 +2953,63 @@ fn the_hover_bar_goes_while_a_drag_selects() {
     let _ = app.update(start());
     assert!(app.timeline.selecting);
     assert!(!aside(&app), "kept by its menu");
+}
+
+/// Discord's Compact display: the text column 5rem in, under no author
+/// line, so rows are shorter; Default brings the cozy rows back. A theme
+/// that lays messages out its own way keeps its layout.
+#[test]
+fn compact_display_lays_rows_out_from_its_text_column() {
+    let (mut app, _folder) = preview();
+    let lane = iced::Size::new(700.0, 600.0);
+    let _ = app.update(Message::Timeline(crate::timeline::Event::Viewport(lane)));
+    let row = (0..app.timeline.messages.len())
+        .find(|row| app.timeline.messages[*row].notice.is_none())
+        .expect("a message");
+    let cozy_room = crate::message::content_width_of(app.ctx(), row);
+    let cozy_height: f32 = app.timeline.heights.iter().sum();
+    assert!(!crate::message::compact(app.ctx()));
+    display(&mut app, true);
+    let ctx = app.ctx();
+    assert!(crate::message::compact(ctx));
+    let (place, _) = ctx.lane_place(row);
+    let left = crate::message::compact_left(ctx.look.theme, &app.timeline.messages[row])
+        .expect("a message's text column");
+    assert_eq!(
+        left,
+        16.0 + crate::message::COMPACT_INDENT,
+        "Discord's 5rem"
+    );
+    assert_eq!(
+        crate::message::content_width_of(ctx, row),
+        place.width - left - crate::timeline::END_PAD
+    );
+    assert!(crate::message::content_width_of(ctx, row) < cozy_room);
+    let compact_height: f32 = app.timeline.heights.iter().sum();
+    assert!(
+        compact_height < cozy_height,
+        "no author lines or group gaps ({compact_height} against {cozy_height})"
+    );
+    display(&mut app, false);
+    assert!(!crate::message::compact(app.ctx()));
+    assert_eq!(crate::message::content_width_of(app.ctx(), row), cozy_room);
+
+    let (mut app, _folder) = themed_messages(serde_json::json!({ "messages": "irc" }));
+    display(&mut app, true);
+    assert!(app.layout.prefs.message_display_compact);
+    assert!(
+        !crate::message::compact(app.ctx()),
+        "the log keeps its layout"
+    );
+}
+
+/// Chooses Accessibility's Chat Message Display, Compact or Default, and
+/// closes Settings.
+fn display(app: &mut crate::app::App, compact: bool) {
+    use crate::settings::{Event, Section};
+    let _ = app.update(crate::app::settings(Event::Open(Section::Accessibility)));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(compact),
+    ));
+    let _ = app.update(crate::app::settings(Event::Close));
 }

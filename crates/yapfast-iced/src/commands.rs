@@ -23,6 +23,7 @@ use crate::{
     pictures::Icon,
     style::rounded,
 };
+use yapfast_core::i18n::{self, tr};
 
 /// A row of the list, and how many show at once.
 const ROW: f32 = 44.0;
@@ -74,7 +75,7 @@ pub fn command_file(index: usize) -> Task<Message> {
     Task::perform(
         async {
             rfd::AsyncFileDialog::new()
-                .set_title("Choose a file")
+                .set_title(tr("Choose a file"))
                 .pick_file()
                 .await
                 .map(|file| file.path().to_string_lossy().into_owned())
@@ -217,7 +218,12 @@ fn command_row<'a>(
     on: bool,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
-    let mut face = row![].spacing(10).align_y(Alignment::Center);
+    // The row's whole height, so its picture and words sit in its middle
+    // rather than at its top.
+    let mut face = row![]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .height(Length::Fill);
     if let Some(icon) = &choice.icon {
         face = face.push(ctx.avatar(Some(icon), &choice.name, 24.0, 12.0, 1.0));
     } else if commands {
@@ -377,9 +383,9 @@ pub fn command_pills<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
 pub fn command_placeholder(ctx: crate::ctx::Ctx<'_>) -> Option<String> {
     let command = ctx.state.command_draft()?;
     Some(match command.options.get(command.focused) {
-        None => format!("Press Enter to run /{}", command.name),
+        None => i18n::fill(tr("Press Enter to run /{}"), &[&command.name]),
         Some(option) if option.is_attachment() => {
-            format!("Press Enter to choose a file for {}", option.name)
+            i18n::fill(tr("Press Enter to choose a file for {}"), &[&option.name])
         }
         Some(option) => option.description.clone(),
     })

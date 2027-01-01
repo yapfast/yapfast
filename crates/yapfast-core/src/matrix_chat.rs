@@ -156,6 +156,8 @@ impl OpenRoom {
 pub(crate) async fn open(root: PathBuf, start: Start) -> anyhow::Result<Session> {
     match start {
         Start::Restore => Session::restore(root).await,
+        #[cfg(feature = "discord")]
+        Start::Discord(_) => Session::restore(root).await,
         Start::Login {
             homeserver,
             username,
@@ -528,14 +530,15 @@ impl Matrix {
                 typing_notice(client, &room, false);
                 // A Matrix message carries one file, so each goes on its own,
                 // then the text. Matrix has no spoiler for a file.
+                let send_text = files.is_empty() || !body.trim().is_empty();
                 let mut result = Ok(());
-                for file in &files {
-                    result = attach(session, open.as_ref(), &room, &file.path).await;
+                for file in files {
+                    result = attach(session, open.as_ref(), &room, &file.path, file.name).await;
                     if result.is_err() {
                         break;
                     }
                 }
-                if result.is_ok() && (files.is_empty() || !body.trim().is_empty()) {
+                if result.is_ok() && send_text {
                     let reply = reply.as_deref().map(|item| (item, !options.quiet_reply));
                     result = send(session, open.as_ref(), &room, &body, reply).await;
                 }
@@ -969,7 +972,12 @@ fn find_people(client: &Client, query: String, events: &UnboundedSender<Event>) 
                 })
                 .collect(),
             Err(error) => {
-                tracing::debug!(%error, "could not search the Matrix user directory");
+                tracing::debug!(
+                    status = error
+                        .as_client_api_error()
+                        .map(|error| error.status_code.as_u16()),
+                    "user directory search failed"
+                );
                 vec![]
             }
         };
@@ -1008,7 +1016,10 @@ fn start_dm(client: &Client, id: String, events: &UnboundedSender<Event>) {
                     .await
                     .map(|room| room.room_id().to_string())
                     .map_err(|error| {
-                        tracing::warn!(%error, "could not start a Matrix DM");
+                        tracing::warn!(
+                            status = matrix_status(&error),
+                            "could not start a Matrix DM"
+                        );
                         "Could not start the DM. Check the Matrix id and your connection.".into()
                     }),
             },
@@ -1037,7 +1048,7 @@ fn mark_read(client: &Client, room: &str) {
                 .iter()
                 .find_map(|event| event.event_id().map(ToOwned::to_owned)),
             Err(error) => {
-                tracing::debug!(%error, "could not find a room's newest event to mark it read");
+                tracing::debug!(status = matrix_status(&error), "read receipt lookup failed");
                 None
             }
         };
@@ -1046,7 +1057,7 @@ fn mark_read(client: &Client, room: &str) {
                 .send_single_receipt(ReceiptType::Read, ReceiptThread::Unthreaded, event)
                 .await
         {
-            tracing::debug!(%error, "could not mark a room read");
+            tracing::debug!(status = matrix_status(&error), "read receipt failed");
         }
     });
 }
@@ -1062,9 +1073,20 @@ fn typing_notice(client: &Client, room: &str, typing: bool) {
     };
     tokio::spawn(async move {
         if let Err(error) = room.typing_notice(typing).await {
-            tracing::debug!(%error, "could not send a typing notice");
+            tracing::trace!(
+                status = matrix_status(&error),
+                typing,
+                "typing notice failed"
+            );
         }
     });
+}
+
+/// Keep the server's status without the URL or error body.
+fn matrix_status(error: &matrix_sdk::Error) -> Option<u16> {
+    error
+        .as_client_api_error()
+        .map(|error| error.status_code.as_u16())
 }
 
 /// Read the open room's joined members in the background. The first read fetches
@@ -1200,6 +1222,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             // is unread rather than how much; encrypted mentions are found the same way.
             unread: room.num_unread_messages(),
             mentions: room.num_unread_mentions(),
+            mention_kinds: Default::default(),
             muted: false,
             last_read: room
                 .read_receipts()
@@ -1220,6 +1243,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             person,
             people: vec![],
             ringing: vec![],
+            recipients: Vec::new(),
             call_region: None,
             incoming: false,
             avatar: None,
@@ -1575,6 +1599,7 @@ async fn attach(
     open: Option<&OpenRoom>,
     room: &str,
     path: &Path,
+    name: String,
 ) -> Result<(), &'static str> {
     let timeline = writable(session, open, room).await?;
     let metadata = tokio::fs::metadata(path)
@@ -1587,7 +1612,7 @@ async fn attach(
         return Err("Files must be 50 MB or smaller.");
     }
     let size = UInt::new(metadata.len());
-    let mime = mime_for(path);
+    let mime = mime_for(Path::new(&name));
     let info = if mime.type_() == mime::IMAGE {
         let file = path.to_owned();
         let dimensions = tokio::task::spawn_blocking(move || {
@@ -1613,9 +1638,21 @@ async fn attach(
     };
     // The send queue encrypts and uploads the file, survives restarts, and
     // shows a local echo until the server confirms it.
+    // The SDK derives the public name from a file source. A renamed
+    // attachment needs the SDK's explicit filename instead.
+    let source = if path.file_name() == Some(name.as_ref()) {
+        AttachmentSource::File(path.to_owned())
+    } else {
+        AttachmentSource::Data {
+            bytes: tokio::fs::read(path)
+                .await
+                .map_err(|_| "Yapfast could not read that file.")?,
+            filename: name,
+        }
+    };
     timeline
         .send_attachment(
-            AttachmentSource::File(path.to_owned()),
+            source,
             mime,
             AttachmentConfig {
                 info: Some(info),
@@ -1808,12 +1845,15 @@ async fn notification_of(
     Some(Notification {
         room: room.room_id().to_string(),
         author,
+        author_id: event.sender().to_string(),
+        message: String::new(),
         body,
         avatar: None,
         mention: notification
             .actions
             .iter()
             .any(|action| action.is_highlight()),
+        ..Notification::default()
     })
 }
 
@@ -1851,11 +1891,17 @@ fn calls_by_name(text: &matrix_sdk_ui::timeline::Message, own: &UserId) -> bool 
         })
 }
 
-fn summary(content: &TimelineItemContent) -> String {
-    match content {
+fn reply_summary(content: &TimelineItemContent) -> Reply {
+    let body = match content {
         TimelineItemContent::MsgLike(content) => match &content.kind {
             MsgLikeKind::Message(message) => match message.msgtype() {
-                MessageType::Image(_) => "Image".into(),
+                MessageType::Image(image) => {
+                    return Reply {
+                        has_image: true,
+                        body: plain_snippet(image.caption().unwrap_or_default()),
+                        ..Default::default()
+                    };
+                }
                 MessageType::File(content) => content.filename().into(),
                 _ => plain_snippet(message.body()),
             },
@@ -1864,6 +1910,10 @@ fn summary(content: &TimelineItemContent) -> String {
             _ => "Message".into(),
         },
         _ => "Message".into(),
+    };
+    Reply {
+        body,
+        ..Default::default()
     }
 }
 
@@ -2077,22 +2127,14 @@ async fn publish_timeline(
                     }
                     Reply {
                         author: display_name(&embedded.sender, &embedded.sender_profile),
-                        avatar: None,
-                        body: summary(&embedded.content),
-                        emoji: Vec::new(),
                         item,
-                        color: None,
-                        tag: None,
+                        ..reply_summary(&embedded.content)
                     }
                 }
                 TimelineDetails::Error(_) => Reply {
-                    author: String::new(),
-                    avatar: None,
                     body: "The original message could not be loaded.".into(),
-                    emoji: Vec::new(),
                     item,
-                    color: None,
-                    tag: None,
+                    ..Default::default()
                 },
                 _ => {
                     if open.requested.insert(reply.event_id.to_string()) {
@@ -2104,13 +2146,9 @@ async fn publish_timeline(
                         });
                     }
                     Reply {
-                        author: String::new(),
-                        avatar: None,
                         body: "Loading the original message...".into(),
-                        emoji: Vec::new(),
                         item,
-                        color: None,
-                        tag: None,
+                        ..Default::default()
                     }
                 }
             });
@@ -2448,7 +2486,8 @@ mod tests {
                     &session,
                     Some(&plain_room),
                     plain.as_str(),
-                    Path::new("Cargo.toml")
+                    Path::new("Cargo.toml"),
+                    "Cargo.toml".into(),
                 )
                 .await
                 .is_err()

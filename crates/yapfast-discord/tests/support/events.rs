@@ -11,7 +11,7 @@ pub async fn snapshot_where(discord: &Discord, check: impl Fn(&Snapshot) -> bool
     timeout(WAIT, async {
         loop {
             let snapshot = snapshots.borrow_and_update().clone();
-            if let Status::Offline(reason) = &snapshot.status {
+            if let Status::Offline(reason) | Status::Stopped { reason, .. } = &snapshot.status {
                 panic!("offline: {reason}");
             }
             if check(&snapshot) {

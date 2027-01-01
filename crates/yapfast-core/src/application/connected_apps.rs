@@ -70,6 +70,7 @@ impl Application {
     }
 
     /// Discord said the links changed: the open page lists them again.
+    #[cfg(feature = "discord")]
     pub(super) fn connections_changed(&mut self, changes: u64) -> Vec<Effect> {
         let page = &mut self.state.connected_apps;
         if page.changes == changes {

@@ -22,15 +22,35 @@ fn without_an_account_the_sign_in_screen_shows_and_the_preview_leaves_it() {
         assert!(shows(&app, "Use your existing Matrix account."));
     } else {
         assert!(shows(&app, "Show the code"));
+        let hint = "Sign in at discord.com in your browser. Open Developer Tools, \
+                    choose Network and reload the page. Select a /users/@me request \
+                    and copy the Authorization value from Request Headers.";
+        assert!(!shows(&app, hint));
         interact(&mut app, |ui| {
             ui.click("Use a token").expect("Use a token");
         });
+        assert!(shows(&app, hint));
+        if let Some(path) = std::env::var_os("YAPFAST_TEST_TOKEN_LOGIN_SNAPSHOT") {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                app.shell.frame,
+                app.view(),
+            );
+            ui.snapshot(&iced::Theme::Dark)
+                .unwrap()
+                .matches_image(path)
+                .unwrap();
+        }
         interact(&mut app, |ui| {
             ui.click(Id::new(signin::TOKEN)).expect("the token's field");
             ui.typewrite("a-token");
         });
         assert_eq!(app.sign_in.token, "a-token");
         assert!(shows(&app, "Link"));
+        assert!(shows(
+            &app,
+            "QR sign-in is safer. Reusing a token can sign you out of the original app."
+        ));
         // Neither a log line of what's typed nor of the screen tells it.
         let typed = signin::Event::Token("a-token".into());
         assert!(!format!("{typed:?}").contains("a-token"));
@@ -40,6 +60,7 @@ fn without_an_account_the_sign_in_screen_shows_and_the_preview_leaves_it() {
         ui.click("Explore local preview").expect("the preview");
     });
     assert!(crate::signin::workspace(&app));
+    assert!(app.sign_in.token.is_empty());
     assert!(shows(&app, "general"));
 }
 
@@ -48,10 +69,9 @@ fn without_an_account_the_sign_in_screen_shows_and_the_preview_leaves_it() {
 fn says_a_pasted_token_can_sign_its_app_out_and_that_unlinking_left_it() {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     let mut app = start(&folder, false);
-    let note = "Pasting a token from another app can make Discord sign that app out. \
-                The QR code is the safe way to link.";
-    let kept = "Yapfast forgot your login on this computer. If you pasted a token, \
-                the app or browser you copied it from is still signed in.";
+    let note = "QR sign-in is safer. Reusing a token can sign you out of the original app.";
+    let kept =
+        "Yapfast forgot this login locally without asking Discord to sign out the original app.";
     assert!(shows(&app, note));
     assert!(!shows(&app, kept));
     // Signed out of an account linked with a pasted token.
@@ -100,6 +120,23 @@ fn linking_shows_the_code_then_who_scanned_it() {
     let _ = app.update(Message::Linking(Progress::Failed("It broke.".into())));
     assert!(shows(&app, "It broke."));
     assert!(shows(&app, "Try again"));
+    assert!(!shows(&app, "Keep it in a file"));
+    // Without a keyring to keep the login in, a file is offered, and the
+    // guide to setting one up beside it.
+    app.client.app.state.discord_link = Some(DiscordLink::Starting);
+    let _ = app.update(Message::Linking(Progress::NoKeyring));
+    assert!(shows(&app, "No keyring is running"));
+    assert!(shows(&app, "Keep it in a file"));
+    assert!(shows(&app, "Set up a keyring"));
+    assert!(!shows(&app, "Try again"));
+    // Taking it links again, by code as it was started.
+    interact(&mut app, |ui| {
+        ui.click("Keep it in a file").expect("Keep it in a file");
+    });
+    assert_eq!(
+        app.client.app.state.discord_link,
+        Some(DiscordLink::Starting)
+    );
 }
 
 #[test]

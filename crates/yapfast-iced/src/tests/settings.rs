@@ -10,6 +10,8 @@ use iced::{
 };
 use yapfast_core::voice;
 
+#[cfg(feature = "plugins")]
+use super::present;
 use super::{change, interact, local, preview, shows, start};
 use crate::{
     app::{
@@ -23,18 +25,148 @@ use crate::{
 };
 
 /// Settings on a section, in a window tall enough to show its whole page.
-fn open(app: &mut App, section: Section) {
+pub(super) fn open(app: &mut App, section: Section) {
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(app);
     let _ = app.update(crate::app::settings(Event::Open(section)));
 }
 
-fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
+pub(super) fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     serde_json::from_slice(&{
         crate::layout::flush(folder.path());
         std::fs::read(folder.path().join("layout.json")).expect("the layout")
     })
     .expect("JSON")
+}
+
+/// What holds for every plugin is a tab of its own, the runtime's numbers
+/// folded in it.
+#[cfg(feature = "plugins")]
+#[test]
+fn plugin_options_have_their_own_tab() {
+    use crate::settings::{PluginEvent, PluginTab};
+
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Plugins);
+    assert!(!present(&app, "Allow powerful plugins"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Options,
+    ))));
+    assert!(present(&app, "Allow powerful plugins"));
+    assert!(!present(&app, "Memory budget"), "folded");
+    super::interact(&mut app, |ui| {
+        let _ = ui.click("Performance").expect("its title");
+    });
+    assert!(present(&app, "Memory budget"));
+    assert!(present(&app, "Put an idle plugin away after"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Installed,
+    ))));
+    assert!(!present(&app, "Allow powerful plugins"));
+}
+
+/// Ctrl+F on Settings → Plugins puts the keys in the search of Installed or
+/// Browse, and on Options does what it does over any page: nothing.
+#[cfg(feature = "plugins")]
+#[test]
+fn ctrl_f_on_the_plugins_focuses_their_search() {
+    use crate::settings::{PluginEvent, PluginTab};
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Plugins);
+    let ctrl_f = |app: &mut App| {
+        app.update(Message::Search(crate::search::Event::Focus {
+            channel: true,
+        }))
+        .units()
+    };
+    assert!(
+        ctrl_f(&mut app) > 0,
+        "the installed plugins' search focused"
+    );
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Browse,
+    ))));
+    assert!(ctrl_f(&mut app) > 0, "the marketplace's search focused");
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Options,
+    ))));
+    assert_eq!(ctrl_f(&mut app), 0, "nothing to search");
+}
+
+/// A plugin chosen from a file goes through the same runtime request as the
+/// core's local installer, and the page returns to its installed rows.
+#[cfg(feature = "plugins")]
+#[test]
+fn local_plugins_are_installed_from_settings() {
+    use crate::settings::PluginEvent;
+
+    let (mut app, data) = preview();
+    let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+    app.client.app.open_plugins(data.path(), "0.0.0", events);
+    let source = tempfile::tempdir_in(local()).expect("plugin source");
+    let module = source.path().join("echo.js");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testing/plugins/bad_answer.js"),
+        &module,
+    )
+    .expect("a plugin's module");
+    std::fs::write(
+        source.path().join("yapfast-plugin.json"),
+        r#"{
+            "api": 2, "id": "local.settings-test", "name": "Settings test",
+            "version": "0.1.0", "script": "echo.js"
+        }"#,
+    )
+    .expect("a manifest");
+    open(&mut app, Section::Plugins);
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::InstallScript(module),
+    )));
+
+    let view = app.client.app.plugins_page();
+    let plugin = view
+        .installed
+        .iter()
+        .find(|plugin| plugin.id == "local.settings-test")
+        .expect("the installed row");
+    assert!(!plugin.enabled);
+    assert!(shows(&app, "Settings test"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::LoadFolder(source.path().to_owned()),
+    )));
+    let view = app.client.app.plugins_page();
+    let plugin = view
+        .installed
+        .iter()
+        .find(|plugin| plugin.id == "local.settings-test")
+        .expect("the development folder's row");
+    assert!(plugin.enabled, "a development folder starts its plugin");
+}
+
+/// A page request with no plugin system open starts it rather than answering
+/// that nothing can be done: that is what an install was refused with before.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_page_request_opens_the_plugin_system() {
+    use crate::client::Client;
+    use yapfast_core::{plugins::page::Request, runtime::BackgroundRuntime};
+
+    let folder = tempfile::tempdir_in(local()).expect("data folder");
+    let runtime = std::sync::Arc::new(BackgroundRuntime::new().expect("runtime"));
+    let mut client = Client::new(runtime, folder.path().into());
+    assert!(client.app.state.plugins.is_none(), "nothing opened it yet");
+    // A request that asks the runtime for nothing beyond being there: opening
+    // the page would ask the helper for the marketplace.
+    client.plugin_request(Request::Close);
+    assert!(
+        client.app.state.plugins.is_some(),
+        "the request opened the plugin system"
+    );
 }
 
 #[test]
@@ -70,8 +202,94 @@ fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
 }
 
 #[test]
+fn discords_sounds_download_for_every_sound_and_go_again() {
+    use std::path::Path;
+    use yapfast_core::{client_sounds::SOUNDS, sounds::Sound, themes::media::SoundSlot};
+
+    use crate::custom_sounds;
+
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Sounds);
+    const FAILED: &str = "Couldn't download Discord's sounds. Check your connection and try again.";
+    let sounds = |event| crate::app::settings(Event::Sounds(event));
+    let own = &mut app.layout.voice.custom_sounds;
+    own.upload(SoundSlot::Leave, &[7, -7]).unwrap();
+    assert!(shows(&app, "Download"));
+    interact(&mut app, |ui| {
+        ui.click("Download").expect("the button");
+    });
+    assert!(shows(&app, "Downloading..."));
+
+    // It fails, and nothing changed.
+    let _ = app.update(sounds(SoundsEvent::DiscordDownloaded(false)));
+    assert!(shows(&app, FAILED));
+    assert!(!app.layout.voice.plays_discords());
+
+    // They come after Settings closed.
+    let came = SOUNDS.map(|(slot, ..)| (slot, vec![100, -100]));
+    custom_sounds::keep_discords(folder.path(), &came).unwrap();
+    let _ = app.close_settings();
+    let _ = app.update(sounds(SoundsEvent::DiscordDownloaded(true)));
+    let mut app = start(&folder, true);
+    open(&mut app, Section::Sounds);
+    let voice = &app.layout.voice;
+    assert!(!voice.uses_custom_sounds());
+    let plays = |app: &App, sound| {
+        let file = app.layout.voice.custom_file(sound)?;
+        let folder = folder.path().join("custom-sounds");
+        Some(file.strip_prefix(folder).unwrap().to_path_buf())
+    };
+    for sound in Sound::ALL {
+        let file = Path::new("discord").join(format!("{}.pcm", SoundSlot::of_sound(sound).name()));
+        assert_eq!(plays(&app, sound), Some(file));
+    }
+    assert!(!shows(&app, FAILED));
+
+    // They're the sound set, which another takes over from and back.
+    interact(&mut app, |ui| {
+        ui.click("Discord").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("an instrument");
+    });
+    assert_eq!(plays(&app, Sound::Leave), None);
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Discord").expect("Discord's sounds");
+    });
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some(Path::new("discord/leave.pcm"))
+    );
+
+    // The person's own files play over them.
+    app.layout.voice.custom_sound_set = Some(true);
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some(Path::new("leave.pcm"))
+    );
+    assert_eq!(
+        plays(&app, Sound::Join).as_deref(),
+        Some(Path::new("discord/join.pcm"))
+    );
+
+    // Removed, the instrument chosen before is back.
+    let _ = app.update(sounds(SoundsEvent::RemoveDiscords));
+    assert!(shows(&app, "Download"));
+    assert!(shows(&app, "Glow"));
+    assert!(!shows(&app, "Discord"));
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some(Path::new("leave.pcm"))
+    );
+    assert_eq!(plays(&app, Sound::Join), None);
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
-    use yapfast_core::themes::media::SoundSlot;
+    use yapfast_core::{sounds::Sound, themes::media::SoundSlot};
 
     use crate::custom_sounds::Choice;
 
@@ -124,16 +342,20 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
         app.layout.voice.sound_choice(SoundSlot::Ringback),
         Choice::Default,
     );
-    crate::custom_sounds::save(folder.path(), SoundSlot::Ring, &[100, -100]).unwrap();
+    app.layout
+        .voice
+        .custom_sounds
+        .upload(SoundSlot::Ring, &[100, -100])
+        .unwrap();
     interact(&mut app, |ui| {
         ui.click("Custom sound set")
             .expect("turn the custom set off");
     });
-    assert!(app.layout.voice.custom_sounds.is_empty());
+    assert!(app.layout.voice.custom_file(Sound::Join).is_none());
     let mut reopened = start(&folder, true);
     open(&mut reopened, Section::Sounds);
     assert!(!reopened.layout.voice.uses_custom_sounds());
-    assert!(reopened.layout.voice.custom_sounds.is_empty());
+    assert!(!shows(&reopened, "Uploaded file"));
     interact(&mut reopened, |ui| {
         ui.click("Custom sound set")
             .expect("turn the custom set back on");
@@ -207,6 +429,31 @@ fn settings_open_and_close_as_a_popup() {
     let _ = app.update(Message::PopupGone(Popup::Layer(Layer::Settings)));
     assert!(app.win.settings.leaving().is_none(), "gone");
     assert!(app.popups_moving().is_empty());
+}
+
+/// With motion reduced, by the switch or by the desktop, popups come and go
+/// at once and nothing moves under the pointer, whichever theme shows.
+#[test]
+fn reduced_motion_opens_and_closes_popups_at_once() {
+    let (mut app, _folder) = preview();
+    assert!(!app.theme.motion().duration(false).is_zero());
+    app.layout.sync_reduced_motion = true;
+    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
+        true,
+    ))));
+    open(&mut app, Section::Account);
+    let still = |app: &App| {
+        let motion = app.theme.motion();
+        motion == motion.still() && motion.duration(false).is_zero()
+    };
+    assert!(still(&app));
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::Choose("sakura".into()),
+    ));
+    assert!(still(&app), "another theme too");
+    // Going, they show nothing more and say so on the next frame.
+    let _ = app.update(crate::app::settings(Event::Close));
+    assert!(app.theme.motion().duration(true).is_zero());
 }
 
 /// Settings opened again as they close are the new ones, opening: the
@@ -292,7 +539,7 @@ fn appearance_filters_the_tiles_and_opens_the_import_menu() {
 fn ctrl_shift_t(app: &mut App) {
     let _ = app.update(Message::Key(
         Key::Character("t".into()),
-        iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT,
+        iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
     ));
 }
 
@@ -1647,6 +1894,25 @@ fn the_theme_colour_picker_preserves_alpha_on_translucent_tokens() {
 }
 
 #[test]
+fn splitting_long_discord_messages_is_opt_in_and_kept_across_restarts() {
+    let (mut app, folder) = preview();
+    assert!(!app.client.app.state.split_long_messages);
+    let toggle = |app: &mut App| {
+        open(app, Section::Messages);
+        interact(app, |ui| {
+            ui.click("Split long Discord messages").expect("the switch");
+        });
+    };
+    toggle(&mut app);
+    assert!(app.client.app.state.split_long_messages);
+    let mut again = start(&folder, true);
+    assert!(again.client.app.state.split_long_messages);
+    toggle(&mut again);
+    assert!(!again.client.app.state.split_long_messages);
+    assert_eq!(stored(&folder)["split_long_messages"], false);
+}
+
+#[test]
 fn preferences_are_kept_across_a_restart() {
     let (mut app, folder) = preview();
     // The newest message sent at a time of its own, as Discord's are.
@@ -1727,6 +1993,48 @@ fn preferences_are_kept_across_a_restart() {
     ));
     assert_eq!(again.layout.prefs.twelve_hour_clock, None);
     assert_eq!(start(&folder, true).layout.prefs.twelve_hour_clock, None);
+}
+
+/// The language chosen in Language & Time reads at once in the page itself and
+/// is kept under the key older versions wrote.
+#[test]
+fn the_language_chosen_in_language_and_time_changes_every_text_and_is_kept() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::LanguageTime);
+    assert!(shows(&app, "App language"));
+    interact(&mut app, |ui| {
+        ui.click("System language").expect("the language");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Deutsch").expect("German");
+    });
+    assert_eq!(app.layout.prefs.interface_language.as_deref(), Some("de"));
+    assert!(shows(&app, "App-Sprache"), "the card's title in German");
+    assert!(!shows(&app, "App language"), "none left in English");
+    assert_eq!(stored(&folder)["interface_language"], "de");
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::TimeFormat(Some(true)),
+    ));
+    assert!(shows(&app, "Tag/Monat/Jahr"));
+    interact(&mut app, |ui| {
+        ui.click("Tag/Monat/Jahr").expect("the date format list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Monat/Tag/Jahr").expect("an explicit date order");
+    });
+    assert!(shows(&app, "Monat/Tag/Jahr"));
+    assert_eq!(stored(&folder)["date_format"], 1);
+    let mut app = start(&folder, true);
+    open(&mut app, Section::LanguageTime);
+    interact(&mut app, |ui| {
+        ui.click("Deutsch").expect("the saved language");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Systemsprache").expect("follow the system again");
+    });
+    assert!(shows(&app, "System language"));
+    assert!(shows(&app, "Month/Day/Year"));
+    assert!(stored(&folder)["interface_language"].is_null());
 }
 
 /// Appearance's Show activity cards says what the member list's eye left:
@@ -2208,9 +2516,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
         ui.click("Sync with computer setting").expect("the switch");
     });
     assert!(app.layout.sync_reduced_motion);
-    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
-        true,
-    ))));
+    let _ = app.update(Message::Shell(crate::shell::Event::Heard(
+        crate::desktop::Heard::SystemMotion(true),
+    )));
     assert!(app.layout.reduced_motion());
     assert_eq!(app.layout.animate(), Animate::Never);
     // Unsynced, the choice is what the desktop last said.
@@ -2231,6 +2539,47 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
     assert_eq!(layout["sync_reduced_motion"], false);
     assert_eq!(layout["reduce_motion"], false);
     assert_eq!(layout["animate_stilled"], false);
+}
+
+/// Smooth scrolling goes with reduced motion until it's chosen apart from
+/// it, which is kept.
+#[test]
+fn smooth_scrolling_follows_reduced_motion_until_chosen() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Accessibility);
+    let flip = |app: &mut App, name: &str| {
+        interact(app, |ui| {
+            ui.click(name).expect("the switch");
+        });
+    };
+    assert!(app.layout.smooth_scroll());
+    flip(&mut app, "Enable Reduced Motion");
+    assert!(!app.layout.smooth_scroll(), "off with it");
+    flip(&mut app, "Smooth scrolling");
+    assert!(app.layout.smooth_scroll() && app.layout.reduced_motion());
+    assert_eq!(stored(&folder)["smooth_scroll"], true);
+    assert!(start(&folder, true).layout.smooth_scroll(), "kept");
+    // Off again is as reduced motion has it, so it follows that once more.
+    flip(&mut app, "Smooth scrolling");
+    assert!(!app.layout.smooth_scroll());
+    flip(&mut app, "Enable Reduced Motion");
+    assert!(app.layout.smooth_scroll());
+    // Off without reduced motion too.
+    flip(&mut app, "Smooth scrolling");
+    assert!(!app.layout.smooth_scroll() && !app.layout.reduced_motion());
+}
+
+#[test]
+fn kinetic_scrolling_is_off_until_chosen_and_kept() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Accessibility);
+    assert!(!app.layout.kinetic_scroll);
+    interact(&mut app, |ui| {
+        ui.click("Kinetic scrolling").expect("the switch");
+    });
+    assert!(app.layout.kinetic_scroll);
+    assert_eq!(stored(&folder)["kinetic_scroll"], true);
+    assert!(start(&folder, true).layout.kinetic_scroll, "kept");
 }
 
 #[test]
@@ -2675,6 +3024,68 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
 }
 
+/// Chat Message Display, Space Between Message Groups and Show user
+/// avatars are kept as Discord's client keeps them: Default and no compact
+/// avatars until chosen, and a display chosen sets the spacing back to its
+/// own.
+#[test]
+fn message_display_is_kept() {
+    let (mut app, folder) = preview();
+    let prefs = &app.layout.prefs;
+    assert!(!prefs.message_display_compact && !prefs.display_compact_avatars);
+    assert_eq!(prefs.group_spacing(), None);
+    open(&mut app, Section::Accessibility);
+    let _ = app.update(crate::app::settings(Event::Drop(
+        crate::settings::Drop::ChatDisplay,
+    )));
+    interact(&mut app, |ui| {
+        ui.click("Compact").expect("Chat Message Display");
+    });
+    assert!(app.layout.prefs.message_display_compact);
+    assert_eq!(stored(&folder)["message_display_compact"], true);
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::GroupSpacing(Some(8)),
+    ));
+    assert_eq!(stored(&folder)["message_group_spacing"], 8);
+    // Not one of its marks: nothing changes.
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::GroupSpacing(Some(9)),
+    ));
+    assert_eq!(app.layout.prefs.group_spacing(), Some(8));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactAvatars(true),
+    ));
+    assert_eq!(stored(&folder)["display_compact_avatars"], true);
+    let again = start(&folder, true);
+    assert!(again.layout.prefs.message_display_compact);
+    assert!(again.layout.prefs.display_compact_avatars);
+    assert_eq!(again.layout.prefs.group_spacing(), Some(8));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(false),
+    ));
+    assert!(!app.layout.prefs.message_display_compact);
+    assert_eq!(app.layout.prefs.group_spacing(), None);
+    assert!(stored(&folder)["message_group_spacing"].is_null());
+}
+
+/// Show user avatars is Compact's: in Default it shows on and can't change.
+#[test]
+fn show_user_avatars_waits_for_compact() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Messages);
+    assert!(shows(
+        &app,
+        "To hide avatars, go to Accessibility and select Compact under Chat Message Display."
+    ));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Show user avatars");
+    });
+    assert!(
+        !app.layout.prefs.display_compact_avatars,
+        "locked in Default"
+    );
+}
+
 #[test]
 fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
     let (mut app, _folder) = preview();
@@ -2807,23 +3218,22 @@ fn a_search_finds_a_setting_and_opens_its_page_at_it() {
     change(&mut app, |state| state.discord_linked = true);
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search(
-        "packet priority".into(),
+        "microphone boost".into(),
     )));
     assert!(shows(&app, "Search results"));
-    assert!(shows(&app, "Quality of Service high packet priority"));
+    assert!(shows(&app, "Microphone boost"));
     assert!(
         !shows(&app, "Noise suppression"),
         "only what matches is listed"
     );
     interact(&mut app, |ui| {
-        ui.click("Quality of Service high packet priority")
-            .expect("the result");
+        ui.click("Microphone boost").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Voice);
     assert_eq!(
         settings.found,
-        Some(crate::settings::Found::Setting(Key::PacketPriority))
+        Some(crate::settings::Found::Setting(Key::MicrophoneBoost))
     );
     assert!(settings.query.is_empty(), "the search is over");
     assert!(
@@ -2872,6 +3282,74 @@ fn a_cards_reset_puts_its_settings_back() {
     assert_eq!(app.layout.prefs.link_previews, Some(true));
     assert_eq!(stored(&folder)["collapse_long"], false);
     assert!(!shows(&app, "Reset"), "all at their defaults again");
+}
+
+#[test]
+fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Voice);
+    assert!(!app.layout.voice.hide_share_cursor);
+    interact(&mut app, |ui| {
+        ui.click("Hide cursor when sharing").expect("the switch");
+    });
+    let saved: crate::layout::Voice = serde_json::from_value(stored(&folder)).unwrap();
+    assert!(saved.hide_share_cursor);
+    interact(&mut app, |ui| {
+        ui.click("Reset")
+            .expect("the Video and streams card's Reset");
+    });
+    assert!(!app.layout.voice.hide_share_cursor);
+    assert_eq!(stored(&folder)["hide_share_cursor"], false);
+}
+
+/// Watched streams decode on the GPU until turned off, on Linux, the only
+/// system with a choice.
+#[test]
+fn decoding_streams_with_the_gpu_is_on_until_turned_off() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Voice);
+    let label = "Decode streams with the GPU";
+    if !cfg!(target_os = "linux") {
+        assert!(!shows(&app, label));
+        return;
+    }
+    assert_eq!(app.layout.voice.gpu_decoding, None);
+    interact(&mut app, |ui| {
+        ui.click(label).expect("the switch");
+    });
+    assert_eq!(app.layout.voice.gpu_decoding, Some(false));
+    assert_eq!(stored(&folder)["gpu_decoding"], false);
+    interact(&mut app, |ui| {
+        ui.click("Reset")
+            .expect("the Video and streams card's Reset");
+    });
+    assert_eq!(app.layout.voice.gpu_decoding, Some(true));
+}
+
+#[test]
+fn noise_choices_follow_the_build_without_rewriting_the_saved_preference() {
+    use yapfast_core::noise::Suppressor;
+
+    let (mut app, folder) = preview();
+    change(&mut app, |state| state.discord_linked = true);
+    app.layout.voice.noise_suppression = Suppressor::DeepFilterNet;
+    open(&mut app, Section::Voice);
+    let full = Suppressor::choices().contains(&Suppressor::DeepFilterNet);
+    assert!(shows(&app, if full { "DeepFilterNet" } else { "RNNoise" }));
+    assert_eq!(
+        app.layout.voice.noise_suppression,
+        Suppressor::DeepFilterNet
+    );
+    let _ = app.update(crate::app::settings(Event::Drop(
+        crate::settings::Drop::NoiseSuppression,
+    )));
+    assert_eq!(shows(&app, "DeepFilterNet"), full);
+    assert!(shows(&app, "RNNoise"));
+    interact(&mut app, |ui| {
+        ui.click("Off").expect("the last suppressor setting");
+    });
+    assert_eq!(app.layout.voice.noise_suppression, Suppressor::Off);
+    assert_eq!(stored(&folder)["noise_suppression"], "off");
 }
 
 /// Voice's Advanced card is folded until its title is clicked, and what
@@ -2947,18 +3425,38 @@ fn a_search_finds_a_default_shortcut_and_opens_keybinds_at_it() {
     let (mut app, _folder) = preview();
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search("ctrl k".into())));
-    assert!(shows(&app, "Toggle QuickSwitcher"), "found by its keys");
-    let _ = app.update(crate::app::settings(Event::Search("quickswitcher".into())));
-    assert!(shows(&app, "Toggle QuickSwitcher") && shows(&app, "Navigation"));
-    assert!(!shows(&app, "Edit Message"), "only what matches");
+    assert!(shows(&app, "Toggle Quick Switcher"), "found by its keys");
+    let _ = app.update(crate::app::settings(Event::Search("quick switcher".into())));
+    assert!(shows(&app, "Toggle Quick Switcher") && shows(&app, "Navigation"));
+    assert!(!shows(&app, "Edit your message"), "only what matches");
     interact(&mut app, |ui| {
-        ui.click("Toggle QuickSwitcher").expect("the result");
+        ui.click("Toggle Quick Switcher").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Keybinds);
-    // Navigation is the second group, and the shortcut its fourth.
-    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 3)));
-    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit Message"));
+    // Navigation is the second group, and the shortcut its fifth.
+    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 4)));
+    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit your message"));
+}
+
+#[test]
+fn settings_search_lists_channel_navigation_and_both_search_chords() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Account);
+    let search = |app: &mut App, query: &str| {
+        let _ = app.update(crate::app::settings(Event::Search(query.into())));
+    };
+    let switch_channel = "Switch to the previous or next text channel or DM in the sidebar";
+    for query in ["alt up", "alt down"] {
+        search(&mut app, query);
+        assert!(shows(&app, switch_channel), "{query}");
+    }
+    search(&mut app, "ctrl shift f");
+    assert!(shows(
+        &app,
+        "Focus search without changing its channel filter"
+    ));
+    assert!(!shows(&app, "Focus conversation search"));
 }
 
 /// The search finds what a page has that isn't a setting, and opens the

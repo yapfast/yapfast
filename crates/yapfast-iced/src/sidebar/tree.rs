@@ -27,13 +27,14 @@ use iced::{
     widget::{Space, column, container, mouse_area, operation, row, scrollable::AbsoluteOffset},
 };
 use yapfast_core::application::{Action, Navigation};
+use yapfast_core::i18n::tr;
 
 use crate::{
     app::{App, Message, key},
     rail::{Kind, RailItem},
     style::scrollbar,
     sync::MARGIN,
-    widgets::{RightPress, Rows, scroll_view},
+    widgets::{RightPress, Rows},
 };
 
 use super::{Event, GAP, LIST, SideRow};
@@ -248,6 +249,7 @@ pub fn follow_place(app: &mut App) {
             app.layout.collapsed.remove(server);
         }
         crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+        app.report_folds();
     }
 }
 
@@ -266,9 +268,9 @@ fn fold_of(app: &App, room: &str) -> Option<String> {
             .unwrap_or(&room.category)
             .to_owned()
     } else if room.voice {
-        "VOICE CHANNELS".to_owned()
+        tr("VOICE CHANNELS").to_owned()
     } else {
-        "TEXT CHANNELS".to_owned()
+        tr("TEXT CHANNELS").to_owned()
     })
 }
 
@@ -622,6 +624,7 @@ fn toggle_row(app: &mut App, key: &str) -> Task<Message> {
                 app.layout.collapsed.remove(&server);
             }
             crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+            app.report_folds();
         }
         _ => return Task::none(),
     }
@@ -826,9 +829,9 @@ impl<'a> super::View<'a> {
             }
             list.push(key(&row.key), at, height, self.tree_row(row, height));
         }
-        let list = scroll_view(list)
-            .id(LIST)
-            .on_vertical_viewport(super::scrolled)
+        let list = self
+            .s
+            .scroll_list(LIST, list)
             .height(Length::Fill)
             .style(scrollbar(theme));
         let mut top = column![];

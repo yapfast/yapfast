@@ -87,6 +87,31 @@ pub struct Installed {
 }
 
 impl Installed {
+    fn rail_slider(&self, system_mode: Mode) -> Option<&options::ThemeOption> {
+        let id = self.chrome.rail_resize.as_deref()?;
+        if !self.chrome.rail_text() {
+            return None;
+        }
+        let option = self.options.iter().find(|option| option.id == id)?;
+        let options::Kind::Slider {
+            paths, min, max, ..
+        } = &option.kind
+        else {
+            return None;
+        };
+        if *min < 96.0 || *max > 320.0 || !option.active(&self.options, &self.choices) {
+            return None;
+        }
+        let variant = match selected_mode(&self.package, &self.choices, system_mode) {
+            Mode::Dark => "variants.dark.chrome.rail.width",
+            Mode::Light => "variants.light.chrome.rail.width",
+        };
+        paths
+            .iter()
+            .any(|path| path == "chrome.rail.width" || path == variant)
+            .then_some(option)
+    }
+
     /// Gives its theme the metrics as they are now.
     fn metrics_changed(&mut self) {
         self.shown.set_metrics(Some(Arc::new(self.metrics.clone())));
@@ -686,7 +711,7 @@ fn resolve_package(
         .map_err(|error| error.to_string())?;
     let palette = resolved_palette(&resolved);
     let shown = theme(&id, &palette);
-    let mut metrics = metrics(&resolved, layout.theme_performance, layout.reduced_motion());
+    let mut metrics = metrics(&resolved, layout.theme_performance);
     metrics.readable_text = layout.readable_text;
     let Loaded {
         types,
@@ -1845,7 +1870,7 @@ impl Themes {
     /// Performance or Reduce motion, without touching the persisted choice.
     pub fn motion_changed(&mut self, performance: Performance, reduced: bool) {
         for installed in self.packages_mut() {
-            installed.metrics.motion = motion(&installed.motion, performance, reduced);
+            installed.metrics.motion = motion(&installed.motion, performance);
             installed.metrics_changed();
             installed.art.performance = performance;
             installed.art.reduced_motion = reduced;
@@ -2229,6 +2254,26 @@ impl Themes {
         self.package_layout(id)?.member_rows.as_ref()
     }
 
+    /// The text rail only gets an edge for a slider that can change its width.
+    pub fn rail_resize(&self, id: &str) -> Option<&str> {
+        self.package(id)?
+            .rail_slider(self.system_mode)
+            .map(|option| option.id.as_str())
+    }
+
+    /// Preview just the width while dragging, leaving the theme's fonts,
+    /// pictures and sounds alone. Returns the previous width so release can
+    /// take the preview back before applying the option through Settings.
+    pub fn preview_rail_width(&mut self, id: &str, width: f32) -> Option<f32> {
+        let mode = self.system_mode;
+        let installed = self.package_mut(id)?;
+        let options::Kind::Slider { min, max, step, .. } = installed.rail_slider(mode)?.kind else {
+            return None;
+        };
+        let width = options::snap(f64::from(width), min, max, step) as f32;
+        installed.chrome.rail_width.replace(width)
+    }
+
     /// Changes one installed theme option and resolves the package again.
     /// The normalized choices are returned for the caller to keep in
     /// `layout.json`; an invalid id or value changes nothing.
@@ -2280,7 +2325,7 @@ fn apply_resolution(
     let palette = resolved_palette(&resolved);
     let shown = theme(&installed.id, &palette);
     let readable = installed.metrics.readable_text;
-    let mut metrics = metrics(&resolved, performance, reduced);
+    let mut metrics = metrics(&resolved, performance);
     metrics.readable_text = readable;
     let Loaded {
         types,
@@ -3429,11 +3474,7 @@ fn selected_mode(
 
 /// A resolved package's shape, spacing and motion tokens in the kit's
 /// shape-preserving companion data.
-fn metrics(
-    resolved: &Resolved,
-    performance: Performance,
-    reduced: bool,
-) -> yapfast_iced_kit::theme::Metrics {
+fn metrics(resolved: &Resolved, performance: Performance) -> yapfast_iced_kit::theme::Metrics {
     let paints = resolved
         .colours
         .iter()
@@ -3549,7 +3590,7 @@ fn metrics(
             cards_gap: (resolved.layout.messages == Some(theme_layout::MessageStyle::Cards))
                 .then(|| resolved.layout.cards.gap.unwrap_or(8.0)),
         },
-        motion: motion(&resolved.motion, performance, reduced),
+        motion: motion(&resolved.motion, performance),
         types: HashMap::new(),
         readable_text: false,
         tooltip: None,
@@ -3624,13 +3665,11 @@ pub(crate) fn paint(paint: &package::Paint) -> iced::Background {
     }
 }
 
-fn motion(
-    motion: &package::Motion,
-    performance: Performance,
-    reduced: bool,
-) -> yapfast_iced_kit::theme::Motion {
+/// A package's motion at `performance`, the stock one's at Light. Reduce
+/// motion stills either as it's read (`Theme::motion`).
+fn motion(motion: &package::Motion, performance: Performance) -> yapfast_iced_kit::theme::Motion {
     use yapfast_iced_kit::theme::{Close, Curve, Hover, Press, Transition};
-    let still = performance == Performance::Light || reduced;
+    let still = performance == Performance::Light;
     let millis = |value: Option<f32>, stock: f32| {
         Duration::from_micros((value.filter(|_| !still).unwrap_or(stock) * 1000.0).round() as u64)
     };
@@ -4702,7 +4741,7 @@ mod tests {
                 open: Some(package::Transition::Fade),
                 ..package::Motion::default()
             };
-            let kit = motion(&declared, Performance::Full, false);
+            let kit = motion(&declared, Performance::Full);
             for step in 0..=20 {
                 let t = step as f32 / 20.0;
                 let (ours, core) = (kit.ease(t), yapfast_core::themes::motion::ease(curve, t));
@@ -5017,7 +5056,7 @@ mod tests {
             "installed:dev.example.metrics",
             &resolved_palette(&resolved),
         );
-        let mut kit_metrics = metrics(&resolved, Performance::Full, false);
+        let mut kit_metrics = metrics(&resolved, Performance::Full);
         kit_metrics.types = typography(Path::new("."), &resolved);
         let shown = shown.with_metrics(Arc::new(kit_metrics));
         assert!(matches!(
@@ -5114,7 +5153,7 @@ mod tests {
         );
         assert_eq!(art.footer_height, Some(72.0));
 
-        let shown = shown.with_metrics(Arc::new(metrics(&resolved, Performance::Light, false)));
+        let shown = shown.with_metrics(Arc::new(metrics(&resolved, Performance::Light)));
         assert_eq!(shown.motion(), yapfast_iced_kit::theme::Motion::default());
     }
 
@@ -5329,7 +5368,7 @@ mod tests {
             .resolve_with(Mode::Dark, &yapfast_core::themes::options::Choices::new())
             .expect("resolved");
         let shown = theme("installed:dev.example.parity", &resolved_palette(&resolved));
-        let mut kit_metrics = metrics(&resolved, Performance::Full, false);
+        let mut kit_metrics = metrics(&resolved, Performance::Full);
         let art = theme_art(
             Path::new("."),
             &resolved,

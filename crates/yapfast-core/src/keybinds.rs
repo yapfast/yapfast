@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 /// The most keys one keybind holds together.
 pub const MOST_KEYS: usize = 4;
 
-/// Mouse buttons share the saved scan-code field, tagged above Windows' 16-bit
+/// Mouse buttons share the saved scan-code field, tagged above the native
 /// scan codes so keyboard bindings keep their meaning.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const MOUSE_4: u32 = 0xFFFF_0004;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const MOUSE_5: u32 = 0xFFFF_0005;
 
 /// Ctrl, Shift, Alt and Super: each side's scan code, as winit gives them,
@@ -35,7 +35,14 @@ const MODIFIERS: [(u32, u32, &str); 4] = [
     (0x38, 0xE038, "ALT"),
     (0xE05B, 0xE05C, "LOGO"),
 ];
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+const MODIFIERS: [(u32, u32, &str); 4] = [
+    (0x3b, 0x3e, "CTRL"),
+    (0x38, 0x3c, "SHIFT"),
+    (0x3a, 0x3d, "ALT"),
+    (0x37, 0x36, "LOGO"),
+];
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 const MODIFIERS: [(u32, u32, &str); 0] = [];
 
 /// The modifier `code` is a side of, if it's one.
@@ -168,6 +175,15 @@ pub enum Action {
     ToggleDeafen,
     /// Switches between push to talk and voice activity.
     ToggleVoiceMode,
+    /// Turns streamer mode on or off.
+    ToggleStreamerMode,
+    /// Runs a plugin's action, which the binding's [`Binding::plugin`] names:
+    /// the plugin hears that it ran, and never which keys.
+    Plugin,
+    /// A plugin binding as it is watched: the binding's [`Binding::id`], so a
+    /// press finds which plugin action it runs. Never kept in `layout.json`.
+    #[serde(skip)]
+    PluginBinding(u32),
     /// Does nothing, as a keybind just added; an action from a later
     /// build reads as this, so it's last.
     #[default]
@@ -177,13 +193,14 @@ pub enum Action {
 
 impl Action {
     /// The actions settings offer, in Discord's order.
-    pub const OFFERED: [Action; 6] = [
+    pub const OFFERED: [Action; 7] = [
         Action::Unassigned,
         Action::PushToTalk,
         Action::PushToMute,
         Action::ToggleMute,
         Action::ToggleDeafen,
         Action::ToggleVoiceMode,
+        Action::ToggleStreamerMode,
     ];
 
     /// Its name, as Discord's settings give it; the portal shows it.
@@ -195,6 +212,8 @@ impl Action {
             Action::ToggleMute => "Toggle Mute",
             Action::ToggleDeafen => "Toggle Deafen",
             Action::ToggleVoiceMode => "Toggle VAD",
+            Action::ToggleStreamerMode => "Toggle Streamer Mode",
+            Action::Plugin | Action::PluginBinding(_) => "Plugin",
         }
     }
 
@@ -216,6 +235,10 @@ impl Action {
             }
             Action::ToggleVoiceMode => {
                 "Toggle to switch between Push To Talk and Voice Activity mode."
+            }
+            Action::ToggleStreamerMode => "Toggle streamer mode on and off.",
+            Action::Plugin | Action::PluginBinding(_) => {
+                "Runs a plugin's action. The plugin is told the action ran, and never which keys you pressed."
             }
         }
     }
@@ -249,6 +272,30 @@ pub struct Binding {
     /// None until recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<Shortcut>,
+    /// The plugin action an [`Action::Plugin`] binding runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<PluginAction>,
+}
+
+/// A plugin's keybind action, as a binding keeps it: the plugin's id and the
+/// action its manifest names.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PluginAction {
+    pub plugin: String,
+    pub action: String,
+}
+
+/// Whether `keys` is already bound to something else: another keybind, or
+/// push to talk's key. A plugin's action never takes keys Yapfast uses, so
+/// recording one for it refuses keys that are taken.
+pub fn taken<'a>(keys: &Shortcut, others: impl IntoIterator<Item = &'a Shortcut>) -> bool {
+    let codes = |shortcut: &Shortcut| {
+        let mut codes: Vec<u32> = shortcut.keys().iter().map(|key| key.scancode).collect();
+        codes.sort_unstable();
+        codes
+    };
+    let wanted = codes(keys);
+    others.into_iter().any(|other| codes(other) == wanted)
 }
 
 fn binding_enabled() -> bool {
@@ -421,6 +468,8 @@ mod tests {
     const SHIFT: u32 = 42;
     #[cfg(windows)]
     const LEFT_CTRL: u32 = 0x1D;
+    #[cfg(target_os = "macos")]
+    const LEFT_CTRL: u32 = 0x3b;
 
     #[test]
     fn recording_takes_the_keys_held_together_once_they_come_up() {
@@ -428,7 +477,7 @@ mod tests {
         // A key held from before recording began coming up changes nothing.
         assert_eq!(recorder.key(key(28, "Enter"), false), None);
         assert_eq!(recorder.key(key(M, "M"), true), None);
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             assert_eq!(recorder.key(key(LEFT_CTRL, "Left Ctrl"), true), None);
             assert_eq!(recorder.key(key(M, "M"), true), None, "a repeat");
@@ -439,7 +488,7 @@ mod tests {
             let alone = Shortcut::new(vec![key(LEFT_CTRL, "Left Ctrl")]).unwrap();
             assert_eq!(alone.name(), "Left Ctrl", "a key alone is its side");
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         assert!(recorder.key(key(M, "M"), false).is_some());
         assert!(recorder.is_empty());
     }
@@ -494,11 +543,36 @@ mod tests {
                 id: 2,
                 action: Action::ToggleDeafen,
                 enabled: true,
-                keys: None
+                keys: None,
+                plugin: None,
             })
             .unwrap(),
             serde_json::json!({ "id": 2, "action": "toggle_deafen", "enabled": true })
         );
+    }
+
+    #[test]
+    fn a_plugin_binding_keeps_its_action_and_refuses_keys_already_taken() {
+        let binding: Binding = serde_json::from_value(serde_json::json!({
+            "id": 3, "action": "plugin",
+            "plugin": { "plugin": "com.example.spotify", "action": "next" }
+        }))
+        .unwrap();
+        assert_eq!(binding.action, Action::Plugin);
+        assert_eq!(
+            binding.plugin.as_ref().map(|plugin| plugin.action.as_str()),
+            Some("next")
+        );
+        let key = |scancode, name: &str| Key {
+            scancode,
+            name: name.into(),
+            trigger: None,
+        };
+        let ctrl_m = Shortcut::new(vec![key(29, "Left Ctrl"), key(50, "M")]).unwrap();
+        let m_ctrl = Shortcut::new(vec![key(50, "M"), key(29, "Left Ctrl")]).unwrap();
+        let m = Shortcut::new(vec![key(50, "M")]).unwrap();
+        assert!(taken(&m_ctrl, [&ctrl_m]), "the same keys, whatever order");
+        assert!(!taken(&m, [&ctrl_m]));
     }
 
     #[test]

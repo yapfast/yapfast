@@ -2,7 +2,8 @@
 //! field that grows with its text until its height limit, then scrolls to
 //! keep the caret in view. Enter sends and Shift+Enter breaks the line; with
 //! suggestions over it, Up and Down move through them, Tab or Enter takes
-//! one and Escape closes them. Mouse and keyboard selection (a click with
+//! one and Escape (or Shift+Page Down) closes them. Page Up and Down pass
+//! through to the window. Mouse and keyboard selection (a click with
 //! Shift held extends it), Ctrl+A, C, X and V, and undo (Ctrl+Z,
 //! Ctrl+Shift+Z or Ctrl+Y) by typing runs. Text selected with the pointer
 //! becomes the primary selection, which a middle click pastes at the
@@ -73,7 +74,7 @@ pub enum Event {
     Menu(Point),
     /// Up in an empty composer: edit the last message.
     UpFromEmpty,
-    /// Alt+Up: into the messages, to step through them.
+    /// Ctrl+Up: into the messages, to step through them.
     UpToMessages,
     /// Ctrl+V in a field that takes files (`Field::pastes`): the app looks
     /// at the clipboard first, and pastes text itself.
@@ -186,6 +187,17 @@ impl Draft {
         whole(&self.0.borrow().editor)
     }
 
+    /// Inspect individual lines without joining a copy of the draft.
+    pub fn any_line(&self, mut matches: impl FnMut(&str) -> bool) -> bool {
+        self.0
+            .borrow()
+            .editor
+            .buffer()
+            .lines
+            .iter()
+            .any(|line| matches(line.text()))
+    }
+
     /// Whether an input method is composing: its preedit is in the text,
     /// not typed yet.
     pub fn composing(&self) -> bool {
@@ -204,6 +216,19 @@ impl Draft {
     pub fn caret(&self) -> usize {
         let inner = self.0.borrow();
         offset(&inner.editor, inner.editor.cursor().position)
+    }
+
+    /// Where the selection starts and ends, as byte offsets in the text,
+    /// the earlier first; none when nothing is selected.
+    pub fn span(&self) -> Option<(usize, usize)> {
+        let inner = self.0.borrow();
+        let cursor = inner.editor.cursor();
+        let other = cursor.selection?;
+        let (a, b) = (
+            offset(&inner.editor, cursor.position),
+            offset(&inner.editor, other),
+        );
+        (a != b).then(|| (a.min(b), a.max(b)))
     }
 
     /// The selected text.
@@ -427,8 +452,11 @@ pub struct Field<'a, M> {
     breaks: bool,
     /// Ctrl+V asks the app (`Event::Paste`).
     pastes: bool,
+    /// Ctrl+Up takes focus to the conversation's messages.
+    focus_messages: bool,
     /// Tab and Backspace at its start go to the app.
     tabs: bool,
+    empty_edges: bool,
     /// Takes no input, its text greyed.
     enabled: bool,
     /// Runs drawn as pills, and their inks.
@@ -440,7 +468,10 @@ pub struct Field<'a, M> {
     /// The line round it while it has the keys, and its corners.
     ring: Option<Color>,
     radius: f32,
-    on: fn(Event) -> M,
+    /// What each [`Event`] is told to the app as: a function for the
+    /// composer's, a closure for a field one of many draws (a plugin's text
+    /// area, which names its cell).
+    on: Box<dyn Fn(Event) -> M + 'a>,
 }
 
 /// A run of the text, by byte offsets, drawn as a pill: a filter's key, in
@@ -478,7 +509,7 @@ impl<'a, M: Clone> Field<'a, M> {
         draft: &'a Draft,
         id: Id,
         placeholder: String,
-        on: fn(Event) -> M,
+        on: impl Fn(Event) -> M + 'a,
         colors: Colors,
     ) -> Self {
         Self {
@@ -501,7 +532,9 @@ impl<'a, M: Clone> Field<'a, M> {
             single: false,
             breaks: false,
             pastes: false,
+            focus_messages: false,
             tabs: false,
+            empty_edges: false,
             enabled: true,
             pills: Vec::new(),
             pill_inks: None,
@@ -509,7 +542,7 @@ impl<'a, M: Clone> Field<'a, M> {
             colors,
             ring: None,
             radius: 8.0,
-            on,
+            on: Box::new(on),
         }
     }
 
@@ -519,9 +552,21 @@ impl<'a, M: Clone> Field<'a, M> {
         self
     }
 
+    /// The main composer hands Ctrl+Up to the timeline.
+    pub fn focus_messages(mut self) -> Self {
+        self.focus_messages = true;
+        self
+    }
+
     /// Tab and Backspace at an empty field's start go to the app.
     pub fn tabs(mut self, tabs: bool) -> Self {
         self.tabs = tabs;
+        self
+    }
+
+    /// Bare Home and End go to the conversation when this field is empty.
+    pub fn empty_edges(mut self, enabled: bool) -> Self {
+        self.empty_edges = enabled;
         self
     }
 
@@ -615,8 +660,11 @@ impl<'a, M: Clone> Field<'a, M> {
 #[derive(Default)]
 struct State {
     focus: Option<Focus>,
-    /// Whether the app was last told the field has the keys.
-    told: bool,
+    /// Whether the app was last told the field has the keys; none for a
+    /// field just built. One built again (moved in the window's tree, as a
+    /// header's box is when the header changes) may have had them, and
+    /// the app still takes it as having them: it's told on its first event.
+    told: Option<bool>,
     last_click: Option<mouse::Click>,
     dragging: bool,
     drag_scroll_at: Option<Instant>,
@@ -905,9 +953,7 @@ impl<M: Clone> Field<'_, M> {
     }
 
     /// Ordered `(start, end)` selection cursors when a non-empty selection exists.
-    fn selection_cursors(
-        editor: &Editor,
-    ) -> Option<(cosmic_text::Cursor, cosmic_text::Cursor)> {
+    fn selection_cursors(editor: &Editor) -> Option<(cosmic_text::Cursor, cosmic_text::Cursor)> {
         let cursor = editor.cursor();
         let anchor = cursor.selection?;
         let (a_line, a_col) = (anchor.line, anchor.column);
@@ -1129,9 +1175,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         }
         // Focus moves by the app's tasks as well as by presses: the next
         // event after it tells the app.
-        if state.focus.is_some() != state.told {
-            state.told = state.focus.is_some();
-            shell.publish((self.on)(Event::Focus(state.told)));
+        let focused = state.focus.is_some();
+        if state.told != Some(focused) {
+            state.told = Some(focused);
+            shell.publish((self.on)(Event::Focus(focused)));
         }
         if !self.enabled {
             return;
@@ -1471,6 +1518,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                     keyboard::Key::Named(named) => Some(*named),
                     _ => None,
                 };
+                if *modifiers == keyboard::Modifiers::ALT
+                    && matches!(named, Some(key::Named::ArrowUp | key::Named::ArrowDown))
+                {
+                    return;
+                }
                 let publish = |shell: &mut Shell<'_, M>, event| {
                     shell.publish((self.on)(event));
                     shell.capture_event();
@@ -1502,6 +1554,21 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         }
                     }
                     (Some(key::Named::Escape), _) => return publish(shell, Event::Escape),
+                    // Discord's Shift+Page Down is its Escape.
+                    (Some(key::Named::PageDown), _) if *modifiers == keyboard::Modifiers::SHIFT => {
+                        return publish(shell, Event::Escape);
+                    }
+                    // Page Up and Down scroll the list beside, as Discord's
+                    // fields let them: they go on to the window.
+                    (Some(key::Named::PageUp | key::Named::PageDown), _) => return,
+                    (Some(key::Named::Home | key::Named::End), _)
+                        if self.empty_edges
+                            && !self.suggesting
+                            && modifiers.is_empty()
+                            && inner.editor.is_empty() =>
+                    {
+                        return;
+                    }
                     (Some(key::Named::Tab), _) if self.tabs => {
                         return publish(shell, Event::Tab(modifiers.shift()));
                     }
@@ -1510,7 +1577,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         return publish(shell, Event::BackFromEmpty);
                     }
                     (Some(key::Named::ArrowUp), _)
-                        if *modifiers == keyboard::Modifiers::ALT && !self.single =>
+                        if *modifiers == keyboard::Modifiers::CTRL && self.focus_messages =>
                     {
                         return publish(shell, Event::UpToMessages);
                     }
@@ -1913,8 +1980,6 @@ fn motion(key: key::Named) -> Option<Motion> {
         key::Named::ArrowDown => Motion::Down,
         key::Named::Home => Motion::Home,
         key::Named::End => Motion::End,
-        key::Named::PageUp => Motion::PageUp,
-        key::Named::PageDown => Motion::PageDown,
         _ => return None,
     })
 }
@@ -2261,6 +2326,24 @@ mod pointer_tests {
     }
 
     #[test]
+    fn an_outlined_form_area_scrolls_only_after_four_lines() {
+        install_fonts();
+        let theme = crate::theme::Theme::new("test", true).worked_out();
+        let draft = Draft::default();
+        for (text, overflow) in [("1\n2\n3\n4", false), ("1\n2\n3\n4\n5", true)] {
+            draft.reset(text);
+            let area =
+                crate::form::area(&theme, &draft, "area", "", 100, true, |_| Message::Nothing);
+            let _ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(400.0, 200.0),
+                area,
+            );
+            assert_eq!(draft.0.borrow().scroll.is_some(), overflow);
+        }
+    }
+
+    #[test]
     fn a_message_field_only_scrolls_when_it_outgrows_its_window_space() {
         let draft = Draft::default();
         draft.reset(&"line\n".repeat(12));
@@ -2579,7 +2662,10 @@ mod pointer_tests {
             );
             caret
         };
-        assert!(caret.x > 100.0, "caret must not jump to far left: {caret:?}");
+        assert!(
+            caret.x > 100.0,
+            "caret must not jump to far left: {caret:?}"
+        );
 
         // Ctrl+Backspace on RTL deletes the last typed Arabic word ("عليكم"), not the first.
         let ctrl_key = |named: keyboard::key::Named| {

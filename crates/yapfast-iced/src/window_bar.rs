@@ -33,11 +33,13 @@ use crate::{
     style::{faded, scrollbar},
     widgets::Hover,
 };
+use yapfast_core::i18n::tr;
 
 /// The bar's height, which moves the window's content down.
 pub const HEIGHT: f32 = 32.0;
 /// The bar Yapfast draws without Discord's parts: the window's buttons
-/// alone, 22 px tall as Discord's Windows frame was before its 2025 bar.
+/// and the update button, 22 px tall as Discord's Windows frame was before
+/// its 2025 bar.
 pub const SLIM: f32 = 22.0;
 
 /// A caption button's width, and its glyph's size: Discord's frame draws
@@ -66,15 +68,14 @@ const EDGE: f32 = 5.0;
 const CORNER: f32 = 8.0;
 
 /// Whether Yapfast draws the title bar, as `system` (Appearance's choice)
-/// or else the desktop's way has it: on Linux where the desktop frames no
-/// windows, and on Windows, where Discord's look draws its own.
+/// or else the desktop's default. On Windows and macOS Yapfast draws its own.
 pub fn own(system: Option<bool>) -> bool {
     offered() && !system.unwrap_or_else(system_by_default)
 }
 
 /// Where Yapfast can draw its own title bar.
 pub fn offered() -> bool {
-    cfg!(any(target_os = "linux", windows))
+    cfg!(any(target_os = "linux", target_os = "macos", windows))
 }
 
 /// Whether the desktop draws the title bar unless the person chose: on a
@@ -82,7 +83,7 @@ pub fn offered() -> bool {
 /// none at all, as a tiling compositor's. The tests lay the window out
 /// without a bar wherever they run, unless one asks for it.
 fn system_by_default() -> bool {
-    cfg!(test) || (!cfg!(windows) && !crate::frame::desktop_frames())
+    cfg!(test) || (!cfg!(any(windows, target_os = "macos")) && !crate::frame::desktop_frames())
 }
 
 #[derive(Clone, Debug)]
@@ -119,6 +120,7 @@ pub enum Event {
     Moved(Point),
     Release,
     Maximize,
+    ToggleFullscreen,
     Minimize,
     Close,
     /// An edge or corner pressed, by the direction it resizes.
@@ -192,7 +194,7 @@ pub struct Inbox {
     pub read: std::collections::HashMap<String, Option<String>>,
     /// The rooms marked read here, the last last, for Ctrl+Z: each room,
     /// the item it was read up to before, and its mentions.
-    pub undo: Vec<(String, String, u64)>,
+    pub undo: Vec<(String, String, yapfast_core::mention::MentionKinds)>,
 }
 
 /// The tabs' lists' scrollables.
@@ -218,6 +220,7 @@ impl Tab {
 /// One line of the inbox: a channel or conversation with something waiting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InboxRow {
+    pub direct: bool,
     pub id: String,
     /// As the row shows it (a channel's with its `#`), and the name its
     /// avatar's initial and tint are taken from.
@@ -341,6 +344,7 @@ pub fn open_server(app: &App) -> Option<String> {
 /// One ping the Mentions tab shows: its message's card, and where it came
 /// from. The card is laid out once, when the tab's rows are made.
 pub struct MentionRow {
+    pub direct: bool,
     pub room: String,
     pub message: Arc<ChatMessage>,
     /// The channel, with its `#`, and its server.
@@ -395,13 +399,13 @@ pub fn fit_window(app: &mut App) {
 
 /// The room the title bar takes at the window's top: Yapfast's own, or
 /// Discord's bar under the desktop's. Yapfast's own without Discord's
-/// parts keeps only the window's buttons, in a slim bar.
+/// parts keeps the window's buttons and update button in a slim bar.
 pub fn bar_height(app: &App) -> f32 {
     if full_screen(app) {
         0.0
     } else if discord_parts(app) {
         HEIGHT
-    } else if app.shell.own_title_bar {
+    } else if app.shell.own_title_bar || app.update_available {
         SLIM
     } else {
         0.0
@@ -602,15 +606,39 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.bar_drag.armed = None;
             id.map_or_else(Task::none, window::toggle_maximize)
         }
-        Event::Minimize => {
-            app.shell.minimized = true;
-            id.map_or_else(Task::none, |id| window::minimize(id, true))
-        }
-        Event::Minimized(minimized) => {
-            if let Some(minimized) = minimized {
-                app.shell.minimized = minimized;
+        Event::ToggleFullscreen => {
+            let Some(id) = id else {
+                return Task::none();
+            };
+            app.bar_drag.armed = None;
+            // The call's large tile full screen goes back with the window:
+            // left as it was, it would fill a window that isn't. A window it
+            // made full screen `fit_screen` puts back.
+            if crate::call::stage::full_shown(app) {
+                let was_full = app.call.screen.is_some_and(|(_, already)| already);
+                let left = crate::call::update(app, crate::call::Event::Full(false));
+                return if was_full {
+                    left.chain(window::set_mode(id, window::Mode::Windowed))
+                } else {
+                    left
+                };
             }
-            Task::none()
+            // Read again after: a maximized window that fills the monitor
+            // already keeps its size, and no resize tells.
+            window::mode(id)
+                .then(move |mode| match mode {
+                    window::Mode::Windowed => window::set_mode(id, window::Mode::Fullscreen),
+                    window::Mode::Fullscreen => window::set_mode(id, window::Mode::Windowed),
+                    window::Mode::Hidden => Task::none(),
+                })
+                .chain(read_window_state(app))
+        }
+        Event::Minimize => Task::batch([
+            app.set_minimized(true),
+            id.map_or_else(Task::none, |id| window::minimize(id, true)),
+        ]),
+        Event::Minimized(minimized) => {
+            minimized.map_or_else(Task::none, |min| app.set_minimized(min))
         }
         // As the desktop's close button: to the tray, or quit.
         Event::Close => app.close_requested(),
@@ -843,7 +871,7 @@ fn mark_read(app: &mut App, room: &str) {
     else {
         return;
     };
-    let (last_read, mentions) = (listed.last_read.clone(), listed.mentions);
+    let (last_read, mentions) = (listed.last_read.clone(), listed.mention_kinds());
     app.client.dispatch(Action::MarkRead(room.to_owned()));
     if let Some(inbox) = &mut app.inbox {
         inbox.read.insert(room.to_owned(), last_read.clone());
@@ -1128,6 +1156,7 @@ pub fn inbox_sync(app: &mut App) {
         .map(|room| (room.id.as_str(), room.as_ref()))
         .collect();
     let row_of = |room: &yapfast_core::chat::ChatRoom| InboxRow {
+        direct: room.direct,
         id: room.id.clone(),
         name: if room.direct {
             room.name.clone()
@@ -1153,7 +1182,7 @@ pub fn inbox_sync(app: &mut App) {
     // The Mentions tab's pings: those the open rooms brought and those
     // Discord's Mentions inbox sent, once each, the newest first, under its
     // filter, and where each came from.
-    let mut pinged: Vec<(String, Arc<ChatMessage>, String, String)> = Vec::new();
+    let mut pinged = Vec::new();
     let mut covered: std::collections::HashSet<&str> = Default::default();
     if mentions_only {
         // The open rooms' first, as they may hold a newer edit.
@@ -1192,7 +1221,7 @@ pub fn inbox_sync(app: &mut App) {
                 continue;
             };
             let row = row_of(listed);
-            pinged.push((room.clone(), Arc::clone(message), row.name, row.place));
+            pinged.push((row.id, Arc::clone(message), row.name, row.place, row.direct));
         }
     }
     // Rooms with mentions but no message kept open below the pings, as
@@ -1208,7 +1237,7 @@ pub fn inbox_sync(app: &mut App) {
     // The pings' cards, laid out once rather than every frame or sync: one
     // already laid out for the same message stays.
     let mut mentions: Vec<MentionRow> = Vec::with_capacity(pinged.len());
-    for (room, message, name, place) in pinged {
+    for (room, message, name, place, direct) in pinged {
         let card = match laid
             .iter()
             .position(|kept| kept.room == room && Arc::ptr_eq(&kept.message, &message))
@@ -1217,6 +1246,7 @@ pub fn inbox_sync(app: &mut App) {
             None => crate::found::found(app, Arc::clone(&message)),
         };
         mentions.push(MentionRow {
+            direct,
             room,
             message,
             name,
@@ -1239,6 +1269,14 @@ pub fn inbox_sync(app: &mut App) {
     }
 }
 
+pub(crate) fn server_icon(app: &App) -> Option<&str> {
+    let icon = app.sidebar.header.icon.as_deref()?;
+    (discord_parts(app)
+        && crate::signin::workspace(app)
+        && !app.ctx().privacy.covers(crate::privacy::Detail::Servers))
+    .then_some(icon)
+}
+
 /// The bar across the window's top: Yapfast's frame, or Discord's bar
 /// under the desktop's.
 pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
@@ -1254,7 +1292,9 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     let place = if !workspace {
         "Yapfast".to_owned()
     } else if app.sidebar.header.server.is_none() {
-        "Direct Messages".to_owned()
+        tr("Direct Messages").to_owned()
+    } else if app.ctx().privacy.covers(crate::privacy::Detail::Servers) {
+        tr("Server").to_owned()
     } else {
         app.sidebar.header.name.clone()
     };
@@ -1269,26 +1309,35 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     let friends = workspace
         && app.sidebar.header.server.is_none()
         && crate::friends::dm_screen(app) == Some(DmScreen::Friends);
-    let place = if friends { "Friends".to_owned() } else { place };
-    let middle = row![
-        app.look()
+    let place = if friends {
+        tr("Friends").to_owned()
+    } else {
+        place
+    };
+    let icon: Element<'_, Message> = match server_icon(app) {
+        Some(url) => app
+            .ctx()
+            .avatar_drawn(Some(url), &place, &place, 16.0, 5.0, 1.0),
+        None => app
+            .look()
             .glyph(
                 if friends { Icon::Users } else { Icon::Dm },
                 16,
-                theme.secondary
+                theme.secondary,
             )
-            .boxed(16.0),
-        elide(place).size(12).font(BOLD).color(ink).shrink()
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+            .boxed(16.0)
+            .into(),
+    };
+    let middle = row![icon, elide(place).size(12).font(BOLD).color(ink).shrink()]
+        .spacing(8)
+        .align_y(Alignment::Center);
     let back = workspace && !settings_open && state.can_go_back();
     let forward = workspace && !settings_open && state.can_go_forward();
     let left = row![
         bar_button(
             app,
             Icon::ArrowLeft,
-            "Back",
+            tr("Back"),
             back.then_some(Event::Back),
             false,
             BarSize::Arrow
@@ -1296,49 +1345,55 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         bar_button(
             app,
             Icon::ArrowRight,
-            "Forward",
+            tr("Forward"),
             forward.then_some(Event::Forward),
             false,
             BarSize::Arrow
         ),
     ]
-    .padding(iced::Padding {
-        left: 12.0,
-        ..iced::Padding::ZERO
-    })
+    .spacing(8)
+    .padding(iced::Padding::ZERO.left(6))
     .align_y(Alignment::Center);
     let mut right = row![].align_y(Alignment::Center);
+    let mut update = app.update_available.then(|| update_button(app, height));
     if workspace && discord {
-        right = right.push(
-            row![
-                bar_button(
-                    app,
-                    Icon::Inbox,
-                    "Inbox",
-                    Some(Event::Inbox),
-                    app.inbox.is_some(),
-                    BarSize::Tool
-                ),
-                bar_button(
-                    app,
-                    Icon::Help,
-                    "Help",
-                    Some(Event::Help),
-                    false,
-                    BarSize::Tool
-                ),
-            ]
-            .spacing(4)
-            .padding(iced::Padding {
-                right: 11.5,
-                ..iced::Padding::ZERO
-            }),
-        );
+        let mut tools = row![
+            bar_button(
+                app,
+                Icon::Inbox,
+                tr("Inbox"),
+                Some(Event::Inbox),
+                app.inbox.is_some(),
+                BarSize::Tool
+            ),
+            bar_button(
+                app,
+                Icon::Help,
+                tr("Help"),
+                Some(Event::Help),
+                false,
+                BarSize::Tool
+            ),
+        ]
+        .spacing(4);
+        if let Some(update) = update.take() {
+            tools = tools.push(update);
+        }
+        right = right.push(tools.padding(iced::Padding {
+            right: 11.0,
+            ..iced::Padding::ZERO
+        }));
+    }
+    if let Some(update) = update {
+        right = right.push(update);
     }
     // The window's buttons, and a ground that moves it, only while Yapfast
     // draws the frame; under the desktop's the bar is Discord's alone.
     let framed = app.shell.own_title_bar;
     if framed {
+        if workspace && discord {
+            right = right.push(controls::bar(theme.outline, 1, 20));
+        }
         let maximized = app.shell.maximized;
         right = right
             .push(caption_button(
@@ -1366,7 +1421,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
                 true,
                 height,
             ));
-    } else if workspace {
+    } else if workspace || app.update_available {
         right = right.padding(iced::Padding {
             right: 4.0,
             ..iced::Padding::ZERO
@@ -1499,6 +1554,43 @@ fn bar_button<'a>(
         .into()
 }
 
+/// The id of the bar's update button, by which the tests find it.
+pub const UPDATE: &str = "bar-update";
+
+/// A newer release is offered and not skipped: Discord's green download
+/// (`GREEN_360`, 18 px as its bar's other tools) last of the bar's tools,
+/// after Help. Discord's shows while its update downloads and once it's
+/// ready; Yapfast's downloads only on Update and restart, so this tells
+/// of the release and opens About, where that is.
+fn update_button(app: &App, height: f32) -> Element<'_, Message> {
+    let theme = &app.theme;
+    let green = iced::Color::from_rgb8(0x23, 0xa5, 0x5a);
+    let glyph = if height < HEIGHT {
+        BarSize::Arrow.glyph()
+    } else {
+        BarSize::Tool.glyph()
+    };
+    let face = app
+        .look()
+        .glyph(Icon::Download, glyph, green)
+        .boxed(glyph as f32);
+    let face = button(container(face).center(Length::Fill))
+        .padding(0)
+        .width(BarSize::Tool.width())
+        .height((height - 2.0).min(24.0))
+        .on_press(crate::app::settings(crate::settings::Event::Open(
+            crate::settings::Section::About,
+        )))
+        .style(lit_style(None, theme.wash(0.08), 4.0));
+    tooltip(
+        container(face).id(iced::widget::Id::new(UPDATE)),
+        controls::tip(theme, tr("Update available")),
+        tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .into()
+}
+
 /// The window's minimize, maximize and close: close lights red. The three
 /// sit 2 px nearer the edge than their 36 px boxes put them, as Discord's
 /// do, so the close box is 2 px narrower and its glyph keeps its place.
@@ -1548,7 +1640,13 @@ fn caption_button(
 /// frame, while it isn't maximized: a layer over the window that only
 /// they take the pointer in.
 pub fn resize_edges(app: &App) -> Option<Element<'_, Message>> {
-    if !app.shell.own_title_bar || bar_height(app) == 0.0 || app.shell.maximized {
+    // AppKit handles the edges of resizable windows. winit's drag resize is
+    // unsupported on macOS.
+    if cfg!(target_os = "macos")
+        || !app.shell.own_title_bar
+        || bar_height(app) == 0.0
+        || app.shell.maximized
+    {
         return None;
     }
     use window::Direction;
@@ -1637,6 +1735,18 @@ fn inbox_place(app: &App) -> (f32, Point) {
 
 /// Whether the inbox popout shows: open, under its button in the bar or in
 /// the conversation's header, over the workspace.
+/// The inbox's list of the tab it shows, while it shows: Page Up and Down
+/// scroll it.
+pub fn inbox_list(app: &App) -> Option<&'static str> {
+    if !inbox_shown(app) {
+        return None;
+    }
+    Some(match app.inbox.as_ref()?.tab {
+        Tab::Unreads => UNREADS_LIST,
+        Tab::Mentions => MENTIONS_LIST,
+    })
+}
+
 pub fn inbox_shown(app: &App) -> bool {
     app.inbox.is_some()
         && (bar_height(app) > 0.0 && discord_parts(app) || header_tools(app).is_some())
@@ -1696,14 +1806,14 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         Tab::Unreads => look
             .icon_button(
                 Icon::CheckDouble,
-                crate::unreads::MARK_ALL,
+                crate::unreads::mark_all(),
                 (!inbox.blocks.is_empty()).then_some(Message::Bar(Event::InboxMarkAll(None))),
             )
             .size(FILTER_BUTTON, 18),
         Tab::Mentions => look
             .icon_button(
                 Icon::FiltersHorizontal,
-                "Filter",
+                tr("Filter"),
                 Message::Bar(Event::MentionsFilter),
             )
             .size(FILTER_BUTTON, 18),
@@ -1712,7 +1822,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     let friends = look
         .icon_button(
             Icon::Users,
-            "View Friend Requests",
+            tr("View Friend Requests"),
             Message::Bar(Event::InboxFriendRequests),
         )
         .size(FILTER_BUTTON, 16);
@@ -1730,7 +1840,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     let head = column![
         row![
             look.glyph(Icon::Inbox, 20, theme.text),
-            text("Inbox")
+            text(tr("Inbox"))
                 .size(16)
                 .font(theme.font("headings", BOLD))
                 .color(theme.text),
@@ -1740,7 +1850,11 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         .spacing(8)
         .height(TITLE_ROW)
         .align_y(Alignment::Center),
-        row![tab("Unreads", Tab::Unreads), tab("Mentions", Tab::Mentions)].spacing(4),
+        row![
+            tab(tr("Unreads"), Tab::Unreads),
+            tab(tr("Mentions"), Tab::Mentions)
+        ]
+        .spacing(4),
     ]
     .spacing(16)
     .padding(iced::Padding {
@@ -1773,14 +1887,16 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         if inbox.mentions.is_empty() && inbox.more.is_empty() {
             // As Discord's tab says it with nothing to list.
             column![
-                text("You made it through everything!")
+                text(tr("You made it through everything!"))
                     .size(16)
                     .font(BOLD)
                     .color(theme.text),
-                text("Whenever someone mentions you it will be saved here for 7 days.")
-                    .size(14)
-                    .color(theme.muted)
-                    .align_x(Alignment::Center),
+                text(tr(
+                    "Whenever someone mentions you it will be saved here for 7 days."
+                ))
+                .size(14)
+                .color(theme.muted)
+                .align_x(Alignment::Center),
             ]
             .spacing(8)
             .padding(iced::Padding {
@@ -1799,7 +1915,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
             }
             if !inbox.more.is_empty() {
                 list = list.push(
-                    text("More channels with mentions")
+                    text(tr("More channels with mentions"))
                         .size(12)
                         .color(theme.muted),
                 );
@@ -1862,12 +1978,19 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
 /// A ping's message as the Mentions tab shows it: where it came from over
 /// its card; a click jumps to it.
 fn mention_card<'a>(app: &'a App, ping: &'a MentionRow) -> Element<'a, Message> {
+    let ctx = app.ctx();
     let theme = &app.theme;
-    let mut where_ = row![elide(ping.name.as_str()).size(12).color(theme.secondary)];
+    let mut where_ = row![ctx.cover_dm(
+        ping.direct,
+        elide(ping.name.as_str()).size(12).color(theme.secondary)
+    )];
     if !ping.place.is_empty() {
         where_ = where_
             .push(text("·").size(12).color(theme.muted))
-            .push(elide(ping.place.as_str()).size(12).color(theme.muted));
+            .push(ctx.cover(
+                crate::privacy::Detail::Servers,
+                elide(ping.place.as_str()).size(12).color(theme.muted),
+            ));
     }
     let jump = Message::Bar(Event::InboxOpenMessage {
         room: ping.room.clone(),
@@ -1880,28 +2003,35 @@ fn mention_card<'a>(app: &'a App, ping: &'a MentionRow) -> Element<'a, Message> 
             top: 0.0,
             bottom: 0.0,
         }),
-        crate::found::found_view(app.ctx(), &ping.card, jump),
+        crate::found::found_view(ctx, &ping.card, jump),
     ]
     .spacing(2)
     .into()
 }
 
 fn inbox_line<'a>(app: &'a App, entry: &'a InboxRow) -> Element<'a, Message> {
+    let ctx = app.ctx();
     let theme = &app.theme;
     let mut names = column![
-        elide(entry.name.as_str())
-            .size(14)
-            .font(BOLD)
-            .color(theme.text)
+        ctx.cover_dm(
+            entry.direct,
+            elide(entry.name.as_str())
+                .size(14)
+                .font(BOLD)
+                .color(theme.text)
+        )
     ];
     if !entry.place.is_empty() {
-        names = names.push(elide(entry.place.as_str()).size(12).color(theme.muted));
+        names = names.push(ctx.cover(
+            crate::privacy::Detail::Servers,
+            elide(entry.place.as_str()).size(12).color(theme.muted),
+        ));
     }
     let avatar = match &entry.group_icon {
-        Some(group) => app
-            .ctx()
-            .face(Face::new(None, &entry.avatar_name, 32.0).group(Some(group.as_face()))),
-        None => app.ctx().avatar_tinted(
+        Some(group) => {
+            ctx.face(Face::new(None, &entry.avatar_name, 32.0).group(Some(group.as_face())))
+        }
+        None => ctx.avatar_tinted(
             entry.picture.as_deref(),
             &entry.avatar_name,
             &entry.id,

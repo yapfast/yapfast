@@ -118,6 +118,59 @@ async fn shows_a_forum_as_discords_client_does() {
     assert_eq!(dark.messages, 2);
     assert!(!opened("Keyboard shortcut list?"));
 
+    // Each forum post has its own member list, even though the posts share
+    // their parent's permissions. Switching posts must also switch lists.
+    let mut live = discord.live();
+    for name in [
+        "Welcome to #ideas",
+        "Dark theme for the sidebar",
+        "Welcome to #ideas",
+    ] {
+        let post = post(name);
+        discord.view(guild, Some(&post.id));
+        let members = live_where(&mut live, |event| match event {
+            Live::Members {
+                channel, members, ..
+            } if channel == post.id => Some(members),
+            _ => None,
+        })
+        .await;
+        let mut ids: Vec<_> = members.iter().map(|member| &member.user_id).collect();
+        ids.sort();
+        let mut expected: Vec<_> = post
+            .thread
+            .as_deref()
+            .unwrap()
+            .member_preview
+            .iter()
+            .collect();
+        expected.sort();
+        assert_eq!(ids, expected);
+    }
+    let welcome = post("Welcome to #ideas");
+    for (join, count) in [(true, 2), (false, 1)] {
+        discord
+            .join_thread(&welcome.id, join, "Toolbar")
+            .await
+            .unwrap();
+        live_where(&mut live, |event| match event {
+            Live::Members {
+                channel, members, ..
+            } if channel == welcome.id && members.len() == count => Some(()),
+            _ => None,
+        })
+        .await;
+    }
+    discord.view(guild, Some(&fixture.general));
+    let members = live_where(&mut live, |event| match event {
+        Live::Members {
+            channel, members, ..
+        } if channel == fixture.general => Some(members),
+        _ => None,
+    })
+    .await;
+    assert_eq!(members.len(), 4);
+
     // Their first messages, as their cards show them.
     let ids: Vec<&str> = active.iter().map(|name| post(name).id.as_str()).collect();
     let starters = discord.posts(guild, &forum.id, &ids).await.unwrap();
@@ -252,6 +305,10 @@ async fn posts_in_a_forum_as_discords_client_does() {
     // A post with a tag, text and a file lists, its first message with
     // them, as Discord sends it.
     let bug = details_tag(&ideas, 1);
+    let notes = tempfile::NamedTempFile::new().unwrap();
+    // Cross a chunk boundary, with a final short chunk.
+    let contents = b"steps\n".repeat(12_000);
+    std::fs::write(notes.path(), &contents).unwrap();
     let post = discord
         .post_in_forum(
             guild,
@@ -259,7 +316,7 @@ async fn posts_in_a_forum_as_discords_client_does() {
             "Crash when dragging",
             std::slice::from_ref(&bug),
             "It closes.",
-            vec![("notes.txt".into(), b"steps".to_vec())],
+            vec![("notes.txt".into(), notes.path().to_owned())],
         )
         .await
         .unwrap();
@@ -290,7 +347,26 @@ async fn posts_in_a_forum_as_discords_client_does() {
     assert_eq!(first[0].id, post, "the first message has the post's id");
     assert_eq!(first[0].content, "It closes.");
     assert_eq!(first[0].attachments.len(), 1);
-    assert_eq!(first[0].attachments[0].name, "notes.txt");
+    let file = &first[0].attachments[0];
+    assert_eq!(file.name, "notes.txt");
+    // A failed save keeps the old file and removes its temporary sibling.
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("notes.txt");
+    std::fs::write(&path, b"old").unwrap();
+    let size = contents.len() as u64;
+    assert!(
+        discord
+            .save_attachment(&file.url, &path, size - 1)
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+    discord
+        .save_attachment(&file.url, &path, size)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), contents);
     let creates: serde_json::Value =
         serde_json::from_str(&control(server, "GET", "/_control/thread-creates", "")).unwrap();
     let body = creates.as_array().unwrap().last().unwrap();
@@ -299,6 +375,68 @@ async fn posts_in_a_forum_as_discords_client_does() {
     assert_eq!(body["auto_archive_duration"], 4320);
     assert_eq!(body["message"]["content"], "It closes.");
     assert_eq!(body["message"]["attachments"][0]["filename"], "notes.txt");
+    use yapfast_discord::notifications::{Change, Level};
+    let idea = details_tag(&ideas, 0);
+    discord
+        .edit_thread(&post, &serde_json::json!({"name": "Dragging files"}))
+        .await
+        .unwrap();
+    discord
+        .edit_thread(&post, &serde_json::json!({"applied_tags": [&idea]}))
+        .await
+        .unwrap();
+    discord
+        .change_thread_notifications(&post, Change::Level(Some(Level::All)))
+        .await
+        .unwrap();
+    discord
+        .change_thread_notifications(
+            &post,
+            Change::Mute {
+                muted: true,
+                seconds: Some(900),
+            },
+        )
+        .await
+        .unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0].channel(&post).is_some_and(|channel| {
+            channel.name == "Dragging files"
+                && channel.thread.as_deref().is_some_and(|thread| {
+                    thread.tags == [idea.as_str()]
+                        && thread.level == Some(Level::All)
+                        && thread.mute.muted
+                        && thread.mute.until.is_some()
+                })
+        })
+    })
+    .await;
+    discord
+        .edit_thread(&post, &serde_json::json!({"archived": true}))
+        .await
+        .unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0].channel(&post).is_some_and(|channel| {
+            channel
+                .thread
+                .as_ref()
+                .is_some_and(|thread| thread.archived)
+        })
+    })
+    .await;
+    discord
+        .edit_thread(&post, &serde_json::json!({"archived": false}))
+        .await
+        .unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0].channel(&post).is_some_and(|channel| {
+            channel
+                .thread
+                .as_ref()
+                .is_some_and(|thread| !thread.archived)
+        })
+    })
+    .await;
     post_control(server, "/_control/forum-require-tag?off", "");
 }
 

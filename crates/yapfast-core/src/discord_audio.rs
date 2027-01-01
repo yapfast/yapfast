@@ -34,6 +34,20 @@ const SPEAKING_HOLD: Duration = Duration::from_millis(300);
 /// Frames quieter than this, in RMS dBFS, don't count as speech.
 const SPEAKING_FLOOR: f32 = -50.0;
 
+#[derive(Debug)]
+pub enum VoiceEnd {
+    Expired,
+    Disconnected,
+}
+
+impl std::fmt::Display for VoiceEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Discord voice disconnected. Join again to reconnect.")
+    }
+}
+
+impl std::error::Error for VoiceEnd {}
+
 /// Hears a Discord call: mixes everyone into the speakers, with the
 /// soundboard's sounds, and notes who spoke.
 pub struct Hearing {
@@ -41,7 +55,7 @@ pub struct Hearing {
     deafened: AtomicBool,
     heard: Mutex<HashMap<u64, Instant>>,
     sounds: Mutex<Vec<Playing>>,
-    ended: UnboundedSender<String>,
+    ended: UnboundedSender<VoiceEnd>,
 }
 
 /// A soundboard sound playing: 48 kHz interleaved stereo, how far it has
@@ -56,7 +70,7 @@ struct Playing {
 const SOUNDS_AT_ONCE: usize = 8;
 
 impl Hearing {
-    pub fn new(ended: UnboundedSender<String>) -> Self {
+    pub fn new(ended: UnboundedSender<VoiceEnd>) -> Self {
         Self {
             output: Mutex::default(),
             deafened: AtomicBool::new(false),
@@ -146,8 +160,12 @@ impl Listener for Hearing {
         }
     }
 
-    fn disconnected(&self, reason: &str) {
-        let _ = self.ended.send(reason.to_owned());
+    fn disconnected(&self, _: &str) {
+        let _ = self.ended.send(VoiceEnd::Disconnected);
+    }
+
+    fn invalidated(&self) {
+        let _ = self.ended.send(VoiceEnd::Expired);
     }
 
     /// The call's thread decodes and mixes everyone each 20 ms; held up,
@@ -360,8 +378,7 @@ struct CaptureRequest {
     reverse: Reverse,
     out: Microphone,
     track: Track,
-    stop: Arc<AtomicBool>,
-    talking: Arc<AtomicBool>,
+    state: Arc<CaptureState>,
     opened: mpsc::SyncSender<Result<()>>,
 }
 
@@ -399,22 +416,46 @@ impl MicrophoneThread {
 
 /// Sends the processed microphone to the call until dropped.
 pub struct Capture {
-    stop: Arc<AtomicBool>,
-    talking: Arc<AtomicBool>,
+    state: Arc<CaptureState>,
     track: Track,
+}
+
+/// Serializes the voice gate's changes to the track with stopping a capture.
+#[derive(Default)]
+struct CaptureState {
+    stop: AtomicBool,
+    talking: Mutex<bool>,
+}
+
+impl CaptureState {
+    fn set_talking(&self, open: bool, set_playing: impl FnOnce(bool)) {
+        let mut talking = self.talking.lock().unwrap();
+        if !self.stop.load(Ordering::Relaxed) && *talking != open {
+            *talking = open;
+            set_playing(open);
+        }
+    }
+
+    fn stop(&self, pause: impl FnOnce()) {
+        let mut talking = self.talking.lock().unwrap();
+        self.stop.store(true, Ordering::Relaxed);
+        *talking = false;
+        pause();
+    }
 }
 
 impl Capture {
     /// Whether the voice gate is open: the microphone hears speech.
     pub fn talking(&self) -> bool {
-        self.talking.load(Ordering::Relaxed)
+        *self.state.talking.lock().unwrap()
     }
 }
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        let _ = self.track.pause();
+        self.state.stop(|| {
+            let _ = self.track.pause();
+        });
     }
 }
 
@@ -1016,27 +1057,56 @@ pub fn capture(
     out: Microphone,
     track: Track,
 ) -> Result<Capture> {
-    let (opened, result) = mpsc::sync_channel(1);
-    let stop = Arc::new(AtomicBool::new(false));
-    let talking = Arc::new(AtomicBool::new(false));
+    // A successful send must mean the caller received the microphone in
+    // time. A buffered reply could succeed just as recv_timeout gives up.
+    let (opened, result) = mpsc::sync_channel(0);
+    let state = Arc::new(CaptureState::default());
     thread.start(CaptureRequest {
         microphone: microphone.map(str::to_owned),
         reverse,
         out,
         track: track.clone(),
-        stop: stop.clone(),
-        talking: talking.clone(),
+        state: state.clone(),
         opened,
     })?;
+    wait_for_microphone(result, &state.stop, Duration::from_secs(5))?;
+    Ok(Capture { state, track })
+}
+
+fn wait_for_microphone(
+    result: Receiver<Result<()>>,
+    stop: &AtomicBool,
+    wait: Duration,
+) -> Result<()> {
     result
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| anyhow!("The microphone didn't open in time."))?
-        .context("Could not open your microphone. Check permissions or choose another device.")?;
-    Ok(Capture {
-        stop,
-        talking,
-        track,
-    })
+        .recv_timeout(wait)
+        .map_err(|_| {
+            stop.store(true, Ordering::Relaxed);
+            anyhow!("The microphone didn't open in time.")
+        })?
+        .context("Could not open your microphone. Check permissions or choose another device.")
+}
+
+/// Skip an expired request still in the queue. If the device opened too
+/// late, drop the stream before reading a single sample.
+fn open_for_capture<T>(
+    stop: &AtomicBool,
+    opened: &SyncSender<Result<()>>,
+    open: impl FnOnce() -> Result<T>,
+) -> Option<T> {
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    match open() {
+        Ok(stream) => {
+            opened.send(Ok(())).ok()?;
+            Some(stream)
+        }
+        Err(error) => {
+            let _ = opened.send(Err(error));
+            None
+        }
+    }
 }
 
 impl CaptureRequest {
@@ -1045,15 +1115,10 @@ impl CaptureRequest {
     /// didn't open.
     fn run(self, denoiser: Option<Denoiser>) -> Option<Denoiser> {
         let mut channels = crate::voice_modules::get().channels();
-        let mut stream = match open_microphone(self.microphone.as_deref(), channels) {
-            Ok(stream) => {
-                let _ = self.opened.send(Ok(()));
-                stream
-            }
-            Err(error) => {
-                let _ = self.opened.send(Err(error));
-                return denoiser;
-            }
+        let Some(mut stream) = open_for_capture(&self.state.stop, &self.opened, || {
+            open_microphone(self.microphone.as_deref(), channels)
+        }) else {
+            return denoiser;
         };
         // The modules aren't Send, so they live on this thread.
         let mut processing = Processing::new(denoiser);
@@ -1072,7 +1137,7 @@ impl CaptureRequest {
         let mut asked = channels;
         let mut sending = false;
         let mut processed = true;
-        while !self.stop.load(Ordering::Relaxed) {
+        while !self.state.stop.load(Ordering::Relaxed) {
             let modules = crate::voice_modules::get();
             if modules.channels() != asked {
                 asked = modules.channels();
@@ -1150,16 +1215,15 @@ impl CaptureRequest {
             };
             if open != sending {
                 sending = open;
-                self.talking.store(open, Ordering::Relaxed);
-                let _ = if open {
-                    self.track.play()
-                } else {
-                    self.track.pause()
-                };
+                self.state.set_talking(open, |playing| {
+                    let _ = if playing {
+                        self.track.play()
+                    } else {
+                        self.track.pause()
+                    };
+                });
             }
         }
-        self.talking.store(false, Ordering::Relaxed);
-        let _ = self.track.pause();
         Some(processing.denoiser)
     }
 }
@@ -1173,6 +1237,9 @@ impl CaptureRequest {
 /// for echo cancellation, given a 20 ms stereo frame at a time as a call
 /// gives it; then `YAPFAST_AUDIO_ECHOED` gets the microphone with only echo
 /// cancelled. `YAPFAST_LEVELING=off` turns off evening out the voice.
+/// `YAPFAST_NOISE_LIFT=off` leaves a quiet microphone as it is for
+/// DeepFilterNet; a number is the lift in dB it starts from, as one kept from
+/// an earlier call.
 /// `YAPFAST_PUSH_TO_TALK`, a byte for each block, not 0 while the key is
 /// down, puts the microphone in push-to-talk.
 #[test]
@@ -1192,6 +1259,11 @@ fn processes_a_recording() {
     }
     if std::env::var("YAPFAST_LEVELING").is_ok_and(|value| value == "off") {
         crate::leveling::set_enabled(false);
+    }
+    match std::env::var("YAPFAST_NOISE_LIFT").as_deref() {
+        Ok("off") => crate::noise::set_lifting(false),
+        Ok(lift) => crate::noise::set_lift(lift.parse().unwrap()),
+        Err(_) => {}
     }
     let input = std::fs::read(std::env::var("YAPFAST_AUDIO_IN").unwrap()).unwrap();
     let read = |name| -> Vec<i16> {
@@ -1293,6 +1365,11 @@ fn processes_a_recording() {
         "{blocks} blocks, the gate opened {opened} times, {:?} a block",
         took / blocks
     );
+    #[cfg(feature = "deep-filter")]
+    println!(
+        "the microphone ended lifted {:.1} dB",
+        processing.denoiser.lifted()
+    );
     std::fs::write(std::env::var("YAPFAST_AUDIO_OUT").unwrap(), processed).unwrap();
     if let Ok(path) = std::env::var("YAPFAST_AUDIO_SENT") {
         std::fs::write(path, sent).unwrap();
@@ -1321,6 +1398,60 @@ fn open_microphone(microphone: Option<&str>, channels: u16) -> Result<LastingInp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_capture_cannot_resume_the_track() {
+        let state = CaptureState::default();
+        let playing = AtomicBool::new(false);
+        // The worker has finished processing speech, but mute reaches the
+        // track before the worker can open its gate.
+        state.stop(|| playing.store(false, Ordering::Relaxed));
+        state.set_talking(true, |open| playing.store(open, Ordering::Relaxed));
+        assert!(!playing.load(Ordering::Relaxed));
+        assert!(!*state.talking.lock().unwrap());
+    }
+
+    #[test]
+    fn muting_during_a_gate_transition_leaves_the_track_paused() {
+        let state = CaptureState::default();
+        let playing = AtomicBool::new(false);
+        let (opening, opened) = mpsc::sync_channel(0);
+        let (resume, resumed) = mpsc::sync_channel(0);
+        thread::scope(|scope| {
+            let state = &state;
+            let playing = &playing;
+            scope.spawn(move || {
+                state.set_talking(true, |open| {
+                    opening.send(()).unwrap();
+                    resumed.recv().unwrap();
+                    playing.store(open, Ordering::Relaxed);
+                });
+            });
+            opened.recv().unwrap();
+            scope.spawn(move || state.stop(|| playing.store(false, Ordering::Relaxed)));
+            resume.send(()).unwrap();
+        });
+        assert!(!playing.load(Ordering::Relaxed));
+        assert!(!*state.talking.lock().unwrap());
+    }
+
+    #[test]
+    fn a_timed_out_microphone_never_starts_capturing() {
+        let (opened, result) = mpsc::sync_channel(0);
+        let stop = AtomicBool::new(false);
+        let stream = open_for_capture(&stop, &opened, || {
+            // The caller times out while the device is still opening.
+            assert!(wait_for_microphone(result, &stop, Duration::ZERO).is_err());
+            Ok(())
+        });
+        assert!(stream.is_none());
+
+        // The same timeout while queued skips opening the device at all.
+        let stream = open_for_capture(&stop, &opened, || -> Result<()> {
+            panic!("opened a microphone after timeout");
+        });
+        assert!(stream.is_none());
+    }
 
     #[test]
     fn mixing_adds_voices_and_clips() {

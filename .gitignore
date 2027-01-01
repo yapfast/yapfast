@@ -17,6 +17,8 @@ target/
 !/docs/measurements/README.md
 /DESIGN.md
 /PRODUCT.md
+# Agent transcripts from review runs, which name files and quote code.
+/.audit-*.jsonl
 /deploy/
 /experiments/
 /inspirations/

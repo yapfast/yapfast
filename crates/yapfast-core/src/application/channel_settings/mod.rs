@@ -114,7 +114,7 @@ impl ChannelSettingsScreen {
         let (_, draft) = self.overview.as_ref()?;
         let name = channel_name(&draft.name, self.kind);
         if name.is_empty() {
-            return Some("Give it a name.".into());
+            return Some(crate::i18n::tr("Give it a name.").into());
         }
         if name.chars().count() > places::CHANNEL_NAME_LIMIT {
             return Some(format!(

@@ -17,6 +17,15 @@ use crate::{
 };
 
 use super::{Event, PERSON, VOICE_CARD_PEOPLE, VOICE_CARD_WIDTH};
+use yapfast_core::i18n::{self, tr};
+
+/// A person's name size in voice.
+const NAME_SIZE: f32 = 15.0;
+/// What stays of the name when what follows it takes the row, in its size:
+/// a letter or two and the ellipsis, as in the member list.
+const NAME_KEPT: f32 = 3.0;
+/// The room between the name and its tag and badges.
+const NAME_GAP: f32 = 4.0;
 
 impl<'a> super::View<'a> {
     /// Who is in a busy voice channel, beside its row: a line summing them
@@ -43,10 +52,17 @@ impl<'a> super::View<'a> {
             let mut line = row![
                 self.cx
                     .avatar(person.avatar.as_deref(), &person.name, 20.0, 10.0, opacity),
-                elide(person.name.as_str())
+                self.cx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    elide(
+                        self.cx
+                            .layout
+                            .display_name(self.cx.state, &person.id, &person.name)
+                    )
                     .size(theme.type_size("names", 14.0))
                     .font(theme.font("names", MEDIUM))
-                    .color(faded(theme.text, opacity)),
+                    .color(faded(theme.text, opacity))
+                ),
             ]
             .spacing(8)
             .height(26)
@@ -71,7 +87,7 @@ impl<'a> super::View<'a> {
         let more = people.len().saturating_sub(VOICE_CARD_PEOPLE);
         if more > 0 {
             card = card.push(
-                text(format!("and {more} more"))
+                text(i18n::fill(tr("and {} more"), &[&more]))
                     .size(theme.type_size("small", 12.0))
                     .font(theme.font("small", crate::fonts::REGULAR))
                     .color(theme.muted),
@@ -95,7 +111,7 @@ impl<'a> super::View<'a> {
     /// right click opens their voice menu.
     pub(super) fn voice_person(
         self,
-        room: &str,
+        room: &'a str,
         person: &'a VoicePerson,
         live: Option<&yapfast_core::voice::Participant>,
     ) -> Element<'a, Message> {
@@ -116,6 +132,7 @@ impl<'a> super::View<'a> {
         } else {
             theme.secondary
         };
+        // Still while they speak too, as in Discord's client.
         let avatar = self
             .cx
             .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);
@@ -146,14 +163,15 @@ impl<'a> super::View<'a> {
         } else {
             avatar
         };
-        // The name takes the room, its marks at the row's end: in its
-        // display name style's font alone, in the row's own colour, as
-        // names in a server show, then the server tag's chip.
-        let mut name = row![person_name(self.cx, person, speaking, faded(ink, opacity))]
-            .spacing(4)
-            .align_y(Alignment::Center);
+        // The name takes the room and gives way first, cut with "…" but
+        // keeping its start; what follows it (the server tag's chip, a
+        // plugin's badges) follows it and is cut at the line's end, so the
+        // row's own marks after it keep their room. In its display name
+        // style's font alone, in the row's own colour, as names in a server
+        // show.
+        let mut after = row![].spacing(NAME_GAP).align_y(Alignment::Center);
         if let Some(tag) = self.cx.state.cosmetics.tag(person.tag.as_ref()) {
-            name = name.push(self.cx.tag_chip(
+            after = after.push(self.cx.tag_chip(
                 &tag.text,
                 tag.badge.as_deref(),
                 crate::looks::Chip {
@@ -168,9 +186,30 @@ impl<'a> super::View<'a> {
                 opacity,
             ));
         }
+        // What plugins mark the person with: badges after the name, their
+        // buttons under the pointer, and the tooltip.
+        #[cfg(feature = "plugins")]
+        let plugged = crate::plugin_slots::row_marks(self.cx, room, Some(&person.id));
+        #[cfg(feature = "plugins")]
+        for badge in plugged.badges {
+            after = after.push(badge);
+        }
+        let name = crate::widgets::name_line(
+            person_name(self.cx, person, speaking, faded(ink, opacity)),
+            after,
+        )
+        .spacing(NAME_GAP)
+        .keep(NAME_SIZE * NAME_KEPT)
+        .whole();
         let mut face = row![avatar, container(name).width(Length::Fill)]
             .spacing(8)
             .align_y(Alignment::Center);
+        #[cfg(feature = "plugins")]
+        if pointed {
+            for button in plugged.buttons {
+                face = face.push(button);
+            }
+        }
         if !marks.elsewhere {
             if marks.video {
                 face = face.push(self.cx.look.glyph(Icon::Video, 16, theme.muted));
@@ -194,7 +233,7 @@ impl<'a> super::View<'a> {
                 face = face.push(
                     tooltip(
                         self.cx.look.glyph(Icon::MicOff, 16, theme.danger),
-                        controls::tip(theme, "Speaking is restricted in this channel"),
+                        controls::tip(theme, tr("Speaking is restricted in this channel")),
                         tooltip::Position::Top,
                     )
                     .gap(4),
@@ -250,11 +289,24 @@ impl<'a> super::View<'a> {
         // A click opens their card; pressed and moved, they're dragged
         // toward another voice channel, where their menu's Move to offers
         // one.
-        let drags = Drags::new(menu)
-            .click(Message::Call(crate::call::Event::Profile(user.clone())))
-            .drag(move |_| {
-                Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
-            });
+        let click = if marks.streaming
+            && !marks.elsewhere
+            && !live.is_some_and(|p| p.local)
+            && self.cx.state.discord_user.as_ref() != Some(&user)
+        {
+            crate::call::Event::ClickStreamer(room.clone(), user.clone())
+        } else {
+            crate::call::Event::Profile(user.clone())
+        };
+        let drags = Drags::new(menu).click(Message::Call(click)).drag(move |_| {
+            Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
+        });
+        #[cfg(feature = "plugins")]
+        if let Some(tip) = plugged.tip.filter(|_| !marks.elsewhere) {
+            return tooltip(drags, controls::tip(theme, tip), tooltip::Position::Right)
+                .gap(4)
+                .into();
+        }
         if !marks.elsewhere {
             // How long they've been in the channel, from when Yapfast saw
             // them join; made only under the pointer, so no clock ticks
@@ -263,8 +315,10 @@ impl<'a> super::View<'a> {
             return match since {
                 Some(joined) => {
                     let now = yapfast_core::clock::now_ms() / 1000;
-                    let words =
-                        format!("In voice for {}", yapfast_core::clock::lasted(joined, now));
+                    let words = i18n::fill(
+                        tr("In voice for {}"),
+                        &[&yapfast_core::clock::lasted(joined, now)],
+                    );
                     tooltip(drags, controls::tip(theme, words), tooltip::Position::Top)
                         .gap(4)
                         .into()
@@ -275,7 +329,7 @@ impl<'a> super::View<'a> {
         // This account, in the call from another client.
         tooltip(
             drags,
-            controls::tip(theme, "Connected on another client"),
+            controls::tip(theme, tr("Connected on another client")),
             tooltip::Position::Top,
         )
         .gap(4)
@@ -352,9 +406,14 @@ pub(crate) fn person_name<'a>(
         None if speaking => BOLD,
         None => MEDIUM,
     };
-    elide(crate::fonts::shown_name(&person.name, own))
-        .size(15)
+    cx.cover(
+        crate::privacy::Detail::DisplayNames,
+        elide(crate::fonts::shown_name(
+            cx.layout.display_name(cx.state, &person.id, &person.name),
+            own,
+        ))
+        .size(NAME_SIZE)
         .font(font)
-        .color(ink)
-        .into()
+        .color(ink),
+    )
 }

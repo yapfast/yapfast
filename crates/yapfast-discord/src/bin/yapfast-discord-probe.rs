@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use yapfast_discord::{
     api::Api,
     ready::Access,
-    service::{Discord, Snapshot, Status},
+    service::{Discord, LinkedSession, Snapshot, Status},
     token,
     voice::{CHANNELS, Call, FRAME, Listener, SAMPLE_RATE, live_microphone},
 };
@@ -39,8 +39,10 @@ async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("store-token") => {
+            eprintln!("QR sign-in is safer. Reusing a token can sign out the original app.");
+            token::check()?;
             let token = read_hidden("Paste the test account's token (hidden): ")?;
-            token::store_as(&token, token::Origin::Pasted)?;
+            LinkedSession::confirm_pasted(&token).await?;
             println!("Saved in the OS credential store.");
             whoami().await
         }
@@ -153,7 +155,7 @@ async fn online(discord: &Discord) -> Result<Arc<Snapshot>> {
         let snapshot = snapshots.borrow_and_update().clone();
         match &snapshot.status {
             Status::Online => return Ok(snapshot),
-            Status::Offline(reason) => bail!("{reason}"),
+            Status::Offline(reason) | Status::Stopped { reason, .. } => bail!("{reason}"),
             Status::Connecting => {}
         }
     }
