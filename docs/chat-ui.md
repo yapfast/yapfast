@@ -245,7 +245,9 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   menu is open. A pointer that stays put is told what's under it as the
   buttons change, so its tooltip and highlight match what a click does.
 - A GIF picker next to the emoji button, on Discord: a search over Klipy,
-  trending terms and favourites, as in Discord's client. A click sends a GIF,
+  trending terms and favourites, as in Discord's client. A dropdown beside
+  the search switches it to Tenor or Giphy, as Vencord's GifProviderSwitcher
+  does, and the choice is kept. A click sends a GIF,
   Shift and a click puts it in the message, and a star keeps it among the
   favourites, its tooltip saying "Add to Favorites" or "Remove from
   Favorites"; GIFs and moving pictures in messages have the star too. Ctrl+G

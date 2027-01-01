@@ -2,7 +2,7 @@
 //! account's favourites, and the pictures the picker shows.
 
 use super::*;
-use crate::chat::{FavoriteGif, Gif, GifCategory};
+use crate::chat::{FavoriteGif, Gif, GifCategory, GifProvider};
 use tokio::sync::{Semaphore, SemaphorePermit, watch};
 
 /// The largest GIF picture the picker downloads. A favourite from another
@@ -35,9 +35,9 @@ pub(super) fn command(
     };
     let discord = match (&command, discord) {
         (
-            DiscordCommand::GifCategories
-            | DiscordCommand::Gifs(_)
-            | DiscordCommand::GifSuggestions(_)
+            DiscordCommand::GifCategories(_)
+            | DiscordCommand::Gifs(..)
+            | DiscordCommand::GifSuggestions(..)
             | DiscordCommand::GifPicked { .. }
             | DiscordCommand::FavoriteGifs
             | DiscordCommand::SetFavoriteGifs(_)
@@ -47,12 +47,13 @@ pub(super) fn command(
             | DiscordCommand::PrefetchFavorites(_),
             Ok(discord),
         ) => discord.clone(),
-        (DiscordCommand::GifCategories, Err(why)) => {
-            let _ = events.send(Event::GifCategories(Err(why.into())));
+        (DiscordCommand::GifCategories(provider), Err(why)) => {
+            let _ = events.send(Event::GifCategories(*provider, Err(why.into())));
             return None;
         }
-        (DiscordCommand::Gifs(query), Err(why)) => {
+        (DiscordCommand::Gifs(query, provider), Err(why)) => {
             let _ = events.send(Event::Gifs {
+                provider: *provider,
                 query: query.clone(),
                 result: Err(why.into()),
             });
@@ -63,7 +64,7 @@ pub(super) fn command(
             return None;
         }
         (
-            DiscordCommand::GifSuggestions(_)
+            DiscordCommand::GifSuggestions(..)
             | DiscordCommand::GifPicked { .. }
             | DiscordCommand::SetFavoriteGifs(_)
             | DiscordCommand::SetFavoriteEmojis(_)
@@ -76,25 +77,31 @@ pub(super) fn command(
     };
     let events = events.clone();
     match command {
-        DiscordCommand::GifCategories => {
+        DiscordCommand::GifCategories(provider) => {
             tokio::spawn(async move {
                 // The home Discord last answered shows at once, and one answered
                 // within a day is shown without asking again: its terms are
-                // trending ones, which move daily.
-                let kept = tokio::task::spawn_blocking(yapfast_discord::cache::gif_home_answer)
-                    .await
-                    .ok()
-                    .flatten();
+                // trending ones, which move daily. Only Discord's provider's
+                // home is kept.
+                let klipy = provider == GifProvider::Klipy;
+                let kept = if klipy {
+                    tokio::task::spawn_blocking(yapfast_discord::cache::gif_home_answer)
+                        .await
+                        .ok()
+                        .flatten()
+                } else {
+                    None
+                };
                 if let Some(home) = &kept {
                     let (categories, preview) = kept_home(home);
-                    let _ = events.send(Event::GifCategories(Ok((categories, preview))));
+                    let _ = events.send(Event::GifCategories(provider, Ok((categories, preview))));
                     if yapfast_discord::cache::gif_home_is_fresh(home.fetched) {
                         let urls = home.terms.iter().map(|term| term.src.clone()).collect();
                         keep_home_pictures(&discord, urls).await;
                         return;
                     }
                 }
-                match discord.gifs_trending().await {
+                match discord.gifs_trending(api_provider(provider)).await {
                     Ok(trending) => {
                         let categories = trending
                             .categories
@@ -116,12 +123,15 @@ pub(super) fn command(
                                 .collect(),
                             preview: trending.preview.as_ref().map(kept_gif),
                         };
-                        let _ = tokio::task::spawn_blocking(move || {
-                            yapfast_discord::cache::keep_gif_home_answer(&home);
-                        })
-                        .await;
+                        if klipy {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                yapfast_discord::cache::keep_gif_home_answer(&home);
+                            })
+                            .await;
+                        }
                         let preview = trending.preview.map(gif);
-                        let _ = events.send(Event::GifCategories(Ok((categories, preview))));
+                        let _ =
+                            events.send(Event::GifCategories(provider, Ok((categories, preview))));
                         let urls = trending
                             .categories
                             .into_iter()
@@ -134,29 +144,37 @@ pub(super) fn command(
                         tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not refresh the GIF picker's home");
                     }
                     Err(error) => {
-                        let _ = events.send(Event::GifCategories(Err(format!(
-                            "Couldn't load GIFs: {error}"
-                        ))));
+                        let _ = events.send(Event::GifCategories(
+                            provider,
+                            Err(format!("Couldn't load GIFs: {error}")),
+                        ));
                     }
                 }
             });
         }
-        DiscordCommand::Gifs(query) => {
+        DiscordCommand::Gifs(query, provider) => {
             tokio::spawn(async move {
                 let found = match &query {
-                    Some(query) => discord.gifs_search(query).await,
-                    None => discord.gifs_trending_gifs().await,
+                    Some(query) => discord.gifs_search(api_provider(provider), query).await,
+                    None => discord.gifs_trending_gifs(api_provider(provider)).await,
                 };
                 let result = found
                     .map(|gifs| gifs.into_iter().map(gif).collect())
                     .map_err(|error| format!("Couldn't load GIFs: {error}"));
-                let _ = events.send(Event::Gifs { query, result });
+                let _ = events.send(Event::Gifs {
+                    provider,
+                    query,
+                    result,
+                });
             });
         }
-        DiscordCommand::GifSuggestions(query) => {
+        DiscordCommand::GifSuggestions(query, provider) => {
             tokio::spawn(async move {
                 // As Discord's client asks: five, which show under the results.
-                match discord.gifs_suggest(&query, 5).await {
+                match discord
+                    .gifs_suggest(api_provider(provider), &query, 5)
+                    .await
+                {
                     Ok(terms) => {
                         let _ = events.send(Event::GifSuggestions { query, terms });
                     }
@@ -839,6 +857,16 @@ fn favorite(favorite: yapfast_discord::gifs::Favorite) -> FavoriteGif {
         width: favorite.width,
         height: favorite.height,
         order: favorite.order,
+    }
+}
+
+/// The Discord crate's name for where the picker searches.
+fn api_provider(provider: GifProvider) -> yapfast_discord::gif_provider::Provider {
+    use yapfast_discord::gif_provider::Provider;
+    match provider {
+        GifProvider::Klipy => Provider::Klipy,
+        GifProvider::Tenor => Provider::Tenor,
+        GifProvider::Giphy => Provider::Giphy,
     }
 }
 
