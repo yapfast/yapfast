@@ -115,13 +115,13 @@ fn main() -> Result<()> {
     // First, so nothing a desktop handed over with the link is read as an option.
     let handed = handed_link(&mut arguments);
     let renderer = renderer_argument(&mut arguments)?;
-    let background = flag_argument(&mut arguments, "--background");
+    let background = cli::flag_argument(&mut arguments, "--background");
     // Safe mode must be read before anything opens the plugin store or helper.
     #[cfg(feature = "plugins")]
-    yapfast_core::cli::parse_no_plugins(&mut arguments);
+    cli::parse_no_plugins(&mut arguments);
     #[cfg(not(feature = "plugins"))]
-    let _ = flag_argument(&mut arguments, NO_PLUGINS);
-    let default_theme = flag_argument(&mut arguments, "--default-theme");
+    let _ = cli::flag_argument(&mut arguments, cli::NO_PLUGINS);
+    let default_theme = cli::flag_argument(&mut arguments, "--default-theme");
     let theme_dev = theme_dev_argument(&mut arguments)?;
     let mut links: Vec<String> = handed.clone().ok().flatten().into_iter().collect();
     if !arguments
@@ -417,7 +417,7 @@ fn relaunch_program(
     command.args(arguments);
     #[cfg(feature = "plugins")]
     if yapfast_core::plugins::safe_mode() {
-        command.arg(NO_PLUGINS);
+        command.arg(cli::NO_PLUGINS);
     }
     match gpu_failure {
         Some(reason) => command
@@ -560,16 +560,6 @@ fn launch(_: std::path::PathBuf, _: bool, _: Start<'_>, _: (Option<usize>, bool)
     )
 }
 
-/// Whether `flag` was given, taking it out of `arguments`.
-fn flag_argument(arguments: &mut Vec<String>, flag: &str) -> bool {
-    let before = arguments.len();
-    arguments.retain(|argument| argument != flag);
-    arguments.len() != before
-}
-
-/// Starts in safe mode, without plugins.
-const NO_PLUGINS: &str = "--no-plugins";
-
 /// Comes before the link a desktop hands Yapfast, as its registrations
 /// write it: `yapfast --open-link LINK`.
 const OPEN_LINK: &str = "--open-link";
@@ -691,7 +681,7 @@ mod tests {
         );
         // What the restart reads back is what this start had.
         let mut read = restart;
-        assert!(flag_argument(&mut read, "--default-theme"));
+        assert!(cli::flag_argument(&mut read, "--default-theme"));
         assert_eq!(
             theme_dev_argument(&mut read).unwrap(),
             Some("my theme".into())

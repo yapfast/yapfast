@@ -1732,8 +1732,11 @@ pub fn author_badges<'a>(
         ctx.state.plugins.as_ref(),
         yapfast_core::discord::sender_user(&message.sender),
     ) && let Some(identity) = plugins.identity_of(person, server)
+        && identity.applies(
+            yapfast_plugin_api::identity::IdentityField::Rest,
+            yapfast_plugin_api::identity::IdentityPlace::Message,
+        )
     {
-        let identity = identity.at(yapfast_plugin_api::identity::IdentityPlace::Message);
         for badge in identity.badges.iter().take(3) {
             chips.push(badge_chip(
                 ctx.look,

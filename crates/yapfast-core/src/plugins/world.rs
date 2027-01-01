@@ -818,7 +818,12 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
         mentions_me: message.mentions_me,
         pinned: message.pinned,
         webhook: message.webhook,
-        stickers: chat_stickers(message),
+        stickers: chat_stickers(message)
+            .map(|(id, name)| yapfast_plugin_api::event::StickerView {
+                id: id.to_owned(),
+                name: name.to_owned(),
+            })
+            .collect(),
         flags: message.flags,
         embeds: message
             .embeds
@@ -910,19 +915,15 @@ pub fn raw_body(message: &ChatMessage, room: &str) -> String {
 
 /// The stickers a message of the timeline carries, by the id their picture's
 /// address names.
-pub fn chat_stickers(message: &ChatMessage) -> Vec<yapfast_plugin_api::event::StickerView> {
+pub(crate) fn chat_stickers(message: &ChatMessage) -> impl Iterator<Item = (&str, &str)> {
     message
         .attachments
         .iter()
         .filter(|file| file.placement == crate::chat::Placement::Sticker)
         .filter_map(|file| {
             let id = yapfast_plugin_api::event::StickerView::id_of(file.url.as_deref()?)?;
-            Some(yapfast_plugin_api::event::StickerView {
-                id: id.to_owned(),
-                name: file.name.clone(),
-            })
+            Some((id, file.name.as_str()))
         })
-        .collect()
 }
 
 /// The system's time zone by its IANA name: `TZ`, else what `/etc/localtime`

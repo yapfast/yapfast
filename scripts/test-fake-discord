@@ -43,20 +43,20 @@ start_fake() {
   bun testing/fake_discord.ts --port "$port" "$@" >"$log" 2>&1 &
   local fake=$!
   fakes+=("$fake")
-  for _ in $(seq 100); do
-    curl -fsS --max-time 1 "http://127.0.0.1:$port/_control/health" >/dev/null 2>&1 && break
+  for _ in {1..100}; do
     if ! kill -0 "$fake" 2>/dev/null; then
       echo "The fake Discord exited before it was ready:" >&2
       tail -20 "$log" >&2
       exit 1
     fi
+    if curl -fsS --max-time 1 "http://127.0.0.1:$port/_control/health" >/dev/null 2>&1; then
+      server="http://127.0.0.1:$port"
+      return 0
+    fi
     sleep 0.1
   done
-  curl -fsS --max-time 1 "http://127.0.0.1:$port/_control/health" >/dev/null || {
-    echo "The fake Discord did not answer on port $port; see $log" >&2
-    exit 1
-  }
-  server="http://127.0.0.1:$port"
+  echo "The fake Discord did not answer on port $port; see $log" >&2
+  exit 1
 }
 
 if command -v cargo-nextest >/dev/null; then

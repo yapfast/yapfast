@@ -1,4 +1,6 @@
 use super::*;
+use decorate_cache::RowKey;
+use yapfast_plugin_api::message::DecorateRequest;
 
 impl Bridge {
     /// Asks every plugin that draws under messages what it draws under each row
@@ -7,7 +9,10 @@ impl Bridge {
     /// Only the rows the person can see are asked about, which is what keeps a
     /// long channel from costing one call per message, and a request that
     /// arrives while the helper has none is answered by the row staying plain.
-    pub fn decorate(&mut self, rows: &[yapfast_plugin_api::message::DecorateRequest]) {
+    pub fn decorate(&mut self, rows: &[DecorateRequest]) {
+        if rows.is_empty() {
+            return;
+        }
         // What a message says is `messages.read`'s, here as for code blocks
         // and events (PLAN.md §14: a plugin without it receives no message):
         // a plugin that decorates without it is asked with the body left out,
@@ -37,7 +42,7 @@ impl Bridge {
             let scopes = registry.scopes().any().then(|| registry.scopes().clone());
             (plugins, registry.interface_key(), scopes)
         };
-        if plugins.is_empty() || rows.is_empty() {
+        if plugins.is_empty() {
             return;
         }
         let now = Instant::now();
@@ -51,6 +56,7 @@ impl Bridge {
             let place = scopes
                 .as_ref()
                 .map(|_| crate::scopes::Place::of_room(&row.room));
+            let mut keys = [None; 2];
             for (plugin, reads, version) in &plugins {
                 // A plugin the person turned off here isn't asked about the
                 // rows here, and keeps nothing it said elsewhere.
@@ -64,26 +70,25 @@ impl Bridge {
                 // once a second, so a pass over a still screen costs a hash
                 // per row and no notice at all.
                 let generation = self.decorate_generation.get(plugin).copied().unwrap_or(0);
+                // Hash each view of a row at most once, however many plugins draw it.
+                let key =
+                    *keys[usize::from(*reads)].get_or_insert_with(|| RowKey::new(row, *reads));
                 if !due(
                     &mut self.decorate_asked,
-                    question(enabled, generation, plugin, row, *reads),
+                    question(enabled, generation, plugin, key),
                     now,
                 ) {
                     continue;
                 }
-                let mut request = row.clone();
-                if !reads {
-                    request.body.clear();
-                }
                 // A row asked about before, with the same text and the same
                 // version of the plugin, is answered from what was kept: a
                 // scroll back costs a lookup, not a call into the guest.
-                let look = self.shared.decorated().look(plugin, *version, &request);
+                let look = self.shared.decorated().look(plugin, *version, key);
                 match look {
                     decorate_cache::Look::Ask => {
                         self.send(Request::Decorate {
                             plugin: plugin.clone(),
-                            request,
+                            request: request_for(row, *reads),
                         });
                     }
                     decorate_cache::Look::Waiting => {}
@@ -110,13 +115,6 @@ impl Bridge {
     pub fn decorate_again_for(&mut self, plugin: &PluginId) {
         let generation = self.decorate_generation.entry(plugin.clone()).or_default();
         *generation = generation.wrapping_add(1);
-    }
-
-    /// How many decorations the cache answered without asking a plugin, and
-    /// how many it keeps: what the measurements read.
-    pub fn decorate_cache_stats(&self) -> (u64, usize) {
-        let cache = self.shared.decorated();
-        (cache.hits, cache.len())
     }
 
     /// Asks every plugin that badges people what it badges the members on
@@ -248,30 +246,37 @@ impl Bridge {
     }
 }
 
+/// Only build an owned request on a miss. A decorator without messages.read
+/// gets neither the displayed text nor Discord's original text.
+fn request_for(row: &DecorateRequest, reads: bool) -> DecorateRequest {
+    if reads {
+        return row.clone();
+    }
+    DecorateRequest {
+        room: row.room.clone(),
+        message: row.message.clone(),
+        author: row.author.clone(),
+        author_name: row.author_name.clone(),
+        own: row.own,
+        pinned: row.pinned,
+        stickers: row.stickers.clone(),
+        previous_message: row.previous_message.clone(),
+        previous_author: row.previous_author.clone(),
+        first_of_group: row.first_of_group,
+        ..Default::default()
+    }
+}
+
 /// Which question a row is for one plugin, as a hash: the row as the plugin
 /// would see it, and the enabled plugins' versions. An edit, an update, or a
 /// plugin turned off and on again is a new question, asked at once.
-fn question(
-    enabled: u64,
-    generation: u64,
-    plugin: &PluginId,
-    row: &yapfast_plugin_api::message::DecorateRequest,
-    reads: bool,
-) -> u64 {
+fn question(enabled: u64, generation: u64, plugin: &PluginId, row: RowKey<'_>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     enabled.hash(&mut hasher);
     generation.hash(&mut hasher);
     plugin.as_str().hash(&mut hasher);
-    row.room.hash(&mut hasher);
-    row.message.hash(&mut hasher);
-    row.author.hash(&mut hasher);
-    row.own.hash(&mut hasher);
-    // A plugin that can't read messages is asked with the body left out, so a
-    // change to it is no change to the question.
-    if reads {
-        row.body.hash(&mut hasher);
-    }
+    row.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -294,7 +299,6 @@ fn due(asked: &mut std::collections::HashMap<u64, Instant>, question: u64, now: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use yapfast_plugin_api::message::DecorateRequest;
 
     fn row(body: &str) -> DecorateRequest {
         DecorateRequest {
@@ -309,6 +313,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_readers_receive_the_two_forms_of_message_text() {
+        let mut message = row("hello @Sam");
+        message.body_raw = "hello <@42>".into();
+        let hidden = request_for(&message, false);
+        assert!(hidden.body.is_empty() && hidden.body_raw.is_empty());
+        assert_eq!(request_for(&message, true), message);
+        assert_eq!(hidden.message, message.message);
+        let plugin = PluginId::parse("com.example.badge").unwrap();
+        let key = |row: &DecorateRequest, reads| question(1, 0, &plugin, RowKey::new(row, reads));
+        let redacted = key(&message, false);
+        let full = key(&message, true);
+        message.body_raw = "hello <@43>".into();
+        assert_ne!(key(&message, true), full);
+        assert_eq!(key(&message, false), redacted);
+        message.pinned = true;
+        assert_ne!(key(&message, false), redacted);
+    }
+
     /// A scroll reports the screen every 50 ms; a row that stayed on it is
     /// asked once, and again only after the window.
     #[test]
@@ -316,7 +339,7 @@ mod tests {
         let plugin = PluginId::parse("com.example.badge").unwrap();
         let mut asked = std::collections::HashMap::new();
         let start = Instant::now();
-        let key = question(1, 0, &plugin, &row("hi"), true);
+        let key = question(1, 0, &plugin, RowKey::new(&row("hi"), true));
         assert!(due(&mut asked, key, start), "the first time is asked");
         for step in 1..20 {
             let now = start + Duration::from_millis(50 * step);
@@ -333,16 +356,19 @@ mod tests {
     fn an_edit_an_update_or_another_plugin_is_a_new_question() {
         let plugin = PluginId::parse("com.example.badge").unwrap();
         let other = PluginId::parse("com.example.other").unwrap();
-        let key = question(1, 0, &plugin, &row("hi"), true);
-        assert_ne!(key, question(1, 0, &plugin, &row("hi, edited"), true));
-        assert_ne!(key, question(2, 0, &plugin, &row("hi"), true));
-        assert_ne!(key, question(1, 0, &other, &row("hi"), true));
+        let key = question(1, 0, &plugin, RowKey::new(&row("hi"), true));
+        assert_ne!(
+            key,
+            question(1, 0, &plugin, RowKey::new(&row("hi, edited"), true))
+        );
+        assert_ne!(key, question(2, 0, &plugin, RowKey::new(&row("hi"), true)));
+        assert_ne!(key, question(1, 0, &other, RowKey::new(&row("hi"), true)));
         // A plugin that said its decorations changed asks a new question.
-        assert_ne!(key, question(1, 1, &plugin, &row("hi"), true));
+        assert_ne!(key, question(1, 1, &plugin, RowKey::new(&row("hi"), true)));
         // Without messages.read the body isn't sent, so it isn't the question.
         assert_eq!(
-            question(1, 0, &plugin, &row("hi"), false),
-            question(1, 0, &plugin, &row("hi, edited"), false)
+            question(1, 0, &plugin, RowKey::new(&row("hi"), false)),
+            question(1, 0, &plugin, RowKey::new(&row("hi, edited"), false))
         );
     }
 }

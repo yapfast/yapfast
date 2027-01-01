@@ -1,0 +1,12 @@
+{
+  "api": 2,
+  "id": "dev.local.echo",
+  "name": "Echo",
+  "version": "0.1.0",
+  "description": "Answers every message with what it read.",
+  "license": "MIT",
+  "script": "plugin.js",
+  "limits": { "memory_pages": 64 },
+  "activation": { "on": ["event:message_create"] },
+  "permissions": { "capabilities": ["messages.read"], "network": [] }
+}

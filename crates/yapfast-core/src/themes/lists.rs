@@ -1977,9 +1977,7 @@ mod tests {
 
     #[test]
     fn a_seed_stays_the_same_for_an_id() {
-        assert_eq!(seed("1400000000000000001"), seed("1400000000000000001"));
-        assert_ne!(seed("a"), seed("b"));
-        assert!(seed("anything at all") >= 0);
+        assert_eq!(seed("1400000000000000001"), 0x56a5_f36b);
         // FNV-1a of "a", to 31 bits.
         assert_eq!(seed("a"), (0xe40c_292c_u32 & 0x7fff_ffff) as i32);
     }

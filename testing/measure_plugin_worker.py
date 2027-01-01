@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Measure a fresh Linux QuickJS worker with synthetic events and optional catalog activation."""
+
 import argparse
 import hashlib
 import json
@@ -11,7 +12,6 @@ from pathlib import Path
 from time import perf_counter_ns, sleep
 
 from measure_plugins import HEADER, HELLO, REPLY, REQUEST, ROOT, frame
-
 
 # Fixed sample of different API 2 bundles, independent of marketplace order.
 CATALOG = """
@@ -37,11 +37,27 @@ def receive(pipe, expected, reply=None):
         if payload["t"] == "call":
             if reply is None:
                 raise RuntimeError(payload)
-            reply.write(frame(REPLY, payload["call"], dict(
-                t="return", plugin=payload["plugin"], call=payload["call"], answer="unsupported")))
+            reply.write(
+                frame(
+                    REPLY,
+                    payload["call"],
+                    dict(
+                        t="return",
+                        plugin=payload["plugin"],
+                        call=payload["call"],
+                        answer="unsupported",
+                    ),
+                )
+            )
             reply.flush()
         if payload["t"] == expected:
             return payload
+
+
+def exchange(child, request, wanted):
+    child.stdin.write(request)
+    child.stdin.flush()
+    return receive(child.stdout, wanted)
 
 
 def memory(pid):
@@ -69,14 +85,18 @@ def catalog_activation(binary, repo, folder):
         script.write_bytes(data)
         settings = {s["key"]: s["default"] for s in meta.get("settings", []) if "default" in s}
         storage = {} if "storage" in meta["permissions"]["capabilities"] else None
-        load = dict(script=str(script), script_sha256=hashlib.sha256(data).hexdigest(),
-                    memory_pages=meta.get("limits", {}).get("memory_pages", 256))
-        requests[plugin] = (
-            frame(REQUEST, 0, dict(t="kept", plugin=plugin, settings=settings, storage=storage))
-            + frame(REQUEST, i, dict(t="activate", plugin=plugin, load=load)))
+        load = dict(
+            script=str(script),
+            script_sha256=hashlib.sha256(data).hexdigest(),
+            memory_pages=meta.get("limits", {}).get("memory_pages", 256),
+        )
+        requests[plugin] = frame(
+            REQUEST, 0, dict(t="kept", plugin=plugin, settings=settings, storage=storage)
+        ) + frame(REQUEST, i, dict(t="activate", plugin=plugin, load=load))
 
-    with subprocess.Popen([binary, "run", "--store", folder], env={},
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+    with subprocess.Popen(
+        [binary, "run", "--store", folder], env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
         child.stdin.write(frame(HELLO, 0, dict(t="hello", api=2)))
         child.stdin.flush()
         receive(child.stdout, "ready")
@@ -87,8 +107,11 @@ def catalog_activation(binary, repo, folder):
             activated = receive(child.stdout, "activated", child.stdin)
             if activated["plugin"] != plugin:
                 raise RuntimeError(activated)
-        result = dict(plugins=len(requests), all_ms=(perf_counter_ns() - start) / 1e6,
-                      all_MiB=memory(child.pid))
+        result = dict(
+            plugins=len(requests),
+            all_ms=(perf_counter_ns() - start) / 1e6,
+            all_MiB=memory(child.pid),
+        )
         for plugin in requests:
             child.stdin.write(frame(REQUEST, 0, dict(t="evict", plugin=plugin)))
         child.stdin.flush()
@@ -99,29 +122,40 @@ def catalog_activation(binary, repo, folder):
 
 def measure(binary, folder, source, events, handoff_bytes):
     args = [binary, "run", "--store", folder]
-    load = dict(script=str(source), memory_pages=256,
-                script_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
+    load = dict(
+        script=str(source),
+        memory_pages=256,
+        script_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+    )
     if handoff_bytes:
         load["state"] = "a" * handoff_bytes
     plugins = [f"org.example.echo{i}" for i in range(50)]
-    event = dict(kind="message_create", room="100", network="discord", at=1000000,
-                 author="42", own=False, payload=dict(id="200000", author="42", body="x" * 1024))
-    requests = [frame(REQUEST, i + 100, dict(t="event", plugin=plugins[i % 50], events=[event]))
-                for i in range(events)]
+    event = dict(
+        kind="message_create",
+        room="100",
+        network="discord",
+        at=1000000,
+        author="42",
+        own=False,
+        payload=dict(id="200000", author="42", body="x" * 1024),
+    )
+    requests = [
+        frame(REQUEST, i + 100, dict(t="event", plugin=plugins[i % 50], events=[event]))
+        for i in range(events)
+    ]
     result = {"bytes": binary.stat().st_size}
     start = perf_counter_ns()
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={}) as child:
-        def exchange(request, wanted):
-            child.stdin.write(request)
-            child.stdin.flush()
-            return receive(child.stdout, wanted)
-
-        exchange(frame(HELLO, 1, dict(t="hello", api=2)), "ready")
+        exchange(child, frame(HELLO, 1, dict(t="hello", api=2)), "ready")
         result["ready_ms"] = (perf_counter_ns() - start) / 1e6
         result["ready_MiB"] = memory(child.pid)
         start = perf_counter_ns()
         for i, plugin in enumerate(plugins):
-            reply = exchange(frame(REQUEST, i + 2, dict(t="activate", plugin=plugin, load=load)), "activated")
+            reply = exchange(
+                child,
+                frame(REQUEST, i + 2, dict(t="activate", plugin=plugin, load=load)),
+                "activated",
+            )
             if reply["plugin"] != plugin or reply.get("state") != load.get("state"):
                 raise RuntimeError(f"unexpected activation reply for {plugin}")
             if i == 0:
@@ -133,7 +167,7 @@ def measure(binary, folder, source, events, handoff_bytes):
         times = []
         for request in requests:
             start = perf_counter_ns()
-            exchange(request, "event_done")
+            exchange(child, request, "event_done")
             times.append(perf_counter_ns() - start)
         result["cpu_s"] = cpu(child.pid) - before
         result["p99_us"] = statistics.quantiles(times, n=100)[-1] / 1000
@@ -152,46 +186,58 @@ def heap_probe(binary, folder, runs):
         yapfast.register({command(){return {value:a.length};}});
     """)
     plugin = "org.example.heap"
-    load = dict(script=str(source), memory_pages=256,
-                script_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
+    load = dict(
+        script=str(source),
+        memory_pages=256,
+        script_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+    )
     pairs = []
-    with subprocess.Popen([binary, "run", "--store", folder], env={},
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
-        def exchange(request, wanted):
-            child.stdin.write(request)
-            child.stdin.flush()
-            return receive(child.stdout, wanted)
-
-        exchange(frame(HELLO, 1, dict(t="hello", api=2)), "ready")
-        exchange(frame(REQUEST, 2, dict(t="activate", plugin=plugin, load=load)), "activated")
+    with subprocess.Popen(
+        [binary, "run", "--store", folder], env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
+        exchange(child, frame(HELLO, 1, dict(t="hello", api=2)), "ready")
+        exchange(
+            child, frame(REQUEST, 2, dict(t="activate", plugin=plugin, load=load)), "activated"
+        )
         for i in range(runs):
             # Leave time for the previous pair's trailing usage report.
             sleep(2.08)
             pair = []
             for j in range(2):
-                request = frame(REQUEST, 3 + i * 2 + j, dict(
-                    t="command", plugin=plugin, command=dict(name="demo", options={})))
+                request = frame(
+                    REQUEST,
+                    3 + i * 2 + j,
+                    dict(t="command", plugin=plugin, command=dict(name="demo", options={})),
+                )
                 start = perf_counter_ns()
-                reply = exchange(request, "command_done")
+                reply = exchange(child, request, "command_done")
                 pair.append((perf_counter_ns() - start) / 1e6)
                 if reply["outcome"] != {"value": 99000}:
                     raise RuntimeError(reply)
             pairs.append(pair)
     if child.returncode:
         raise RuntimeError(f"worker exited with {child.returncode}")
-    return {"first_ms": statistics.median(a for a, _ in pairs),
-            "second_ms": statistics.median(b for _, b in pairs),
-            "pair_ms": statistics.median(a + b for a, b in pairs)}
+    return {
+        "first_ms": statistics.median(a for a, _ in pairs),
+        "second_ms": statistics.median(b for _, b in pairs),
+        "pair_ms": statistics.median(a + b for a, b in pairs),
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path)
-    parser.add_argument("--handoff-bytes", type=int, default=0,
-                        help="Initial state per echo plugin, up to 256 KiB")
-    parser.add_argument("--catalog", type=Path, help="Also activate 50 bundles from a built API 2 catalog")
-    parser.add_argument("--heap-probe", action="store_true",
-                        help="Measure pairs of commands on a nearly full heap instead of echo events")
+    parser.add_argument(
+        "--handoff-bytes", type=int, default=0, help="Initial state per echo plugin, up to 256 KiB"
+    )
+    parser.add_argument(
+        "--catalog", type=Path, help="Also activate 50 bundles from a built API 2 catalog"
+    )
+    parser.add_argument(
+        "--heap-probe",
+        action="store_true",
+        help="Measure pairs of commands on a nearly full heap instead of echo events",
+    )
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--events", type=int, default=10000)
     args = parser.parse_args()

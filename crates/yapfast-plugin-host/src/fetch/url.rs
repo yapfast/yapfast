@@ -297,30 +297,34 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_git_suffix_a_ref_and_a_path() {
-        let source =
-            Source::parse("https://github.com/owner/repo.git@v1.4#path=plugins/filter").unwrap();
-        assert_eq!(source.repo, "https://github.com/owner/repo");
-        assert_eq!(source.reference.as_deref(), Some("v1.4"));
-        assert_eq!(source.path.as_deref(), Some("plugins/filter"));
-    }
-
-    #[test]
-    fn reads_a_github_folder_address() {
-        let source =
-            Source::parse("https://github.com/owner/repo/tree/main/plugins/filter").unwrap();
-        assert_eq!(source.repo, "https://github.com/owner/repo");
-        assert_eq!(source.reference.as_deref(), Some("main"));
-        assert_eq!(source.path.as_deref(), Some("plugins/filter"));
-    }
-
-    #[test]
-    fn reads_a_gitlab_folder_address() {
-        let source =
-            Source::parse("https://gitlab.com/group/sub/repo/-/tree/v2/plugins/filter").unwrap();
-        assert_eq!(source.repo, "https://gitlab.com/group/sub/repo");
-        assert_eq!(source.reference.as_deref(), Some("v2"));
-        assert_eq!(source.path.as_deref(), Some("plugins/filter"));
+    fn reads_the_repository_reference_and_plugin_path() {
+        for (address, repo, reference) in [
+            (
+                "https://github.com/owner/repo.git@v1.4#path=plugins/filter",
+                "https://github.com/owner/repo",
+                "v1.4",
+            ),
+            (
+                "https://github.com/owner/repo/tree/main/plugins/filter",
+                "https://github.com/owner/repo",
+                "main",
+            ),
+            (
+                "https://gitlab.com/group/sub/repo/-/tree/v2/plugins/filter",
+                "https://gitlab.com/group/sub/repo",
+                "v2",
+            ),
+            (
+                "file:///home/you/plugin#ref=v1&path=plugins/filter",
+                "file:///home/you/plugin",
+                "v1",
+            ),
+        ] {
+            let source = Source::parse(address).unwrap();
+            assert_eq!(source.repo, repo, "{address}");
+            assert_eq!(source.reference.as_deref(), Some(reference), "{address}");
+            assert_eq!(source.path.as_deref(), Some("plugins/filter"), "{address}");
+        }
     }
 
     #[test]
@@ -336,14 +340,6 @@ mod tests {
         let source = Source::parse("https://github.com/owner/tree").unwrap();
         assert_eq!(source.repo, "https://github.com/owner/tree");
         assert_eq!(source.reference, None);
-    }
-
-    #[test]
-    fn a_local_address_carries_its_ref_and_path_in_the_fragment() {
-        let source = Source::parse("file:///home/you/plugin#ref=v1&path=plugins/filter").unwrap();
-        assert_eq!(source.repo, "file:///home/you/plugin");
-        assert_eq!(source.reference.as_deref(), Some("v1"));
-        assert_eq!(source.path.as_deref(), Some("plugins/filter"));
     }
 
     #[test]

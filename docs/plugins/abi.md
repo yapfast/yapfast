@@ -531,7 +531,8 @@ room they typed it in, `value` with the plugin's own JSON, or `failed` with a
 message.
 
 `yf_decorate` is asked by the parent for a message on screen, and never by a
-guest's own call: it answers the widget tree `interface.md` describes, or
+guest's own call. Without `messages.read`, `body` is empty and `body_raw` is omitted.
+The plugin answers the widget tree `interface.md` describes, or
 `null` for "nothing under this one". The parent checks the tree, so a plugin
 that answers a shape the widget set doesn't have simply draws nothing.
 
@@ -1099,7 +1100,7 @@ one.
 
 A read answers from what the application already knows, never by asking a
 network: `app.version`, `app.locale` and `app.theme_mode` give one object
-(`version`, `locale`, `theme_mode`, the system's `time_zone` by its IANA name
+(`version`, `locale`, `theme_mode` (`dark` or `light` for the chosen theme), the system's `time_zone` by its IANA name
 when it says, and `utc_offset_minutes`, east of UTC now, for local times);
 `account.me` the account signed in, its `id` the person id its messages carry; `rooms.selected`, `rooms.get` and
 `rooms.list` the sidebar's own list, each room with `voice`, who is in a voice

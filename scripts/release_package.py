@@ -165,19 +165,25 @@ def dependency_notices(metadata, package, licenses, webrtc):
     shutil.copy2(asset_licenses / "LICENSE-emojibase.txt", licenses / "LICENSE-emojibase.txt")
     for name, filename, license_id, repository in (
         ("Built-in theme palettes", "LICENSE-theme-palettes.txt", "MIT", None),
-        ("tokyonight.nvim palette", "LICENSE-tokyonight.nvim.txt", "Apache-2.0",
-         "https://github.com/folke/tokyonight.nvim"),
+        (
+            "tokyonight.nvim palette",
+            "LICENSE-tokyonight.nvim.txt",
+            "Apache-2.0",
+            "https://github.com/folke/tokyonight.nvim",
+        ),
     ):
         notice = licenses / filename
         shutil.copy2(asset_licenses / filename, notice)
-        dependencies.append({
-            "name": name,
-            "version": None,
-            "license": license_id,
-            "source": None,
-            "repository": repository,
-            "license_files": [notice.relative_to(package).as_posix()],
-        })
+        dependencies.append(
+            {
+                "name": name,
+                "version": None,
+                "license": license_id,
+                "source": None,
+                "repository": repository,
+                "license_files": [notice.relative_to(package).as_posix()],
+            }
+        )
     for item in sorted(metadata["packages"], key=lambda value: (value["name"], value["version"])):
         if item["name"] == "yapfast":
             continue

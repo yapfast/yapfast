@@ -190,7 +190,9 @@ def package_installer_from_zip(archive_path, output, flavour):
             timeout=600,
         )
         output.mkdir(parents=True, exist_ok=True)
-        destination = compile_installer(payload, version, flavour, output, compiler_dir / "ISCC.exe")
+        destination = compile_installer(
+            payload, version, flavour, output, compiler_dir / "ISCC.exe"
+        )
     update_checksums(output, [destination])
     print(f"Packaged {destination}")
 
@@ -299,7 +301,9 @@ def main():
         # helper would ship a Plugins page that says plugins can't run.
         helper = executable.with_name("yapfast-plugins.exe")
         if not helper.is_file():
-            raise SystemExit(f"{helper} is missing; build the workspace's default members, not only yapfast")
+            raise SystemExit(
+                f"{helper} is missing; build the workspace's default members, not only yapfast"
+            )
         shutil.copy2(helper, package / "yapfast-plugins.exe")
         shutil.copy2(ROOT / "LICENSE", package / "LICENSE.txt")
         # The source snapshot goes beside the packages, on the release page,

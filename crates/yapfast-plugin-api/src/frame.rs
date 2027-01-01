@@ -163,12 +163,13 @@ mod tests {
     fn round_trip(kind: FrameKind, id: u64, payload: &[u8]) {
         let mut bytes = Vec::new();
         write_frame(&mut bytes, &Frame::new(kind, id, payload)).unwrap();
-        let read = read_frame(&bytes[..]).unwrap().unwrap();
+        let mut input = bytes.as_slice();
+        let read = read_frame(&mut input).unwrap().unwrap();
         assert_eq!(read.kind, kind);
         assert_eq!(read.id, id);
         assert_eq!(read.payload, payload);
         // Nothing is left over from the one frame.
-        assert!(read_frame(&bytes[..]).unwrap().is_some() || payload.len() < MAX_FRAME);
+        assert_eq!(read_frame(&mut input).unwrap(), None);
     }
 
     #[test]

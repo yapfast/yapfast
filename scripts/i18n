@@ -11,6 +11,7 @@
 The texts are the English wording itself: `tr`, `trn` and `tr_ctx` (and their
 `_in` forms) in Rust. See docs/i18n.md. No gettext tools are needed.
 """
+
 import argparse
 import re
 import sys
@@ -28,9 +29,20 @@ PLURALS = {
     "one-other": ("nplurals=2; plural=(n != 1);", 2),
     "zero-one-other": ("nplurals=2; plural=(n > 1);", 2),
     "czech": ("nplurals=3; plural=(n==1 ? 0 : n>=2 && n<=4 ? 1 : 2);", 3),
-    "arabic": ("nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);", 6),
-    "slavic": ("nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);", 3),
-    "polish": ("nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);", 3),
+    "arabic": (
+        "nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && "
+        "n%100<=10 ? 3 : n%100>=11 ? 4 : 5);",
+        6,
+    ),
+    "slavic": (
+        "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+        "(n%100<10 || n%100>=20) ? 1 : 2);",
+        3,
+    ),
+    "polish": (
+        "nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);",
+        3,
+    ),
 }
 LANGUAGES = {
     "ar": ("Arabic", "arabic"),
@@ -57,6 +69,7 @@ LANGUAGES = {
 # ---------------------------------------------------------------------------
 # Finding the texts
 
+
 def unescape_rust(body):
     """A Rust string literal's text: its escapes undone, and a backslash at
     the end of a line with the next line's indentation left out."""
@@ -71,7 +84,7 @@ def unescape_rust(body):
         nxt = body[i + 1]
         if nxt == "u" and body[i + 2] == "{":
             end = body.index("}", i)
-            out.append(chr(int(body[i + 3:end], 16)))
+            out.append(chr(int(body[i + 3 : end], 16)))
             i = end + 1
             continue
         if nxt == "\n":
@@ -79,7 +92,11 @@ def unescape_rust(body):
             while i < len(body) and body[i] in " \t\r\n":
                 i += 1
             continue
-        out.append({"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "'": "'", "0": "\0"}.get(nxt, "\\" + nxt))
+        out.append(
+            {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "'": "'", "0": "\0"}.get(
+                nxt, "\\" + nxt
+            )
+        )
         i += 2
     return "".join(out)
 
@@ -89,10 +106,19 @@ LITERAL = r'"((?:[^"\\]|\\[\s\S])*)"'
 RUST_CALLS = [
     # (regex, groups -> (context, text, plural))
     (re.compile(r"\b(?:tr|later)\(\s*" + LITERAL + r"\s*,?\s*\)"), lambda m: (None, m[1], None)),
-    (re.compile(r"\btr_in\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL + r"\s*,?\s*\)"), lambda m: (None, m[1], None)),
+    (
+        re.compile(r"\btr_in\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL + r"\s*,?\s*\)"),
+        lambda m: (None, m[1], None),
+    ),
     (re.compile(r"\btrn\(\s*" + LITERAL + r"\s*,\s*" + LITERAL), lambda m: (None, m[1], m[2])),
-    (re.compile(r"\btrn_in\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL + r"\s*,\s*" + LITERAL), lambda m: (None, m[1], m[2])),
-    (re.compile(r"\btr_ctx\(\s*" + LITERAL + r"\s*,\s*" + LITERAL + r"\s*,?\s*\)"), lambda m: (m[1], m[2], None)),
+    (
+        re.compile(r"\btrn_in\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL + r"\s*,\s*" + LITERAL),
+        lambda m: (None, m[1], m[2]),
+    ),
+    (
+        re.compile(r"\btr_ctx\(\s*" + LITERAL + r"\s*,\s*" + LITERAL + r"\s*,?\s*\)"),
+        lambda m: (m[1], m[2], None),
+    ),
 ]
 # A text said through a helper of crates/yapfast-core/src/clock.rs.
 CLOCK_SAYS = re.compile(r"\b(?:say|phrase\([^,()]+(?:\([^()]*\))?,\s*)\(?\s*" + LITERAL)
@@ -125,23 +151,29 @@ def rust_texts(path):
     # What the tests say is not the interface's.
     cut = re.search(r"#\[cfg\(test\)\]\s*mod tests", source)
     if cut:
-        source = source[:cut.start()]
+        source = source[: cut.start()]
     source = re.sub(r"(?m)^\s*//.*$", "", source)
     found = []
     for regex, take in RUST_CALLS:
         for match in regex.finditer(source):
             context, text, plural = take(match)
-            found.append((context and unescape_rust(context), unescape_rust(text), plural and unescape_rust(plural)))
+            found.append(
+                (
+                    context and unescape_rust(context),
+                    unescape_rust(text),
+                    plural and unescape_rust(plural),
+                )
+            )
     for match in CTX_IN.finditer(source):
         start = match.end() - 1
-        args = source[start + 1:balanced(source, start)]
+        args = source[start + 1 : balanced(source, start)]
         # The context comes second ("tr_ctx_in(language, "month", ...)"); the
         # texts are the literals after it.
         ctx_match = re.match(r"\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL, args)
         if not ctx_match:
             continue
         context = unescape_rust(ctx_match[1])
-        rest = args[ctx_match.end():]
+        rest = args[ctx_match.end() :]
         for text in re.findall(LITERAL, rest):
             found.append((context, unescape_rust(text), None))
     if path.name == "clock.rs":
@@ -178,6 +210,7 @@ def collect():
 
 # ---------------------------------------------------------------------------
 # The .po format
+
 
 def quote(text):
     out = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t")
@@ -337,7 +370,7 @@ def check(texts):
             print(f"{code}: Plural-Forms differs from {PLURALS[plural_key][0]!r}")
             problems += 1
         done = missing = 0
-        for key, (plural, files) in texts.items():
+        for key, (plural, _files) in texts.items():
             entry = entries.get(key)
             context, text = key
             forms = entry["forms"] if entry else {}
@@ -352,7 +385,7 @@ def check(texts):
             if entry["plural"] != plural or any(i not in expected for i in forms):
                 print(f"{code}: plural forms for {text!r} are out of date")
                 problems += 1
-            for index, form in forms.items():
+            for _index, form in forms.items():
                 if not form:
                     continue
                 want = placeholders(text)
@@ -371,12 +404,18 @@ def check(texts):
                 if "\u2014" in form and "\u2014" not in text:
                     print(f"{code}: an em-dash in {form!r}")
                     problems += 1
-                if text.startswith(" ") != form.startswith(" ") or text.endswith(" ") != form.endswith(" "):
+                if text.startswith(" ") != form.startswith(" ") or text.endswith(
+                    " "
+                ) != form.endswith(" "):
                     print(f"{code}: spaces at the ends of {text!r} differ in {form!r}")
                     problems += 1
         extra = set(entries) - set(texts)
         total = len(texts)
-        print(f"{code} ({name}): {done}/{total} translated ({100 * done // max(total, 1)}%), {missing} missing, {len(extra)} no longer in the code")
+        print(
+            f"{code} ({name}): {done}/{total} translated "
+            f"({100 * done // max(total, 1)}%), {missing} missing, "
+            f"{len(extra)} no longer in the code"
+        )
         if extra:
             problems += len(extra)
             for key in sorted(extra, key=lambda k: (k[0] or "", k[1]))[:5]:
@@ -388,7 +427,7 @@ def todo(texts, code):
     path = TRANSLATIONS / code / "LC_MESSAGES" / f"{DOMAIN}.po"
     entries, _ = parse_po(path)
     nforms = PLURALS[LANGUAGES[code][1]][1]
-    for key, (plural, files) in sorted(texts.items(), key=sort_key):
+    for key, (plural, _files) in sorted(texts.items(), key=sort_key):
         entry = entries.get(key)
         expected = range(nforms if plural is not None else 1)
         if entry and not entry["fuzzy"] and all(entry["forms"].get(i) for i in expected):
@@ -401,7 +440,9 @@ def todo(texts, code):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("command", choices=["extract", "update", "check", "todo"])
     parser.add_argument("language", nargs="?", choices=sorted(LANGUAGES))
     args = parser.parse_args()

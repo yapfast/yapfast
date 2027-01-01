@@ -191,15 +191,7 @@ fn record_loop(
         let duration_ms = frames * 20;
         if last_report.elapsed() >= PROGRESS_EVERY {
             last_report = Instant::now();
-            let recent: Vec<u8> = peaks
-                .iter()
-                .rev()
-                .take(LIVE_BARS)
-                .copied()
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+            let recent = peaks[peaks.len().saturating_sub(LIVE_BARS)..].to_vec();
             let _ = events.send(Event::VoiceRecordingProgress {
                 room: room.clone(),
                 duration_ms,

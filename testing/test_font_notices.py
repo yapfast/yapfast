@@ -88,10 +88,14 @@ class FontNoticesTest(unittest.TestCase):
                     "licenses/twemoji-ATTRIBUTION.md": "Twemoji provenance",
                 },
             )
-            indexed = {file: entry["license"] for entry in dependencies for file in entry["license_files"]}
+            indexed = {
+                file: entry["license"] for entry in dependencies for file in entry["license_files"]
+            }
             for filename, license_id in palette_licenses.items():
                 relative = f"licenses/{filename}"
-                self.assertEqual((package / relative).read_bytes(), (palette_source / filename).read_bytes())
+                self.assertEqual(
+                    (package / relative).read_bytes(), (palette_source / filename).read_bytes()
+                )
                 self.assertEqual(indexed[relative], license_id)
 
 

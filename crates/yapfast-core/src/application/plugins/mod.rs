@@ -1303,10 +1303,10 @@ fn plugin_network(network: Network) -> PluginNetwork {
 /// The server a room id belongs to, as the plugin API names one: nothing for a
 /// DM or a room no server holds, which is one answer for that person
 /// everywhere.
-fn plugin_server(room: &str) -> Option<String> {
+fn plugin_server(room: &str) -> Option<&str> {
     crate::discord::parse_room(room)
-        .map(|(server, _)| server.to_owned())
-        .filter(|server| server != crate::discord::DM_GUILD)
+        .map(|(server, _)| server)
+        .filter(|server| *server != crate::discord::DM_GUILD)
 }
 
 /// Draws a profile as a plugin says its person looks.
@@ -3388,13 +3388,10 @@ mod tests {
             "account_ready waits for Discord to say whose account it is"
         );
         app.state.discord_user = Some("1111".into());
-        assert_eq!(
-            super::events::plugin_account(&app.state).as_deref(),
-            Some("1111")
-        );
+        assert_eq!(super::events::plugin_account(&app.state), Some("1111"));
         let matrix = unread_and_a_discord_dm();
         assert_eq!(
-            super::events::plugin_account(&matrix.state).as_deref(),
+            super::events::plugin_account(&matrix.state),
             Some("1"),
             "the Discord account's id, when there is one"
         );

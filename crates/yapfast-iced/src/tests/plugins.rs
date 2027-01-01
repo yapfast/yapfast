@@ -70,6 +70,21 @@ fn load(app: &mut App, folder: &Path) {
     let _ = app.sync();
 }
 
+#[test]
+fn plugins_read_the_mode_even_when_only_the_theme_mode_changes() {
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let world = app.client.state().plugins.as_ref().unwrap().world().clone();
+    let mut theme = app.looks.stock.clone();
+    theme.dark = false;
+    app.show_theme(theme.clone());
+    assert_eq!(world.app().theme_mode, "light");
+    theme.dark = true;
+    app.show_theme(theme);
+    assert_eq!(world.app().theme_mode, "dark");
+}
+
 /// The core's `Effect::Interface` reaches the window: the plugin's header
 /// button draws, and its slots are known, so what it draws in them shows,
 /// under its name.

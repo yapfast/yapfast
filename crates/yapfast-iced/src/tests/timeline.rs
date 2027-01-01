@@ -1955,12 +1955,21 @@ fn underlined_text_shows_its_line() {
         // Tall enough for the message under the channel's start.
         let size = iced::Size::new(1120.0, 1100.0);
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
-        assert!(ui.find("words").is_ok());
-        drawn(&mut ui).2
+        let area = ui
+            .find("words")
+            .expect("message")
+            .visible_bounds()
+            .expect("visible");
+        let (width, _, pixels) = drawn(&mut ui);
+        coloured_pixels(&pixels, width, area, app.theme.text)
     };
-    // The same words in the same place: only the line differs.
-    assert!(pixels("words") == pixels("words"));
-    assert!(pixels("words") != pixels("__words__"));
+    // The underline adds ink under the same letters. Ignore the rest of the window.
+    let plain = pixels("words");
+    let underlined = pixels("__words__");
+    assert!(
+        plain > 0 && underlined > plain,
+        "{plain} plain, {underlined} underlined"
+    );
 }
 
 #[test]

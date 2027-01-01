@@ -42,14 +42,6 @@ pub struct IdentityRequest {
     pub own: bool,
 }
 
-impl IdentityRequest {
-    /// The pair this request is kept under, which is what makes one answer
-    /// serve every message: `(person, server)`.
-    pub fn pair(&self) -> (String, String) {
-        (self.person.clone(), self.server.clone().unwrap_or_default())
-    }
-}
-
 /// Where Yapfast draws a person, for an answer that applies in some places
 /// and not others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -141,22 +133,39 @@ impl Identity {
         list.is_empty() || list.contains(&place)
     }
 
+    /// The display name alone, for surfaces that only draw text.
+    pub fn name_at(&self, place: IdentityPlace) -> Option<&str> {
+        self.display_name
+            .as_deref()
+            .filter(|_| self.applies(IdentityField::Name, place))
+    }
+
     /// The answer as it applies at `place`: the fields that don't, left out.
     pub fn at(&self, place: IdentityPlace) -> Identity {
         let keep = |field: IdentityField| self.applies(field, place);
         Identity {
-            display_name: self
-                .display_name
-                .clone()
-                .filter(|_| keep(IdentityField::Name)),
+            display_name: self.name_at(place).map(str::to_owned),
             name_colour: self.name_colour.filter(|_| keep(IdentityField::Colour)),
-            avatar: self.avatar.clone().filter(|_| keep(IdentityField::Avatar)),
-            banner: self.banner.clone().filter(|_| keep(IdentityField::Rest)),
+            avatar: self
+                .avatar
+                .as_ref()
+                .filter(|_| keep(IdentityField::Avatar))
+                .cloned(),
+            banner: self
+                .banner
+                .as_ref()
+                .filter(|_| keep(IdentityField::Rest))
+                .cloned(),
             decoration: self
                 .decoration
-                .clone()
-                .filter(|_| keep(IdentityField::Rest)),
-            pronouns: self.pronouns.clone().filter(|_| keep(IdentityField::Rest)),
+                .as_ref()
+                .filter(|_| keep(IdentityField::Rest))
+                .cloned(),
+            pronouns: self
+                .pronouns
+                .as_ref()
+                .filter(|_| keep(IdentityField::Rest))
+                .cloned(),
             theme_colours: self.theme_colours.filter(|_| keep(IdentityField::Rest)),
             badges: if keep(IdentityField::Rest) {
                 self.badges.clone()
@@ -317,17 +326,5 @@ mod tests {
         }
         .sanitized();
         assert_eq!(kept.display_name, None);
-    }
-
-    #[test]
-    fn a_request_is_kept_under_its_person_and_server() {
-        let request = IdentityRequest {
-            person: "person-1".into(),
-            server: None,
-            name: "Ada".into(),
-            username: None,
-            own: false,
-        };
-        assert_eq!(request.pair(), ("person-1".into(), String::new()));
     }
 }

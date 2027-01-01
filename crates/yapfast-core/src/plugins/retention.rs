@@ -353,12 +353,6 @@ impl Kept {
     }
 }
 
-/// Whether a row a plugin kept is still the one on screen, which is what the
-/// interface asks when it draws a row flagged deleted.
-pub fn is_kept(message: &ChatMessage) -> bool {
-    message.deleted
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

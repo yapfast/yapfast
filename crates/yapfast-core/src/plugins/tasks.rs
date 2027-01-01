@@ -6,8 +6,6 @@
 //! a session with no plugin enabled starts no threads at all: it is made on the
 //! first request, as it always was.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Mutex;
 
 use yapfast_plugins::bridge::tasks::{Spawn, Task, Work};
@@ -61,10 +59,4 @@ impl Spawn for Tasks {
                 .unwrap_or(false)
         })
     }
-}
-
-/// A plain future, for the tests that wait on one.
-#[allow(dead_code, reason = "the tests wait on one")]
-pub(crate) fn spin<T: Future>(future: T) -> Pin<Box<T>> {
-    Box::pin(future)
 }

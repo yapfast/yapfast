@@ -640,8 +640,6 @@ pub struct Slots {
     /// What plugins badge people in the member list with, the least recently
     /// asked about first.
     badges: VecDeque<Badged>,
-    /// The people whose badges changed since the UI last took them.
-    badged: Vec<String>,
     /// The plugins turned off where the person is now, by their place in the
     /// names: nothing they draw shows here but their own settings page.
     off_here: Vec<usize>,
@@ -947,19 +945,11 @@ impl Slots {
             changed = true;
         }
         let before = self.badges.len();
-        if self.badges.iter().any(|kept| kept.plugin == plugin) {
-            let gone: Vec<String> = self
-                .badges
-                .iter()
-                .filter(|kept| kept.plugin == plugin)
-                .map(|kept| kept.member.clone())
-                .collect();
-            self.badges.retain(|kept| kept.plugin != plugin);
-            self.badged.extend(gone);
+        self.badges.retain(|kept| kept.plugin != plugin);
+        if self.badges.len() != before {
             self.changes[Slot::ProfileBadges as usize] += 1;
             changed = true;
         }
-        debug_assert!(before >= self.badges.len());
         changed
     }
     /// Takes everything away, which is what an install, an uninstall or a roll
@@ -980,8 +970,7 @@ impl Slots {
             self.hidden.clear();
             self.hidden_changed = true;
         }
-        self.badged
-            .extend(self.badges.drain(..).map(|gone| gone.member));
+        self.badges.clear();
         self.decorated
             .extend(self.decorations.drain(..).map(|gone| gone.message));
         for slot in Slot::ALL {
@@ -1288,22 +1277,19 @@ impl Slots {
             }
             return false;
         }
-        let was = old.as_ref().and_then(|old| old.badge.clone());
+        let changed = old.as_ref().and_then(|old| old.badge.as_ref()) != badge.as_ref();
         self.badges.push_back(Badged {
-            member: member.to_owned(),
+            member: old.map_or_else(|| member.to_owned(), |old| old.member),
             plugin,
-            badge: badge.clone(),
+            badge,
             stale: false,
         });
-        while self.badges.len() > BADGES {
-            if let Some(gone) = self.badges.pop_front() {
-                self.badged.push(gone.member);
-            }
+        if self.badges.len() > BADGES {
+            self.badges.pop_front();
         }
-        if was == badge {
+        if !changed {
             return false;
         }
-        self.badged.push(member.to_owned());
         self.changes[Slot::ProfileBadges as usize] += 1;
         true
     }
@@ -1350,11 +1336,6 @@ impl Slots {
         any
     }
 
-    /// The people whose badges changed since this was last called.
-    pub fn take_badged(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.badged)
-    }
-
     /// Marks every badge as to be asked again, keeping each drawn until its
     /// plugin answers again: what a new snapshot of the same member list does
     /// (someone's roles or name may have changed). Forgetting them there drew
@@ -1384,13 +1365,11 @@ impl Slots {
         &'a self,
         kind: crate::places::PlaceKind,
         id: &str,
-    ) -> impl Iterator<Item = (&'a PluginName, &'a crate::places::PlaceMark)> {
+    ) -> impl Iterator<Item = (&'a PluginName, &'a crate::places::PlaceMark)> + use<'a> {
         self.places
             .marks(kind, id)
             .filter(|(plugin, _)| !self.off_here.contains(plugin))
             .filter_map(|(plugin, mark)| Some((self.names.get(plugin)?, mark)))
-            .collect::<Vec<_>>()
-            .into_iter()
     }
 
     /// Whether any plugin marked a place of this list: a list nobody marks
@@ -2530,17 +2509,7 @@ mod tests {
     #[test]
     fn a_rebadge_keeps_the_badge_and_asks_again() {
         let mut slots = slots();
-        let badge = Badge {
-            text: "Mod".into(),
-            tone: Tone::Normal,
-            colour: None,
-            text_colour: None,
-            look: Default::default(),
-            icon: String::new(),
-            images: Vec::new(),
-            tooltip: String::new(),
-            also: Vec::new(),
-        };
+        let badge = Badge::parse(&serde_json::json!({ "text": "Mod" })).expect("a badge");
         assert!(slots.badge("a.one", "p1", Some(badge.clone())));
         assert!(!slots.badge("a.two", "p1", None));
         assert_eq!(slots.members_asked("p1"), 2);
@@ -2548,8 +2517,13 @@ mod tests {
         assert!(!slots.rebadge("a.nobody"));
         assert_eq!(slots.members_asked("p1"), 1, "a.one is asked again");
         assert_eq!(slots.badges("p1").count(), 1, "and its badge still shows");
+        let changes = slots.changes(Slot::ProfileBadges);
         assert!(!slots.badge("a.one", "p1", Some(badge)), "the same answer");
         assert_eq!(slots.members_asked("p1"), 2);
+        assert_eq!(slots.changes(Slot::ProfileBadges), changes);
+        assert!(slots.forget("a.one"));
+        assert_eq!(slots.changes(Slot::ProfileBadges), changes + 1);
+        assert_eq!(slots.badges("p1").count(), 0);
     }
 
     #[test]

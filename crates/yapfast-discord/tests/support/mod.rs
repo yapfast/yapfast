@@ -1,3 +1,5 @@
+mod fake;
+pub use fake::Fake;
 mod events;
 
 pub use events::{WAIT, live_where, snapshot_where};

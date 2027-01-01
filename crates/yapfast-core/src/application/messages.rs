@@ -430,23 +430,25 @@ impl Application {
         index: usize,
         (width, height): (u32, u32),
     ) -> Vec<Effect> {
-        let video = self
+        let Some(attachment) = self
             .state
             .message(&item)
             .and_then(|message| message.attachments.get(index))
-            .is_some_and(|attachment| attachment.video || attachment.audio);
-        let Some(room) = self.state.room_of(&item).cloned().filter(|_| video) else {
+        else {
+            return vec![];
+        };
+        if !attachment.video && !attachment.audio {
+            return vec![];
+        }
+        let Some(room) = self.state.room_of(&item).cloned() else {
             return vec![];
         };
         #[cfg(feature = "plugins")]
-        {
-            let audio = self
-                .state
-                .message(&item)
-                .and_then(|message| message.attachments.get(index))
-                .is_some_and(|attachment| attachment.audio && !attachment.video);
-            self.plugins_media_open(if audio { "audio" } else { "video" }, &item, index);
-        }
+        self.plugins_media_open(
+            if attachment.video { "video" } else { "audio" },
+            &item,
+            index,
+        );
         vec![Effect::Backend(Command::PlayVideo {
             room,
             item,
@@ -461,11 +463,14 @@ impl Application {
     /// plays. The button changes at once; the backend's
     /// [`Event::VoiceMessage`] follows.
     pub(super) fn toggle_voice_message(&mut self, item: String) -> Vec<Effect> {
-        let voice = self
+        if self
             .state
             .message(&item)
-            .is_some_and(|message| message.voice.is_some());
-        let Some(room) = self.state.room_of(&item).cloned().filter(|_| voice) else {
+            .is_none_or(|message| message.voice.is_none())
+        {
+            return vec![];
+        }
+        let Some(room) = self.state.room_of(&item).cloned() else {
             return vec![];
         };
         let playback = &mut self.state.voice_message;

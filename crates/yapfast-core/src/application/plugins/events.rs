@@ -489,7 +489,7 @@ impl Application {
             plugins.subscribes(EventKind::GameStart) || plugins.subscribes(EventKind::GameStop);
         let state = &self.state;
         world.publish_account(
-            plugin_account(state).as_deref(),
+            plugin_account(state),
             state.account_name.as_deref(),
             state.account_username.as_deref(),
             state.account_avatar.as_deref(),
@@ -588,21 +588,11 @@ impl Application {
             // what it would have been told had it been listening all along.
             return;
         }
-        // The room and its members, out of the borrow above: the tap below has
-        // to ask the plugin system, which the borrow holds.
-        let members = self
-            .state
-            .members
-            .as_ref()
-            .and_then(|members| members.as_ref().ok())
-            .cloned();
-        let room = self.state.selected.clone();
-        let account = plugin_account(&self.state);
         if wants_roster {
-            self.plugins_roster(room.clone(), members.clone(), account.clone());
+            self.plugins_roster();
         }
         if wants_presence {
-            self.plugins_presence(room, members, account);
+            self.plugins_presence();
         }
     }
 
@@ -919,98 +909,56 @@ impl Application {
         } else {
             kept.members_made
         };
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return;
+        };
         let server = self.state.selected.as_deref().and_then(plugin_server);
         // The people on screen are asked about: a person with a fresh answer
         // costs a lookup. After a refresh, all of them again.
         let reask = std::mem::take(&mut self.plugin_identity_reask);
         if messages_new || members_new || reask {
-            let me = self.state.discord_user.clone();
-            let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
-            let mut requests = Vec::new();
+            let me = self.state.discord_user.as_deref();
+            let mut asked = std::collections::HashSet::new();
             for message in messages_made.iter().rev().take(60) {
                 let Some(person) = crate::discord::sender_user(&message.sender) else {
                     continue;
                 };
-                if person.is_empty() || !asked.insert(person.to_owned()) {
+                if person.is_empty() || !asked.insert(person) {
                     continue;
                 }
-                requests.push(yapfast_plugin_api::identity::IdentityRequest {
-                    person: person.to_owned(),
-                    server: server.clone(),
-                    name: message.author.clone(),
-                    username: None,
-                    own: me.as_deref() == Some(person),
-                });
+                plugins.ask_identity(person, server, &message.author, None, me == Some(person));
             }
             for member in members_made
                 .iter()
                 .flat_map(|members| members.iter())
                 .take(200)
             {
-                if !asked.insert(member.id.clone()) {
+                if !asked.insert(member.id.as_str()) {
                     continue;
                 }
-                requests.push(yapfast_plugin_api::identity::IdentityRequest {
-                    person: member.id.clone(),
-                    server: server.clone(),
-                    name: member.name.clone(),
-                    username: member.username.clone(),
-                    own: me.as_deref() == Some(member.id.as_str()),
-                });
-            }
-            if let Some(plugins) = self.state.plugins.as_mut() {
-                for request in requests {
-                    plugins.ask_identity(request);
-                }
+                plugins.ask_identity(
+                    &member.id,
+                    server,
+                    &member.name,
+                    member.username.as_deref(),
+                    me == Some(member.id.as_str()),
+                );
             }
         }
-        let Some(plugins) = self.state.plugins.as_ref() else {
-            return;
-        };
-        let look = |person: &str| plugins.identity_of(person, server.as_deref());
-        let redress = messages_new || members_new || changes != kept.changes;
-        let messages_shown = if redress {
-            let mut changed = false;
-            let dressed: Vec<Arc<crate::chat::ChatMessage>> = messages_made
-                .iter()
-                .map(
-                    |message| match crate::plugins::dress::message(message, &look) {
-                        Some(dressed) => {
-                            changed = true;
-                            Arc::new(dressed)
-                        }
-                        None => Arc::clone(message),
-                    },
-                )
-                .collect();
-            if changed {
-                Arc::new(dressed)
-            } else {
-                Arc::clone(&messages_made)
-            }
+        let look = |person: &str| plugins.identity_of(person, server);
+        let changed = changes != kept.changes;
+        let messages_shown = if messages_new || changed {
+            dress_rows(&messages_made, |message| {
+                crate::plugins::dress::message(message, &look).map(Arc::new)
+            })
         } else {
             kept.messages_shown
         };
-        let members_shown = if redress {
+        let members_shown = if members_new || changed {
             members_made.as_ref().map(|members| {
-                let mut changed = false;
-                let dressed: Vec<crate::chat::ChatMember> = members
-                    .iter()
-                    .map(
-                        |member| match crate::plugins::dress::member(member, &look) {
-                            Some(dressed) => {
-                                changed = true;
-                                dressed
-                            }
-                            None => member.clone(),
-                        },
-                    )
-                    .collect();
-                if changed {
-                    Arc::new(dressed)
-                } else {
-                    Arc::clone(members)
-                }
+                dress_rows(members, |member| {
+                    crate::plugins::dress::member(member, &look)
+                })
             })
         } else {
             kept.members_shown
@@ -1018,29 +966,26 @@ impl Application {
         // The voice list and the typing strip are made again by every change
         // Yapfast hears, so they are dressed where they stand.
         for person in &mut self.state.voice.participants {
-            if let Some(name) = look(&person.person).and_then(|identity| {
-                identity
-                    .at(yapfast_plugin_api::identity::IdentityPlace::Voice)
-                    .display_name
-            }) {
-                person.user = name;
+            if let Some(identity) = look(&person.person)
+                && let Some(name) =
+                    identity.name_at(yapfast_plugin_api::identity::IdentityPlace::Voice)
+                && name != person.user
+            {
+                name.clone_into(&mut person.user);
             }
         }
-        if let (Some(room), Some(members)) = (self.state.selected.clone(), members_made.as_ref())
-            && let Some(typing) = self.state.typing.get_mut(&room)
+        if let (Some(room), Some(members)) = (self.state.selected.as_ref(), members_made.as_ref())
+            && let Some(typing) = self.state.typing.get_mut(room)
         {
             for name in typing.iter_mut() {
-                let renamed = members
+                if let Some(identity) = members
                     .iter()
                     .find(|member| member.name == *name)
                     .and_then(|member| look(&member.id))
-                    .and_then(|identity| {
-                        identity
-                            .at(yapfast_plugin_api::identity::IdentityPlace::Typing)
-                            .display_name
-                    });
-                if let Some(renamed) = renamed {
-                    *name = renamed;
+                    && let Some(renamed) =
+                        identity.name_at(yapfast_plugin_api::identity::IdentityPlace::Typing)
+                {
+                    renamed.clone_into(name);
                 }
             }
         }
@@ -1208,47 +1153,39 @@ impl Application {
     /// DM, a group or a small server that is everyone in it, and in a large
     /// server it is the part of the list Discord has sent. The first list of a
     /// conversation says nothing, as presence's does.
-    pub(super) fn plugins_roster(
-        &mut self,
-        room: Option<String>,
-        members: Option<Arc<Vec<crate::chat::ChatMember>>>,
-        account: Option<String>,
-    ) {
-        let (Some(room), Some(members)) = (room, members) else {
+    fn plugins_roster(&mut self) {
+        let (Some(room), Some(Ok(members)), Some(plugins)) = (
+            &self.state.selected,
+            &self.state.members,
+            self.state.plugins.as_mut(),
+        ) else {
             return;
         };
-        let Some(plugins) = self.state.plugins.as_mut() else {
-            return;
-        };
-        let (joined, left) = plugins.roster_changes(&room, &members);
+        let (joined, left) = plugins.roster_changes(room, members);
         if joined.is_empty() && left.is_empty() {
             return;
         }
+        let room = room.clone();
         let network = plugin_network(Network::of(&room));
-        let own = |person: &str| account.as_deref() == Some(person);
-        let mut envelopes: Vec<EventEnvelope> = Vec::with_capacity(joined.len() + left.len());
         for (person, name) in joined {
-            envelopes.push(envelope(
+            self.plugins_observe(envelope(
                 EventKind::MemberJoin,
                 network,
                 Some(room.clone()),
                 Some(person.clone()),
-                own(&person),
+                plugin_account(&self.state) == Some(person.as_str()),
                 serde_json::json!({ "person": person, "name": name }),
             ));
         }
         for person in left {
-            envelopes.push(envelope(
+            self.plugins_observe(envelope(
                 EventKind::MemberLeave,
                 network,
                 Some(room.clone()),
                 Some(person.clone()),
-                own(&person),
+                plugin_account(&self.state) == Some(person.as_str()),
                 serde_json::json!({ "person": person }),
             ));
-        }
-        for event in envelopes {
-            self.plugins_observe(event);
         }
     }
 
@@ -1259,49 +1196,31 @@ impl Application {
     /// twenty changes is one batch: the bridge gathers a burst of them into a
     /// single call, the way it does typing. Nothing is built while nobody
     /// subscribed.
-    pub(super) fn plugins_presence(
-        &mut self,
-        room: Option<String>,
-        members: Option<Arc<Vec<crate::chat::ChatMember>>>,
-        account: Option<String>,
-    ) {
-        let (Some(room), Some(members)) = (room, members) else {
+    fn plugins_presence(&mut self) {
+        let (Some(room), Some(Ok(members)), Some(plugins)) = (
+            &self.state.selected,
+            &self.state.members,
+            self.state.plugins.as_mut(),
+        ) else {
             return;
         };
-        let Some(plugins) = self.state.plugins.as_mut() else {
-            return;
-        };
-        // Asked before anything is compared: the member list is a `BTreeMap` of
-        // every person in the server, and nobody paying for it is nobody to
-        // tell.
-        if !plugins.subscribes(EventKind::Presence) {
-            return;
-        }
-        let changes = plugins.presence_changes(&members);
+        let changes = plugins.presence_changes(members);
         if changes.is_empty() {
             return;
         }
-        let network = plugin_network(Network::of(&room));
-        let envelopes: Vec<EventEnvelope> = changes
-            .into_iter()
-            .map(|(person, presence)| {
-                let own = account.as_deref() == Some(person.as_str());
-                let name = members
-                    .iter()
-                    .find(|member| member.id == person)
-                    .map(|member| member.name.clone());
-                envelope(
-                    EventKind::Presence,
-                    network,
-                    Some(room.clone()),
-                    Some(person.clone()),
-                    own,
-                    serde_json::json!({ "person": person, "presence": presence, "name": name }),
-                )
-            })
-            .collect();
-        for event in envelopes {
-            self.plugins_observe(event);
+        let network = plugin_network(Network::of(room));
+        let room = room.clone();
+        let members = Arc::clone(members);
+        for (index, presence) in changes {
+            let member = &members[index];
+            self.plugins_observe(envelope(
+                EventKind::Presence,
+                network,
+                Some(room.clone()),
+                Some(member.id.clone()),
+                plugin_account(&self.state) == Some(member.id.as_str()),
+                serde_json::json!({ "person": member.id, "presence": presence, "name": member.name }),
+            ));
         }
     }
 
@@ -1339,16 +1258,11 @@ impl Application {
             .as_ref()
             .filter(|kept| Arc::ptr_eq(&kept.messages_shown, &self.state.messages))
             .map_or(&self.state.messages, |kept| &kept.messages_made);
-        let rows: Vec<yapfast_plugin_api::message::DecorateRequest> = items
-            .iter()
-            .filter_map(|item| {
-                let at = timeline.iter().position(|message| &message.item == item)?;
-                let before = at.checked_sub(1).and_then(|before| timeline.get(before));
-                Some(decorate_request(
-                    room,
-                    &timeline[at],
-                    before.map(std::sync::Arc::as_ref),
-                ))
+        let rows: Vec<_> = visible_rows(timeline, items.iter(), |message| &message.item)
+            .take(crate::plugins::bridge::MAX_DECORATE_ROWS)
+            .map(|(at, message)| {
+                let before = at.checked_sub(1).map(|before| timeline[before].as_ref());
+                decorate_request(room, message, before)
             })
             .collect();
         if rows.is_empty() {
@@ -1371,32 +1285,28 @@ impl Application {
         room: &str,
         profile: &mut crate::chat::Profile,
     ) {
-        let Some(plugins) = self.state.plugins.as_mut() else {
+        let own = plugin_account(&self.state) == Some(profile.id.as_str());
+        let Some(plugins) = self
+            .state
+            .plugins
+            .as_mut()
+            .filter(|plugins| plugins.identifies())
+        else {
             return;
         };
-        if !plugins.identifies() {
-            return;
-        }
         let server = plugin_server(room);
-        let person = profile.id.clone();
-        let own = plugin_account(&self.state).as_deref() == Some(profile.id.as_str());
-        let Some(plugins) = self.state.plugins.as_mut() else {
-            return;
-        };
-        // Asked about as Yapfast made them, before an answer dresses them.
-        let request = yapfast_plugin_api::identity::IdentityRequest {
-            person,
+        // Ask about the original profile, then show the last answer until
+        // a refresh arrives.
+        plugins.ask_identity(
+            &profile.id,
             server,
-            name: profile.name.clone(),
-            username: Some(profile.handle.clone()).filter(|handle| !handle.is_empty()),
+            &profile.name,
+            (!profile.handle.is_empty()).then_some(profile.handle.as_str()),
             own,
-        };
-        // What is kept is drawn, even a stale answer, and the person is asked
-        // again when it is due: asking costs nothing while it is fresh.
-        if let Some(identity) = plugins.identity(&request.person, request.server.as_deref()) {
+        );
+        if let Some(identity) = plugins.identity(&profile.id, server) {
             decorate_profile(profile, &identity);
         }
-        plugins.ask_identity(request);
     }
 
     /// A plugin answered about somebody: the surfaces on screen that show them
@@ -1430,8 +1340,8 @@ impl Application {
                 .state
                 .profile
                 .as_mut()
-                .map(Arc::make_mut)
                 .filter(|view| view.profile.id == person)
+                .map(Arc::make_mut)
             {
                 decorate_profile(&mut view.profile, &identity);
             }
@@ -1439,8 +1349,8 @@ impl Application {
                 .state
                 .panel_profile
                 .as_mut()
-                .map(Arc::make_mut)
                 .filter(|view| view.profile.id == person)
+                .map(Arc::make_mut)
             {
                 decorate_profile(&mut view.profile, &identity);
             }
@@ -1467,18 +1377,14 @@ impl Application {
             return;
         }
         let mut asked: Vec<yapfast_plugin_api::code::CodeBlockRequest> = Vec::new();
-        for item in items {
-            let Some(message) = self
-                .state
-                .messages
-                .iter()
-                .find(|message| &message.item == item)
-            else {
-                continue;
-            };
+        for (_, message) in
+            visible_rows(&self.state.messages, items.iter(), |message| &message.item)
+        {
             for (language, text) in crate::plugins::code_block::fences(&message.body) {
                 let block = crate::plugins::code_block::hash(language.as_deref(), &text);
-                if plugins.knows_code_block(&block) {
+                if plugins.knows_code_block(&block)
+                    || asked.iter().any(|request| request.block == block)
+                {
                     continue;
                 }
                 asked.push(yapfast_plugin_api::code::CodeBlockRequest {
@@ -1517,85 +1423,65 @@ impl Application {
                 slots.members_refreshed();
             }
         }
-        if !self.plugins_on() {
-            return;
-        }
-        // The server's owner, role names and role permissions, which a badge
-        // that marks owners, admins or a role reads.
-        let guild = self.discord_place(room).map(|(server, _, _)| {
-            (
-                server.owner_id.clone(),
-                Arc::clone(&server.role_names),
-                Arc::clone(&server.roles),
-                server.id.clone(),
-            )
-        });
-        // The people as Yapfast made them, not as a plugin's identity dressed
-        // them.
-        let Some(members) = self.members_made().cloned() else {
-            return;
-        };
-        let Some(slots) = self.state.plugin_slots.as_deref_mut() else {
-            return;
-        };
         let Some(plugins) = self.state.plugins.as_ref() else {
             return;
         };
-        if !plugins.decorates_members() {
+        if !plugins.enabled() || !plugins.decorates_members() {
             return;
         }
         let decorators = plugins.member_decorator_count();
         if decorators == 0 {
             return;
         }
-        let server = crate::discord::parse_room(room)
-            .map(|(guild, _)| guild.to_owned())
-            .filter(|guild| guild != crate::discord::DM_GUILD)
-            .unwrap_or_default();
-        let asked: Vec<yapfast_plugin_api::message::DecorateMemberRequest> = ids
-            .iter()
-            .filter(|id| slots.members_asked(id) < decorators)
-            .filter_map(|id| {
-                members
-                    .iter()
-                    .find(|member| &member.id == id)
-                    .map(
-                        |member| yapfast_plugin_api::message::DecorateMemberRequest {
-                            server: server.clone(),
-                            room: room.to_owned(),
-                            member: member.id.clone(),
-                            name: member.name.clone(),
-                            own: self.state.discord_user.as_deref() == Some(member.id.as_str()),
-                            bot: member.bot,
-                            roles: member.roles.to_vec(),
-                            role_names: guild
-                                .as_ref()
-                                .map(|(_, names, _, _)| {
-                                    member
-                                        .roles
-                                        .iter()
-                                        .map(|role| names.get(role).cloned().unwrap_or_default())
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
-                            owner: guild.as_ref().is_some_and(|(owner, _, _, _)| {
-                                owner.as_deref() == Some(member.id.as_str())
-                            }),
-                            permissions: guild
-                                .as_ref()
-                                .map(|(_, _, bits, everyone)| {
-                                    let everyone = bits.get(everyone).copied().unwrap_or(0);
-                                    member
-                                        .roles
-                                        .iter()
-                                        .filter_map(|role| bits.get(role))
-                                        .fold(everyone, |all, bits| all | bits)
-                                        .to_string()
-                                })
-                                .unwrap_or_default(),
-                        },
-                    )
-            })
+        // The server's owner, role names and role permissions, which a badge
+        // that marks owners, admins or a role reads.
+        let guild = self.discord_place(room).map(|(server, _, _)| server);
+        // The people as Yapfast made them, not as a plugin's identity dressed
+        // them.
+        let Some(members) = self.members_made() else {
+            return;
+        };
+        let Some(slots) = self.state.plugin_slots.as_deref() else {
+            return;
+        };
+        let server = plugin_server(room).unwrap_or_default();
+        let missing = ids.iter().filter(|id| slots.members_asked(id) < decorators);
+        let asked: Vec<_> = visible_rows(members, missing, |member| &member.id)
+            .take(crate::plugins::bridge::MAX_DECORATE_ROWS)
+            .map(
+                |(_, member)| yapfast_plugin_api::message::DecorateMemberRequest {
+                    server: server.to_owned(),
+                    room: room.to_owned(),
+                    member: member.id.clone(),
+                    name: member.name.clone(),
+                    own: self.state.discord_user.as_deref() == Some(member.id.as_str()),
+                    bot: member.bot,
+                    roles: member.roles.to_vec(),
+                    role_names: guild
+                        .map(|guild| {
+                            member
+                                .roles
+                                .iter()
+                                .map(|role| guild.role_names.get(role).cloned().unwrap_or_default())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    owner: guild
+                        .is_some_and(|guild| guild.owner_id.as_deref() == Some(member.id.as_str())),
+                    permissions: guild
+                        .map(|guild| {
+                            let bits = &guild.roles;
+                            let everyone = bits.get(&guild.id).copied().unwrap_or(0);
+                            member
+                                .roles
+                                .iter()
+                                .filter_map(|role| bits.get(role))
+                                .fold(everyone, |all, bits| all | bits)
+                                .to_string()
+                        })
+                        .unwrap_or_default(),
+                },
+            )
             .collect();
         if asked.is_empty() {
             return;
@@ -2247,14 +2133,50 @@ const OLD_ACCOUNT: &str = "Discord";
 
 /// The account as plugins name it: the Discord account's own id, as every
 /// message, member and menu names people, or the Matrix account's.
-pub(in crate::application) fn plugin_account(
-    state: &crate::application::AppState,
-) -> Option<String> {
-    state.discord_user.clone().or_else(|| {
+pub(in crate::application) fn plugin_account(state: &crate::application::AppState) -> Option<&str> {
+    state.discord_user.as_deref().or_else(|| {
         state
             .account
-            .clone()
-            .filter(|account| account != OLD_ACCOUNT)
+            .as_deref()
+            .filter(|account| *account != OLD_ACCOUNT)
+    })
+}
+
+/// Allocate a replacement list only after the first actual change.
+fn dress_rows<T: Clone>(rows: &Arc<Vec<T>>, dress: impl Fn(&T) -> Option<T>) -> Arc<Vec<T>> {
+    let mut dressed = None;
+    for (at, row) in rows.iter().enumerate() {
+        if let Some(replacement) = dress(row) {
+            let out = dressed.get_or_insert_with(|| {
+                let mut out = Vec::with_capacity(rows.len());
+                out.extend_from_slice(&rows[..at]);
+                out
+            });
+            out.push(replacement);
+        } else if let Some(out) = &mut dressed {
+            out.push(row.clone());
+        }
+    }
+    dressed.map_or_else(|| Arc::clone(rows), Arc::new)
+}
+
+/// Visible ids normally follow the list. Resume after each match, wrapping
+/// for hidden messages appended by a refresh or ids reported out of order.
+fn visible_rows<'a, T>(
+    rows: &'a [T],
+    ids: impl Iterator<Item = &'a String>,
+    id: impl Fn(&T) -> &str,
+) -> impl Iterator<Item = (usize, &'a T)> {
+    let mut next = 0;
+    ids.filter_map(move |wanted| {
+        let matches = |row: &T| id(row) == wanted;
+        let at = rows[next..]
+            .iter()
+            .position(matches)
+            .map(|offset| next + offset)
+            .or_else(|| rows[..next].iter().position(matches))?;
+        next = at + 1;
+        Some((at, &rows[at]))
     })
 }
 
@@ -2279,17 +2201,37 @@ pub(in crate::application) fn decorate_request(
         first_of_group: before.is_none_or(|before| !crate::chat::continues_group(before, message)),
         room: room.to_owned(),
         message: message.item.clone(),
-        author: crate::discord::sender_user(&message.sender)
-            .unwrap_or(&message.sender)
-            .to_owned(),
+        author: bare(message),
         author_name: message.author.clone(),
         body: message.body.clone(),
         body_raw: crate::plugins::world::raw_body(message, room),
         own: message.own,
         pinned: message.pinned,
         stickers: crate::plugins::world::chat_stickers(message)
-            .into_iter()
-            .map(|sticker| sticker.id)
+            .map(|(id, _)| id.to_owned())
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_ids_can_wrap_skip_missing_rows_and_repeat() {
+        let rows = ["a", "b", "c", "d"];
+        let ids = ["c", "missing", "d", "b", "b"].map(str::to_owned);
+        let found: Vec<_> = visible_rows(&rows, ids.iter(), |row| *row)
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(found, [2, 3, 1, 1]);
+    }
+
+    #[test]
+    fn an_unchanged_list_is_shared_and_only_replacements_move() {
+        let rows = Arc::new(vec![1, 2, 3, 4]);
+        assert!(Arc::ptr_eq(&rows, &dress_rows(&rows, |_| None)));
+        let changed = dress_rows(&rows, |n| (*n % 2 == 0).then_some(n + 10));
+        assert_eq!(changed.as_slice(), [1, 12, 3, 14]);
     }
 }

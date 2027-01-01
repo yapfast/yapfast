@@ -11,6 +11,7 @@
 //! `presence`, and only then builds an event.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Weak};
 
 use crate::chat::{ChatMember, Presence};
 
@@ -28,6 +29,7 @@ pub fn name(presence: Presence) -> &'static str {
 /// one comparison per member and no event at all.
 #[derive(Default)]
 pub struct Presences {
+    last: Weak<Vec<ChatMember>>,
     known: BTreeMap<String, &'static str>,
 }
 
@@ -40,27 +42,26 @@ impl Presences {
     /// The first call reports nobody: a tap that spoke about everybody the
     /// first time a room opened would say nothing a plugin couldn't read.
     ///
-    /// The map is updated where it stands rather than rebuilt: a list that
-    /// arrives again with the same presences allocates nothing at all, and one
-    /// that moved copies only the people it moved.
-    pub fn changes(&mut self, people: &[ChatMember], first: bool) -> Vec<(String, &'static str)> {
+    /// Keep only a weak reference so events between snapshots skip the
+    /// entire list without retaining old members. Return indices into this snapshot.
+    pub fn changes(&mut self, people: &Arc<Vec<ChatMember>>) -> Vec<(usize, &'static str)> {
+        if self.last.as_ptr() == Arc::as_ptr(people) {
+            return Vec::new();
+        }
+        self.last = Arc::downgrade(people);
+        let first = self.known.is_empty();
         let mut changed = Vec::new();
-        for person in people {
+        for (index, person) in people.iter().enumerate() {
             let presence = name(person.presence.unwrap_or(Presence::Offline));
-            let was = self.known.get(person.id.as_str()).copied();
-            if was == Some(presence) {
-                continue;
+            match self.known.get_mut(person.id.as_str()) {
+                Some(held) if *held == presence => continue,
+                Some(held) => *held = presence,
+                None => {
+                    self.known.insert(person.id.clone(), presence);
+                }
             }
             if !first {
-                changed.push((person.id.clone(), presence));
-            }
-            if was.is_none() {
-                self.known.insert(person.id.clone(), presence);
-            } else {
-                // Somebody who moved is already a key: only the value changes.
-                if let Some(held) = self.known.get_mut(person.id.as_str()) {
-                    *held = presence;
-                }
+                changed.push((index, presence));
             }
         }
         if self.known.len() != people.len() {
@@ -72,17 +73,6 @@ impl Presences {
         }
         changed
     }
-
-    /// Whether this is the first list of a conversation, which is reported as
-    /// nothing.
-    pub fn empty(&self) -> bool {
-        self.known.is_empty()
-    }
-
-    /// Forgets everything, which is what turning the last plugin off asks for.
-    pub fn forget(&mut self) {
-        self.known.clear();
-    }
 }
 
 /// Who the open room's member list held when it was last compared, so a list
@@ -90,6 +80,7 @@ impl Presences {
 /// went, and nothing about the people who stayed.
 #[derive(Default)]
 pub struct Roster {
+    last: Weak<Vec<ChatMember>>,
     room: String,
     known: std::collections::HashSet<String>,
 }
@@ -102,8 +93,12 @@ impl Roster {
     pub fn changes(
         &mut self,
         room: &str,
-        people: &[ChatMember],
+        people: &Arc<Vec<ChatMember>>,
     ) -> (Vec<(String, String)>, Vec<String>) {
+        if self.room == room && self.last.as_ptr() == Arc::as_ptr(people) {
+            return (Vec::new(), Vec::new());
+        }
+        self.last = Arc::downgrade(people);
         if self.room != room {
             room.clone_into(&mut self.room);
             self.known = people.iter().map(|person| person.id.clone()).collect();
@@ -132,12 +127,6 @@ impl Roster {
         self.known
             .extend(joined.iter().map(|(person, _)| person.clone()));
         (joined, left)
-    }
-
-    /// Forgets the list, which is what turning the last plugin off asks for.
-    pub fn forget(&mut self) {
-        self.room.clear();
-        self.known.clear();
     }
 }
 
@@ -174,32 +163,38 @@ mod tests {
     #[test]
     fn only_the_people_whose_presence_moved_are_reported() {
         let mut known = Presences::default();
-        let people = vec![member("a", Presence::Online), member("b", Presence::Idle)];
+        let people = Arc::new(vec![
+            member("a", Presence::Online),
+            member("b", Presence::Idle),
+        ]);
         assert!(
-            known.changes(&people, true).is_empty(),
+            known.changes(&people).is_empty(),
             "the first list says nothing"
         );
-        assert!(known.changes(&people, false).is_empty(), "nothing moved");
+        assert!(known.changes(&people).is_empty(), "nothing moved");
 
-        let moved = vec![
+        let moved = Arc::new(vec![
             member("a", Presence::DoNotDisturb),
             member("b", Presence::Idle),
-        ];
-        assert_eq!(known.changes(&moved, false), vec![("a".to_owned(), "dnd")]);
+        ]);
+        assert_eq!(known.changes(&moved), vec![(0, "dnd")]);
     }
 
     #[test]
     fn a_person_who_left_is_forgotten_and_not_reported() {
         let mut known = Presences::default();
-        known.changes(
-            &[member("a", Presence::Online), member("b", Presence::Online)],
-            true,
-        );
-        let left = vec![member("a", Presence::Online)];
-        assert!(known.changes(&left, false).is_empty());
+        known.changes(&Arc::new(vec![
+            member("a", Presence::Online),
+            member("b", Presence::Online),
+        ]));
+        let left = Arc::new(vec![member("a", Presence::Online)]);
+        assert!(known.changes(&left).is_empty());
         // Back again, and it is a change worth reporting: they were not here.
-        let back = vec![member("a", Presence::Online), member("b", Presence::Idle)];
-        assert_eq!(known.changes(&back, false), vec![("b".to_owned(), "idle")]);
+        let back = Arc::new(vec![
+            member("a", Presence::Online),
+            member("b", Presence::Idle),
+        ]);
+        assert_eq!(known.changes(&back), vec![(1, "idle")]);
     }
 
     #[test]
@@ -211,13 +206,19 @@ mod tests {
     #[test]
     fn a_roster_reports_who_came_and_went_and_not_the_first_list() {
         let mut roster = Roster::default();
-        let first = vec![member("a", Presence::Online), member("b", Presence::Idle)];
+        let first = Arc::new(vec![
+            member("a", Presence::Online),
+            member("b", Presence::Idle),
+        ]);
         assert_eq!(
             roster.changes("room-1", &first),
             (Vec::new(), Vec::new()),
             "opening a room says nothing"
         );
-        let next = vec![member("b", Presence::Idle), member("c", Presence::Online)];
+        let next = Arc::new(vec![
+            member("b", Presence::Idle),
+            member("c", Presence::Online),
+        ]);
         let (joined, left) = roster.changes("room-1", &next);
         assert_eq!(joined, [("c".to_owned(), "c".to_owned())]);
         assert_eq!(left, ["a".to_owned()]);

@@ -334,13 +334,20 @@ pub fn chosen<'o>(
     ))
 }
 
-/// Calls `$then!` with each of the theme's colours and the name a plugin
-/// gives it (`ui::COLOURS`): the field's name with `-` for `_`.
+/// Plugin tokens use hyphens where Rust field names use underscores.
+fn matches_colour(token: &str, field: &str) -> bool {
+    token.len() == field.len()
+        && token
+            .bytes()
+            .zip(field.bytes())
+            .all(|(a, b)| a == b || (a == b'-' && b == b'_'))
+}
+
 macro_rules! colour_fields {
     ($($name:ident,)*) => {
         /// The theme's colour a plugin names `token`.
         fn colour(theme: &crate::theme::Theme, token: &str) -> Option<iced::Color> {
-            $(if token.replace('-', "_") == stringify!($name) {
+            $(if matches_colour(token, stringify!($name)) {
                 return Some(theme.$name);
             })*
             None
@@ -351,7 +358,7 @@ macro_rules! colour_fields {
             theme: &'t mut crate::theme::Theme,
             token: &str,
         ) -> Option<&'t mut iced::Color> {
-            $(if token.replace('-', "_") == stringify!($name) {
+            $(if matches_colour(token, stringify!($name)) {
                 return Some(&mut theme.$name);
             })*
             None
@@ -414,6 +421,9 @@ pub fn protected(app: &crate::app::App) -> bool {
 /// that changes neither costs one test.
 pub fn dress(app: &mut crate::app::App) {
     let protected = protected(app);
+    if app.looks.protected.replace(protected) == Some(protected) {
+        return;
+    }
     let wanted = match (&app.looks.dressed, protected) {
         (Some(dressed), false) => dressed.clone(),
         _ => app.looks.stock.clone(),
@@ -425,6 +435,8 @@ pub fn dress(app: &mut crate::app::App) {
 #[derive(Debug)]
 pub struct Looks {
     pub stock: crate::theme::Theme,
+    /// Cleared whenever the base theme or overrides are rebuilt.
+    protected: Option<bool>,
     /// `None` while no enabled plugin sets a colour, or none could be kept.
     pub dressed: Option<crate::theme::Theme>,
     /// The theme the window was last given to draw with, as it was given:
@@ -435,9 +447,10 @@ pub struct Looks {
 }
 
 impl Looks {
-    pub fn new(stock: crate::theme::Theme) -> Self {
+    pub fn new(stock: crate::theme::Theme, shown: crate::theme::Theme) -> Self {
         Self {
-            put: Some(stock.clone()),
+            protected: None,
+            put: Some(shown),
             stock,
             dressed: None,
         }
@@ -446,6 +459,7 @@ impl Looks {
     /// Takes `stock` as the person's theme, and lays `overrides`' colours
     /// over it again.
     pub fn dress(&mut self, stock: crate::theme::Theme, overrides: Option<&UiOverrides>) {
+        self.protected = None;
         self.dressed = overrides
             .filter(|overrides| !overrides.colours.is_empty())
             .map(|overrides| {
