@@ -253,7 +253,7 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
         Some(DmScreen::Discover) => {
             urls.extend(crate::discover::pictures(app.ctx()).map(str::to_owned));
         }
-        None => {}
+        Some(DmScreen::Nitro | DmScreen::Shop | DmScreen::Quests) | None => {}
     }
     urls
 }
@@ -292,6 +292,9 @@ pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element
     let (icon, name) = match screen {
         DmScreen::Friends => (Icon::Users, tr("Friends")),
         DmScreen::Requests => (Icon::Inbox, tr("Requests")),
+        DmScreen::Nitro => (Icon::Gem, "Nitro"),
+        DmScreen::Shop => (Icon::Shop, "Shop"),
+        DmScreen::Quests => (Icon::Trophy, "Quests"),
         DmScreen::Discover => (Icon::Community, tr("Discover")),
     };
     let mut head = row![
