@@ -618,9 +618,15 @@ mod tests {
     fn a_large_payload_is_cut_and_flagged_rather_than_dropped() {
         let mut big = event(EventKind::MessageCreate, Some("room-1"), false);
         big.payload = serde_json::json!({ "body": "x".repeat(limits::MAX_PAYLOAD_BYTES * 2) });
+        let original = big.payload.to_string();
         let cut = big.truncated();
         assert_eq!(cut.payload["truncated"], true);
-        assert!(serde_json::to_string(&cut.payload).unwrap().len() < limits::MAX_PAYLOAD_BYTES * 2);
+        assert_eq!(cut.payload["bytes"], original.len());
+        assert_eq!(
+            cut.payload["text"].as_str(),
+            Some(&original[..limits::MAX_PAYLOAD_BYTES])
+        );
+        assert_eq!(cut.room.as_deref(), Some("room-1"));
     }
 
     #[test]

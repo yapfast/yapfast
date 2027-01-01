@@ -216,8 +216,7 @@ mod tests {
     #[test]
     fn independent_plugins_share_one_layer() {
         let order = layers(&[node("a.b", &[]), node("c.d", &[]), node("e.f", &[])]).unwrap();
-        assert_eq!(order.len(), 1);
-        assert_eq!(order[0].len(), 3);
+        assert_eq!(order, vec![vec![id("a.b"), id("c.d"), id("e.f")]]);
     }
 
     #[test]
@@ -228,6 +227,7 @@ mod tests {
             node("c.mid", &[("b.base", "^1")]),
         ])
         .unwrap();
+        assert_eq!(order.len(), 2);
         assert_eq!(order[0], vec![id("b.base")]);
         let second: BTreeSet<PluginId> = order[1].iter().cloned().collect();
         assert_eq!(second, BTreeSet::from([id("c.mid"), id("z.top")]));
@@ -241,8 +241,10 @@ mod tests {
             node("a.one", &[]),
         ])
         .unwrap();
-        assert_eq!(order.len(), 3);
-        assert_eq!(order[2], vec![id("c.three")]);
+        assert_eq!(
+            order,
+            vec![vec![id("a.one")], vec![id("b.two")], vec![id("c.three")]]
+        );
     }
 
     #[test]
@@ -255,7 +257,10 @@ mod tests {
         let GraphError::Cycle { plugins } = error else {
             panic!("a cycle should be reported as one");
         };
-        assert_eq!(plugins.len(), 2);
+        assert_eq!(
+            plugins.into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from([id("a.one"), id("b.two")])
+        );
     }
 
     #[test]

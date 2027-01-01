@@ -938,10 +938,11 @@ mod tests {
     }
 
     #[test]
-    fn hosts_match_one_level_below_a_wildcard() {
+    fn hosts_match_the_base_and_subdomains_of_a_wildcard() {
         let pattern = HostPattern::parse("*.cdn.example.com").unwrap();
         assert!(pattern.matches("cdn.example.com"));
         assert!(pattern.matches("a.cdn.example.com"));
+        assert!(pattern.matches("a.b.cdn.example.com"));
         assert!(!pattern.matches("example.com"));
         assert!(!pattern.matches("evilcdn.example.com"));
         assert!(!pattern.matches("cdn.example.com.evil.test"));
