@@ -12,8 +12,8 @@ use iced_test::Simulator;
 use crate::{
     app::Message,
     widgets::{
-        Above, Autoscroll, AutoscrollLook, Below, Corner, CtrlWheel, Drags, Framed, Overhang,
-        RightPress, Scrub, Spot, Watch, Whole,
+        Above, Autoscroll, AutoscrollLook, Below, Corner, CtrlWheel, Drags, FitWidth, Framed,
+        Overhang, RightPress, Scrub, Spot, Watch, Whole,
     },
 };
 
@@ -76,6 +76,7 @@ fn every_wrapper_shows_its_childs_tooltip() {
         ),
         ("Autoscroll", Autoscroll::new(tipped(), &[], look).into()),
         ("Framed", Framed::new(tipped(), Vec::new(), 0.0, 0.0).into()),
+        ("FitWidth", FitWidth::new(tipped()).into()),
         (
             "Scrub",
             Scrub::new(tipped(), |_| Message::Menu(crate::menus::Event::Close)).into(),

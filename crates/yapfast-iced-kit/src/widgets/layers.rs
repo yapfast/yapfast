@@ -1,8 +1,8 @@
 //! Overlays and layers: a card placed in the window ([`Place`]), a layer
 //! of its own ([`Above`]), the room under the title bar ([`Below`]), a
 //! child reaching past its place ([`Overhang`]), a height rounded up to a
-//! whole pixel ([`Whole`]), and a bar floating at a row's corner
-//! ([`Corner`]).
+//! whole pixel ([`Whole`]), a child laid out without horizontal compression
+//! ([`FitWidth`]), and a bar floating at a row's corner ([`Corner`]).
 
 use iced::{
     Element, Length, Point, Rectangle, Size, Theme, Vector,
@@ -484,6 +484,52 @@ impl<M> Hooks<M> for Whole {
         // Again, at least that tall, so its own ground fills the sliver.
         let laid = child(&limits.min_height(whole));
         layout::Node::with_children(laid.size(), vec![laid])
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Filling parts fit without horizontal compression
+
+/// Its child laid out with horizontal compression cleared so a row's
+/// fixed or shrinking trailing parts (a count, a timestamp) reserve space
+/// before a filling part ([`Elide`](crate::elide::Elide)) takes what's
+/// left, while keeping the wrapper's own width shrunk to the child's laid
+/// out contents up to its limit.
+pub struct FitWidth;
+
+impl FitWidth {
+    pub fn new<'a, M>(child: impl Into<Element<'a, M>>) -> Wrap<'a, Self, M> {
+        Wrap::new(child, Self)
+    }
+}
+
+impl<M> Hooks<M> for FitWidth {
+    type State = Stateless;
+    const NESTS: bool = true;
+
+    fn size(&self, child: Size<Length>) -> Size<Length> {
+        Size::new(Length::Shrink, child.height)
+    }
+
+    fn layout(
+        &mut self,
+        limits: &layout::Limits,
+        child: &mut dyn FnMut(&layout::Limits) -> layout::Node,
+    ) -> layout::Node {
+        let inner = layout::Limits::new(Size::new(0.0, limits.min().height), limits.max());
+        let node = child(&inner);
+        let content_width = if node.children().is_empty() {
+            node.size().width
+        } else {
+            node.children()
+                .iter()
+                .map(|part| part.bounds().x + part.bounds().width)
+                .fold(0.0_f32, f32::max)
+        };
+        layout::Node::with_children(
+            Size::new(content_width.min(limits.max().width), node.size().height),
+            vec![node],
+        )
     }
 }
 
