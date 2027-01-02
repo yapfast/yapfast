@@ -833,7 +833,10 @@ enum Request {
         reply: oneshot::Sender<Option<ServerListWrite>>,
     },
     RestoreServerList(ServerListWrite),
-    Favorites(String),
+    Favorites {
+        encoded: String,
+        thread: Option<Value>,
+    },
     /// A thread about to open, from its channel object, for the tracker to
     /// know and list: in place of the channel on screen, or beside it.
     OpenThread {
@@ -3406,7 +3409,7 @@ impl Discord {
                 if dm.request || dm.spam {
                     bail!("Accept the message request first");
                 }
-                if dm.group { 3 } else { 1 }
+                Some(if dm.group { 3 } else { 1 })
             } else {
                 snapshot
                     .servers
@@ -3415,9 +3418,24 @@ impl Discord {
                     .find(|known| known.id == channel)
                     .and_then(|known| known.channel_type)
                     .filter(|kind| *kind != 4)
-                    .context("That channel is unavailable")? as u32
+                    .map(u32::from)
             }
         };
+        // Search and archive pages can contain a post the gateway hasn't listed.
+        let thread = kind
+            .is_none()
+            .then(|| self.listed_thread(channel))
+            .flatten()
+            .filter(ready::is_thread);
+        let kind = kind
+            .or_else(|| {
+                thread
+                    .as_ref()?
+                    .get("type")?
+                    .as_u64()
+                    .and_then(|kind| u32::try_from(kind).ok())
+            })
+            .context("That channel is unavailable")?;
         // Nitro (2) alone lifts the limit of three, in Discord's client.
         let nitro = self
             .snapshots
@@ -3432,7 +3450,10 @@ impl Discord {
         // Reconcile with the server instead of installing a possibly stale
         // local patch after a concurrent USER_SETTINGS_PROTO_UPDATE.
         let current = self.api.user_settings().await?;
-        let _ = self.requests.send(Request::Favorites(current));
+        let _ = self.requests.send(Request::Favorites {
+            encoded: current,
+            thread: thread.filter(|_| favorite),
+        });
         Ok(())
     }
 

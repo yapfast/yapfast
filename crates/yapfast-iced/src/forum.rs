@@ -37,7 +37,7 @@ use crate::{
     style::{hex, rounded, scrollbar},
     theme::rgb,
     thread::SideComposer,
-    widgets::Pic,
+    widgets::{Pic, RightPress},
 };
 
 /// The new post's first message and title, and the forum's search.
@@ -135,6 +135,7 @@ pub enum Event {
     ClearFilterTags,
     Scrolled(f32, f32, f32),
     Open(String),
+    Menu(String, iced::Point),
     NewPost,
     Title(String),
     TagsMenu(bool),
@@ -237,6 +238,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         } else {
             Action::OpenAside(room)
         }),
+        Event::Menu(room, at) => {
+            return crate::place_menus::open_place_menu(app, &room, at, false);
+        }
         Event::NewPost => {
             app.client.dispatch(Action::NewPost);
             return Task::batch([app.sync(), iced::widget::operation::focus(TITLE)]);
@@ -1077,7 +1081,7 @@ fn gallery_card<'a>(
     body = body.push(foot);
 
     let (rest, lit, edge, edge_lit) = (theme.hover, theme.raised, theme.line, theme.active);
-    button(
+    let face = button(
         column![container(cover).padding(Padding::new(6.0).bottom(0)), body]
             .width(Length::Fill)
             .height(Length::Fill),
@@ -1086,8 +1090,8 @@ fn gallery_card<'a>(
     .width(Length::FillPortion(1))
     .height(GALLERY_CARD)
     .on_press(Message::Forum(Event::Open(card.room.clone())))
-    .style(controls::outlined_lit_style(rest, lit, edge, edge_lit, 8.0))
-    .into()
+    .style(controls::outlined_lit_style(rest, lit, edge, edge_lit, 8.0));
+    card_menu(ctx, card, face.into())
 }
 
 /// A tag's or reaction's emoji: Twemoji's, or a custom one's picture.
@@ -1254,9 +1258,22 @@ fn post_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card) -> Element<'a, Messag
     .style(crate::controls::outlined_lit_style(
         rest, lit, edge, edge_lit, 8.0,
     ));
-    container(face)
+    container(card_menu(ctx, card, face.into()))
         .padding(Padding::ZERO.left(16).right(16).bottom(8))
         .into()
+}
+
+/// A right click opens the post's menu at the window's pointer.
+fn card_menu<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    card: &'a Card,
+    face: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let spot = ctx.pressed;
+    RightPress::new(face, move |_| {
+        Message::Forum(Event::Menu(card.room.clone(), spot.get()))
+    })
+    .into()
 }
 
 /// The form for a post.
