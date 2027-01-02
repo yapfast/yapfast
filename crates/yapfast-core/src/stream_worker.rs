@@ -689,7 +689,42 @@ struct Sink {
     captured: Option<(&'static str, u32, u32)>,
 }
 
+/// Keep the actual encoder input so a change anywhere, including the cursor,
+/// is visible immediately. Never suppress a requested keyframe.
+#[derive(Default)]
+struct LastDesktop {
+    frame: Option<(u64, I420Buffer)>,
+    probe_at: u64,
+}
+
+impl LastDesktop {
+    fn skip(&mut self, next: &I420Buffer, pts: u64, keyframe: bool) -> bool {
+        let Some((when, previous)) = self.frame.as_ref() else {
+            return false;
+        };
+        if keyframe || pts.saturating_sub(*when) >= encode::CLOCK / 5 {
+            return false;
+        }
+        if (previous.width(), previous.height()) == (next.width(), next.height())
+            && previous.strides() == next.strides()
+            && previous.data() == next.data()
+        {
+            return true;
+        }
+        // During motion, sample a pair only four times a second.
+        self.probe_at = pts + encode::CLOCK / 4;
+        false
+    }
+
+    fn sent(&mut self, pts: u64, picture: I420Buffer) {
+        if pts >= self.probe_at {
+            self.frame = Some((pts, picture));
+        }
+    }
+}
+
 struct Video {
+    last: LastDesktop,
     sender: StreamSender,
     /// None after a codec's encoder didn't open, until Discord chooses
     /// another: the one before it is closed by then, as [`Encoder::new`]
@@ -967,6 +1002,7 @@ impl Sink {
             let gpu_used =
                 encoder.hardware() || self.video.as_ref().is_some_and(|video| video.gpu_used);
             self.video = Some(Video {
+                last: LastDesktop::default(),
                 sender,
                 encoder: Some(encoder),
                 gpu_used,
@@ -1032,6 +1068,19 @@ impl Sink {
         let pts = self.started.elapsed().as_micros() as u64 * encode::CLOCK / 1_000_000;
         let keyframe = video.sender.take_keyframe_request();
         let codec = encoder.codec();
+        let desktop = matches!(input.source, SourcePicture::Desktop(_));
+        if desktop
+            && running == Some((codec, (width, height)))
+            && video
+                .last
+                .frame
+                .as_ref()
+                .is_some_and(|(when, _)| !keyframe && pts.saturating_sub(*when) < encode::CLOCK / 5)
+            && video.last.skip(input.picture(), pts, keyframe)
+        {
+            return Ok(());
+        }
+        video.last.frame = None;
         #[cfg(not(hwenc_desktop))]
         let encoded = encoder.encode_i420(input.picture(), pts, keyframe);
         #[cfg(hwenc_desktop)]
@@ -1056,17 +1105,30 @@ impl Sink {
             encoder.encode_i420(input.picture(), pts, keyframe)
         };
         match encoded {
-            Ok(Some(frame)) => video.sender.send_at(
-                stream_connection::Frame {
-                    data: frame.data,
-                    codec,
-                    timestamp: pts as u32,
-                    keyframe: frame.keyframe,
-                },
-                width,
-                height,
-                self.fps,
-            ),
+            Ok(Some(frame)) => {
+                if desktop && pts >= video.last.probe_at {
+                    input.picture();
+                    let picture = if input.native() {
+                        input.buffer.take()
+                    } else {
+                        input.fitted.take()
+                    };
+                    video
+                        .last
+                        .sent(pts, picture.expect("filled desktop picture"));
+                }
+                video.sender.send_at(
+                    stream_connection::Frame {
+                        data: frame.data,
+                        codec,
+                        timestamp: pts as u32,
+                        keyframe: frame.keyframe,
+                    },
+                    width,
+                    height,
+                    self.fps,
+                );
+            }
             Ok(None) => {}
             // Only the GPU encodes AV1 and H265: Discord chooses another
             // codec instead, which the next frame encodes.
@@ -2453,6 +2515,31 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::voice::Resolution;
+
+    #[test]
+    fn static_desktop_keeps_changes_refreshes_and_keyframes() {
+        let make = || {
+            let mut p = I420Buffer::new(64, 32);
+            let (y, u, v) = p.data_mut();
+            y.fill(16);
+            u.fill(128);
+            v.fill(128);
+            p
+        };
+        let mut last = LastDesktop::default();
+        last.sent(0, make());
+        let mut next = make();
+        assert!(last.skip(&next, 1500, false));
+        assert!(!last.skip(&next, 1500, true));
+        assert!(!last.skip(&next, encode::CLOCK / 5, false));
+        next.data_mut().2[1] = 129;
+        assert!(!last.skip(&next, 1500, false));
+        last.frame = None;
+        last.sent(1500, next);
+        assert!(last.frame.is_none());
+        last.sent(encode::CLOCK, make());
+        assert!(last.frame.is_some());
+    }
 
     #[test]
     fn desktop_storage_tracks_source_size() {
