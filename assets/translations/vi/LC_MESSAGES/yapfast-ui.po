@@ -4435,7 +4435,7 @@ msgstr "Cấp độ {0} - {1} của {2} có sẵn"
 msgid "Level {}"
 msgstr "Cấp độ {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Sáng"
 
@@ -10467,6 +10467,11 @@ msgstr "tháng 10"
 msgctxt "month"
 msgid "September"
 msgstr "tháng 9"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Sáng"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

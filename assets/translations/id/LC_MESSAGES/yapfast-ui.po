@@ -4435,7 +4435,7 @@ msgstr "Tingkat {0} - {1} dari {2} tersedia"
 msgid "Level {}"
 msgstr "Tingkat {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Terang"
 
@@ -10467,6 +10467,11 @@ msgstr "Oktober"
 msgctxt "month"
 msgid "September"
 msgstr "September"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Terang"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

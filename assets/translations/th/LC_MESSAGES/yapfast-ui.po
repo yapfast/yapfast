@@ -3617,7 +3617,7 @@ msgstr "เต็มหน้าจอ"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through."
-msgstr "\"เต็ม\" ลดเสียงรบกวนมากที่สุด แต่อาจตัดเสียงหัวเราะเบา ๆ ไปด้วย ส่วนอีกสองระดับจะเก็บเสียงห้องไว้เล็กน้อย ซึ่งอาจฟังดูเป็นธรรมชาติกว่า แต่ปล่อยเสียงรบกวนผ่านมามากขึ้นเล็กน้อย"
+msgstr "\"เต็ม\" ลดเสียงรบกวนมากที่สุด แต่อาจตัดเสียงหัวเราะเบา ๆ ไปด้วย ส่วน \"ปานกลาง\" และ \"เบา\" จะเก็บเสียงห้องไว้เล็กน้อย ซึ่งอาจฟังดูเป็นธรรมชาติกว่า แต่ปล่อยเสียงรบกวนผ่านมามากขึ้นเล็กน้อย"
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "Gallery View"
@@ -4475,7 +4475,7 @@ msgstr "ระดับ {0} - {1} จาก {2} ที่ใช้ได้"
 msgid "Level {}"
 msgstr "ระดับ {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "สว่าง"
 
@@ -10567,6 +10567,11 @@ msgstr "ตุลาคม"
 msgctxt "month"
 msgid "September"
 msgstr "กันยายน"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "เบา"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

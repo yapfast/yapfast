@@ -4435,7 +4435,7 @@ msgstr "レベル {0} - {1} / {2} まで"
 msgid "Level {}"
 msgstr "レベル {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "ライト"
 
@@ -10467,6 +10467,11 @@ msgstr "10月"
 msgctxt "month"
 msgid "September"
 msgstr "9月"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "ライト"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

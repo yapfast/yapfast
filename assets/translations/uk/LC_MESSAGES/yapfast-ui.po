@@ -4443,7 +4443,7 @@ msgstr "Рівень {0} - {1} з {2} доступних"
 msgid "Level {}"
 msgstr "Рівень {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Світле"
 
@@ -10533,6 +10533,11 @@ msgstr "жовтня"
 msgctxt "month"
 msgid "September"
 msgstr "вересня"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Світле"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

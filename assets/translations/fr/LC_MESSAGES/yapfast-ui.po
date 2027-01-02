@@ -4439,7 +4439,7 @@ msgstr "Niveau {0} - {1} sur {2} disponibles"
 msgid "Level {}"
 msgstr "Niveau {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Léger"
 
@@ -10500,6 +10500,11 @@ msgstr "octobre"
 msgctxt "month"
 msgid "September"
 msgstr "septembre"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Léger"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"
