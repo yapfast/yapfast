@@ -430,7 +430,9 @@ const DOWNLOADS: usize = 8;
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let test_server = client::test_server();
         let http = crate::net::with_proxy(Client::builder())
+            .https_only(test_server.is_none() && !cfg!(test))
             .user_agent(client::user_agent())
             .cookie_provider(crate::cookies::jar())
             .connect_timeout(std::time::Duration::from_secs(15))
@@ -441,7 +443,7 @@ impl Api {
             .http2_keep_alive_timeout(std::time::Duration::from_secs(10))
             .build()
             .context("could not set up HTTPS")?;
-        let base = match client::test_server() {
+        let base = match test_server {
             Some(server) => format!("{server}/api/v9"),
             None => API.to_owned(),
         };

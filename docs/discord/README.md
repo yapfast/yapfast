@@ -153,9 +153,10 @@ screen, and signing out there unlinks. Both explain that Discord doesn't
 allow third-party clients and linking puts the account at risk. The code
 appears only when asked.
 
-HTTPS requests and WebSockets alike trust the certificates the system trusts,
-through `rustls-platform-verifier`, so a reverse proxy whose CA is in the
-system's store works. The WebSockets share one TLS setup,
+The Discord HTTP client requires HTTPS in regular use. The local fake server
+can use HTTP. HTTPS requests and WebSockets use the system's trusted
+certificates through `rustls-platform-verifier`, so a reverse proxy whose CA
+is in the system's store works. The WebSockets share one TLS setup,
 `yapfast_discord::websocket`.
 
 The remote login gateway (`wss://remote-auth-gateway.discord.gg/?v=2`, with

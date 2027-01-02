@@ -394,7 +394,10 @@ plugin in the plugin list that names a zone takes it.
 to with an app of the author's own, for `oauth.login`
 ([the ABI](abi.md#signing-in-to-a-service)). `spotify` is one Yapfast knows the
 addresses of; any other is a short lowercase name with `authorize` and `token`,
-each an `https` address. `client_id` is the app's, from the service's developer
+each an `https` address. Token endpoints must resolve exclusively to public
+addresses. Yapfast connects directly to a checked address and does not follow
+redirects from the token endpoint. `oauth.logout` takes a provider declared in
+the manifest. `client_id` is the app's, from the service's developer
 page, and `scopes` are the service's own words. `redirect_port` fixes the
 loopback port for a service that wants the redirect URI exact; without it a
 free port is used, which Spotify allows for an app whose redirect URI is

@@ -166,12 +166,11 @@ pub(in crate::bridge) fn oauth_logout(
     plugin: &PluginId,
     call: &HostCall,
 ) -> HostReturn {
-    let declared = shared
-        .registry()
-        .entry(plugin)
-        .map(|entry| entry.manifest.permissions.clone())
-        .unwrap_or_default();
-    if let Err(denial) = crate::permissions::check(&declared, Capability::OAuthLogin) {
+    let registry = shared.registry();
+    let entry = registry.entry(plugin);
+    let empty = Default::default();
+    let declared = entry.map_or(&empty, |entry| &entry.manifest.permissions);
+    if let Err(denial) = crate::permissions::check(declared, Capability::OAuthLogin) {
         return HostReturn::Denied {
             reason: denial.reason().to_owned(),
         };
@@ -180,9 +179,21 @@ pub(in crate::bridge) fn oauth_logout(
         Ok(request) => request,
         Err(error) => return wrong_payload(&call.method, error),
     };
+    let Some(provider) = entry.and_then(|entry| {
+        entry
+            .manifest
+            .oauth
+            .iter()
+            .find(|service| service.provider == request.provider)
+            .map(|service| service.provider.clone())
+    }) else {
+        return HostReturn::Error {
+            message: format!("the manifest's `oauth` names no `{}`", request.provider),
+        };
+    };
+    drop(registry);
     let data_dir = shared.store().data_dir(plugin);
     HostReturn::Ok(serde_json::Value::Bool(crate::oauth::logout(
-        &data_dir,
-        &request.provider,
+        &data_dir, &provider,
     )))
 }

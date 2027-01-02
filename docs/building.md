@@ -173,8 +173,8 @@ dependency in Cargo.toml:
   repository at `d375b2d` (crates.io has only its 0.2.5), with the model it
   builds in, ported from tract 0.21 to tract 0.23.
 
-`vendor/x264-src` isn't a patched crate but x264's own C source, unchanged and
-trimmed to what an 8-bit encoder library uses, with a build script in place of
+`vendor/x264-src` holds x264's C source, trimmed to what an 8-bit encoder
+library uses, with local fixes and a build script in place of
 its configure and Makefile. Go Live and the camera encode H264 with it; NASM
 assembles its x86-64 code, so every shell, package and native build needs
 `nasm`.

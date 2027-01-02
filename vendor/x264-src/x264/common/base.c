@@ -829,7 +829,7 @@ static int parse_cqm( const char *str, uint8_t *cqm, int length )
     int i = 0;
     do {
         int coef;
-        if( !sscanf( str, "%d", &coef ) || coef < 1 || coef > 255 )
+        if( sscanf( str, "%d", &coef ) != 1 || coef < 1 || coef > 255 )
             return -1;
         cqm[i++] = coef;
     } while( i < length && (str = strchr( str, ',' )) && str++ );
@@ -1131,7 +1131,7 @@ REALIGN_STACK int x264_param_parse( x264_param_t *p, const char *name, const cha
         {
             p->b_deblocking_filter = 1;
         }
-        else if( sscanf( value, "%d", &p->i_deblocking_filter_alphac0 ) )
+        else if( sscanf( value, "%d", &p->i_deblocking_filter_alphac0 ) == 1 )
         {
             p->b_deblocking_filter = 1;
             p->i_deblocking_filter_beta = p->i_deblocking_filter_alphac0;
@@ -1277,7 +1277,7 @@ REALIGN_STACK int x264_param_parse( x264_param_t *p, const char *name, const cha
             2 == sscanf( value, "%f,%f", &p->analyse.f_psy_rd, &p->analyse.f_psy_trellis ) ||
             2 == sscanf( value, "%f|%f", &p->analyse.f_psy_rd, &p->analyse.f_psy_trellis ))
         { }
-        else if( sscanf( value, "%f", &p->analyse.f_psy_rd ) )
+        else if( sscanf( value, "%f", &p->analyse.f_psy_rd ) == 1 )
         {
             p->analyse.f_psy_trellis = 0;
         }
