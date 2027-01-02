@@ -559,7 +559,9 @@ Pressing on it and
 moving moves the window, a double click maximizes it, and close does what
 the desktop's close button did. On Linux and Windows without the desktop's
 frame, the window's outer 5px resize it, its 8px corners both ways, except
-while maximized. On macOS, AppKit handles edge resizing. The Linux
+while maximized. On Windows, an opaque window with Yapfast's title bar uses
+the system shadow, letting Windows 11 round its corners in the normal windowed state.
+On macOS, AppKit handles edge resizing. The Linux
 desktop doesn't say whether it would draw a title bar: KWin and Hyprland
 both answer xdg-decoration with server-side, and only KWin draws one. So
 `XDG_CURRENT_DESKTOP` decides (`frame.rs`): KDE, GNOME, Cinnamon, XFCE, MATE,
