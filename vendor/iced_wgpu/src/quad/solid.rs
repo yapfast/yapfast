@@ -20,6 +20,7 @@ pub struct Solid {
 pub struct Layer {
     instances: Buffer<Solid>,
     instance_count: usize,
+    previous: Vec<Solid>,
 }
 
 impl Layer {
@@ -34,6 +35,7 @@ impl Layer {
         Self {
             instances,
             instance_count: 0,
+            previous: Vec::new(),
         }
     }
 
@@ -44,12 +46,27 @@ impl Layer {
         belt: &mut crate::staging::Belt,
         instances: &[Solid],
     ) {
-        let _ = self.instances.resize(device, instances.len(), belt);
+        let replaced = self.instances.resize(device, instances.len(), belt);
+        self.instance_count = instances.len();
+        // Yapfast port: video redraws often leave a whole layer unchanged.
+        // Compare all instance bytes. The transform is a separate uniform. A new
+        // GPU buffer has no contents even when the geometry is unchanged.
+        if instances.len() < 32 || instances.len() > 1024 {
+            self.previous = Vec::new();
+        } else {
+            if !replaced
+                && bytemuck::cast_slice::<_, u8>(&self.previous)
+                    == bytemuck::cast_slice::<_, u8>(instances)
+            {
+                return;
+            }
+            self.previous.clear();
+            self.previous.reserve_exact(instances.len());
+            self.previous.extend_from_slice(instances);
+        }
         if !instances.is_empty() {
             let _ = self.instances.write(device, encoder, belt, 0, instances);
         }
-
-        self.instance_count = instances.len();
     }
 
     pub(super) fn capacity(&self) -> u64 {
@@ -164,5 +181,44 @@ impl Pipeline {
         render_pass.set_vertex_buffer(0, layer.instances.slice(..));
 
         render_pass.draw(0..6, range.start as u32..range.end as u32);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn repeated_quads_render_after_changes_and_eviction() {
+    use crate::core::renderer::{Headless, Renderer as _};
+    use crate::core::{Color, Font, Pixels, Point, Rectangle, Size};
+    use crate::graphics::{Viewport, futures::futures::executor::block_on};
+
+    crate::set_enabled(true);
+    let mut renderer = block_on(<crate::Renderer as Headless>::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        None,
+    ))
+    .expect("graphics adapter");
+    let viewport = Viewport::with_physical_size(Size::new(16, 16), 1.0);
+    let bounds = Rectangle::new(Point::ORIGIN, Size::new(16.0, 16.0));
+    for (count, red) in
+        [(32, true), (32, true), (32, false), (1, true), (32, false)]
+    {
+        renderer.reset(bounds);
+        for _ in 0..count {
+            renderer.fill_quad(
+                crate::core::renderer::Quad {
+                    bounds,
+                    ..Default::default()
+                },
+                if red {
+                    Color::from_rgb(1.0, 0.0, 0.0)
+                } else {
+                    Color::WHITE
+                },
+            );
+        }
+        let pixels = renderer.screenshot(&viewport, Color::BLACK);
+        assert_eq!(pixels[1], if red { 0 } else { 255 });
     }
 }
