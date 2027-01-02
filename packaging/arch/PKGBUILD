@@ -13,14 +13,14 @@ pkgdesc='Native Discord client that stays light on memory'
 arch=(x86_64)
 url='https://github.com/yapfast/yapfast'
 license=(GPL-3.0-or-later)
-# The binary links glib2, libpulse, libstdc++, libgcc and glibc. Its one ld-linux entry is real: it imports
+# The binary links glib2, libstdc++, libgcc and glibc. Its one ld-linux entry is real: it imports
 # __tls_get_addr from the loader, which namcap reports as an unused library.
 # The rest is loaded at runtime with dlopen, so namcap reports it as "may not be needed": wayland and libxkbcommon
 # on Wayland; libx11, libxcb, libxcursor, libxi and libxkbcommon-x11 on X11 (libx11 also on Wayland); alsa-lib
-# for libwebrtc's audio. nix/native.nix lists the same libraries, and fontconfig, freetype and openssl, which
+# for audio. nix/native.nix lists the same libraries, and fontconfig, freetype and openssl, which
 # the build does not use (it reads fonts itself and uses rustls).
 depends=(
-  glib2 glibc hicolor-icon-theme libgcc libpulse libstdc++
+  glib2 glibc hicolor-icon-theme libgcc libstdc++
   wayland libxkbcommon
   libx11 libxcb libxcursor libxi libxkbcommon-x11
   alsa-lib
@@ -28,6 +28,7 @@ depends=(
 # The GPU setting draws through Vulkan, or OpenGL where there is none; without either Yapfast draws on
 # the processor. libwebrtc loads the rest at runtime for screen sharing (nix/native.nix).
 optdepends=(
+  'libpulse: PulseAudio or PipeWire-Pulse sound server support'
   'vulkan-icd-loader: drawing with the GPU (Settings, Render with the GPU)'
   'libglvnd: drawing with the GPU through OpenGL, where there is no Vulkan'
   'pipewire: screen sharing through the desktop portal'

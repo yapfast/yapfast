@@ -1,6 +1,10 @@
 //! Sound through PulseAudio, or PipeWire's PulseAudio server.
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use libpulse_binding::{
@@ -222,11 +226,20 @@ fn connect() -> Result<(Mainloop, Context)> {
     let mut mainloop = Mainloop::new().context("no PulseAudio main loop")?;
     let mut context = Context::new(&mainloop, "Yapfast").context("no PulseAudio context")?;
     context
-        .connect(None, ContextFlags::NOFLAGS, None)
+        .connect(None, ContextFlags::NOAUTOSPAWN, None)
         .map_err(|error| anyhow!("{error}"))
         .context("could not reach the sound server")?;
+    let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        iterate(&mut mainloop)?;
+        anyhow::ensure!(
+            Instant::now() < deadline,
+            "timed out connecting to PulseAudio"
+        );
+        mainloop
+            .prepare(Some(libpulse_binding::time::MicroSeconds(50_000)))
+            .map_err(|error| anyhow!("{error}"))?;
+        mainloop.poll().map_err(|error| anyhow!("{error}"))?;
+        mainloop.dispatch().map_err(|error| anyhow!("{error}"))?;
         match context.get_state() {
             context::State::Ready => break,
             context::State::Failed | context::State::Terminated => {
@@ -236,6 +249,16 @@ fn connect() -> Result<(Mainloop, Context)> {
         }
     }
     Ok((mainloop, context))
+}
+
+pub fn available() -> Result<()> {
+    anyhow::ensure!(
+        libpulse_sys::available() && libpulse_simple_sys::available(),
+        "PulseAudio client libraries are missing"
+    );
+    let (_mainloop, mut context) = connect()?;
+    context.disconnect();
+    Ok(())
 }
 
 /// Every sink, or every source that is not a monitor.
