@@ -743,6 +743,13 @@ impl App {
             blur: self.see_through().asked().is_some(),
             ..window::Settings::default()
         };
+        #[cfg(windows)]
+        {
+            // Winit leaves a thin native border for the shadow, which also
+            // lets DWM round the corners of the custom frame on Windows 11.
+            settings.platform_specific.undecorated_shadow =
+                self.shell.own_title_bar && !settings.transparent;
+        }
         #[cfg(target_os = "linux")]
         {
             desktop::desktop()
