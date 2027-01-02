@@ -47,6 +47,7 @@ libavcodec/hevc/mvs.c
 libavcodec/hevc/parse.c
 libavcodec/hevc/pred.c
 libavcodec/hevc/ps.c
+libavcodec/hevc/ps_enc.c
 libavcodec/hevc/refs.c
 libavcodec/hevc/sei.c
 libavcodec/idctdsp.c
@@ -192,3 +193,10 @@ libavutil/x86/lls_init.c
 libavutil/x86/tx_float_init.c
 libavutil/xga_font_data.c
 libavutil/xtea.c
+libavutil/hwcontext_d3d11va.c
+libavcodec/qsv.c
+libavcodec/qsvenc.c
+libavcodec/qsvenc_h264.c
+libavutil/hwcontext_qsv.c
+libavcodec/qsvenc_hevc.c
+libavcodec/qsvenc_av1.c

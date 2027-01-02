@@ -180,16 +180,16 @@ assembles its x86-64 code, so every shell, package and native build needs
 `nasm`.
 
 `vendor/ffmpeg-src` is FFmpeg's source trimmed to its hardware encoders
-(NVENC, AMF on Windows, VA-API on Linux), its VA-API decoders on Linux and
-its HEVC decoder, with
-nv-codec-headers', AMF's and libva's headers and configure's output for
+(NVENC, Quick Sync on x86-64, AMF on Windows, VA-API on Linux), its VA-API
+decoders on Linux and its HEVC decoder. It includes Intel VPL’s dispatcher
+and headers, nv-codec-headers, AMF and libva headers and configure’s output for
 Linux and Windows, all made by its `update.sh`, which configures Windows
 with clang-cl against the MSVC runtime and SDK cargo-xwin downloads; three
 patches let NVENC, AMF and VA-API change their bitrate without a keyframe.
 Its build script compiles it, and NASM assembles its x86-64 assembly, with
 every symbol prefixed, apart from the FFmpeg in libwebrtc, and it loads
-libva, NVIDIA's driver and AMD's AMF runtime only when an encoder or a
-VA-API decoder opens.
+libva, NVIDIA's driver, Intel's VPL runtime and AMD's AMF runtime only when
+an encoder or a VA-API decoder opens.
 Its `README.yapfast.md` explains the rest. Targets without a `gen/` folder build without hardware
 encoding or H265 decoding.
 

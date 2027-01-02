@@ -35,6 +35,8 @@ static void *find(const char *name) {
 
 #define FAILED ((VAStatus)VA_STATUS_ERROR_UNKNOWN)
 
+FORWARD(VAStatus, vaGetDisplayAttributes, (VADisplay dpy, VADisplayAttribute *attrs, int count),
+        (dpy, attrs, count), FAILED)
 FORWARD(VAStatus, vaBeginPicture, (VADisplay dpy, VAContextID context, VASurfaceID target),
         (dpy, context, target), FAILED)
 FORWARD(VAStatus, vaCreateBuffer,

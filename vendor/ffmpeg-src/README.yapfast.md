@@ -1,8 +1,8 @@
 # FFmpeg for Yapfast
 
 Go Live's hardware encoders and Linux VA-API hardware decoders: FFmpeg
-9.0.2's NVENC encoders for NVIDIA, on Linux and Windows, on Windows its AMF
-ones for AMD, and on Linux its VA-API encoders and hwaccel decoders
+9.0.2's Quick Sync and NVENC encoders on x86-64 Linux and Windows, AMF
+encoders on Windows, and VA-API encoders and hwaccel decoders on Linux
 (H264, HEVC, AV1) for AMD, Intel, virtio-gpu and Apple silicon; and its
 HEVC decoder, for watching H265 streams and video attachments, which
 libwebrtc's FFmpeg can't decode, with its x86-64 assembly. Nothing else of
@@ -11,8 +11,8 @@ FFmpeg is built: no other decoders, formats or filters.
 `native/hwdec.c` the VA-API decoders, `native/hevc.c` the software HEVC
 stream decoder and `native/video_hevc.c` the file decoder.
 
-`update.sh` makes everything here except `src/` and `patches/`. It downloads
-FFmpeg's release, nv-codec-headers 12.0.16.1 and AMD's AMF headers 1.5.2
+`update.sh` refreshes the vendored sources and generated build inputs. It downloads
+FFmpeg's release, nv-codec-headers 12.0.16.1, AMD's AMF headers 1.5.2 and Intel VPL 2.17.0
 and checks their SHA-256, takes libva's headers from the development
 shell's nixpkgs, configures and builds FFmpeg for each target, and keeps
 what follows. Windows is built with clang-cl against the MSVC runtime and
@@ -27,6 +27,9 @@ configured with clang-cl.
 - `include/`: nv-codec-headers' `ffnvcodec/`, which loads NVIDIA's driver
   at run time, the AMF headers the Windows build read, `AMF/`, and libva's
   `va/`, all MIT (`include/NOTICE`).
+- `vpl/`: Intel VPL's API headers and Windows and Linux dispatcher sources, under MIT.
+  The dispatcher is linked statically and locates the Intel driver's runtime
+  when Quick Sync opens. `vpl-sources.txt` lists the dispatcher objects to build.
 - `gen/<os>-<arch>/`: what configure generated, `config.asm` among it, the
   C files to compile and the assembly to assemble (`sources.txt`,
   `asm.txt`), and configure's defines, include folders, NASM flags and
