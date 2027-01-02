@@ -33,6 +33,8 @@ create a folder, or onto an existing folder to add it. The dragged icon
 follows the pointer. An outline
 marks a tile that will take the server, and a line marks an insertion point
 between tiles. Drag a folder by its icon to move it with all its servers.
+Servers in a plugin's column drag the same way, within it and to and from
+the rail.
 Discord saves the resulting folders and order to your account.
 The speaker is green while this account is in a call there, and grey
 while others are in a Discord server's voice channels. It follows
