@@ -168,4 +168,14 @@ fn a_sign_in_needs_a_click_and_a_service_the_manifest_names() {
         },
     );
     assert_eq!(logout, HostReturn::Ok(serde_json::Value::Bool(false)));
+
+    let logout = crate::bridge::session_oauth::oauth_logout(
+        &shared,
+        &plugin,
+        &HostCall {
+            method: call::method::OAUTH_LOGOUT.to_owned(),
+            payload: serde_json::json!({ "provider": "twitch" }),
+        },
+    );
+    assert!(matches!(logout, HostReturn::Error { message } if message.contains("twitch")));
 }

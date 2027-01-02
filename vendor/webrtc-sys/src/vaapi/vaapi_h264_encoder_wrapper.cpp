@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <limits>
 #include <map>
 
 #include "rtc_base/logging.h"
@@ -1694,6 +1695,19 @@ bool VaapiH264EncoderWrapper::Initialize(int width,
                                          int frame_rate,
                                          VAProfile profile,
                                          int rc_mode) {
+  if (width <= 0 || height <= 0 ||
+      width > std::numeric_limits<int>::max() - 15 ||
+      height > std::numeric_limits<int>::max() - 15) {
+    return false;
+  }
+  const int aligned_width = (width + 15) & ~15;
+  const int aligned_height = (height + 15) & ~15;
+  const size_t buffer_width = static_cast<size_t>(aligned_width);
+  const size_t buffer_height = static_cast<size_t>(aligned_height);
+  if (buffer_width > std::numeric_limits<size_t>::max() / 3 / buffer_height) {
+    return false;
+  }
+
   context_->config.h264_entropy_mode = 1;  // cabac
   context_->config.frame_width = width;
   context_->config.frame_height = height;
@@ -1725,16 +1739,20 @@ bool VaapiH264EncoderWrapper::Initialize(int width,
   }
 
   if (context_->config.bitrate == 0) {
-    context_->config.bitrate = context_->config.frame_width *
-                               context_->config.frame_height * 12 *
-                               context_->config.frame_rate / 50;
+    constexpr uint64_t max_scaled_bitrate =
+        static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()) * 50;
+    const uint64_t pixels = static_cast<uint64_t>(width) * height;
+    if (frame_rate <= 0 ||
+        pixels > max_scaled_bitrate / (12 * static_cast<uint64_t>(frame_rate))) {
+      return false;
+    }
+    context_->config.bitrate = pixels * 12 * frame_rate / 50;
   }
 
   context_->config.h264_profile = profile;
 
-  context_->frame_width_mbaligned = (context_->config.frame_width + 15) & (~15);
-  context_->frame_height_mbaligned =
-      (context_->config.frame_height + 15) & (~15);
+  context_->frame_width_mbaligned = aligned_width;
+  context_->frame_height_mbaligned = aligned_height;
   if (context_->config.frame_width != context_->frame_width_mbaligned ||
       context_->config.frame_height != context_->frame_height_mbaligned) {
     RTC_LOG(LS_INFO) << "Source frame is " << context_->config.frame_width
@@ -1746,7 +1764,10 @@ bool VaapiH264EncoderWrapper::Initialize(int width,
 
   // the buffer to receive the encoded frames from encodeImage
   context_->encoded_buffer = (uint8_t*)malloc(
-      context_->frame_width_mbaligned * context_->frame_height_mbaligned * 3);
+      buffer_width * buffer_height * 3);
+  if (!context_->encoded_buffer) {
+    return false;
+  }
 
   if (!va_display_->isOpen()) {
     if (!va_display_->Open()) {

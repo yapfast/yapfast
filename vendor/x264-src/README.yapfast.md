@@ -2,8 +2,9 @@
 
 `x264/` is x264 at commit 373697b467f7cd0af88f1e9e32d4f10540df4687
 (2025-01-03, core 164) from https://code.videolan.org/videolan/x264, under its
-original GPL-2.0-or-later license (`x264/COPYING`). Its files are unchanged;
-only those a library build for 8-bit 4:2:0 video uses are kept: `x264.h`,
+original GPL-2.0-or-later license (`x264/COPYING`). The option parsers check
+that single-value `sscanf` calls assign a value. The library build for 8-bit
+4:2:0 video uses `x264.h`,
 `common/` with `common/x86/`, and `encoder/`, without OpenCL. The
 command-line tool, its filters and the other processors' code are left out.
 

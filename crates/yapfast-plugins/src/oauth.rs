@@ -241,11 +241,36 @@ fn now_ms() -> u64 {
         .map_or(0, |since| since.as_millis() as u64)
 }
 
-/// The HTTP client the token requests use: the same TLS stack as the rest of
-/// the plugin system, no proxy, no cookies.
-fn client() -> Result<reqwest::Client> {
+/// Resolve once and use exactly the checked addresses for the HTTPS connection.
+async fn token_client(endpoint: &reqwest::Url) -> Result<reqwest::Client> {
+    let host = endpoint
+        .host_str()
+        .context("the token endpoint has no host")?;
+    let port = endpoint
+        .port_or_known_default()
+        .context("the token endpoint has no port")?;
+    let addresses = match host.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
+        Ok(ip) => vec![std::net::SocketAddr::new(ip, port)],
+        Err(_) => tokio::time::timeout(
+            Duration::from_secs(30),
+            tokio::net::lookup_host((host, port)),
+        )
+        .await
+        .context("the token endpoint's DNS lookup timed out")?
+        .context("couldn't resolve the token endpoint")?
+        .collect(),
+    };
+    if addresses.is_empty()
+        || addresses
+            .iter()
+            .any(|address| crate::network::address_problem(address.ip()).is_some())
+    {
+        bail!("the token endpoint must resolve to public addresses");
+    }
     reqwest::Client::builder()
         .https_only(true)
+        .no_proxy()
+        .resolve_to_addrs(host, &addresses)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()
@@ -255,12 +280,14 @@ fn client() -> Result<reqwest::Client> {
 /// Asks the token endpoint, with the form the flow's step names.
 async fn token_request(service: &OAuthDecl, form: &[(&str, &str)]) -> Result<serde_json::Value> {
     let (_, token) = service.endpoints();
+    let endpoint = reqwest::Url::parse(token).context("invalid token endpoint")?;
+    let client = token_client(&endpoint).await?;
     let body: Vec<String> = form
         .iter()
         .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
         .collect();
-    let response = client()?
-        .post(token)
+    let response = client
+        .post(endpoint)
         .header("content-type", "application/x-www-form-urlencoded")
         .body(body.join("&"))
         .send()
@@ -644,6 +671,14 @@ pub fn logout(data_dir: &Path, provider: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn token_endpoint_requires_a_public_address() {
+        let endpoint = reqwest::Url::parse("https://127.0.0.1/token").unwrap();
+        assert!(token_client(&endpoint).await.is_err());
+        let endpoint = reqwest::Url::parse("https://[::1]/token").unwrap();
+        assert!(token_client(&endpoint).await.is_err());
+    }
 
     #[test]
     fn the_challenge_is_rfc_7636s() {

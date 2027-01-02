@@ -1,0 +1,90 @@
+diff --git a/libavcodec/aom_film_grain_template.c b/libavcodec/aom_film_grain_template.c
+index 5f9f29f1f..01e8a6fb7 100644
+--- a/libavcodec/aom_film_grain_template.c
++++ b/libavcodec/aom_film_grain_template.c
+@@ -501,7 +501,7 @@ FUNC(apply_grain_row)(AVFrame *out, const AVFrame *in,
+
+     if (data->num_y_points) {
+         const int bh = FFMIN(out->height - row * FG_BLOCK_SIZE, FG_BLOCK_SIZE);
+-        const ptrdiff_t off = row * FG_BLOCK_SIZE * out->linesize[0];
++        const ptrdiff_t off = (ptrdiff_t)row * FG_BLOCK_SIZE * out->linesize[0];
+         FUNC(fgy_32x32xn_c)((pixel *) ((char *) out->data[0] + off), luma_src,
+                             out->linesize[0], params, out->width, scaling[0],
+                             grain_lut[0], bh, row HBD_CALL);
+diff --git a/libavcodec/exif.c b/libavcodec/exif.c
+index b18808180..40b2056a2 100644
+--- a/libavcodec/exif.c
++++ b/libavcodec/exif.c
+@@ -972,7 +972,7 @@ static int exif_ifd_to_dict(void *logctx, const char *prefix, const AVExifMetada
+     if (!prefix)
+         prefix = "";
+
+-    for (uint16_t i = 0; i < ifd->count; i++) {
++    for (unsigned int i = 0; i < ifd->count; i++) {
+         const AVExifEntry *entry = &ifd->entries[i];
+         const char *name = av_exif_get_tag_name(entry->id);
+         av_bprint_init(&bp, entry->count * 10, AV_BPRINT_SIZE_UNLIMITED);
+diff --git a/libavcodec/h264_mb.c b/libavcodec/h264_mb.c
+index 67fa980de..f5c49c0ba 100644
+--- a/libavcodec/h264_mb.c
++++ b/libavcodec/h264_mb.c
+@@ -217,7 +217,7 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
+     const int mx      = sl->mv_cache[list][scan8[n]][0] + src_x_offset * 8;
+     int my            = sl->mv_cache[list][scan8[n]][1] + src_y_offset * 8;
+     const int luma_xy = (mx & 3) + ((my & 3) << 2);
+-    ptrdiff_t offset  = (mx >> 2) * (1 << pixel_shift) + (my >> 2) * sl->mb_linesize;
++    ptrdiff_t offset  = (mx >> 2) * (1 << pixel_shift) + (ptrdiff_t)(my >> 2) * sl->mb_linesize;
+     uint8_t *src_y    = pic->data[0] + offset;
+     uint8_t *src_cb, *src_cr;
+     int extra_width  = 0;
+@@ -492,15 +492,16 @@ static av_always_inline void prefetch_motion(const H264Context *h, H264SliceCont
+         const int mx  = (sl->mv_cache[list][scan8[0]][0] >> 2) + 16 * sl->mb_x + 8;
+         const int my  = (sl->mv_cache[list][scan8[0]][1] >> 2) + 16 * sl->mb_y;
+         uint8_t **src = sl->ref_list[list][refn].data;
+-        int off       =  mx * (1<< pixel_shift) +
+-                        (my + (sl->mb_x & 3) * 4) * sl->mb_linesize +
++        ptrdiff_t off = mx * (1 << pixel_shift) +
++                        (ptrdiff_t)(my + (sl->mb_x & 3) * 4) * sl->mb_linesize +
+                         (64 << pixel_shift);
+         h->vdsp.prefetch(src[0] + off, sl->linesize, 4);
+         if (chroma_idc == 3 /* yuv444 */) {
+             h->vdsp.prefetch(src[1] + off, sl->linesize, 4);
+             h->vdsp.prefetch(src[2] + off, sl->linesize, 4);
+         } else {
+-            off= ((mx>>1)+64) * (1<<pixel_shift) + ((my>>1) + (sl->mb_x&7))*sl->uvlinesize;
++            off = ((mx >> 1) + 64) * (1 << pixel_shift) +
++                  (ptrdiff_t)((my >> 1) + (sl->mb_x & 7)) * sl->uvlinesize;
+             h->vdsp.prefetch(src[1] + off, src[2] - src[1], 2);
+         }
+     }
+diff --git a/libavcodec/utils.c b/libavcodec/utils.c
+index cb6cf2d6a..0e0fd4343 100644
+--- a/libavcodec/utils.c
++++ b/libavcodec/utils.c
+@@ -742,7 +742,7 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
+                 case AV_CODEC_ID_ADPCM_IMA_XBOX:
+                     if (bps != 4)
+                         return 0;
+-                    tmp = blocks * ((ba - 4 * ch) / (bps * ch) * 8);
++                    tmp = blocks * ((ba - 4LL * ch) / (bps * (int64_t)ch) * 8);
+                     break;
+                 case AV_CODEC_ID_ADPCM_IMA_WAV:
+                     if (bps < 2 || bps > 5)
+diff --git a/libavutil/imgutils.c b/libavutil/imgutils.c
+index 8ff8a6be4..3b2917906 100644
+--- a/libavutil/imgutils.c
++++ b/libavutil/imgutils.c
+@@ -262,10 +262,10 @@ int av_image_alloc(uint8_t *pointers[4], int linesizes[4],
+     }
+
+     if (desc->flags & AV_PIX_FMT_FLAG_PAL && pointers[1] &&
+-        pointers[1] - pointers[0] > linesizes[0] * h) {
++        (size_t)(pointers[1] - pointers[0]) > sizes[0]) {
+         /* zero-initialize the padding before the palette */
+-        memset(pointers[0] + linesizes[0] * h, 0,
+-               pointers[1] - pointers[0] - linesizes[0] * h);
++        memset(pointers[0] + sizes[0], 0,
++               pointers[1] - pointers[0] - sizes[0]);
+     }
+
+     return ret;

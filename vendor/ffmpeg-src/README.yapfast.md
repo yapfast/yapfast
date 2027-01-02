@@ -55,6 +55,8 @@ folder only when an AMF encoder opens.
 
 ## Changes
 
+- `widen-image-offsets-and-counts.patch` uses wider arithmetic for image
+  offsets and ADPCM sample counts, and uses the full EXIF directory count.
 - `nvenc-bitrate-without-idr.patch`: NVENC changes its bitrate as it runs,
   where FFmpeg resets the encoder, which costs an IDR frame each time. Go
   Live follows Discord's bandwidth estimate, which moves often.

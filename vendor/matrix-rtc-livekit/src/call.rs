@@ -476,11 +476,7 @@ impl Call {
         };
         let own_identity = identity_mapper(&user_id, &device_id, &membership_id);
 
-        log::info!(
-            "[{room_id}/{}] join: user={user_id} device={device_id} member={membership_id} \
-             identity={own_identity}",
-            options.slot_id,
-        );
+        log::info!("joining Matrix RTC call");
 
         let livekit =
             discover_livekit_transport(&client, options.livekit_service_url_fallback.as_deref())

@@ -16,6 +16,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import struct
@@ -158,7 +159,9 @@ def start_proxy(edit_features):
                 payload = json.dumps(versions).encode()
             self.send_response(response.status)
             for key, value in response.getheaders():
-                if key.lower() not in ('content-length', 'transfer-encoding', 'connection'):
+                if (key.lower() not in ('content-length', 'transfer-encoding', 'connection')
+                        and re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", key)
+                        and '\r' not in value and '\n' not in value):
                     self.send_header(key, value)
             self.send_header('Content-Length', str(len(payload)))
             self.end_headers()
