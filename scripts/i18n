@@ -2,7 +2,7 @@
 """Yapfast's translations: finds the interface's texts, keeps each language's
 `.po` file in step with them, and checks the files.
 
-  scripts/i18n extract        write assets/translations/yapfast-ui.pot from the code
+  scripts/i18n extract        write assets/i18n/yapfast-ui.pot from the code
   scripts/i18n update [LANG]  add new texts to each language's file (or LANG's),
                               drop the ones the code no longer has
   scripts/i18n check          what is translated, and what is wrong in it
@@ -17,9 +17,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TRANSLATIONS = ROOT / "assets" / "translations"
+TRANSLATIONS = ROOT / "assets" / "i18n"
 POT = TRANSLATIONS / "yapfast-ui.pot"
-DOMAIN = "yapfast-ui"
 
 # The forms of each language's counted texts: Plural-Forms of its file, and how
 # many forms it has. Must match `Plural::index` in crates/yapfast-core/src/i18n.rs.
@@ -33,24 +32,26 @@ PLURALS = {
     "polish": ("nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);", 3),
 }
 LANGUAGES = {
-    "ar": ("Arabic", "arabic"),
-    "be": ("Belarusian", "slavic"),
-    "cs": ("Czech", "czech"),
-    "de": ("German", "one-other"),
-    "es": ("Spanish", "one-other"),
-    "fa": ("Persian", "zero-one-other"),
-    "fr": ("French", "zero-one-other"),
-    "id": ("Indonesian", "single"),
-    "it": ("Italian", "one-other"),
-    "ja": ("Japanese", "single"),
-    "nl": ("Dutch", "one-other"),
-    "pl": ("Polish", "polish"),
-    "pt": ("Brazilian Portuguese", "zero-one-other"),
-    "ru": ("Russian", "slavic"),
-    "tr": ("Turkish", "one-other"),
-    "uk": ("Ukrainian", "slavic"),
-    "vi": ("Vietnamese", "single"),
-    "zh": ("Simplified Chinese", "single"),
+    "ar-SA": ("Arabic", "arabic"),
+    "be-BY": ("Belarusian", "slavic"),
+    "cs-CZ": ("Czech", "czech"),
+    "de-DE": ("German", "one-other"),
+    "en-GB": ("British English", "one-other"),
+    "es-ES": ("Spanish", "one-other"),
+    "fa-IR": ("Persian", "zero-one-other"),
+    "fr-FR": ("French", "zero-one-other"),
+    "id-ID": ("Indonesian", "single"),
+    "it-IT": ("Italian", "one-other"),
+    "ja-JP": ("Japanese", "single"),
+    "ko-KR": ("Korean", "single"),
+    "nl-NL": ("Dutch", "one-other"),
+    "pl-PL": ("Polish", "polish"),
+    "pt-BR": ("Brazilian Portuguese", "zero-one-other"),
+    "ru-RU": ("Russian", "slavic"),
+    "tr-TR": ("Turkish", "one-other"),
+    "uk-UA": ("Ukrainian", "slavic"),
+    "vi-VN": ("Vietnamese", "single"),
+    "zh-CN": ("Simplified Chinese", "single"),
 }
 
 
@@ -299,13 +300,15 @@ def update(texts, only):
     for code, (_, plural_key) in sorted(LANGUAGES.items()):
         if only and code != only:
             continue
-        path = TRANSLATIONS / code / "LC_MESSAGES" / f"{DOMAIN}.po"
+        path = TRANSLATIONS / f"{code}.po"
         old, _ = parse_po(path)
         nforms = PLURALS[plural_key][1]
         out = [header_for(code, plural_key)]
         kept = added = 0
         for key, (plural, files) in sorted(texts.items(), key=sort_key):
             known = old.get(key)
+            if code == "en-GB" and not known:
+                continue
             if known:
                 kept += 1
             else:
@@ -330,7 +333,7 @@ def placeholders(text):
 def check(texts):
     problems = 0
     for code, (name, plural_key) in sorted(LANGUAGES.items()):
-        path = TRANSLATIONS / code / "LC_MESSAGES" / f"{DOMAIN}.po"
+        path = TRANSLATIONS / f"{code}.po"
         entries, header = parse_po(path)
         nforms = PLURALS[plural_key][1]
         if PLURALS[plural_key][0] not in header:
@@ -376,7 +379,10 @@ def check(texts):
                     problems += 1
         extra = set(entries) - set(texts)
         total = len(texts)
-        print(f"{code} ({name}): {done}/{total} translated ({100 * done // max(total, 1)}%), {missing} missing, {len(extra)} no longer in the code")
+        if code == "en-GB":
+            print(f"{code} ({name}): {done} overrides, {missing} use US English")
+        else:
+            print(f"{code} ({name}): {done}/{total} translated ({100 * done // max(total, 1)}%), {missing} missing, {len(extra)} no longer in the code")
         if extra:
             problems += len(extra)
             for key in sorted(extra, key=lambda k: (k[0] or "", k[1]))[:5]:
@@ -385,11 +391,13 @@ def check(texts):
 
 
 def todo(texts, code):
-    path = TRANSLATIONS / code / "LC_MESSAGES" / f"{DOMAIN}.po"
+    path = TRANSLATIONS / f"{code}.po"
     entries, _ = parse_po(path)
     nforms = PLURALS[LANGUAGES[code][1]][1]
     for key, (plural, files) in sorted(texts.items(), key=sort_key):
         entry = entries.get(key)
+        if code == "en-GB" and not entry:
+            continue
         expected = range(nforms if plural is not None else 1)
         if entry and not entry["fuzzy"] and all(entry["forms"].get(i) for i in expected):
             continue
