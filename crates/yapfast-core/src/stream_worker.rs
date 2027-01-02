@@ -796,14 +796,75 @@ fn log_encoder(encoder: &Encoder) {
     );
 }
 
-enum InputPicture<'a> {
-    Borrowed(&'a I420Buffer),
-    Desktop(&'a mut Option<I420Buffer>),
+#[derive(Clone, Copy)]
+enum SourcePicture<'a> {
+    Fitted(&'a I420Buffer),
+    Desktop(&'a DesktopFrame),
 }
 
-enum Preview<'a> {
-    Camera(&'a I420Buffer),
-    Desktop(&'a DesktopFrame),
+/// A frame to send, which a desktop's is converted and scaled for only once
+/// something needs its I420 picture.
+struct Input<'a> {
+    source: SourcePicture<'a>,
+    /// The stream's size.
+    size: (u32, u32),
+    /// Holds the desktop as I420 at its own size once `converted`, and is
+    /// kept for the next frame.
+    buffer: &'a mut Option<I420Buffer>,
+    converted: bool,
+    /// The desktop's picture at the stream's size, when that isn't its own.
+    fitted: Option<I420Buffer>,
+}
+
+impl<'a> Input<'a> {
+    fn new(
+        source: SourcePicture<'a>,
+        size: (u32, u32),
+        buffer: &'a mut Option<I420Buffer>,
+    ) -> Self {
+        Self {
+            source,
+            size,
+            buffer,
+            converted: false,
+            fitted: None,
+        }
+    }
+
+    /// Whether the source is the stream's size already.
+    fn native(&self) -> bool {
+        match self.source {
+            SourcePicture::Fitted(_) => true,
+            SourcePicture::Desktop(frame) => {
+                (frame.width() as u32, frame.height() as u32) == self.size
+            }
+        }
+    }
+
+    /// The desktop as I420, at its own size.
+    fn converted(&mut self, frame: &DesktopFrame) -> &mut I420Buffer {
+        if !self.converted {
+            desktop_picture(frame, self.buffer);
+            self.converted = true;
+        }
+        self.buffer.as_mut().expect("converted above")
+    }
+
+    /// The picture as I420, at the stream's size.
+    fn picture(&mut self) -> &I420Buffer {
+        let frame = match self.source {
+            SourcePicture::Fitted(picture) => return picture,
+            SourcePicture::Desktop(frame) => frame,
+        };
+        if self.native() {
+            return self.converted(frame);
+        }
+        if self.fitted.is_none() {
+            let (width, height) = self.size;
+            self.fitted = Some(self.converted(frame).scale(width as i32, height as i32));
+        }
+        self.fitted.as_ref().expect("scaled above")
+    }
 }
 
 impl Sink {
@@ -832,7 +893,7 @@ impl Sink {
         true
     }
 
-    fn preview(&mut self, (width, height): (u32, u32), source: Preview<'_>) {
+    fn preview(&mut self, (width, height): (u32, u32), source: SourcePicture<'_>) {
         if self.local_preview_due(Instant::now()) {
             // At the size the window draws it: at most 720p, or the
             // stream's own size for the enhanced preview.
@@ -854,7 +915,7 @@ impl Sink {
             };
             self.writer.write(w, h, |pixels| {
                 match source {
-                    Preview::Desktop(frame) => {
+                    SourcePicture::Desktop(frame) => {
                         // The desktop's own pixels: the preview may be on the
                         // screen it shows, and each trip through YUV would shift
                         // its colours again.
@@ -872,7 +933,7 @@ impl Sink {
                             w as usize * 4,
                         );
                     }
-                    Preview::Camera(picture) => {
+                    SourcePicture::Fitted(picture) => {
                         i420(picture).to_rgba(&mut self.preview_scratch, pixels, w, h);
                     }
                 }
@@ -891,20 +952,28 @@ impl Sink {
 
     fn frame(&mut self, picture: &I420Buffer) -> Result<()> {
         let size = (picture.width(), picture.height());
-        self.preview(size, Preview::Camera(picture));
-        self.send_picture(InputPicture::Borrowed(picture))
+        self.preview(size, SourcePicture::Fitted(picture));
+        self.send(Input::new(SourcePicture::Fitted(picture), size, &mut None))
     }
 
-    fn send_picture(&mut self, input: InputPicture<'_>) -> Result<()> {
-        let (picture, desktop) = match &input {
-            InputPicture::Borrowed(picture) => (*picture, false),
-            InputPicture::Desktop(buffer) => {
-                (buffer.as_ref().expect("filled desktop picture"), true)
-            }
-        };
-        let (width, height) = (picture.width(), picture.height());
-        if self.preview_due.is_some_and(|due| due <= Instant::now()) && !is_black(picture) {
-            match thumbnail(picture) {
+    fn desktop(
+        &mut self,
+        frame: &DesktopFrame,
+        size: (u32, u32),
+        buffer: &mut Option<I420Buffer>,
+    ) -> Result<()> {
+        let source = SourcePicture::Desktop(frame);
+        self.preview(size, source);
+        if !self.needs_picture(Instant::now()) {
+            return Ok(());
+        }
+        self.send(Input::new(source, size, buffer))
+    }
+
+    fn send(&mut self, mut input: Input<'_>) -> Result<()> {
+        let (width, height) = input.size;
+        if self.preview_due.is_some_and(|due| due <= Instant::now()) && !is_black(input.picture()) {
+            match thumbnail(input.picture()) {
                 Ok(thumbnail) => self.thumbnail = Some(thumbnail),
                 Err(error) => {
                     tracing::warn!(error = format!("{error:#}"), "could not make a preview");
@@ -999,21 +1068,54 @@ impl Sink {
         let pts = self.started.elapsed().as_micros() as u64 * encode::CLOCK / 1_000_000;
         let keyframe = video.sender.take_keyframe_request();
         let codec = encoder.codec();
+        let desktop = matches!(input.source, SourcePicture::Desktop(_));
         if desktop
             && running == Some((codec, (width, height)))
-            && video.last.skip(picture, pts, keyframe)
+            && video
+                .last
+                .frame
+                .as_ref()
+                .is_some_and(|(when, _)| !keyframe && pts.saturating_sub(*when) < encode::CLOCK / 5)
+            && video.last.skip(input.picture(), pts, keyframe)
         {
             return Ok(());
         }
         video.last.frame = None;
-        match encoder.encode_i420(picture, pts, keyframe) {
+        #[cfg(not(hwenc_desktop))]
+        let encoded = encoder.encode_i420(input.picture(), pts, keyframe);
+        #[cfg(hwenc_desktop)]
+        let encoded = if let SourcePicture::Desktop(frame) = input.source
+            && encoder.hardware()
+            && !input.converted
+            && (input.native() || encoder.engine().ends_with("_nvenc"))
+        {
+            let scaled_from = (!input.native()).then(|| &*input.converted(frame));
+            match encoder.desktop(frame.data(), frame.stride(), scaled_from, keyframe) {
+                Err(error) if codec == Codec::H264 => {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        engine = encoder.engine(),
+                        "the GPU's encoder failed on the screen's pixels; encoding its I420 picture"
+                    );
+                    encoder.encode_i420(input.picture(), pts, true)
+                }
+                result => result,
+            }
+        } else {
+            encoder.encode_i420(input.picture(), pts, keyframe)
+        };
+        match encoded {
             Ok(Some(frame)) => {
-                if let InputPicture::Desktop(buffer) = input
-                    && pts >= video.last.probe_at
-                {
+                if desktop && pts >= video.last.probe_at {
+                    input.picture();
+                    let picture = if input.native() {
+                        input.buffer.take()
+                    } else {
+                        input.fitted.take()
+                    };
                     video
                         .last
-                        .sent(pts, buffer.take().expect("filled desktop picture"));
+                        .sent(pts, picture.expect("filled desktop picture"));
                 }
                 video.sender.send_at(
                     stream_connection::Frame {
@@ -1704,19 +1806,7 @@ impl Capture {
                         let mut sink = into.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                         let size = fit(width, height, sink.bounds);
                         sink.captured = Some((what, width, height));
-                        sink.preview(size, Preview::Desktop(&frame));
-                        let taken = if sink.needs_picture(Instant::now()) {
-                            let picture = desktop_picture(&frame, &mut buffer);
-                            if size != (width, height) {
-                                let mut scaled = Some(picture.scale(size.0 as i32, size.1 as i32));
-                                sink.send_picture(InputPicture::Desktop(&mut scaled))
-                            } else {
-                                sink.send_picture(InputPicture::Desktop(&mut buffer))
-                            }
-                        } else {
-                            Ok(())
-                        };
-                        (size, taken)
+                        (size, sink.desktop(&frame, size, &mut buffer))
                     };
                     match taken {
                         Ok(()) => {

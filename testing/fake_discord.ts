@@ -88,7 +88,8 @@
 // /_control/video lists what each stream received.
 // /_control/voice-move moves Alice's call in the server to another voice
 // server, or with ?channel=ID moves her to that channel on another voice
-// server, as a member who drags her there does; POST /_control/voice-kick
+// server, as a member who drags her there does (add &code=4022 for a
+// terminated old call); POST /_control/voice-kick
 // disconnects her from voice. GET /_control/voice-primes lists the short
 // packets that came before each address discovery, as Drover-style priming
 // sends them. GET /_control/voice-identifies lists the tokens voice
@@ -10042,7 +10043,9 @@ const server = Bun.serve<SocketData>({
       state.suppress = to === STAGE;
       delete state.request_to_speak_timestamp;
       announce(ALICE);
-      for (const ws of voiceSockets) if (!ws.data.stream && ws.data.callKey) ws.close(4014, "Disconnected.");
+      const terminated = url.searchParams.get("code") === "4022";
+      for (const ws of voiceSockets) if (!ws.data.stream && ws.data.callKey) ws.close(
+        terminated ? 4022 : 4014, terminated ? "Disconnected: Call terminated." : "Disconnected.");
       setTimeout(name, 40);
       return new Response(`moved Alice to ${to}\n`);
     }

@@ -19,7 +19,7 @@ jobs:
   package:
     name: macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 60
+    timeout-minutes: 90 # the Intel runner is the slow one
     strategy:
       fail-fast: false
       matrix:
@@ -29,9 +29,24 @@ jobs:
         with:
           ref: ${{ inputs.commit || github.ref }}
           persist-credentials: false
+      # Homebrew has no new Intel bottles, so there it compiles what it installs
+      # or upgrades: cmake and protobuf took 55 minutes. Use the runner's cmake
+      # and protobuf's own build of protoc.
       - name: Install build dependencies
+        env:
+          PROTOC_VERSION: '37.1'
+          PROTOC_SHA256: 0dbf9dd5ff09718aff74085866efacea8b9ae96f529f6be077c5b34d339529f1
         run: |
-          brew install cmake nasm protobuf
+          cmake --version
+          brew install nasm
+          archive="$RUNNER_TEMP/protoc.zip"
+          curl --fail --location --silent --show-error --retry 3 --output "$archive" \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOC_VERSION/protoc-$PROTOC_VERSION-osx-universal_binary.zip"
+          echo "$PROTOC_SHA256  $archive" | shasum -a 256 -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/protoc"
+          "$RUNNER_TEMP/protoc/bin/protoc" --version
+          echo "PROTOC=$RUNNER_TEMP/protoc/bin/protoc" >> "$GITHUB_ENV"
+          echo "PROTOC_INCLUDE=$RUNNER_TEMP/protoc/include" >> "$GITHUB_ENV"
           echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
           echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
       - name: Set nightly version
