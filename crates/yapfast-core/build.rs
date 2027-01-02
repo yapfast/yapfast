@@ -111,6 +111,7 @@ fn main() {
         }
     }
     println!("cargo::rustc-check-cfg=cfg(hwenc)");
+    println!("cargo::rustc-check-cfg=cfg(hwenc_desktop)");
     println!("cargo::rustc-check-cfg=cfg(hwdec)");
     println!("cargo::rustc-check-cfg=cfg(hevcdec)");
     if std::env::var_os("CARGO_FEATURE_DISCORD").is_none() {
@@ -138,6 +139,7 @@ fn main() {
         let mut ffmpeg = cc::Build::new();
         use_clang_cl(&mut ffmpeg);
         ffmpeg
+            .include(third_party.join("libyuv/include"))
             .file("native/hwenc.c")
             .file("native/hevc.c")
             .file("native/video_hevc.c")
@@ -168,6 +170,8 @@ fn main() {
             }
         }
         println!("cargo:rustc-cfg=hwenc");
+        // hwenc.c alone takes the screen's own pixels; hwenc-macos.c doesn't.
+        println!("cargo:rustc-cfg=hwenc_desktop");
         if target_os == "linux" {
             // It uses nv-codec-headers beside FFmpeg's, and nothing of FFmpeg.
             cc::Build::new()

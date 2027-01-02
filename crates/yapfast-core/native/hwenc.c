@@ -34,6 +34,9 @@ long yapfast_capture_blit(struct desktop* capture, ID3D11Texture2D* target);
 #include "libavutil/hwcontext.h"
 #include "libavutil/opt.h"
 #include "libavutil/time.h"
+#include "libyuv/convert.h"
+#include "libyuv/convert_from_argb.h"
+#include "libyuv/scale.h"
 
 /* The codecs, as Rust numbers them. */
 enum { CODEC_H264, CODEC_HEVC, CODEC_AV1 };
@@ -453,6 +456,37 @@ long yapfast_hwenc_texture(struct yapfast_hwenc* h, int keyframe, int* is_key) {
     return submit(h, keyframe, is_key);
 }
 #endif
+
+/* The same layout as picture.c. A scaled source stays I420 until the
+ * final scale into NVENC's input. Native-size desktops come in as BGRA. */
+struct yapfast_picture {
+    int width, height;
+    const uint8_t *y, *u, *v;
+    int y_stride, u_stride, v_stride;
+};
+
+long yapfast_hwenc_desktop(struct yapfast_hwenc* h, const struct yapfast_picture* src, const uint8_t* bgra, int stride,
+                           int keyframe, int* is_key) {
+    first_error[0] = 0;
+    encode_stage = "convert desktop into encoder input";
+    AVFrame* f = h->frame;
+    int ret = av_frame_make_writable(f);
+    if (ret < 0)
+        return ret;
+    if (src) {
+        if (f->format != AV_PIX_FMT_YUV420P)
+            return AVERROR(EINVAL);
+        ret = I420Scale(src->y, src->y_stride, src->u, src->u_stride, src->v, src->v_stride, src->width, src->height,
+                        f->data[0], f->linesize[0], f->data[1], f->linesize[1], f->data[2], f->linesize[2], f->width,
+                        f->height, kFilterBox);
+    } else if (f->format == AV_PIX_FMT_NV12) {
+        ret = ARGBToNV12(bgra, stride, f->data[0], f->linesize[0], f->data[1], f->linesize[1], f->width, f->height);
+    } else {
+        ret = ARGBToI420(bgra, stride, f->data[0], f->linesize[0], f->data[1], f->linesize[1], f->data[2],
+                         f->linesize[2], f->width, f->height);
+    }
+    return ret < 0 ? ret : submit(h, keyframe, is_key);
+}
 
 /* Encodes one I420 frame, and keeps the access unit it produced for
  * `yapfast_hwenc_drain` to copy into the caller's buffer: the size it reports

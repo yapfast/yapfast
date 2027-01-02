@@ -813,6 +813,17 @@ pub fn live(
         return;
     }
     if let Ok(Live::Notify { guild, message }) = &event {
+        // Nobody blocked or ignored is notified from, as Discord's client
+        // asks (isBlockedOrIgnoredForMessage).
+        let quiet = {
+            let snapshots = discord.snapshots();
+            let snapshot = snapshots.borrow();
+            snapshot.blocked.contains(&message.author_id)
+                || snapshot.ignored.contains(&message.author_id)
+        };
+        if quiet {
+            return;
+        }
         let _ = events.send(Event::Notify(notification(
             discord,
             guild.as_deref(),

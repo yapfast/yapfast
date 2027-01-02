@@ -1940,6 +1940,30 @@ fn the_authors_name_is_underlined_under_the_pointer() {
 }
 
 #[test]
+fn underlined_text_shows_its_line() {
+    let pixels = |body: &str| {
+        let (mut app, _folder) = preview();
+        change(&mut app, |state| {
+            state.messages = Arc::new(vec![Arc::new(yapfast_core::chat::ChatMessage {
+                item: "line".into(),
+                author: "Alice".into(),
+                formatted: true,
+                body: body.into(),
+                ..Default::default()
+            })]);
+        });
+        // Tall enough for the message under the channel's start.
+        let size = iced::Size::new(1120.0, 1100.0);
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, app.view());
+        assert!(ui.find("words").is_ok());
+        drawn(&mut ui).2
+    };
+    // The same words in the same place: only the line differs.
+    assert!(pixels("words") == pixels("words"));
+    assert!(pixels("words") != pixels("__words__"));
+}
+
+#[test]
 fn a_conversation_still_loading_shows_rows_the_shape_of_messages() {
     let (mut app, _folder) = preview();
     change(&mut app, |state| {
