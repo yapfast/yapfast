@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Native app written in Rust · Voice, video and screen sharing
+  Native Rust app for Windows, Linux and macOS · Voice, video and screen sharing
 </p>
 
 <p align="center">
@@ -69,9 +69,9 @@ because it shows the messages it saved last time and catches up while you read.
 
 <br>
 
-Vesktop is basically Discord's own app: the same Discord web app, in the same
-Electron, with Vencord on top. So its numbers stand in for Discord's. CPU counts
-the whole processor as 100%.
+Memory and CPU were measured against Vesktop, which runs Discord's web app in
+Electron with Vencord. The startup test used Discord's official desktop app.
+CPU counts the whole processor as 100%.
 
 ¹ Sharing a 1920×1080 monitor at 30 frames a second, while in the call.
 Yapfast encodes on the graphics card when it has an encoder, here an NVIDIA
@@ -99,9 +99,10 @@ the change syncs to the same Discord account list. See [Favorites](docs/discord/
 
 ### The GIF picker
 
-My favorite part :p Your favorites live on disk as 40 KB clips, so they're
-there the moment it opens, and you're done sitting there cringing while the
-GOATed GIF loads.
+My favorite part :p
+
+Yapfast caches your favorite GIFs on disk so they're ready
+when you open the picker.
 
 <img src="assets/images/features/gif-picker.webp" alt="The GIF picker opening on its favorites over #general, and one of them sent to the channel.">
 
@@ -117,8 +118,9 @@ channels, busy voice channels say how long their call has gone on, and
 pointing at a Discord voice channel shows who is in it, who is live and
 whose camera is on.
 
-The noise suppression could be better, though. Know an open source one that
-does a better job? PLEASE tell me.
+While watching a stream in a voice channel, use **Open chat** in the
+channel header to read and write messages beside the stream.
+[Call controls](docs/client/calls.md)
 
 <img src="assets/images/features/voice.webp" alt="A voice channel of seven people, two with their cameras on. One person's stream opens large, then the grid comes back.">
 
@@ -171,17 +173,12 @@ the apps you authorized, to see what each may do or deauthorize it. See
 
 ### Running a server
 
-Server Settings with roles, emoji, stickers, bans, the audit log and the rest of
-the pages your roles let you use, and channel settings with their permissions.
-Make and edit channels and categories, invite people, hand out roles, change
-nicknames, time out, kick and ban. In voice, server mute, deafen and move people
-to another channel, from their menu or by dragging them there. Edit your server
-profile, and leave. Join a server by invite, from the + under your servers or a
-link in chat: the invite opens in Discord in your browser for now, and Yapfast
-takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord: drag a server onto another
-to make one, and rename, recolour or delete a folder from Folder settings in
-its menu.
+Manage channels, roles and permissions in Server Settings. You can moderate
+members, check the audit log and move people between voice channels.
+
+Joining somewhere new? Open an invite from chat or the **+** below your servers,
+then choose **Join in Browser**. Once you're in, Yapfast opens the channel and
+shows any onboarding steps. [Server guide](docs/discord/servers.md)
 
 <p align="center">
   <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
@@ -221,31 +218,12 @@ its menu.
   and your recent mentions, filtered by ping, jumping to their messages.
 - **Soft sounds** for joining, leaving, muting and messages, in six sets.
 
-### Not there yet
+### Still in beta
 
-- Activities.
-- Captchas, sort of. If Discord asks for one while you link or join a server,
-  Yapfast opens it in your browser, but I haven't hit one against real
-  Discord yet, so who knows..
-
-Use Discord in a browser for these until then; it has all of it, and you have a
-browser open anyway. [The Discord plan](docs/discord/README.md) has the rest, in the
-order I'm working on it.
-
-It's a beta, and it's what I use for Discord every day, so it had better
-be usable. Still, there are rough edges; when you hit one,
-[open an issue](https://github.com/yapfast/yapfast/issues) and I'll fix it, or
-come hang out on the [Yapfast Discord server](https://yapfast.com/discord-invite)
-and tell me there.
-
-### Not for you?
-
-- [Vesktop](https://vesktop.dev) if you want Vencord's plugin set as it is.
-  Yapfast's plugins are its own: JavaScript bundles installed from a git URL,
-  each with a permission list you agree to at install. See
-  [plugins](docs/plugins/README.md).
-- [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
-  It's native too, but closed source, and it does Slack on the side.
+I use Yapfast every day. There's still work to do, including support for
+Discord Activities. If you hit a rough edge, I'd love to hear about it.
+[Open an issue](https://github.com/yapfast/yapfast/issues) or
+[come say hi on Discord](https://yapfast.com/discord-invite).
 
 ## Will Discord ban me?
 
@@ -298,14 +276,20 @@ Rather skip the installer? The release has a portable ZIP too: extract it and
 double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, the
 portable ZIP for ARM64 is in the nightly builds for now; releases are x64 only.
 
+You can also install the stable x64 build with WinGet:
+
+```powershell
+winget install --id Yapfast.Yapfast --exact
+```
+
 Yapfast starts with Windows and waits in the tray, so messages and calls still
 reach you. Untick that in the installer, or turn it off later in **Settings →
-Advanced**.
+Window → Startup**.
 
 ### Linux
 
-It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
-Every release has two packages, on the
+Yapfast runs on X11 and Wayland, including screen sharing. You'll find two
+Linux packages in the
 [latest release](https://github.com/yapfast/yapfast/releases/latest):
 
 - **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39
@@ -327,17 +311,15 @@ On Arch Linux, you can also install a community-maintained package from the AUR:
 | [yapfast-bin](https://aur.archlinux.org/packages/yapfast-bin) (stable binary) | `yay -S yapfast-bin` | `land_lmao` |
 | [yapfast-nightly-bin](https://aur.archlinux.org/packages/yapfast-nightly-bin) (nightly binary) | `yay -S yapfast-nightly-bin` | `land_lmao` |
 
-The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/489033)
-is under review. Follow the [package distribution issue](https://github.com/yapfast/yapfast/issues/427)
-for WinGet and Flathub availability.
+Follow the [package distribution issue](https://github.com/yapfast/yapfast/issues/427)
+for updates on Flathub.
 
 <details>
 <summary><b>With Nix</b></summary>
 
 <br>
 
-It's one command (pretty sure, anyway :D), and you get the same Discord-only
-app the releases ship, in your launcher:
+Install the Discord-only app with Nix:
 
 ```sh
 nix profile add github:yapfast/yapfast#yapfast
@@ -359,12 +341,13 @@ installed them.
 
 ### macOS
 
-macOS support is new and has had less testing than Windows and Linux. It
-needs macOS 15 Sequoia or later, on an Intel or Apple Silicon Mac.
+You'll need macOS 15 Sequoia or later, on an Intel or Apple Silicon Mac.
 
-If your chosen release includes macOS packages, download `macos-arm64` for Apple Silicon (M-series) or
-`macos-x86_64` for Intel. Extract the ZIP, move `Yapfast.app` to
-Applications and open it. [GitHub Releases](https://github.com/yapfast/yapfast/releases)
+For now, macOS packages are available in nightly builds marked **Pre-release**
+on [GitHub Releases](https://github.com/yapfast/yapfast/releases).
+Download the `macos-arm64` ZIP for Apple Silicon (M-series) or the
+`macos-x86_64` ZIP for Intel. Extract it, move `Yapfast.app` to Applications
+and open it.
 
 The app uses ad-hoc signing. If Gatekeeper blocks the first launch, verify
 the download against the release's signed checksums. If you trust the
@@ -388,10 +371,8 @@ See [the macOS build and test guide](docs/building.md#macos),
 
 <br>
 
-Want what's on `main` right now, without waiting for a release or building it
-yourself? Every now and then I put out a nightly build of the Discord-only app.
-They're on the [releases page](https://github.com/yapfast/yapfast/releases),
-marked **Pre-release**, newest first, each with a list of what changed:
+Want to try what's landed on `main`? Look for builds marked **Pre-release**.
+Each one lists the changes it includes. [GitHub Releases](https://github.com/yapfast/yapfast/releases)
 
 - **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
   the ZIP and double-click `yapfast.exe`.
@@ -400,7 +381,7 @@ marked **Pre-release**, newest first, each with a list of what changed:
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
 
-They're untested between releases, so expect the odd rough edge.
+Nightlies get automated smoke tests. You may still hit the odd rough edge.
 
 </details>
 
@@ -416,20 +397,6 @@ works: encrypted rooms, Spaces as servers, and voice channels over MatrixRTC, in
 the same window as Discord. The release is Discord-only for now, so
 [build it yourself](#build-it-yourself) to get both.
 
-After that I'd like Telegram, Signal, WhatsApp, Instagram and Messenger in there
-too. No clue when, but hopefully at some point :p
-
-</details>
-
-<details>
-<summary><b>Why not Tauri?</b></summary>
-
-<br>
-
-Tauri apps run a website too; they just borrow your system's web view instead
-of shipping their own Chromium. The browser is the exact thing I wanted gone, so
-hell no.
-
 </details>
 
 <details>
@@ -437,9 +404,9 @@ hell no.
 
 <br>
 
-It already keeps a 180 Hz monitor fed, and it takes less memory. There's a GPU
-renderer too, behind **Render with the GPU** in Settings, if you'd rather use
-that.
+Drawing on the CPU saves memory. Want to try the GPU instead? Turn on
+**Render with the GPU** in **Settings → Advanced**.
+[Measurements](docs/measurements/README.md)
 
 </details>
 
@@ -448,24 +415,9 @@ that.
 
 <br>
 
-Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast's own plugins are JavaScript bundles installed from a
-git URL, with a small JSON API and a permission list shown at install; see
-[plugins](docs/plugins/README.md). An open source Vencord plugin could be ported
-to one.
-
-</details>
-
-<details>
-<summary><b>How is it different from Serein?</b></summary>
-
-<br>
-
-Serein draws with wgpu, which costs more memory before you've opened a single
-channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
-the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
-noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like activities.
+Nope, Vencord plugins need to be ported to Yapfast's API. You can install
+Yapfast plugins from a git URL and review their permissions before they run.
+[Plugin guide](docs/plugins/README.md)
 
 </details>
 
@@ -527,8 +479,8 @@ on each system and for running against the fake Discord server.
 
 ### Without Nix
 
-On Linux, `cargo run --locked` works without Nix too, with rustup, which
-installs Rust 1.100.1 from `rust-toolchain.toml`, and the tools and libraries
+On Linux, `cargo run --locked --profile fast` works without Nix too, with rustup, which
+installs the Rust version pinned in `rust-toolchain.toml`, and the tools and libraries
 the Arch package builds with, in `packaging/arch/PKGBUILD`. Cargo downloads
 the same libwebrtc archive the Nix shell pins.
 
@@ -539,18 +491,20 @@ the same libwebrtc archive the Nix shell pins.
 | [Development](docs/development.md) | Day-to-day work: the preview, local Matrix and LiveKit servers, voice tests |
 | [Architecture](docs/architecture.md) | How `yapfast-core` and the window fit together |
 | [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |
-| [Discord](docs/discord/README.md) | What's done, what's next, and the fake server the tests use |
+| [Discord](docs/discord/README.md) | Account linking, feature guides and the fake server |
+| [Client](docs/client/README.md) | Window behaviour, widgets and headless UI tests |
+| [Plugins](docs/plugins/README.md) | Writing plugins, permissions and the host |
+| [Packaging](docs/packaging.md) | Installers, release builds and updates |
 | [Voice](docs/voice.md) | Calls, devices and audio processing |
 | [Languages](docs/i18n.md) | How texts are translated, adding a language, what stays English |
-| [Windows](docs/windows-beta.md) | Packaging, the installer and Windows checks |
+| [Windows](docs/windows.md) | Packaging, the installer and Windows checks |
 | [Measurements](docs/measurements/README.md) | How memory and CPU are measured |
 
 ## License
 
 Yapfast is free software under the [GNU General Public License](LICENSE),
 version 3 or later. Builds with Matrix also include MatrixRTC libraries under
-the AGPL. Every release carries its dependencies' own licenses. Take it, I
-don't even care, baka.
+the AGPL. Every release carries its dependencies' licenses.
 
 ## Thanks
 

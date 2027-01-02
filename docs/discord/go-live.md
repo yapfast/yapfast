@@ -35,6 +35,11 @@ stream or camera, or else the stream watched last, or this account's own,
 shows in a corner, as Discord's picture in picture does
 (`VideoSpeakerStore.getSpeaker`).
 
+In a voice channel, use **Open chat** in the channel header to read and write
+messages while watching. Narrow windows stack the stage above the chat.
+**Hide chat** gives the stage the full width while playback continues.
+See [call controls](../client/calls.md).
+
 The window looks for a watched stream's pictures only while its tile is in
 sight on the stage, or it's the corner's: one scrolled away, hidden under
 Hide Members, beside another tile full screen, or off screen gets no
@@ -81,7 +86,7 @@ no such dialog, and libwebrtc uses the portal only on Wayland, so elsewhere,
 as on Windows and in an X11 session such as XFCE's, the share menu lists the
 screens and windows libwebrtc's capturers find (`stream_worker::shareable`),
 and the worker captures the one picked by its id; see the
-[Windows guide](../windows-beta.md#go-live-on-windows). On Windows, if the
+[Windows guide](../windows.md#go-live-on-windows). On Windows, if the
 preferred screen capturer misses active monitors, listing and capture fall
 back to GDI. On X11 the capturers read the X server, and Yapfast's own
 windows are listed too. Libwebrtc

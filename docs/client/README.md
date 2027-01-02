@@ -31,4 +31,3 @@ How it's made:
 | [The kit](kit.md) | The widgets, styles, fonts and icons screens are built from |
 | [The vendored toolkit](toolkit.md) | The patches to iced's renderers and cosmic-text |
 | [Tests](tests.md) | The headless simulator, where a test goes and what to know writing one |
-| [Not there yet](open.md) | What the window doesn't do yet |

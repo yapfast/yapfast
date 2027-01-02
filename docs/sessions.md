@@ -1,10 +1,10 @@
 # Matrix sessions
 
 Yapfast supports password sign-in, restoration, recovery-key import and logout
-through the CLI and native desktop. Launch `cargo run --locked` to sign in or
-restore an account, or add `-- --preview` to try the layout locally first. The
-desktop exposes masked password and recovery-key fields and a device-trust
-check. Real text sending requires a verified device and an encrypted joined
+through the CLI and native desktop. Launch
+`cargo run --locked --profile fast --features matrix` to sign in or restore
+an account. The desktop provides masked password and recovery-key fields and
+a device-trust check. Sending messages requires a verified device and an encrypted joined
 room. SSO, OAuth/MAS and emoji verification are not implemented. A homeserver
 without password sign-in receives an actionable error.
 
@@ -13,9 +13,9 @@ prompt so the password stays out of shell history and process arguments:
 
 ```fish
 read --silent --prompt-str 'Matrix password: ' yapfast_password
-printf '%s\n' "$yapfast_password" | cargo run --locked --no-default-features --features matrix,discord -- session login --homeserver http://localhost:18008 --user alice --password-stdin --data-dir .local/manual-session
+printf '%s\n' "$yapfast_password" | cargo run --locked --profile fast --no-default-features --features matrix,discord -- session login --homeserver http://localhost:18008 --user alice --password-stdin --data-dir .local/manual-session
 set --erase yapfast_password
-cargo run --locked --no-default-features --features matrix,discord -- session status --data-dir .local/manual-session
+cargo run --locked --profile fast --no-default-features --features matrix,discord -- session status --data-dir .local/manual-session
 ```
 
 The local `alice` account is provisioned by `scripts/test-stack check`. For an
@@ -26,7 +26,7 @@ Import an existing recovery key with the same hidden-prompt pattern:
 
 ```fish
 read --silent --prompt-str 'Recovery key: ' yapfast_recovery_key
-printf '%s\n' "$yapfast_recovery_key" | cargo run --locked --no-default-features --features matrix,discord -- session recover --key-stdin --data-dir .local/manual-session
+printf '%s\n' "$yapfast_recovery_key" | cargo run --locked --profile fast --no-default-features --features matrix,discord -- session recover --key-stdin --data-dir .local/manual-session
 set --erase yapfast_recovery_key
 ```
 
@@ -85,7 +85,7 @@ their passwords, including unsent local data. This retention is deliberate;
 there is no user-facing removal flow yet.
 
 ```sh
-cargo run --locked --no-default-features --features matrix,discord -- session logout --data-dir .local/manual-session
+cargo run --locked --profile fast --no-default-features --features matrix,discord -- session logout --data-dir .local/manual-session
 ```
 
 The password flow does not request refresh tokens. Refresh-token persistence

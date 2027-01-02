@@ -532,7 +532,8 @@ Yapfast is back, rather than showing an error.
   by Discord's rules, read from its web client, before anything else changes
   the text. Each is then drawn apart, spaced as Discord's client spaces them,
   with its mentions, emoji and spoilers. Code shows as typed, in the system's
-  monospace font, without highlighting. A block fenced as `ansi` shows in the
+  monospace font. [Plugins can colour fenced code](../plugins/interface.md#colouring-code-blocks).
+  A block fenced as `ansi` shows in the
   colours and styles its terminal codes set, without the codes, in Discord's
   own palette (`crates/yapfast-iced/src/ansi.rs`). Discord shows headings and
   lists only in messages from 22 March 2023; Yapfast shows them in older ones
@@ -658,7 +659,7 @@ Yapfast is back, rather than showing an error.
   Notifications show while Yapfast
   isn't in front, titled with who wrote where, and clicking one opens the
   conversation. On Linux they go to the freedesktop notification service; on
-  Windows they're toasts ([Windows](../windows-beta.md#notifications-on-windows)).
+  Windows they're toasts ([Windows](../windows.md#notifications-on-windows)).
   Each also plays Yapfast's message sound, or its mention sound, unless it's in
   the conversation in front; see [voice](../voice.md#sounds).
 - Mentions in messages are links on a light fill, in the role's colour for a

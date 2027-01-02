@@ -87,7 +87,7 @@ per-user installer `Yapfast-VERSION-windows-x64-setup.exe`, and
 `Yapfast-VERSION-windows-arm64.zip`. There's no ARM64 installer: Inno Setup
 runs under Wine only in the x64 shell, and the ARM64 ZIP is portable only. For
 the Matrix preview, pass `full`, and the files land in `target/dist/full`. The
-[Windows guide](windows-beta.md) has the rest.
+[Windows guide](windows.md) has the rest.
 
 `scripts/package-windows.py --installer-from-zip ZIP` makes the same installer
 on Windows from the x64 ZIP, with Inno Setup's own installer, pinned by

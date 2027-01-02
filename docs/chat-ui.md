@@ -12,25 +12,8 @@ spoilers, reply snippets and notification text (`links.rs`, `spoiler.rs`,
 `chat.rs`). `image` decodes pictures within bounds, and `rfd` opens native
 file dialogs.
 
-## Try it
-
-From the repository folder:
-
-```sh
-nix develop path:./nix --command cargo run --locked --profile fast -- --preview
-```
-
-The preview has two sample servers, DMs and a group DM. The upper-left button
-opens DMs; buttons beneath it select servers. The sidebar shows only that server's
-channels, or only DMs when the DM button is selected. Filter the current list and
-send messages locally. The gear in the account panel opens settings, where "Back
-to sign in" opens the real account form. Samples and entered messages disappear on leaving
-the preview. They never connect to Matrix.
-
-Launch without `--preview` for password sign-in and automatic restoration.
-`--data-dir PATH` selects an isolated session directory. Passwords and recovery
-keys are masked and cleared after submission. The sign-in form scrolls when
-errors make it taller than the minimum window. SSO and OAuth are still pending.
+To try the interface, see [Preview](development.md#try-the-ui-without-an-account).
+For Matrix sign-in and session storage, see [Matrix sessions](sessions.md).
 
 ## Implemented behavior
 

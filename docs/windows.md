@@ -287,19 +287,10 @@ logs and the Wine prefixes.
 
 ## Native development on Windows
 
-On Windows, use Cargo directly in PowerShell, with the `fast` profile.
-Install the [native prerequisites](building.md#windows), then run:
-
-```powershell
-cargo build --locked --profile fast
-cargo run --locked --profile fast -- --preview
-cargo test --locked --profile fast -p yapfast-core history
-```
-
-Nix and Wine are not required. The executable is `target/fast/yapfast.exe`.
-For Discord development, run against the fake server using the PowerShell
-commands in [Contributing](../CONTRIBUTING.md#build-and-test), which also
-lists the checks to run before review.
+Follow [Development](development.md#the-development-shell) to build and run
+Yapfast in Developer PowerShell for VS. The executable is
+`target/fast/yapfast.exe`. For the fake Discord server and PR checks, see
+[Contributing](../CONTRIBUTING.md#build-and-test).
 
 ## Cross-build for development from Linux
 
@@ -412,11 +403,9 @@ a GPU that can't start, hide Vulkan from Wine in the script, with
 wgpu finds no adapter, and Yapfast starts again on the CPU with its
 banner.
 
-## What's open
+## Windows regression checks
 
-Most of what this guide describes was checked under Wine, and each section
-above ends with what real Windows still needs. Beyond those: text entry,
-selection, copy/paste, keyboard focus, resizing, both renderers, restarts,
-network interruptions and crashes on a tester's PC; the GPU renderer on real
-cards, and its CPU use; what moves while the window is held by its title bar
-or resized by a border; and Intel GPU encoding. The packages are unsigned.
+Test text entry and selection, clipboard, keyboard focus, window moves and
+resizes, and recovery after a restart or network interruption. Check both
+renderers on Windows hardware, including CPU use during GPU rendering.
+Use the audio, video and desktop checks above for the feature under test.

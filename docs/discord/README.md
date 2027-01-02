@@ -1,39 +1,24 @@
 # Discord in Yapfast
 
-| Area | Works on Linux | Open |
-| --- | --- | --- |
-| [Linking](#account-linking) | QR code from Settings, or the sign-in of a build without Matrix; [several accounts](#several-accounts), switched from the account card as in Discord; unlinking; Discord's captcha, in the browser | Verify the reported two-captcha ticket rejection against real Discord |
-| [Voice](voice.md) | Server voice channels, [a card of who is in one](voice.md#who-is-in-a-voice-channel), [how long each one's call has gone on](voice.md#how-long-a-channels-call-has-gone-on), mute, deafen, per-person volume, [moving people to another channel](servers.md#someones-menu-in-a-voice-channel) from their menu or [by dragging them](servers.md#dragging-someone-to-another-voice-channel), voice gate with its sensitivity, [push-to-talk](voice.md#push-to-talk) and [keybinds](../keybinds.md) for mute, deafen and the input mode, [DeepFilterNet noise suppression](voice.md#microphone) and its strength, taking a room's echo out, [camera video](voice.md#camera-video), [the soundboard](voice.md#soundboard) | A check of Windows audio, cameras and keybinds on real Windows, and of keybinds on real Wayland desktops |
-| [DM calls](voice.md#dm-calls) | Starting, ringing, answering and declining DM and group DM calls, with cameras | A check by hand through real Discord |
-| [Go Live](go-live.md) | Sharing a screen with its sound, watching streams, several at once | A check on real Windows |
-| [Channels and messages](messages.md) | History, live updates, sending, replies, edits, reactions, files, embeds, custom emoji, stickers, spoilers, unread state and [marking a message unread](messages.md#mark-unread-and-message-links), notifications and their settings, member lists, pinning messages, pins and search, a channel's topic and header, server, folder, category and [channel menus](servers.md#a-channels-menu), folder settings with a folder's name and colour or taking it apart, [forwarding](messages.md#forwarding), pinning channels to the top, [following channels](servers.md#following-channels), invites, [joining by invite and creating a server](servers.md#joining-by-invite-and-creating-a-server), [server onboarding and membership verification](servers.md#server-onboarding-and-membership-verification), [scheduled events from their links](servers.md#event-links), Discord's own channel, message and profile links, making and changing channels, [server settings](server-settings.md)' Server Profile, Engagement, Boost Perks, [Emoji](server-settings.md#emoji), [Stickers](server-settings.md#stickers), [Soundboard](server-settings.md#soundboard), [Members](server-settings.md#members), [Roles](server-settings.md#roles), [Invites](server-settings.md#invites), [Safety Setup](server-settings.md#safety-setup), [Audit Log](server-settings.md#audit-log), [Bans](server-settings.md#bans) and [Delete Server](server-settings.md#delete-server-and-transfer-ownership), [channel settings](server-settings.md#channel-settings) and their permissions, [two-factor authentication](server-settings.md#two-factor-authentication), threads, a channel's list of them and starting them, [forums](servers.md#forums), [server privacy settings](servers.md#privacy-settings), leaving servers, [bots' buttons, dropdown menus and forms](messages.md#bots-buttons-menus-and-forms), their radio groups, checkboxes and file uploads included, [apps' slash commands](messages.md#apps-commands), [context-menu commands](messages.md#apps) and [who used one](messages.md#who-used-an-apps-command) | The rest of a server's settings |
-| [DMs](people.md#dms) | DMs, group DMs, message requests and spam, starting a DM, [a DM's menu](people.md#a-dms-menu): pinning, muting, closing and leaving a group | |
-| [Friends](people.md#friends-and-requests) and [profiles](people.md#profiles) | Friends list (with Blocked tab), friend requests, adding by username, profile cards with their badges and others' [Rich Presence buttons](people.md#profiles), others' server tags and their servers' cards, the DM panel, custom status, [editing one's profile](people.md#editing-ones-main-profile), with its theme, name style and server tag, [changing one's username](people.md#changing-ones-username), and [server profiles](people.md#editing-ones-server-profile), notes, friend nicknames, removing friends, ignoring, blocking and unblocking, also [from a profile](people.md#profiles), [blocked and ignored lists](people.md#friends-and-requests), [Connected Apps](people.md#connected-apps): linked accounts and authorized apps | |
-| [Favorites](favorites.md) | Account-synced channel, DM and group DM favorites, saved categories and order, add/remove | Category editing and drag-to-reorder |
-| [Mirroring](#mirroring-into-matrix) | | Planned and not started |
+| Guide | What it covers |
+| --- | --- |
+| [Account linking](#account-linking) | QR code, token sign-in, CAPTCHA and switching accounts |
+| [Voice](voice.md) | Voice channels, DM calls, cameras, audio settings and soundboard |
+| [Go Live](go-live.md) | Screen and camera sharing, stream playback and codecs |
+| [Messages](messages.md) | History, composer, attachments, search, notifications and app commands |
+| [Servers and channels](servers.md) | Navigation, invites, onboarding, threads and forums |
+| [Server settings](server-settings.md) | Roles, permissions, moderation, channels and server customization |
+| [People](people.md) | DMs, friends, profiles, presence and connected apps |
+| [Favorites](favorites.md) | Synced favorite channels and DMs |
 
-Each area has a doc of its own: [voice](voice.md) and calls, [Go
-Live](go-live.md), [channels and messages](messages.md), [servers](servers.md)
-with their menus, invites, channels, threads and forums, [server
-settings](server-settings.md) with channel settings and two-factor
-authentication, and [DMs, friends and profiles](people.md) with presence, game
-detection and Spotify. The [later list](#later) has what's left to do, and
-[adding a feature](adding-a-feature.md) walks a new one through each layer.
+See [open issues](https://github.com/yapfast/yapfast/issues) for outstanding
+work and [Adding a Discord feature](adding-a-feature.md) for the development workflow.
 
-Yapfast connects to Discord directly, so a person who links their Discord account
-doesn't need the Discord desktop app. Yapfast joins Discord voice as that person,
-shows their servers, channels and DMs, and sends and receives messages. Yapfast must still be complete without Discord: nothing
-Discord-related appears until someone links an account, and Discord work doesn't
-replace beta features of Yapfast itself.
+Yapfast connects directly to Discord using the linked account.
 
-Protocol references: Discord doesn't document what its own client sends. The
-community's
-[discord-userdoccers](https://github.com/discord-userdoccers/discord-userdoccers)
-does, for example in `pages/gateway/gateway-events.mdx`,
-`pages/topics/read-state.mdx`, `pages/resources/relationships.mdx`,
-`pages/remote-authentication/desktop.mdx` and `pages/topics/cloud-uploads.mdx`.
-The settings protobuf is in
-[discord-protos](https://github.com/discord-userdoccers/discord-protos).
+See the [Discord Userdoccers API reference](https://docs.discord.food) and
+[discord-protos](https://github.com/discord-userdoccers/discord-protos) for
+the settings schema.
 
 ## Risk to accounts
 
@@ -288,27 +273,6 @@ Discord's client takes five; a login Discord no longer accepts isn't found
 until the switch to it, where Discord's client marks it "Please log in
 again."; and there is no "Switched to {username}" toast or "{username} logged
 out" notice.
-
-## Later
-
-In rough order. The browser covers these until then.
-
-- Discord's voice settings beyond those above.
-- Activities, and the rest of a server's settings.
-- [Mirroring into Matrix](#mirroring-into-matrix).
-- A custom status's end while Yapfast is closed, or set from a device whose
-  clock is off: Yapfast trusts the time Discord gives.
-- Opening embed pictures from a card in the viewer with their neighbours.
-
-## Mirroring into Matrix
-
-Planned, not started: copying Discord DMs and chosen server channels into
-Matrix rooms on the person's homeserver, so devices without a Discord login
-can read and reply, and history builds up there. DMs would mirror by
-default and server channels only when chosen, because large servers would
-fill the homeserver with other people's history. One linked device at a
-time would run the mirror, and the rooms' names and Discord details would
-be encrypted, so the homeserver sees only counts, sizes and timing.
 
 ## Memory
 

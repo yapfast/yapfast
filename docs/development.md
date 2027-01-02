@@ -6,12 +6,12 @@ covers the toolchain, Cargo features and packaging in depth; the
 
 ## The development shell
 
-On Windows, use Cargo directly in PowerShell after installing the
-[native prerequisites](building.md#windows):
+On Windows, use Developer PowerShell for VS after installing the
+[Windows prerequisites](building.md#windows). On macOS, use a terminal with
+the [macOS prerequisites](building.md#macos) installed.
 
-```powershell
+```sh
 cargo build --locked --profile fast
-cargo run --locked --profile fast -- --preview
 ```
 
 On Linux, enter the pinned Nix environment from the project folder:
@@ -21,7 +21,7 @@ nix develop path:./nix
 cargo run --locked --profile fast
 ```
 
-On both platforms, `cargo run` starts the desktop app and uses Cargo to
+With the default features, `cargo run` starts the desktop app and uses Cargo to
 build or refresh the separate `yapfast-plugins` helper in the same profile.
 Passing `-- --no-plugins` skips that step, as does setting `YAPFAST_PLUGINS`
 to a helper you built separately. A plain `cargo build` builds both binaries.
@@ -36,22 +36,21 @@ scripts/check --fast
 ```
 
 `scripts/check` enters the Nix shell itself when Nix is installed; [building](building.md#checks)
-lists what it covers. On Windows, run the native Cargo checks in
+lists what it covers. On Windows and macOS, run the native Cargo checks in
 [Contributing](../CONTRIBUTING.md#build-and-test).
 
 ## Try the UI without an account
 
 ```sh
-nix develop path:./nix --command cargo run --locked --profile fast -- --preview
+cargo run --locked --profile fast -- --preview
 ```
 
-Use the upper-left DM button for direct messages. Server buttons sit below it;
-the sidebar shows only the selected server's channels. Filter that list, and
-send local preview messages with Enter or the Send button. Preview messages
-disappear when you leave the preview. "Back to sign in" opens real Matrix
-sign-in. Normal launch restores your saved session. Use `--data-dir PATH` for
-a separate test session. Passwords and recovery keys are entered in masked
-native fields.
+On Linux, run this inside the development shell. Use the upper-left DM
+button or choose a sample server below it. Filter the sidebar and send
+messages locally. Preview messages disappear when you leave the preview.
+**Settings → Account → Back to sign in** opens the sign-in screen. Launch
+without `--preview` to restore a session, or pass `--data-dir PATH` to use
+a separate test session.
 
 When testing links from a Linux desktop, use `--data-dir` to isolate Yapfast's
 files and keep the desktop's normal XDG environment. Yapfast uses `xdg-open`,
@@ -83,7 +82,7 @@ Yapfast draws on the CPU, with tiny-skia, unless Settings → Advanced → "Rend
 with the GPU" is on. To draw on the GPU, with wgpu, for one start:
 
 ```sh
-nix develop path:./nix --command cargo run --locked -- --preview --renderer gpu
+nix develop path:./nix --command cargo run --locked --profile fast -- --preview --renderer gpu
 ```
 
 Omit `--preview` to sign in or restore your real account. If the GPU cannot
@@ -158,7 +157,7 @@ authorization.
 With the local services running:
 
 ```sh
-cargo run --locked --no-default-features --features matrix,discord -- --call-experiment
+cargo run --locked --profile fast --no-default-features --features matrix,discord -- --call-experiment
 ```
 
 This creates fresh disposable accounts, checks restoration and recovery, then
@@ -166,7 +165,7 @@ tests audio in both directions, invalid keys and key rotation after a
 participant leaves. It uses synthetic PCM and accesses no microphone or
 speaker.
 
-Run `cargo run --locked --no-default-features --features matrix,discord --
+Run `cargo run --locked --profile fast --no-default-features --features matrix,discord --
 --help` for session commands. [Session instructions](sessions.md) cover
 hidden password/key prompts, secure storage, logout retention and current
 authentication coverage.
@@ -177,7 +176,7 @@ Inside the development shell:
 
 ```sh
 scripts/test-stack up
-cargo run --locked --features matrix -- --voice-demo
+cargo run --locked --profile fast --features matrix -- --voice-demo
 ```
 
 The demo prints commands for two saved test accounts. Open them in separate
@@ -200,7 +199,7 @@ nix develop path:./nix#windows --command scripts/build-windows full   # full pre
 
 The ZIP and an installer appear in `target/dist/discord` or
 `target/dist/full`. The full preview's sign-in screen defaults to
-`https://matrix.org`. See the [Windows guide](windows-beta.md) for
+`https://matrix.org`. See the [Windows guide](windows.md) for
 two-machine checks, and [building](building.md#windows) for the options and
 native Windows prerequisites.
 

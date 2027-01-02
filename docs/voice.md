@@ -176,7 +176,7 @@ restarts; a camera without a serial number may get a new one in another USB
 port, and the first camera stands in until it's chosen again. A camera
 without a device path, such as a virtual one, goes by its name. Cameras that
 only Media Foundation lists, such as some laptops' built-in MIPI cameras,
-aren't listed. [Windows beta](windows-beta.md#cameras-on-windows) has what
+aren't listed. [Windows guide](windows.md#cameras-on-windows) has what
 was checked under Wine.
 
 `YAPFAST_CAMERA_TEST_PATTERN=1` adds a "Test pattern" camera that films moving
@@ -339,7 +339,7 @@ To test on one machine, from the project folder, enter the development shell and
 ```sh
 nix develop path:./nix
 scripts/test-stack up
-cargo run --locked --features matrix -- --voice-demo
+cargo run --locked --profile fast --features matrix -- --voice-demo
 ```
 
 The demo creates two disposable cross-signed accounts, a Matrix Space, an
@@ -354,7 +354,7 @@ on one computer share its audio.
 List native devices without publishing a microphone:
 
 ```sh
-cargo run --locked -- --audio-devices
+cargo run --locked --profile fast -- --audio-devices
 ```
 
 Normal accounts require password sign-in, a verified device, an encrypted joined
@@ -369,7 +369,7 @@ Other homeservers use SDK discovery. To configure a fallback in fish:
 
 ```fish
 set -x YAPFAST_RTC_AUTHORIZATION_URL https://your-calling-service.example
-cargo run --locked
+cargo run --locked --profile fast --features matrix
 ```
 
 The URL requires HTTPS except for loopback development addresses. A remote tester
@@ -393,7 +393,7 @@ rotation don't carry stale key indices. The call experiment
 (`--call-experiment`) separately covers recovery, invalid keys and departure
 key rotation. Release performance remains unverified.
 
-Continue manual checks with the [Windows package](windows-beta.md) and two verified
+Continue manual checks with the [Windows package](windows.md) and two verified
 accounts in the same encrypted channel:
 
 1. Join alone and wait at least ten minutes. Join from the other machine; both

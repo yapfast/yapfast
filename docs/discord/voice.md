@@ -32,7 +32,7 @@ Settings turns that off, mute and deafen show in Discord, and a voice gate
 sends audio only during speech. Audio goes through `audio_io.rs`, using
 PulseAudio on Linux, WASAPI on Windows and Audio Queue Services on macOS,
 and libwebrtc's processing module; see the
-[Windows guide](../windows-beta.md#discord-voice-on-windows) for what's been checked there.
+[Windows guide](../windows.md#discord-voice-on-windows) for what's been checked there.
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
 
@@ -680,7 +680,7 @@ asked, taking the room's echo out; a noise suppressor, which also tells the
 gate which blocks are speech; WebRTC's gain control on what's left; then
 Yapfast's leveling and the microphone's volume, from
 [Settings](../voice.md#sounds). On Windows the microphone skips the system's
-own effects unless asked; see [Windows](../windows-beta.md#discord-voice-on-windows).
+own effects unless asked; see [Windows](../windows.md#discord-voice-on-windows).
 
 Echo cancellation takes each block as it's read, between what the speakers
 played before and after it; the rest takes the blocks two at a time, a call's
