@@ -2,7 +2,7 @@
 name = "yapfast-plugins"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 publish = false
 license = "GPL-3.0-or-later"
 description = "The plugin system's own half: manifests, the store and marketplace, permissions, the network gate and what the Plugins page shows"

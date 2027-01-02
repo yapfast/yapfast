@@ -343,7 +343,7 @@ impl yapfast_iced::Desktop for Shell {
                 let monitor = MonitorFromWindow(handle.hwnd.get() as _, MONITOR_DEFAULTTONEAREST);
                 GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y)
             };
-            (read == 0 && x > 0).then(|| x as f32 / 96.)
+            (read == 0 && x > 0).then_some(x as f32 / 96.)
         }
         #[cfg(not(windows))]
         {

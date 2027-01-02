@@ -459,7 +459,7 @@ mod tests {
                     Poll::<Option<Mode>>::Pending
                 })
             });
-            let mut modes = Box::pin(modes);
+            let mut modes = std::pin::pin!(modes);
             let waker = futures_util::task::noop_waker();
             let mut cx = std::task::Context::from_waker(&waker);
             for _ in 0..5 {

@@ -175,7 +175,7 @@ impl Stemmer {
             && self.cons(i)
             && !self.cons(i - 1)
             && self.cons(i - 2)
-            && !matches!(self.b[i], b'w' | b'x' | b'y')
+            && !matches!(self.b[i], b'w'..=b'y')
     }
 
     /// Whether `b[..=k]` ends with `s`, which sets `j` before it.
