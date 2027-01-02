@@ -73,6 +73,7 @@ static LOCALES: &[Locale] = &[
     translated!("uk", "Українська", Slavic, DayMonthYear),
     translated!("ar", "العربية", Arabic, DayMonthYear),
     translated!("fa", "فارسی", ZeroOneOther, YearMonthDay),
+    translated!("th", "ไทย", Single, DayMonthYear),
     translated!("zh", "简体中文", Single, YearMonthDay),
     translated!("ja", "日本語", Single, YearMonthDay),
 ];
