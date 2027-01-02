@@ -607,6 +607,78 @@ fn a_forum_posts_bar_waits_for_its_first_message_to_react_and_a_channel_has_none
 }
 
 #[test]
+fn a_forum_post_in_full_view_jumps_to_its_first_message() {
+    use crate::{app::Message, forum::Event};
+    use yapfast_core::chat::Command;
+    let (mut app, _folder) = forum_post_open();
+    let _ = app.update(Message::Forum(Event::JumpToTop));
+    assert_eq!(
+        app.client
+            .state()
+            .jump
+            .as_ref()
+            .map(|(item, _)| item.as_str()),
+        Some("d:45")
+    );
+
+    change(&mut app, |state| state.messages = Arc::new(Vec::new()));
+    app.client.sent.clear();
+    let _ = app.update(Message::Forum(Event::JumpToTop));
+    assert!(app.client.sent.iter().any(|command| matches!(command,
+        Command::Around { room, item } if room == "discord:10:45" && item == "d:45"
+    )));
+}
+
+#[test]
+fn a_forum_post_beside_jumps_to_the_start_without_opening_full_view() {
+    use crate::{app::Message, thread::Event};
+    use yapfast_core::{application::Action, chat::Command};
+    let (mut app, _folder) = forum_post_open();
+    app.client
+        .dispatch(Action::SelectRoom("discord:10:15".into()));
+    change(&mut app, |state| {
+        state.aside = Some(Default::default());
+        let aside = state.aside.as_mut().unwrap();
+        aside.room = "discord:10:45".into();
+        aside.ready = true;
+        aside.messages = Arc::new(
+            (46..76)
+                .map(|id| {
+                    Arc::new(ChatMessage {
+                        item: format!("d:{id}"),
+                        body: format!("Reply {id}"),
+                        ..Default::default()
+                    })
+                })
+                .collect(),
+        );
+    });
+    app.client.sent.clear();
+    let _ = app.update(Message::Thread(Event::JumpToTop));
+    assert!(app.client.sent.iter().any(|command| matches!(command,
+        Command::Earlier(room) if room == "discord:10:45"
+    )));
+    change(&mut app, |state| {
+        let aside = state.aside.as_mut().unwrap();
+        Arc::make_mut(&mut aside.messages).insert(
+            0,
+            Arc::new(ChatMessage {
+                item: "d:45".into(),
+                body: "First post".into(),
+                ..Default::default()
+            }),
+        );
+        aside.loading_history = false;
+        aside.history_start = true;
+    });
+    assert_eq!(app.aside.as_ref().unwrap().view_top(), 0.0);
+    assert_eq!(
+        app.client.state().selected.as_deref(),
+        Some("discord:10:15")
+    );
+}
+
+#[test]
 fn a_forums_row_counts_its_posts_mentions_and_the_server_counts_them_once() {
     use crate::sidebar::SideRow;
     let (mut app, _folder) = forum_post_open();
