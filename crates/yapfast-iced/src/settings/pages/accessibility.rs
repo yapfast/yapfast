@@ -163,7 +163,12 @@ impl<'a> Page<'a> {
             .push(self.flip(Key::SyncReducedMotion, sync, Pref::SyncReducedMotion))
             .push(self.flip(Key::SmoothScroll, layout.smooth_scroll(), |on| {
                 Pref::SmoothScroll(Some(on))
-            }));
+            }))
+            .push(self.flip(
+                Key::KineticScroll,
+                layout.kinetic_scroll,
+                Pref::KineticScroll,
+            ));
         let stilled = layout.animate_stilled && reduced;
         let mut plays = self.card(Card::Animations).push(
             self.row(Key::Animations)

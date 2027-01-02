@@ -213,6 +213,8 @@ impl Viewed {
             Event::Saved(item, index, path) => {
                 if let Some(path) = path {
                     cx.dispatch(Action::SaveAttachment { item, index, path });
+                } else {
+                    tracing::warn!(item = %item, index, "attachment save dialog returned no path (cancelled or dialog backend error)");
                 }
             }
             Event::Copy(item, index) => cx.dispatch(Action::CopyAttachment { item, index }),
