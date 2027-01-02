@@ -37,3 +37,10 @@ pub fn draw_video(
         iced::Renderer::Secondary(renderer) => renderer.draw_image(image, bounds, clip),
     }
 }
+
+#[cfg(windows)]
+pub mod shared;
+
+#[cfg(target_os = "linux")]
+#[path = "renderer/dmabuf.rs"]
+pub mod shared;

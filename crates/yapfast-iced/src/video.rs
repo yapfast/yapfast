@@ -10,7 +10,10 @@
 //! copies or scales them into the window with libyuv, only inside the
 //! damaged part, swapping red and blue as it goes, since the core writes
 //! RGBA and the window is BGRA.
-//! On the GPU each visible source reuses its own texture until the frame
+//! Windows streams and attachments can share DX12 textures. Linux
+//! attachments can share DMA-BUF images with EGL. A shared slot stays
+//! busy through GPU completion.
+//! For uploads each visible source reuses its own texture until the frame
 //! size changes. The frame handle still identifies when pixels changed.
 //!
 //! Nothing polls the window. [`frames`] waits on the core's wake for each
@@ -416,9 +419,61 @@ impl Sources {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+type VideoSlot = yapfast_core::frames::VideoSlot;
+
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Default)]
+struct Targets {
+    textures: [Option<crate::renderer::shared::Target>; 3],
+    unsupported: bool,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl Targets {
+    fn prepare(
+        &mut self,
+        renderer: &mut Renderer,
+        slot: Arc<VideoSlot>,
+        handle: &Handle,
+        size: (u32, u32),
+    ) {
+        let target = &mut self.textures[slot.index];
+        if slot.token == 0 {
+            // The first frame and resizes arrive as pixels. The worker
+            // can start using this slot once the window releases the offer.
+            if !self.unsupported && target.as_ref().is_none_or(|t| t.size != size) {
+                *target =
+                    crate::renderer::shared::Target::new(renderer, VideoSlot::new_token(), size);
+                self.unsupported = target.is_none();
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(t) = target
+                && t.receive(renderer).is_err()
+            {
+                *target = None;
+                self.unsupported = true;
+            }
+            slot.offer(target.as_ref().map_or(0, |t| t.token));
+        } else if let Some(texture) = target
+            .as_ref()
+            .filter(|t| t.token == slot.token && t.size == size)
+        {
+            texture.bind(renderer, handle.id(), slot);
+        } else {
+            // A previously hidden source may have lost its texture pool.
+            slot.offer(0);
+        }
+    }
+}
+
 /// A source's newest frame and its size in pixels.
 #[derive(Clone)]
 struct Newest {
+    #[cfg(any(windows, target_os = "linux"))]
+    slot: Option<Arc<VideoSlot>>,
+    #[cfg(any(windows, target_os = "linux"))]
+    targets: Option<Arc<Mutex<Targets>>>,
     source: usize,
     handle: Handle,
     size: (u32, u32),
@@ -448,6 +503,8 @@ pub struct Shared {
 /// A new frame for the window: whose, and its handle and size.
 #[derive(Clone, Debug)]
 struct Fresh {
+    #[cfg(any(windows, target_os = "linux"))]
+    slot: Option<Arc<VideoSlot>>,
     key: String,
     handle: Handle,
     size: (u32, u32),
@@ -526,6 +583,8 @@ impl Shared {
     #[cfg(test)]
     pub fn show_blank(&self, key: &str) {
         self.found(vec![Fresh {
+            #[cfg(any(windows, target_os = "linux"))]
+            slot: None,
             key: key.to_owned(),
             handle: Handle::from_rgba(16, 9, vec![0; 16 * 9 * 4]),
             size: (16, 9),
@@ -546,6 +605,13 @@ impl Shared {
         for fresh in found {
             let clip = fresh.key.starts_with("clip:");
             let first = if let Some(frame) = newest.get_mut(&fresh.key) {
+                #[cfg(any(windows, target_os = "linux"))]
+                {
+                    if fresh.slot.is_some() {
+                        frame.targets.get_or_insert_with(Default::default);
+                    }
+                    frame.slot = fresh.slot;
+                }
                 frame.handle = fresh.handle;
                 frame.size = fresh.size;
                 false
@@ -553,6 +619,10 @@ impl Shared {
                 newest.insert(
                     fresh.key,
                     Newest {
+                        #[cfg(any(windows, target_os = "linux"))]
+                        targets: fresh.slot.as_ref().map(|_| Default::default()),
+                        #[cfg(any(windows, target_os = "linux"))]
+                        slot: fresh.slot,
                         source: NEXT_SOURCE.fetch_add(1, Ordering::Relaxed),
                         handle: fresh.handle,
                         size: fresh.size,
@@ -590,6 +660,8 @@ impl Shared {
             });
             if let Some(Some((handle, size))) = taken {
                 found.push(Fresh {
+                    #[cfg(any(windows, target_os = "linux"))]
+                    slot: None,
                     key: key.clone(),
                     handle,
                     size,
@@ -603,7 +675,7 @@ impl Shared {
                 self.skipped.store(true, Ordering::Relaxed);
                 continue;
             }
-            let taken = frames.take_timed(|width, height, pixels| {
+            let mapped = |width, height, pixels: &[u8]| {
                 let address = pixels.as_ptr() as usize;
                 register(address, key == crate::call::stage::OWN_SCREEN);
                 let bytes = SlotBytes {
@@ -612,7 +684,20 @@ impl Shared {
                     length: pixels.len(),
                 };
                 Handle::from_rgba(width, height, bytes::Bytes::from_owner(bytes))
+            };
+            #[cfg(any(windows, target_os = "linux"))]
+            let mut slot = None;
+            #[cfg(any(windows, target_os = "linux"))]
+            let taken = frames.take_video(|width, height, pixels, ticket| {
+                slot = ticket;
+                if pixels.is_empty() {
+                    Handle::from_rgba(width, height, bytes::Bytes::new())
+                } else {
+                    mapped(width, height, pixels)
+                }
             });
+            #[cfg(not(any(windows, target_os = "linux")))]
+            let taken = frames.take_timed(mapped);
             if let Some((handle, time)) = taken {
                 let size = match &handle {
                     raster::Handle::Rgba { width, height, .. } => (*width, *height),
@@ -620,6 +705,8 @@ impl Shared {
                 };
                 waiting.push(key.clone());
                 found.push(Fresh {
+                    #[cfg(any(windows, target_os = "linux"))]
+                    slot,
                     key: key.clone(),
                     handle,
                     size,
@@ -792,6 +879,10 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         use iced::advanced::{Renderer as _, image::Renderer as _};
         let tile = layout.bounds();
         let Some(Newest {
+            #[cfg(any(windows, target_os = "linux"))]
+            slot,
+            #[cfg(any(windows, target_os = "linux"))]
+            targets,
             source,
             handle,
             size,
@@ -881,6 +972,13 @@ impl<M> Widget<M, Theme, Renderer> for Video {
                 );
             }
         }
+        #[cfg(any(windows, target_os = "linux"))]
+        if let (Some(slot), Some(targets)) = (slot, targets) {
+            targets
+                .lock()
+                .expect("video textures")
+                .prepare(renderer, slot, &handle, size);
+        }
         crate::renderer::draw_video(
             renderer,
             source,
@@ -937,6 +1035,8 @@ mod frame_tests {
 
     fn fresh(key: &str, time: Option<u64>) -> Fresh {
         Fresh {
+            #[cfg(any(windows, target_os = "linux"))]
+            slot: None,
             key: key.into(),
             handle: Handle::from_rgba(1, 1, vec![0; 4]),
             size: (1, 1),
@@ -1022,3 +1122,9 @@ mod frame_tests {
         assert_ne!(first.source, shared.frame("bob").unwrap().source);
     }
 }
+
+#[cfg(all(windows, test))]
+mod shared_tests;
+
+#[cfg(all(test, any(windows, target_os = "linux"), target_arch = "x86_64"))]
+mod attachment_tests;

@@ -60,6 +60,33 @@ only those that changed.
 
 Media in `crates/yapfast-core/src/`: `playback.rs` is the video playing in
 the conversation view, which `video_player.rs` plays in the stream worker.
+For upright 8-bit 4:2:0 H.264, HEVC and AV1 attachments the worker tries
+D3D11VA on Windows and VA-API on Linux where the hardware codecs are built.
+The decoder keeps references to up to eight pictures in presentation order.
+While the clock runs, the presentation thread prepares the next hardware
+picture in the writer's back slot before its deadline. The slot stays
+private until playback reaches its timestamp. Seeking or skipping the
+picture discards that preparation without a slot exchange. The thread
+releases the playback lock during GPU work. Windows waits for a D3D11
+video completion event before publishing shared output. For a scheduled
+picture, the Windows player sleeps for the remaining time on the playback
+clock, up to 20 ms, checking for controls before and after the wait.
+Paused and buffering playback still wait on the control channel.
+A hardware decode failure restarts the software decoder at the preceding
+keyframe and skips forward to the playback position. HEVC clips narrower
+than 128 pixels or shorter than 128 rows stay on software. Still images and GIF
+extraction keep their software path.
+
+With GPU rendering enabled, Windows uses the [shared DX12 textures](discord/go-live.md)
+also used for Go Live. On Linux, select the GL backend (`WGPU_BACKEND=gl`).
+The worker uses VA video processing to convert and scale to BGRA. It sends
+a DMA-BUF descriptor per slot through a local Unix socket. The window
+acknowledges EGL import before the worker publishes texture-only frames.
+The GL renderer copies the image into its array sampler on the GPU.
+Neither shared path moves video pixels through CPU memory after negotiation.
+Busy slots, resizing, unsupported import, full-range Linux frames and other
+backends (including Vulkan) use hardware readback and RGBA slots.
+Presentation times travel with both kinds of frame.
 `stream_worker.rs` runs Go Live and video playback in a child process,
 `yapfast --stream-worker`, so their memory goes when they stop. `video.rs`
 reads video files, `encode.rs` encodes Go Live and the camera, and

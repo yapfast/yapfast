@@ -12037,10 +12037,12 @@ name = "yapfast-iced-kit"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "glow",
  "iced",
  "iced_test",
  "iced_tiny_skia",
  "iced_wgpu",
+ "libc",
  "resvg",
  "sys-locale",
  "tempfile",
@@ -12049,6 +12051,7 @@ dependencies = [
  "ttf-parser",
  "unicode-script",
  "unicode-segmentation",
+ "windows 0.58.0",
 ]
 
 [[package]]

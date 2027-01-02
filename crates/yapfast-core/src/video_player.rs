@@ -239,6 +239,12 @@ impl Clock {
                 .map_or(0, |since| since.elapsed().as_millis() as u64)
     }
 
+    fn until(&self, time: u64) -> Duration {
+        Duration::from_millis(time.saturating_sub(self.at_ms))
+            .saturating_sub(self.since.map_or(Duration::ZERO, |start| start.elapsed()))
+            .min(Duration::from_millis(20))
+    }
+
     fn run(&mut self, running: bool) {
         if running != self.since.is_some() {
             self.at_ms = self.now();
@@ -254,11 +260,21 @@ impl Clock {
     }
 }
 
+enum Image {
+    Rgba(Vec<u8>),
+    #[cfg(hwdec)]
+    Surface(crate::video::hardware::Surface),
+    #[cfg(hwdec)]
+    Preparing,
+    #[cfg(hwdec)]
+    Ready(crate::frames::Prepared),
+}
+
 struct Picture {
     time: u64,
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
+    image: Image,
 }
 
 /// Sound at [`RATE`] in [`CHANNELS`], from `time`; `at` frames of it played.
@@ -290,6 +306,8 @@ struct Opened {
 struct State {
     /// Bumped by each move, so what was queued before it goes.
     generation: u64,
+    #[cfg(hwdec)]
+    software: bool,
     pictures: VecDeque<Picture>,
     sound: VecDeque<Sound>,
     /// Frames of sound queued.
@@ -323,6 +341,8 @@ impl Shared {
         Self {
             state: Mutex::new(State {
                 generation: 0,
+                #[cfg(hwdec)]
+                software: false,
                 pictures: VecDeque::new(),
                 sound: VecDeque::new(),
                 sound_frames: 0,
@@ -462,23 +482,25 @@ fn show(
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
+    #[cfg(hwdec)]
+    let mut presenter = crate::video::hardware::Presenter::default();
     let mut opened = false;
     let mut finished = false;
     // The sound file's time last reported.
     let mut played = None;
     while !stop.load(Ordering::Relaxed) {
-        let wait = {
+        #[cfg(hwdec)]
+        prepare_next(shared, writer, &mut presenter);
+        let (wait, timed) = {
             let state = shared.lock();
             match state.pictures.front() {
-                _ if !state.playing => Duration::from_millis(100),
-                Some(picture) => Duration::from_millis(
-                    picture.time.saturating_sub(state.clock.now()).clamp(1, 20),
-                ),
-                None if audio => Duration::from_millis(50),
-                None => Duration::from_millis(10),
+                _ if !state.playing => (Duration::from_millis(100), false),
+                Some(picture) => (state.clock.until(picture.time), true),
+                None if audio => (Duration::from_millis(50), false),
+                None => (Duration::from_millis(10), false),
             }
         };
-        match controls.recv_timeout(wait) {
+        match receive_control(controls, wait, timed) {
             Ok(control) => {
                 finished &= !matches!(control, Control::Seek(_) | Control::Play);
                 take(shared, progress, control);
@@ -531,11 +553,39 @@ fn show(
             let picture = state.pictures.pop_front().expect("a picture");
             shown = true;
             if !late && writer.fits(picture.width, picture.height) {
+                match picture.image {
+                    Image::Rgba(bytes) => {
+                        writer.write_timed(picture.width, picture.height, picture.time, |pixels| {
+                            pixels.copy_from_slice(&bytes);
+                        });
+                    }
+                    #[cfg(hwdec)]
+                    Image::Ready(frame) => writer.publish_surface(frame),
+                    #[cfg(hwdec)]
+                    Image::Preparing => {
+                        unreachable!("only the presentation thread prepares frames")
+                    }
+                    #[cfg(hwdec)]
+                    Image::Surface(surface) => {
+                        // The audio thread also takes this lock. Don't pin it during GPU work.
+                        drop(state);
+                        let ok = presenter.show(
+                            &surface,
+                            writer,
+                            picture.width,
+                            picture.height,
+                            picture.time,
+                        );
+                        state = shared.lock();
+                        if !ok {
+                            state.software = true;
+                            move_to(shared, &mut state, picture.time);
+                            break;
+                        }
+                    }
+                }
                 state.show_next = false;
                 state.shown = Some(picture.time);
-                writer.write_timed(picture.width, picture.height, picture.time, |pixels| {
-                    pixels.copy_from_slice(&picture.rgba);
-                });
             }
         }
         if shown {
@@ -552,6 +602,73 @@ fn show(
         }
     }
     Ok(())
+}
+
+/// On Windows a channel timeout can round up to the next system tick.
+/// Sleep only for a scheduled frame (at most 20 ms), checking for controls
+/// on both sides so a queued pause or seek takes priority over publication.
+fn receive_control(
+    controls: &channel::Receiver<Control>,
+    wait: Duration,
+    timed: bool,
+) -> std::result::Result<Control, channel::RecvTimeoutError> {
+    if cfg!(windows) && timed {
+        match controls.try_recv() {
+            Ok(control) => return Ok(control),
+            Err(channel::TryRecvError::Disconnected) => {
+                return Err(channel::RecvTimeoutError::Disconnected);
+            }
+            Err(channel::TryRecvError::Empty) => {}
+        }
+        std::thread::sleep(wait);
+        return controls.recv_timeout(Duration::ZERO);
+    }
+    controls.recv_timeout(wait)
+}
+
+/// Use the interval before the next deadline to finish the GPU work.
+/// Only the front picture may occupy the back slot. Leave it in the queue
+/// so buffering, late-frame dropping and seeking still see the same PTS.
+#[cfg(hwdec)]
+fn prepare_next(
+    shared: &Shared,
+    writer: &mut Writer,
+    presenter: &mut crate::video::hardware::Presenter,
+) {
+    let mut state = shared.lock();
+    if !state.playing || state.show_next || state.clock.since.is_none() {
+        return;
+    }
+    let now = state.clock.now();
+    let generation = state.generation;
+    let Some(picture) = state.pictures.front_mut() else {
+        return;
+    };
+    if picture.time <= now
+        || !matches!(picture.image, Image::Surface(_))
+        || !writer.fits(picture.width, picture.height)
+    {
+        return;
+    }
+    let (width, height, time) = (picture.width, picture.height, picture.time);
+    let Image::Surface(surface) = std::mem::replace(&mut picture.image, Image::Preparing) else {
+        unreachable!()
+    };
+    drop(state);
+    let ready = presenter.prepare(&surface, writer, width, height, time);
+    let mut state = shared.lock();
+    // Decode failure can restart playback while the GPU is writing.
+    if state.generation != generation {
+        return;
+    }
+    let picture = state
+        .pictures
+        .front_mut()
+        .expect("only a seek can clear the queue");
+    picture.image = match ready {
+        Some(frame) => Image::Ready(frame),
+        None => Image::Surface(surface),
+    };
 }
 
 /// Applies one of Yapfast's controls.
@@ -629,6 +746,8 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
         }
         return;
     };
+    #[cfg(hwdec)]
+    let mut accelerated = !audio && video.accelerate();
     let mut resampler = video
         .sound
         .map(|(rate, channels)| Resampler::new(rate, channels));
@@ -654,6 +773,11 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
             let sound_only = loop {
                 if state.stop {
                     return;
+                }
+                #[cfg(hwdec)]
+                if accelerated && state.software {
+                    video.software();
+                    accelerated = false;
                 }
                 if let Some(time_ms) = state.seek.take() {
                     drop(state);
@@ -724,6 +848,25 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
                 queued = true;
                 drop(state);
                 let (width, height) = fit(video.width, video.height, size.0, size.1);
+                #[cfg(hwdec)]
+                if accelerated {
+                    let surface = video.surface();
+                    let mut state = shared.lock();
+                    if state.generation == generation {
+                        if let Some(surface) = surface {
+                            state.pictures.push_back(Picture {
+                                time,
+                                width,
+                                height,
+                                image: Image::Surface(surface),
+                            });
+                        } else {
+                            state.software = true;
+                            move_to(shared, &mut state, time);
+                        }
+                    }
+                    continue;
+                }
                 let mut rgba = vec![0; width as usize * height as usize * 4];
                 if let Err(error) = video.picture(&mut rgba, width, height) {
                     tracing::debug!(
@@ -738,7 +881,7 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
                         time,
                         width,
                         height,
-                        rgba,
+                        image: Image::Rgba(rgba),
                     });
                 }
             }
@@ -771,6 +914,12 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
             Ok(Next::End) => state.ended = true,
             // A read a move or stop interrupted; the loop takes the move.
             Err(_) if shared.interrupt.load(Ordering::Relaxed) => {}
+            #[cfg(hwdec)]
+            Err(_) if accelerated => {
+                state.software = true;
+                let position = state.clock.now().max(skip_until);
+                move_to(shared, &mut state, position);
+            }
             Err(error) => {
                 tracing::debug!(error = format!("{error:#}"), "the video stopped decoding");
                 state.ended = true;

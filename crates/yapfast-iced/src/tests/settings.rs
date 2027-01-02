@@ -3302,14 +3302,16 @@ fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
     assert_eq!(stored(&folder)["hide_share_cursor"], false);
 }
 
-/// Watched streams decode on the GPU until turned off, on Linux, the only
-/// system with a choice.
+/// Watched streams decode on the GPU until turned off, on Linux and Windows x86-64.
 #[test]
 fn decoding_streams_with_the_gpu_is_on_until_turned_off() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Voice);
     let label = "Decode streams with the GPU";
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(
+        target_os = "linux",
+        all(windows, target_arch = "x86_64")
+    )) {
         assert!(!shows(&app, label));
         return;
     }
