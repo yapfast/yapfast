@@ -10,7 +10,9 @@ use sctk::data_device_manager::data_device::{DataDevice, DataDeviceData, DataDev
 use sctk::data_device_manager::data_offer::{
     DataOfferData, DataOfferError, DataOfferHandler, DragOffer,
 };
-use sctk::data_device_manager::data_source::{CopyPasteSource, DataSourceData, DataSourceHandler};
+use sctk::data_device_manager::data_source::{
+    CopyPasteSource, DataSourceData, DataSourceHandler, DragSource,
+};
 use sctk::data_device_manager::{DataDeviceManagerState, WritePipe};
 use sctk::primary_selection::PrimarySelectionManagerState;
 use sctk::primary_selection::device::{PrimarySelectionDevice, PrimarySelectionDeviceHandler};
@@ -64,6 +66,13 @@ pub struct State {
 
     data_sources: Vec<CopyPasteSource>,
     data_selection_content: Rc<[u8]>,
+    link_drags: Vec<LinkDrag>,
+}
+
+struct LinkDrag {
+    source: DragSource,
+    contents: Rc<[u8]>,
+    dropped: bool,
 }
 
 impl State {
@@ -106,6 +115,7 @@ impl State {
             primary_sources: Vec::new(),
             data_device_manager_state,
             data_sources: Vec::new(),
+            link_drags: Vec::new(),
             latest_seat: None,
             loop_handle,
             exit: false,
@@ -113,6 +123,32 @@ impl State {
             reply_tx,
             seats,
         })
+    }
+
+    pub fn drag_link(&mut self, surface: usize, link: String) -> Option<()> {
+        let seat = self.seats.values_mut().find(|seat| {
+            seat.link_press
+                .as_ref()
+                .is_some_and(|(origin, _)| origin.id().as_ptr() as usize == surface)
+        })?;
+        let (origin, serial) = seat.link_press.take()?;
+        if !origin.is_alive() {
+            return None;
+        }
+        let device = seat.data_device.as_ref()?;
+        let manager = self.data_device_manager_state.as_ref()?;
+        let source = manager.create_drag_and_drop_source(
+            &self.queue_handle,
+            [file_drop::URI_LIST, "text/plain;charset=utf-8", "text/plain"],
+            DndAction::Copy,
+        );
+        source.start_drag(device, &origin, None, serial);
+        self.link_drags.push(LinkDrag {
+            source,
+            contents: Rc::from(link.into_bytes()),
+            dropped: false,
+        });
+        Some(())
     }
 
     /// Store selection for the given target.
@@ -250,18 +286,20 @@ impl State {
             return;
         }
 
-        // Mark FD as non-blocking so we won't block ourselves.
-        if set_non_blocking(write_pipe.as_raw_fd()).is_err() {
-            return;
-        }
-
         // Don't access the content on the state directly, since it could change during
         // the send.
         let contents = match ty {
             SelectionTarget::Clipboard => self.data_selection_content.clone(),
             SelectionTarget::Primary => self.primary_selection_content.clone(),
         };
+        self.write_contents(write_pipe, contents);
+    }
 
+    fn write_contents(&self, write_pipe: WritePipe, contents: Rc<[u8]>) {
+        // Mark FD as non-blocking so we won't block ourselves.
+        if set_non_blocking(write_pipe.as_raw_fd()).is_err() {
+            return;
+        }
         let mut written = 0;
         let _ = self.loop_handle.insert_source(write_pipe, move |_, file, _| {
             let file = unsafe { file.get_mut() };
@@ -384,6 +422,19 @@ impl PointerHandler for State {
         let mut updated_serial = false;
         for event in events {
             match event.kind {
+                PointerEventKind::Press { button: 0x110, serial, .. } => {
+                    seat_state.link_press = Some((event.surface.clone(), serial));
+                    updated_serial = true;
+                    seat_state.latest_serial = serial;
+                },
+                PointerEventKind::Release { button: 0x110, serial, .. } => {
+                    seat_state.link_press = None;
+                    updated_serial = true;
+                    seat_state.latest_serial = serial;
+                },
+                PointerEventKind::Leave { .. } => {
+                    seat_state.link_press = None;
+                },
                 PointerEventKind::Press { serial, .. }
                 | PointerEventKind::Release { serial, .. } => {
                     updated_serial = true;
@@ -410,6 +461,9 @@ impl DataDeviceHandler for State {
         y: f64,
         _: &WlSurface,
     ) {
+        if self.link_drags.iter().any(|drag| !drag.dropped) {
+            return;
+        }
         if let Some(active) = self.file_drag(device) {
             let offer = file_drop::offer(device);
             *active = offer.is_some();
@@ -527,15 +581,32 @@ impl DataSourceHandler for State {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlDataSource,
+        source: &WlDataSource,
         mime: String,
         write_pipe: WritePipe,
     ) {
-        self.send_request(SelectionTarget::Clipboard, write_pipe, mime)
+        if let Some(drag) = self.link_drags.iter().find(|drag| drag.source.inner() == source) {
+            let link = &drag.contents;
+            match mime.as_str() {
+                file_drop::URI_LIST => {
+                    let mut uri = Vec::with_capacity(link.len() + 2);
+                    uri.extend_from_slice(link);
+                    uri.extend_from_slice(b"\r\n");
+                    self.write_contents(write_pipe, Rc::from(uri));
+                },
+                "text/plain;charset=utf-8" | "text/plain" => {
+                    self.write_contents(write_pipe, link.clone());
+                },
+                _ => (),
+            }
+        } else if self.data_sources.iter().any(|clipboard| clipboard.inner() == source) {
+            self.send_request(SelectionTarget::Clipboard, write_pipe, mime);
+        }
     }
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, deleted: &WlDataSource) {
-        self.data_sources.retain(|source| source.inner() != deleted)
+        self.link_drags.retain(|drag| drag.source.inner() != deleted);
+        self.data_sources.retain(|source| source.inner() != deleted);
     }
 
     fn accept_mime(
@@ -547,11 +618,17 @@ impl DataSourceHandler for State {
     ) {
     }
 
-    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        if let Some(drag) = self.link_drags.iter_mut().find(|drag| drag.source.inner() == source) {
+            drag.dropped = true;
+        }
+    }
 
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 
-    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        self.link_drags.retain(|drag| drag.source.inner() != source);
+    }
 }
 
 impl DataOfferHandler for State {
@@ -674,6 +751,7 @@ struct ClipboardSeatState {
 
     /// The latest serial used to set the selection content.
     latest_serial: u32,
+    link_press: Option<(WlSurface, u32)>,
 }
 
 impl ClipboardSeatState {

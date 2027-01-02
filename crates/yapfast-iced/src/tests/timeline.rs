@@ -101,6 +101,67 @@ fn selection_is_visible_over_an_inline_code_background() {
     assert!(coloured_pixels(&pixels, width, area, highlight) > 80);
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn clicking_a_chat_link_follows_it_and_dragging_exports_its_address() {
+    use iced::{Event, Point, mouse};
+
+    let url = "https://example.org/path?q=one%20two";
+    for (label, body) in [
+        (url, url.to_owned()),
+        (
+            "Drag this example link",
+            format!("[Drag this example link]({url})"),
+        ),
+    ] {
+        let (mut app, _folder) = preview();
+        change(&mut app, |state| {
+            let message = Arc::make_mut(&mut state.messages)
+                .iter_mut()
+                .find(|message| message.body == "Nice, let's get a game going.")
+                .expect("the preview message");
+            let message = Arc::make_mut(message);
+            message.body = body;
+            message.formatted = true;
+        });
+        for distance in [1.0, 16.0] {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                app.shell.frame,
+                app.view(),
+            );
+            let bounds = ui.find(label).unwrap().visible_bounds().unwrap();
+            let from = Point::new(bounds.x + 20.0, bounds.center_y());
+            ui.point_at(from);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left,
+            ))]);
+            let position = Point::new(from.x + distance, from.y);
+            ui.point_at(position);
+            ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position })]);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
+                mouse::Button::Left,
+            ))]);
+
+            let actions = ui
+                .into_messages()
+                .filter_map(|message| match message {
+                    Message::Link(link, _) => {
+                        assert_eq!(crate::menus::web_address(&link), Some(url));
+                        Some(false)
+                    }
+                    Message::DragLink(address) => {
+                        assert_eq!(address, url);
+                        Some(true)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(actions, [distance > 5.0]);
+        }
+    }
+}
+
 #[test]
 fn a_markdown_quote_draws_a_bar_beside_its_text() {
     let (mut app, _folder) = preview();
