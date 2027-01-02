@@ -48,6 +48,18 @@ impl Block {
         }
     }
 
+    /// The language code's fence names, as typed.
+    pub fn language<'a>(&self, markdown: &'a str) -> Option<&'a str> {
+        if self.kind != Kind::Code {
+            return None;
+        }
+        // Between the fence and the code are the language, line breaks and,
+        // in a quote, the next line's marker.
+        let before = markdown[..self.runs.first()?.start].trim_end_matches(['\n', '>', ' ']);
+        let (_, language) = before.rsplit_once("```")?;
+        (!language.is_empty()).then_some(language)
+    }
+
     /// Where `at`, a byte offset in the message, is in [`Block::text`], when
     /// the `len` bytes from it are all in one of its runs.
     pub fn offset(&self, at: usize, len: usize) -> Option<usize> {

@@ -203,6 +203,7 @@ fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
 
 #[test]
 fn discords_sounds_download_for_every_sound_and_go_again() {
+    use std::path::Path;
     use yapfast_core::{client_sounds::SOUNDS, sounds::Sound, themes::media::SoundSlot};
 
     use crate::custom_sounds;
@@ -236,10 +237,10 @@ fn discords_sounds_download_for_every_sound_and_go_again() {
     let plays = |app: &App, sound| {
         let file = app.layout.voice.custom_file(sound)?;
         let folder = folder.path().join("custom-sounds");
-        Some(file.strip_prefix(folder).unwrap().to_str()?.to_owned())
+        Some(file.strip_prefix(folder).unwrap().to_path_buf())
     };
     for sound in Sound::ALL {
-        let file = format!("discord/{}.pcm", SoundSlot::of_sound(sound).name());
+        let file = Path::new("discord").join(format!("{}.pcm", SoundSlot::of_sound(sound).name()));
         assert_eq!(plays(&app, sound), Some(file));
     }
     assert!(!shows(&app, FAILED));
@@ -260,15 +261,18 @@ fn discords_sounds_download_for_every_sound_and_go_again() {
     });
     assert_eq!(
         plays(&app, Sound::Leave).as_deref(),
-        Some("discord/leave.pcm")
+        Some(Path::new("discord/leave.pcm"))
     );
 
     // The person's own files play over them.
     app.layout.voice.custom_sound_set = Some(true);
-    assert_eq!(plays(&app, Sound::Leave).as_deref(), Some("leave.pcm"));
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some(Path::new("leave.pcm"))
+    );
     assert_eq!(
         plays(&app, Sound::Join).as_deref(),
-        Some("discord/join.pcm")
+        Some(Path::new("discord/join.pcm"))
     );
 
     // Removed, the instrument chosen before is back.
@@ -276,7 +280,10 @@ fn discords_sounds_download_for_every_sound_and_go_again() {
     assert!(shows(&app, "Download"));
     assert!(shows(&app, "Glow"));
     assert!(!shows(&app, "Discord"));
-    assert_eq!(plays(&app, Sound::Leave).as_deref(), Some("leave.pcm"));
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some(Path::new("leave.pcm"))
+    );
     assert_eq!(plays(&app, Sound::Join), None);
 }
 
@@ -2560,6 +2567,19 @@ fn smooth_scrolling_follows_reduced_motion_until_chosen() {
     // Off without reduced motion too.
     flip(&mut app, "Smooth scrolling");
     assert!(!app.layout.smooth_scroll() && !app.layout.reduced_motion());
+}
+
+#[test]
+fn kinetic_scrolling_is_off_until_chosen_and_kept() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Accessibility);
+    assert!(!app.layout.kinetic_scroll);
+    interact(&mut app, |ui| {
+        ui.click("Kinetic scrolling").expect("the switch");
+    });
+    assert!(app.layout.kinetic_scroll);
+    assert_eq!(stored(&folder)["kinetic_scroll"], true);
+    assert!(start(&folder, true).layout.kinetic_scroll, "kept");
 }
 
 #[test]
