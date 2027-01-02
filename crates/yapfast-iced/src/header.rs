@@ -40,6 +40,7 @@ const AVATAR: f32 = 26.0;
 const ROOM_ICON: u32 = 22;
 pub const BUTTON: f32 = 30.0;
 const GLYPH: u32 = 20;
+pub const VOICE_CHAT_TOGGLE: &str = "voice-chat-toggle";
 
 /// What the header shows of the open room.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -582,21 +583,34 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
     let mut buttons: Vec<Element<'a, Message>> = Vec::new();
     // A voice channel's chat, or its call again.
     if let Some(chat) = header.voice_chat {
-        let (icon, label) = if chat {
+        let (icon, label) = if crate::call::stage::stream_chat(ctx.state, ctx.call) {
+            (Icon::Forum, tr("Hide chat"))
+        } else if chat {
             (Icon::Volume, tr("Show voice channel"))
         } else {
             (Icon::Forum, tr("Open chat"))
         };
         buttons.push(
-            ctx.look
-                .face_button(
-                    ctx.look.glyph(icon, GLYPH, theme.secondary),
-                    BUTTON,
-                    label,
-                    Message::Side(crate::sidebar::Event::VoiceChat(!chat)),
-                )
-                .below()
-                .into(),
+            container(
+                ctx.look
+                    .face_button(
+                        ctx.look.glyph(
+                            icon,
+                            GLYPH,
+                            if chat {
+                                theme.channel_white
+                            } else {
+                                theme.secondary
+                            },
+                        ),
+                        BUTTON,
+                        label,
+                        Message::Side(crate::sidebar::Event::VoiceChat(!chat)),
+                    )
+                    .below(),
+            )
+            .id(iced::widget::Id::new(VOICE_CHAT_TOGGLE))
+            .into(),
         );
     }
     if header.can_call {

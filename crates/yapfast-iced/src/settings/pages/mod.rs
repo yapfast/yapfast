@@ -97,6 +97,7 @@ pub enum Pref {
     SyncReducedMotion(bool),
     /// Accessibility's Smooth scrolling; none follows reduced motion.
     SmoothScroll(Option<bool>),
+    KineticScroll(bool),
     LinkPreviews(bool),
     CollapseLong(bool),
     PeekChannels(bool),
@@ -358,6 +359,10 @@ impl Settings {
                 let follows = !cx.layout.reduced_motion();
                 cx.layout.smooth_scroll = on.filter(|on| *on != follows);
                 cx.keep("smooth_scroll", cx.layout.smooth_scroll);
+            }
+            Pref::KineticScroll(on) => {
+                cx.layout.kinetic_scroll = on;
+                cx.keep("kinetic_scroll", on);
             }
             Pref::LinkPreviews(on) => {
                 prefs.link_previews = Some(on);
