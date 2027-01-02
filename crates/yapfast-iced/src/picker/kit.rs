@@ -286,8 +286,18 @@ pub fn tabs<'a>(
         own(tr("Stickers"), Tab::Stickers)
     ]
     .spacing(8);
+    let selected = match chosen {
+        Tab::Gifs => 0,
+        Tab::Emoji => 1,
+        Tab::Stickers => 2,
+    };
     #[cfg(feature = "plugins")]
-    for name in crate::plugin_slots::picker_tabs(cx) {
+    let mut selected = selected;
+    #[cfg(feature = "plugins")]
+    for (index, name) in crate::plugin_slots::picker_tabs(cx).into_iter().enumerate() {
+        if plugin == Some(name.id.as_str()) {
+            selected = index + 3;
+        }
         // Its name is the tab's, so no plugin's tab passes for Yapfast's.
         // Long names end in an ellipsis; the whole name is on hover.
         let label: String = if name.name.chars().count() > 24 {
@@ -318,9 +328,14 @@ pub fn tabs<'a>(
     }
     #[cfg(not(feature = "plugins"))]
     let _ = plugin;
-    container(tabs)
-        .padding(Padding::ZERO.top(16).left(16).bottom(12))
-        .into()
+    container(crate::widgets::motion::tabs(
+        tabs,
+        selected,
+        theme.accent,
+        theme.reduced_motion,
+    ))
+    .padding(Padding::ZERO.top(16).left(16).bottom(12))
+    .into()
 }
 
 /// The search field, sunken, at the panel's top.
@@ -350,7 +365,7 @@ pub fn search_field<'a>(
         },
     )
     // The field's ring while it has the keys.
-    .ring(crate::style::faded(theme.accent, 0.8))
+    .animated_ring(crate::style::faded(theme.accent, 0.8), theme.reduced_motion)
     .single()
     .size(15.0)
     .padding(Padding::from([5, 10]))

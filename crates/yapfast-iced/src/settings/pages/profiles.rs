@@ -158,7 +158,15 @@ impl<'a> Page<'a> {
             self.tab_head(tr("Per-server Profiles"), Tab::Servers, tab),
         ]
         .spacing(24);
-        let mut parts: Vec<Element<'a, Message>> = vec![tabs.into(), form::rule(theme)];
+        let mut parts: Vec<Element<'a, Message>> = vec![
+            crate::widgets::motion::tabs(
+                tabs,
+                usize::from(tab == Tab::Servers),
+                theme.accent,
+                theme.reduced_motion,
+            ),
+            form::rule(theme),
+        ];
         if tab == Tab::Servers {
             parts.push(self.server_choice());
         }
@@ -202,7 +210,7 @@ impl<'a> Page<'a> {
                 chosen: tab == shown,
                 ink: theme.text,
                 rest: theme.muted,
-                bar: theme.accent,
+                bar: iced::Color::TRANSPARENT,
                 height: 28.0,
                 rest_font: SEMIBOLD,
                 reduced_motion: self.cx.layout.reduced_motion(),

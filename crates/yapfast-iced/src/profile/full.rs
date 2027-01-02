@@ -132,7 +132,7 @@ pub(super) fn full_view<'a>(
                 chosen: *entry == tab,
                 ink: inks.ink,
                 rest: inks.ink3,
-                bar: inks.ink,
+                bar: iced::Color::TRANSPARENT,
                 height: 32.0,
                 rest_font: SEMIBOLD,
                 reduced_motion: ctx.layout.reduced_motion(),
@@ -157,15 +157,24 @@ pub(super) fn full_view<'a>(
         .height(1)
         .style(move |_| rounded(rule_ink, 0));
     let page = tab_page(ctx, shown, tab, &inks);
-    let right = column![tabs.wrap().vertical_spacing(2), rule, page]
-        .spacing(12)
-        .padding(Padding {
-            top: 8.0,
-            bottom: 8.0,
-            ..Padding::ZERO
-        })
-        .width(Length::Fill)
-        .height(Length::Fill);
+    let right = column![
+        crate::widgets::motion::tabs(
+            tabs.wrap().vertical_spacing(2),
+            look.tabs.iter().position(|t| *t == tab).unwrap_or_default(),
+            inks.ink,
+            ctx.layout.reduced_motion()
+        ),
+        rule,
+        page
+    ]
+    .spacing(12)
+    .padding(Padding {
+        top: 8.0,
+        bottom: 8.0,
+        ..Padding::ZERO
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
     let edge = ctx.look.theme.edge;
     // The spread is a dialog, as Slint's `ProfileModal`: a theme's dialog
     // art on its ground, under its words, and any tape on its top edge.

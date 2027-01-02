@@ -2,6 +2,15 @@
 
 ## Writing
 
+Enabled composer icons and the reply mention toggle fade their background
+in and out on hover and brighten it on press. They follow the theme's hover
+and press settings without moving the hit area. Reduce motion makes the
+change immediate. Custom keycaps keep their own travel.
+
+The main reply bar opens from half height and reserves less space over
+140 ms when dismissed. Its controls disappear immediately on dismissal.
+Switching rooms or reducing motion sets the final height at once.
+
 The composer (`composer.rs`) shows, in a message
 request's place, its Accept and Ignore; over the field, the reply's bar
 with "@ On" or "@ Off" (whether the reply mentions its author) and its

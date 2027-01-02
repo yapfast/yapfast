@@ -455,6 +455,7 @@ pub struct Field<'a, M> {
     colors: Colors,
     /// The line round it while it has the keys, and its corners.
     ring: Option<Color>,
+    animate_ring: bool,
     radius: f32,
     /// What each [`Event`] is told to the app as: a function for the
     /// composer's, a closure for a field one of many draws (a plugin's text
@@ -532,6 +533,7 @@ impl<'a, M: Clone> Field<'a, M> {
             atoms: Vec::new(),
             colors,
             ring: None,
+            animate_ring: false,
             radius: 8.0,
             on: Box::new(on),
         }
@@ -581,6 +583,11 @@ impl<'a, M: Clone> Field<'a, M> {
     }
 
     /// A line of `ring` round it while it has the keys.
+    pub fn animated_ring(mut self, ring: Color, reduced: bool) -> Self {
+        self.animate_ring = !reduced;
+        self.ring(ring)
+    }
+
     pub fn ring(mut self, ring: Color) -> Self {
         self.ring = Some(ring);
         self
@@ -651,6 +658,8 @@ impl<'a, M: Clone> Field<'a, M> {
 #[derive(Default)]
 struct State {
     focus: Option<Focus>,
+    ring_amount: f32,
+    ring_frame: Option<iced::time::Instant>,
     /// Whether the app was last told the field has the keys; none for a
     /// field just built. One built again (moved in the window's tree, as a
     /// header's box is when the header changes) may have had them, and
@@ -1157,6 +1166,17 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                 }
             }
             iced::Event::Window(window::Event::RedrawRequested(now)) => {
+                if self.animate_ring {
+                    let target = f32::from(state.focus.is_some());
+                    if target != state.ring_amount {
+                        let last = state.ring_frame.replace(*now).unwrap_or(*now);
+                        let step = now.saturating_duration_since(last).as_secs_f32() / 0.12;
+                        state.ring_amount += (target - state.ring_amount).clamp(-step, step);
+                        shell.request_redraw();
+                    } else {
+                        state.ring_frame = None;
+                    }
+                }
                 if state.wheel.moving() {
                     let mut inner = self.draft.0.borrow_mut();
                     if let Some(scroll) = inner.scroll {
@@ -1643,7 +1663,16 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         let text_bounds = self.text_bounds(layout);
-        let border = match self.ring.filter(|_| state.focus.is_some()) {
+        let amount = if self.animate_ring {
+            state.ring_amount
+        } else {
+            f32::from(state.focus.is_some())
+        };
+        let border = match self
+            .ring
+            .map(|color| crate::style::faded(color, amount))
+            .filter(|_| amount > 0.0)
+        {
             Some(ring) => crate::style::edge(ring, self.radius),
             None => Border::default().rounded(self.radius),
         };

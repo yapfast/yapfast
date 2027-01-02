@@ -3465,7 +3465,7 @@ impl<'a> View<'a> {
                             .into()
                         })
                     } else {
-                        pointed.then(|| MEMBER_HOVER.into())
+                        (pointed && theme.packaged()).then(|| MEMBER_HOVER.into())
                     },
                     border,
                     shadow,
@@ -3519,6 +3519,16 @@ impl<'a> View<'a> {
         .on_enter(Message::Members(Event::Point(id.clone(), true)))
         .on_exit(Message::Members(Event::Point(id, false)))
         .on_press(Message::Members(Event::Open(open_id)));
+        let area = if !selected && !theme.packaged() {
+            crate::widgets::motion::Feedback::new(
+                Color::TRANSPARENT,
+                MEMBER_HOVER,
+                theme.row_radius(8.0),
+            )
+            .wrap(area, theme)
+        } else {
+            area.into()
+        };
         RightPress::new(area, move |at| {
             Message::PersonMenu(menu_id.clone(), at + origin)
         })

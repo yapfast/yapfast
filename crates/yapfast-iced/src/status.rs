@@ -18,6 +18,7 @@ use yapfast_core::{
     chat::{AccountPresence, Activities, DiscordAccount},
     i18n::{self, later, tr},
 };
+use yapfast_iced_kit::{controls::ButtonFeedback, widgets::motion::Feedback};
 
 use crate::{
     app::{App, Message},
@@ -632,7 +633,7 @@ impl<'a> View<'a> {
                 .height(ROW)
                 .width(Length::Fill)
                 .on_press(message(Event::Manage))
-                .style(controls::lit_style(None, active, 4.0)),
+                .feedback(theme, Feedback::new(iced::Color::TRANSPARENT, active, 4.0)),
             );
         let panel = theme.panel;
         let list = container(list).style(move |_| crate::style::panel(panel, line, 8.0));
@@ -681,8 +682,18 @@ impl<'a> View<'a> {
         } else {
             Event::SwitchTo(account.id.clone())
         }))
-        .style(controls::lit_style(None, active, 4.0))
-        .into()
+        .feedback(
+            theme,
+            Feedback::new(
+                if in_use {
+                    theme.accent_soft
+                } else {
+                    iced::Color::TRANSPARENT
+                },
+                active,
+                4.0,
+            ),
+        )
     }
 
     /// The popover's top, as Discord's card: the banner (its picture, else
@@ -890,7 +901,7 @@ impl<'a> View<'a> {
             .height(ROW)
             .width(Length::Fill)
             .on_press(message(Event::Expand))
-            .style(controls::lit_style(None, hover, 4.0)),
+            .feedback(theme, Feedback::new(iced::Color::TRANSPARENT, hover, 4.0)),
         )
         .on_enter(message(Event::HideAccounts))
         .into()
@@ -930,8 +941,7 @@ impl<'a> View<'a> {
             .padding([6, 8])
             .width(Length::Fill)
             .on_press(message(Event::Choose(key)))
-            .style(controls::lit_style(None, active, 4.0))
-            .into()
+            .feedback(theme, Feedback::new(iced::Color::TRANSPARENT, active, 4.0))
     }
 }
 

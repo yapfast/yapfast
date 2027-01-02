@@ -4,7 +4,7 @@
 
 use iced::{
     Alignment, Element, Length, Padding, Point,
-    widget::{Space, column, container, mouse_area, row, stack, text},
+    widget::{column, container, mouse_area, row, text},
 };
 use yapfast_core::{
     application::AppState,
@@ -19,7 +19,7 @@ use crate::{
     looks::{Status, one_line},
     people::StatusInk,
     pictures::{Face, Icon},
-    style::{fill, rounded},
+    style::rounded,
     theme::rgb,
     widgets::{Pic, PlateRow},
 };
@@ -481,22 +481,40 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     // plain panel reads as the same step down, with the faint seam
     // Discord draws between the toggle and its caret.
     let dimmed = |on: bool, pair: iced::widget::Row<'a, Message>| -> Element<'a, Message> {
-        let dark = iced::Color::from_rgba8(0x1e, 0, 0, if on { 0.2 } else { 0.0 });
-        let seam = iced::Color::from_rgba8(0, 0, 0, if on { 0.15 } else { 0.0 });
-        stack![
-            container(pair)
-                .height(32)
-                .align_y(Alignment::Center)
-                .style(move |_| rounded(dark, 4)),
-            row![
-                Space::new().width(32),
-                container(Space::new())
-                    .width(1)
-                    .height(32)
-                    .style(move |_| fill(seam)),
-            ],
-        ]
-        .into()
+        let motion = theme.motion();
+        crate::widgets::motion::transition(
+            container(pair).height(32).align_y(Alignment::Center),
+            f32::from(on),
+            motion.hover_duration(on),
+            motion.curve,
+            |amount, renderer, at, draw| {
+                let amount = amount.clamp(0.0, 1.0);
+                if amount > 0.0 {
+                    crate::widgets::motion::rounded_quad(
+                        renderer,
+                        at.bounds,
+                        4.0,
+                        iced::Color::from_rgba8(0x1e, 0, 0, 0.2),
+                        amount,
+                    );
+                }
+                draw(renderer);
+                if amount > 0.0 {
+                    let seam = iced::Rectangle {
+                        x: at.bounds.x + 32.0,
+                        width: 1.0,
+                        ..at.bounds
+                    };
+                    crate::widgets::motion::rounded_quad(
+                        renderer,
+                        seam,
+                        0.0,
+                        iced::Color::from_rgba8(0, 0, 0, 0.15),
+                        amount,
+                    );
+                }
+            },
+        )
     };
     let toggles = !account.in_call || account.ready;
     let toggle = |event| toggles.then_some(Message::Account(event));

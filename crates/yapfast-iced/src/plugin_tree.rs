@@ -946,7 +946,7 @@ fn cell_body<'a, M: Clone + 'a>(
             .lines(4.0)
             .padding(iced::Padding::from([8.0, 10.0]))
             .radius(6.0)
-            .ring(style::faded(theme.accent, 0.8));
+            .animated_ring(style::faded(theme.accent, 0.8), theme.reduced_motion);
             let sunken = theme.sunken;
             let area = container(field)
                 .width(Length::Fill)

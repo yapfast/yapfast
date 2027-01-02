@@ -1172,6 +1172,8 @@ pub fn accent_animation(
 
 #[derive(Clone, Copy)]
 struct ReactionStamp {
+    stock: bool,
+    added: Option<Instant>,
     mine: bool,
     duration_ms: f32,
     running: bool,
@@ -1191,6 +1193,7 @@ impl Hooks<Message> for ReactionStamp {
     fn diff(&self, state: &mut StampState) {
         if !state.initialized {
             state.initialized = true;
+            state.started = self.added;
             state.was_mine = self.mine;
             return;
         }
@@ -1208,6 +1211,7 @@ impl Hooks<Message> for ReactionStamp {
         shell: &mut Shell<'_, Message>,
         child: &mut Inner<'_, '_, Message>,
     ) {
+        self.diff(state);
         if let iced::Event::Window(iced::window::Event::RedrawRequested(now)) = event
             && let Some(started) = state.started
         {
@@ -1237,8 +1241,11 @@ impl Hooks<Message> for ReactionStamp {
             child(renderer);
             return;
         }
-        let thunk = 1.0 - motion::ease(Curve::Bounce, t);
-        let scale = 1.0 + 0.5 * thunk;
+        let scale = if self.stock {
+            1.0 + 0.12 * (std::f32::consts::PI * t).sin()
+        } else {
+            1.0 + 0.5 * (1.0 - motion::ease(Curve::Bounce, t))
+        };
         let c = at.child.center();
         let transformation = Transformation::translate(c.x, c.y)
             * Transformation::scale(scale)
@@ -1253,9 +1260,12 @@ pub fn reaction_stamp<'a>(
     content: impl Into<Element<'a, Message>>,
     ctx: crate::ctx::Ctx<'a>,
     mine: bool,
+    item: &str,
+    key: &str,
 ) -> Element<'a, Message> {
     let id = &ctx.look.theme.id;
-    let Some(event) = ctx.themes.event_effect(id, EventSlot::Reaction) else {
+    let event = ctx.themes.event_effect(id, EventSlot::Reaction);
+    if event.is_none() && (ctx.look.theme.packaged() || ctx.layout.reduced_motion()) {
         return content.into();
     };
     let (performance, reduced) = ctx.themes.art_motion(id);
@@ -1267,8 +1277,20 @@ pub fn reaction_stamp<'a>(
     Wrap::new(
         content,
         ReactionStamp {
+            added: ctx
+                .lanes
+                .timeline
+                .reaction_press
+                .and_then(|(message, emoji, start)| {
+                    (mine
+                        && start.elapsed() < std::time::Duration::from_millis(160)
+                        && message == crate::app::key(item)
+                        && emoji == crate::app::key(key))
+                    .then_some(start)
+                }),
+            stock: event.is_none(),
             mine,
-            duration_ms: event.duration,
+            duration_ms: event.map_or(160.0, |effect| effect.duration),
             running,
             fps,
         },

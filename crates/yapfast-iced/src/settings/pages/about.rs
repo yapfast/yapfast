@@ -55,15 +55,19 @@ impl<'a> Page<'a> {
                     channel
                 ]
                 .spacing(4),
-                action(
-                    theme,
-                    if settings.copied {
-                        tr("Copied")
-                    } else {
-                        tr("Copy version")
-                    },
-                    Kind::Plain,
-                    Some(crate::app::settings(Event::CopyVersion)),
+                crate::widgets::motion::copied(
+                    action(
+                        theme,
+                        if settings.copied {
+                            tr("Copied")
+                        } else {
+                            tr("Copy version")
+                        },
+                        Kind::Plain,
+                        Some(crate::app::settings(Event::CopyVersion)),
+                    ),
+                    settings.copied,
+                    theme.reduced_motion,
                 ),
             ),
         );

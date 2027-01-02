@@ -613,17 +613,26 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::React(item, key) => {
             app.win.menu = None;
-            app.client.dispatch(Action::React { item, key });
-            app.cue(yapfast_core::themes::media::SoundSlot::ReactionAdd);
-            let at = app.pressed.get();
-            app.themes.particle_event(
-                &app.theme.id,
-                yapfast_core::themes::package::art::Trigger::ReactionAdded,
-                Some((at.x, at.y)),
-            );
+            react(app, item, key);
             Task::batch([app.sync(), crate::composer::refocus(app)])
         }
     }
+}
+
+pub(crate) fn react(app: &mut App, item: String, key: String) {
+    app.timeline.reaction_press = Some((
+        crate::app::key(&item),
+        crate::app::key(&key),
+        std::time::Instant::now(),
+    ));
+    app.client.dispatch(Action::React { item, key });
+    app.cue(yapfast_core::themes::media::SoundSlot::ReactionAdd);
+    let at = app.pressed.get();
+    app.themes.particle_event(
+        &app.theme.id,
+        yapfast_core::themes::package::art::Trigger::ReactionAdded,
+        Some((at.x, at.y)),
+    );
 }
 
 /// Whether this account may add a reaction nobody added yet in row

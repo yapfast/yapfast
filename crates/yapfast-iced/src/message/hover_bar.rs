@@ -279,6 +279,7 @@ fn finish<'a>(
     shared: std::sync::Arc<str>,
     action: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    let action = crate::widgets::motion::rise(action, !ctx.layout.reduced_motion());
     let bar = mouse_area(action).on_enter(Message::Timeline(crate::timeline::Event::PointRow(
         shared, true,
     )));

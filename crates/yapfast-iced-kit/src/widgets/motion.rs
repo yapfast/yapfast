@@ -30,10 +30,409 @@ use crate::theme::Motion as ThemeMotion;
 struct InteractiveState {
     pointed: bool,
     pressed: bool,
+    fill: Option<Color>,
+    fill_from: Option<(Color, Instant)>,
+    pressure: f32,
+    press_from: f32,
+    press_start: Option<Instant>,
     amount: f32,
     from: f32,
     target: f32,
     started: Option<Instant>,
+}
+
+/// Clip a shrinking list row instead of reflowing its text and icons.
+pub fn reveal_height<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    full: f32,
+    visible: f32,
+) -> Element<'a, M> {
+    Wrap::new(child, RevealHeight { full, visible }).into()
+}
+
+struct RevealHeight {
+    full: f32,
+    visible: f32,
+}
+impl<M> Hooks<M> for RevealHeight {
+    type State = Stateless;
+    const NESTS: bool = true;
+    fn layout(
+        &mut self,
+        limits: &iced::advanced::layout::Limits,
+        child: &mut dyn FnMut(&iced::advanced::layout::Limits) -> iced::advanced::layout::Node,
+    ) -> iced::advanced::layout::Node {
+        use iced::advanced::layout;
+        let size = iced::Size::new(limits.max().width, self.full);
+        let inner = child(&layout::Limits::new(size, size));
+        layout::Node::with_children(iced::Size::new(size.width, self.visible), vec![inner])
+    }
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        if let Some(bounds) = at.bounds.intersection(&at.viewport) {
+            renderer.with_layer(bounds, draw);
+        }
+    }
+}
+
+/// Iced only draws the tip in its overlay. The anchor gets the events and
+/// schedules the frames; the overlay reads the same progress.
+pub fn hint<'a, M: 'a>(
+    face: impl Into<Element<'a, M>>,
+    tip: Element<'a, M>,
+    side: iced::widget::tooltip::Position,
+    reduced: bool,
+) -> Element<'a, M> {
+    if reduced {
+        return iced::widget::tooltip(face, tip, side).gap(6).into();
+    }
+    let progress = std::rc::Rc::new(Cell::new(1.0));
+    let tip = Wrap::new(tip, HintBody(progress.clone()));
+    Wrap::new(
+        iced::widget::tooltip(face, tip, side).gap(6),
+        HintAnchor(progress),
+    )
+    .into()
+}
+
+struct HintAnchor(std::rc::Rc<Cell<f32>>);
+struct HintBody(std::rc::Rc<Cell<f32>>);
+
+impl<M> Hooks<M> for HintAnchor {
+    type State = Option<Instant>;
+    fn update(
+        &mut self,
+        start: &mut Self::State,
+        event: &iced::Event,
+        at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        child.update(shell);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            if at.cursor.is_over(at.bounds) {
+                let elapsed = now.saturating_duration_since(*start.get_or_insert(*now));
+                let t = (elapsed.as_secs_f32() / 0.12).min(1.0);
+                self.0.set((1.0 - t).powi(2));
+                if t < 1.0 {
+                    shell.request_redraw();
+                }
+            } else {
+                *start = None;
+            }
+        }
+    }
+}
+
+impl<M> Hooks<M> for HintBody {
+    type State = Stateless;
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let remaining = self.0.get();
+        if remaining <= 0.0 {
+            return draw(renderer);
+        }
+        let centre = at.child.center();
+        renderer.with_transformation(
+            Transformation::translate(centre.x, centre.y + 3.0 * remaining)
+                * Transformation::scale(1.0 - 0.04 * remaining)
+                * Transformation::translate(-centre.x, -centre.y),
+            draw,
+        );
+    }
+}
+
+/// A single pulse when an existing copy confirmation turns on.
+pub fn copied<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    done: bool,
+    reduced: bool,
+) -> Element<'a, M> {
+    Wrap::new(
+        child,
+        Pop {
+            count: u64::from(done),
+            enabled: done && !reduced,
+        },
+    )
+    .into()
+}
+
+/// The row measures translated labels, so both edges follow their actual widths.
+pub fn tabs<'a, M: 'a>(
+    row: impl Into<Element<'a, M>>,
+    selected: usize,
+    ink: Color,
+    reduced: bool,
+) -> Element<'a, M> {
+    Wrap::new(
+        row,
+        TabLine {
+            selected,
+            ink,
+            reduced,
+            target: None,
+        },
+    )
+    .into()
+}
+
+struct TabLine {
+    selected: usize,
+    ink: Color,
+    reduced: bool,
+    target: Option<iced::Rectangle>,
+}
+
+#[derive(Default)]
+struct LineState {
+    to: Option<iced::Rectangle>,
+    moving: Option<(iced::Rectangle, Instant)>,
+}
+
+impl LineState {
+    fn position(&self, now: Instant) -> Option<iced::Rectangle> {
+        let to = self.to?;
+        let Some((from, start)) = self.moving else {
+            return Some(to);
+        };
+        let t = (now.saturating_duration_since(start).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+        let progress = 1.0 - (1.0 - t).powi(3);
+        Some(iced::Rectangle {
+            x: from.x + (to.x - from.x) * progress,
+            width: from.width + (to.width - from.width) * progress,
+            ..to
+        })
+    }
+}
+
+impl<M> Hooks<M> for TabLine {
+    type State = LineState;
+    fn layout(
+        &mut self,
+        limits: &iced::advanced::layout::Limits,
+        child: &mut dyn FnMut(&iced::advanced::layout::Limits) -> iced::advanced::layout::Node,
+    ) -> iced::advanced::layout::Node {
+        let node = child(limits);
+        self.target = node.children().get(self.selected).map(|tab| tab.bounds());
+        node
+    }
+    fn update(
+        &mut self,
+        state: &mut LineState,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        child.update(shell);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            if state.to != self.target {
+                state.moving = state
+                    .position(*now)
+                    .filter(|from| self.target.is_some_and(|to| to.y == from.y))
+                    .map(|from| (from, *now));
+                state.to = self.target;
+            }
+            if let Some((_, start)) = state.moving {
+                if self.reduced || now.saturating_duration_since(start) >= FADE {
+                    state.moving = None;
+                } else {
+                    shell.request_redraw();
+                }
+            }
+        }
+    }
+    fn draw(
+        &self,
+        state: &LineState,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        draw(renderer);
+        if let Some(tab) = state.position(Instant::now()).or(self.target) {
+            rounded_quad(
+                renderer,
+                iced::Rectangle {
+                    x: at.bounds.x + tab.x,
+                    y: at.bounds.y + tab.y + tab.height - 2.0,
+                    width: tab.width,
+                    height: 2.0,
+                },
+                1.0,
+                self.ink,
+                1.0,
+            );
+        }
+    }
+}
+
+/// Slide a newly mounted toolbar into place. Its hit area stays put.
+pub fn rise<'a, M: 'a>(child: impl Into<Element<'a, M>>, enabled: bool) -> Element<'a, M> {
+    if enabled {
+        Wrap::new(child, Rise).into()
+    } else {
+        child.into()
+    }
+}
+
+struct Rise;
+
+impl<M> Hooks<M> for Rise {
+    type State = Option<Instant>;
+
+    fn update(
+        &mut self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            let start = state.get_or_insert(*now);
+            if now.saturating_duration_since(*start) < Duration::from_millis(150) {
+                shell.request_redraw();
+            }
+        }
+        child.update(shell);
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        _at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let t = state.map_or(0.0, |start| (start.elapsed().as_secs_f32() / 0.15).min(1.0));
+        if t < 1.0 {
+            renderer.with_transformation(
+                Transformation::translate(0.0, 5.0 * (1.0 - t).powi(2)),
+                child,
+            );
+        } else {
+            child(renderer);
+        }
+    }
+}
+
+/// Colours painted behind the content, without changing its hit area.
+pub struct Feedback {
+    fill: [Color; 2],
+    edge: [Color; 2],
+    radius: f32,
+}
+
+impl Feedback {
+    pub fn new(rest: Color, hover: Color, radius: f32) -> Self {
+        Self {
+            fill: [rest, hover],
+            edge: [Color::TRANSPARENT; 2],
+            radius,
+        }
+    }
+
+    pub fn outlined(mut self, rest: Color, hover: Color) -> Self {
+        self.edge = [rest, hover];
+        self
+    }
+
+    pub fn wrap<'a, M: 'a>(
+        self,
+        child: impl Into<Element<'a, M>>,
+        theme: &crate::theme::Theme,
+    ) -> Element<'a, M> {
+        self.cued(child, theme.motion(), theme.accent, false, false)
+    }
+
+    pub(crate) fn cued<'a, M: 'a>(
+        self,
+        child: impl Into<Element<'a, M>>,
+        style: ThemeMotion,
+        glow: Color,
+        hover_cue: bool,
+        press_cue: bool,
+    ) -> Element<'a, M> {
+        Wrap::new(
+            child,
+            Interactive {
+                style,
+                glow,
+                radius: self.radius,
+                hover_cue,
+                press_cue,
+                paint: Some(self),
+            },
+        )
+        .into()
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        bounds: iced::Rectangle,
+        rest: Color,
+        hover: f32,
+        press: f32,
+    ) {
+        let blend = |[a, b]: [Color; 2]| crate::theme::mix(b, a, hover);
+        let mut fill = rest;
+        if press > 0.0 {
+            if fill.a < 0.5 {
+                fill.a = (fill.a * (1.0 + 0.6 * press)).max(0.09 * press);
+            } else {
+                let ink = if fill.r + fill.g + fill.b > 1.5 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                };
+                fill = crate::theme::mix(ink, fill, 0.1 * press);
+            }
+        }
+        let edge = blend(self.edge);
+        if fill.a > 0.0 || edge.a > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: iced::Border::default()
+                        .rounded(self.radius)
+                        .color(edge)
+                        .width(f32::from(edge.a > 0.0)),
+                    ..Default::default()
+                },
+                fill,
+            );
+        }
+    }
+}
+
+impl InteractiveState {
+    fn press(&mut self, down: bool, animated: bool) {
+        if !animated {
+            self.pressed = down;
+            self.pressure = f32::from(down);
+            self.press_start = None;
+            return;
+        }
+        if !down && self.pressure < 0.65 {
+            self.pressure = 0.65;
+        }
+        self.pressed = down;
+        self.press_from = self.pressure;
+        self.press_start = Some(Instant::now());
+    }
 }
 
 struct Interactive {
@@ -42,6 +441,7 @@ struct Interactive {
     radius: f32,
     hover_cue: bool,
     press_cue: bool,
+    paint: Option<Feedback>,
 }
 
 /// Applies the resolved hover and press motion to an ordinary interactive
@@ -72,9 +472,21 @@ pub fn interactive_cued<'a, M: 'a>(
             radius,
             hover_cue,
             press_cue,
+            paint: None,
         },
     )
     .into()
+}
+
+/// Paint a fading background behind a transparent button. The same ink
+/// supplies the halo for themes that request one.
+pub fn washed<'a, M: 'a>(
+    surface: impl Into<Element<'a, M>>,
+    style: ThemeMotion,
+    ink: Color,
+    radius: f32,
+) -> Element<'a, M> {
+    Feedback::new(Color::TRANSPARENT, ink, radius).cued(surface, style, ink, false, false)
 }
 
 impl<M> Hooks<M> for Interactive {
@@ -96,6 +508,7 @@ impl<M> Hooks<M> for Interactive {
                     crate::theme::emit_cue(crate::theme::CueEvent::Hover);
                 }
                 state.pointed = pointed;
+                state.fill_from = None;
                 state.from = state.amount;
                 state.target = f32::from(pointed);
                 state.started = Some(Instant::now());
@@ -109,16 +522,48 @@ impl<M> Hooks<M> for Interactive {
                 if self.press_cue {
                     crate::theme::emit_cue(crate::theme::CueEvent::Press);
                 }
-                state.pressed = true;
+                state.press(true, self.paint.is_some() && !self.style.quick.is_zero());
                 shell.request_redraw();
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            | iced::Event::Window(window::Event::Unfocused)
                 if state.pressed =>
             {
-                state.pressed = false;
+                state.press(false, self.paint.is_some() && !self.style.quick.is_zero());
                 shell.request_redraw();
             }
             iced::Event::Window(window::Event::RedrawRequested(now)) => {
+                if let Some(face) = &self.paint {
+                    let target = face.fill[usize::from(state.pointed)];
+                    if let Some(previous) = state.fill.replace(target)
+                        && previous != target
+                        && state.started.is_none()
+                    {
+                        state.fill_from = Some((previous, *now));
+                    }
+                    if let Some((_, start)) = state.fill_from {
+                        if now.saturating_duration_since(start) < self.style.hover_duration(true) {
+                            shell.request_redraw();
+                        } else {
+                            state.fill_from = None;
+                        }
+                    }
+                }
+                if let Some(start) = state.press_start {
+                    let ms = if state.pressed { 60.0 } else { 120.0 };
+                    let t = if self.style.quick.is_zero() {
+                        1.0
+                    } else {
+                        (now.saturating_duration_since(start).as_secs_f32() * 1000.0 / ms).min(1.0)
+                    };
+                    state.pressure = state.press_from
+                        + (f32::from(state.pressed) - state.press_from) * (1.0 - (1.0 - t).powi(2));
+                    if t < 1.0 {
+                        shell.request_redraw();
+                    } else {
+                        state.press_start = None;
+                    }
+                }
                 if let Some(started) = state.started {
                     let duration = self.style.hover_duration(state.target > state.from);
                     let t = if duration.is_zero() {
@@ -148,9 +593,36 @@ impl<M> Hooks<M> for Interactive {
         at: At,
         child: &mut dyn FnMut(&mut Renderer),
     ) {
+        let pressure = if state.pointed { state.pressure } else { 0.0 };
         let lift = self.style.lift(state.amount, state.pressed);
-        let scale = self.style.grow(state.amount, state.pressed);
+        let mut scale = self.style.grow(state.amount, state.pressed);
+        if self.paint.is_some()
+            && self.style.hover == crate::theme::Hover::Fade
+            && self.style.press == crate::theme::Press::None
+            && at.child.width <= 160.0
+        {
+            scale *= 1.0 - 0.04 * pressure;
+        }
+        let mut paint = |renderer: &mut Renderer| {
+            if let Some(face) = &self.paint {
+                let hover = state.amount.clamp(0.0, 1.0);
+                let mut rest = crate::theme::mix(face.fill[1], face.fill[0], hover);
+                let duration = self.style.hover_duration(true);
+                if let Some((from, start)) = state.fill_from
+                    && !duration.is_zero()
+                {
+                    let t = (start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0);
+                    rest = crate::theme::mix(rest, from, self.style.ease(t));
+                }
+                face.draw(renderer, at.child, rest, hover, pressure);
+            }
+            child(renderer);
+        };
         let halo = self.style.halo(state.amount, self.glow);
+        if lift == 0.0 && scale == 1.0 && halo == iced::Shadow::default() {
+            paint(renderer);
+            return;
+        }
         renderer.with_layer(at.bounds.expand(20.0), |renderer| {
             if halo != iced::Shadow::default() {
                 renderer.fill_quad(
@@ -164,7 +636,7 @@ impl<M> Hooks<M> for Interactive {
                 );
             }
             if lift == 0.0 && scale == 1.0 {
-                child(renderer);
+                paint(renderer);
                 return;
             }
             let centre = at.child.center();
@@ -172,7 +644,7 @@ impl<M> Hooks<M> for Interactive {
                 * Transformation::translate(centre.x, centre.y)
                 * Transformation::scale(scale)
                 * Transformation::translate(-centre.x, -centre.y);
-            renderer.with_transformation(transformation, child);
+            renderer.with_transformation(transformation, paint);
         });
     }
 }
@@ -511,15 +983,7 @@ where
         child: &mut Inner<'_, '_, M>,
     ) {
         <Self as Hooks<M>>::diff(self, state);
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
-            && let Some(start) = state.start
-        {
-            if now.saturating_duration_since(start) < self.duration {
-                shell.request_redraw();
-            } else {
-                state.start = None;
-            }
-        }
+        animate_until(event, &mut state.start, self.duration, shell);
         child.update(shell);
     }
 
@@ -539,8 +1003,95 @@ where
     }
 }
 
+/// Reveal a replacement in place, keeping scroll and focus on the live child.
+pub fn changed<'a, M: 'a, K: Copy + Eq + 'static>(
+    child: impl Into<Element<'a, M>>,
+    key: K,
+    ground: Color,
+    enabled: bool,
+) -> Element<'a, M> {
+    Wrap::new(
+        child,
+        Change {
+            key,
+            ground,
+            enabled,
+        },
+    )
+    .into()
+}
+
+struct Change<K> {
+    key: K,
+    ground: Color,
+    enabled: bool,
+}
+
+impl<M, K: Copy + Eq + 'static> Hooks<M> for Change<K> {
+    type State = (Option<K>, Option<Instant>);
+
+    fn diff(&self, state: &mut Self::State) {
+        let previous = state.0.replace(self.key);
+        if !self.enabled {
+            state.1 = None;
+        } else if previous.is_some_and(|old| old != self.key) {
+            state.1 = Some(Instant::now());
+        }
+    }
+
+    fn update(
+        &mut self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        <Self as Hooks<M>>::diff(self, state);
+        animate_until(event, &mut state.1, FADE, shell);
+        child.update(shell);
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
+        child(renderer);
+        if let Some(start) = state.1 {
+            let t = (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+            cover(
+                renderer,
+                at.bounds,
+                at.viewport,
+                self.ground,
+                0.75 * (1.0 - t).powi(2),
+            );
+        }
+    }
+}
+
 pub const SPRING: Duration = Duration::from_millis(250);
 pub const FADE: Duration = Duration::from_millis(180);
+
+fn animate_until<M>(
+    event: &iced::Event,
+    started: &mut Option<Instant>,
+    duration: Duration,
+    shell: &mut Shell<'_, M>,
+) {
+    if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+        && let Some(start) = *started
+    {
+        if now.saturating_duration_since(start) < duration {
+            shell.request_redraw();
+        } else {
+            *started = None;
+        }
+    }
+}
 
 pub fn duration(enabled: bool, duration: Duration) -> Duration {
     if enabled { duration } else { Duration::ZERO }
@@ -563,6 +1114,7 @@ struct Pop {
 #[derive(Default)]
 struct PopState {
     count: Option<u64>,
+    decreasing: bool,
     start: Option<Instant>,
 }
 
@@ -572,7 +1124,10 @@ impl<M> Hooks<M> for Pop {
     fn diff(&self, state: &mut Self::State) {
         if !self.enabled {
             state.start = None;
-        } else if state.count.is_some_and(|old| self.count > old) {
+        } else if let Some(old) = state.count
+            && self.count != old
+        {
+            state.decreasing = self.count < old;
             state.start = Some(Instant::now());
         }
         state.count = Some(self.count);
@@ -587,15 +1142,7 @@ impl<M> Hooks<M> for Pop {
         child: &mut Inner<'_, '_, M>,
     ) {
         <Self as Hooks<M>>::diff(self, state);
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
-            && let Some(start) = state.start
-        {
-            if now.saturating_duration_since(start) < FADE {
-                shell.request_redraw();
-            } else {
-                state.start = None;
-            }
-        }
+        animate_until(event, &mut state.start, FADE, shell);
         child.update(shell);
     }
 
@@ -611,7 +1158,14 @@ impl<M> Hooks<M> for Pop {
             return;
         };
         let t = (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
-        let scale = 1.0 + 0.23 * (std::f32::consts::PI * t).sin();
+        let amplitude = if at.child.width > 52.0 {
+            0.045
+        } else if state.decreasing {
+            -0.12
+        } else {
+            0.23
+        };
+        let scale = 1.0 + amplitude * (std::f32::consts::PI * t).sin();
         let centre = at.child.center();
         renderer.with_transformation(
             Transformation::translate(centre.x, centre.y)
@@ -786,6 +1340,17 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
         }
     }
 
+    fn operate(
+        &mut self,
+        _: &mut Stateless,
+        operation: &mut dyn Operation,
+        child: &mut dyn FnMut(&mut dyn Operation),
+    ) {
+        if !self.leaving {
+            child(operation);
+        }
+    }
+
     fn overlays(&self) -> bool {
         !self.leaving
     }
@@ -794,6 +1359,74 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn underline_tracks_both_edges_of_different_width_tabs() {
+        let start = Instant::now();
+        let from = iced::Rectangle::with_size(iced::Size::new(44.0, 30.0));
+        let to = iced::Rectangle {
+            x: 60.0,
+            width: 96.0,
+            ..from
+        };
+        let line = LineState {
+            to: Some(to),
+            moving: Some((from, start)),
+        };
+        assert_eq!(line.position(start), Some(from));
+        let mid = line.position(start + FADE / 2).unwrap();
+        assert!(mid.x > from.x && mid.x < to.x);
+        assert!(mid.width > from.width && mid.width < to.width);
+        assert_eq!(line.position(start + FADE), Some(to));
+    }
+
+    #[test]
+    fn counts_shrink_on_decrease_and_copy_only_pulses_on_success() {
+        let mut state = PopState::default();
+        let mut change = |count, enabled| {
+            <Pop as Hooks<()>>::diff(&Pop { count, enabled }, &mut state);
+            (state.start.is_some(), state.decreasing)
+        };
+        assert_eq!(change(8, true), (false, false));
+        assert_eq!(change(3, true), (true, true));
+        assert!(!change(0, false).0);
+        assert_eq!(change(1, true), (true, false));
+        assert!(!change(0, false).0);
+    }
+
+    #[test]
+    fn a_click_between_frames_still_paints_and_reduced_motion_snaps() {
+        let mut state = InteractiveState::default();
+        state.press(true, true);
+        state.press(false, true);
+        assert!(state.pressure > 0.0);
+        assert_eq!(state.press_from, state.pressure);
+        state.press(true, false);
+        assert_eq!(state.pressure, 1.0);
+        state.press(false, false);
+        assert_eq!(state.pressure, 0.0);
+        assert!(state.press_start.is_none());
+    }
+
+    #[test]
+    fn a_replacement_fades_only_on_a_new_key_and_stops_with_reduce_motion() {
+        let mut change = Change {
+            key: 1,
+            ground: Color::BLACK,
+            enabled: true,
+        };
+        let mut state = Default::default();
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        assert!(state.1.is_none());
+        change.key = 2;
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        let started = state.1.expect("replacement");
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        assert_eq!(state.1, Some(started));
+        change.enabled = false;
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        assert!(state.1.is_none());
+    }
 
     #[test]
     fn a_scalar_remembers_its_target_and_snaps_with_reduce_motion() {
