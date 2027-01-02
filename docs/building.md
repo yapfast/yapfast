@@ -51,7 +51,7 @@ it as the screenshot. It can go once those releases are out of use.
 
 ## Dependencies
 
-Yapfast pins Rust 1.100.1 and iced 0.14.0. Cargo.lock pins the complete Rust
+Yapfast pins Rust 1.101.0 and iced 0.14.0. Cargo.lock pins the complete Rust
 graph. iced's two renderers, its text shaper and its GPU glyph atlas are
 patched in `vendor/`. See [dependency sources](#dependency-sources) and [the vendored
 toolkit](client/toolkit.md).
@@ -549,7 +549,7 @@ required. Published packages are still made by the Linux MSVC cross-build.
 A native development build names this machine's folders and must not be
 shipped. Install these prerequisites before running Cargo:
 
-- Rust through rustup; `rust-toolchain.toml` pins Rust 1.100.1. Use the host's
+- Rust through rustup; `rust-toolchain.toml` pins Rust 1.101.0. Use the host's
   MSVC toolchain, `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`.
 - Visual Studio Build Tools with the **Desktop development with C++**
   workload, including the MSVC build tools for the target and a Windows 10 or 11 SDK.

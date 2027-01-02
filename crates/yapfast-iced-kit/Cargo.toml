@@ -2,7 +2,7 @@
 name = "yapfast-iced-kit"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 publish = false
 license = "GPL-3.0-or-later"
 description = "The pieces Yapfast's iced client builds its screens from; see docs/client/kit.md"
@@ -33,7 +33,7 @@ sys-locale = "0.3"
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 # Unpacks the tables of the WOFF fonts the person loads (`woff`). Pure Rust,
 # no zlib: the backend of miniz_oxide, which the tree already builds.
-flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "1.2", default-features = false, features = ["rust_backend"] }
 # The kit's icons from icons/, drawn once per size and colour.
 # Without its default features it has no text, so it makes no font
 # database.
