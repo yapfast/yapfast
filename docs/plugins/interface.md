@@ -1030,7 +1030,11 @@ puts an open folder's servers in a bar of their own.
   a folder's face toggles the folder as the rail's does (`entry:
   "folder"`), an item's does nothing but tell the plugin (`entry: "item"`).
   A server's right-click menu and middle click (mark read) are the rail's
-  own. Nothing in the column drags.
+  own.
+- **Drags** are the rail's too, where the rail's servers drag: a server
+  moves above or below another in the column, or out onto the rail, and one
+  from the rail drops into the column's folder. The plugin's own items
+  don't drag.
 - The folders the person has open are told to plugins as `folder_toggle`
   events (`servers.read`), and `servers.folders` says which are `open`, so
   a plugin that keeps open folders' servers in its column hears each

@@ -734,7 +734,7 @@ pub fn split_emoji<'a>(
 }
 
 impl Run {
-    fn same_style(&self, other: &Run) -> bool {
+    pub(crate) fn same_style(&self, other: &Run) -> bool {
         self.bold == other.bold
             && self.italic == other.italic
             && self.underline == other.underline
@@ -865,7 +865,12 @@ pub(crate) fn parse_from(
     let mut parts = Vec::with_capacity(split.len());
     for (index, block) in split.iter().enumerate() {
         let typed = block.text(markdown);
-        let runs = if block.kind == Kind::Code {
+        let runs = if block
+            .language(markdown)
+            .is_some_and(|language| language.eq_ignore_ascii_case("ansi"))
+        {
+            crate::ansi::runs(&typed)
+        } else if block.kind == Kind::Code {
             vec![Run {
                 text: typed.into_owned(),
                 code: true,
@@ -937,18 +942,22 @@ pub fn colour_code(
     if !body.parts.iter().any(|part| part.shape == Shape::Code) {
         return;
     }
-    let mut fences = yapfast_core::plugins::code_block::fences(markdown).into_iter();
+    let fences = yapfast_core::plugins::code_block::fences(markdown);
+    let mut fences = fences.as_slice();
     for part in &mut body.parts {
         if part.shape != Shape::Code {
             continue;
         }
         let text = part_text(part);
         // The next fence that says exactly this: a fence the blocks splitter
-        // didn't make a block of is passed over, and no later part can match
-        // once they run out.
-        let Some((language, _)) = fences.by_ref().find(|(_, fence)| *fence == text) else {
-            return;
+        // didn't make a block of is passed over. A block whose terminal codes
+        // were taken out matches none, and leaves the fences to the parts
+        // after it.
+        let Some(at) = fences.iter().position(|(_, fence)| *fence == text) else {
+            continue;
         };
+        let language = &fences[at].0;
+        fences = &fences[at + 1..];
         let block = yapfast_core::plugins::code_block::hash(language.as_deref(), &text);
         let spans = colours(&block);
         // Kept whether or not a plugin coloured it, so a row that has it can
@@ -1902,9 +1911,22 @@ impl<'c> crate::ctx::Ctx<'c> {
                     }
                     match part.shape {
                         Shape::Heading(_) => span.font(theme.font("headings", BOLD)),
-                        Shape::Code => span
-                            .background(Color::TRANSPARENT)
-                            .border(iced::Border::default()),
+                        Shape::Code => {
+                            // Only an `ansi` block's runs have a weight, a
+                            // slant or a ground.
+                            let mut font = theme.font("code", Font::MONOSPACE);
+                            if run.bold {
+                                font.weight = BOLD.weight;
+                            }
+                            if run.italic {
+                                font.style = FontStyle::Italic;
+                            }
+                            span.font(font)
+                                .background(
+                                    run.ground.map_or(Color::TRANSPARENT, crate::style::hex),
+                                )
+                                .border(iced::Border::default())
+                        }
                         _ => span,
                     }
                 })
@@ -2094,6 +2116,33 @@ mod tests {
             .parts
             .remove(0)
             .runs
+    }
+
+    #[test]
+    fn only_a_block_fenced_as_ansi_loses_its_codes() {
+        for (markdown, shown) in [
+            ("```ansi\n\x1b[31mred\x1b[0m\n```", "red"),
+            ("```ANSI\n\n\x1b[31mred\n```", "red"),
+            ("> ```ansi\n> \x1b[31mred\n> two\n> ```", "red\ntwo"),
+            ("```\n\x1b[31mred\n```", "\x1b[31mred"),
+            ("```rust\n\x1b[31mred\n```", "\x1b[31mred"),
+            ("```ansi \x1b[31mred```", "ansi \x1b[31mred"),
+        ] {
+            let body = parse(markdown, &[], 0x00a8fc, "m", |_| false);
+            assert_eq!(body.parts.len(), 1, "{markdown:?}");
+            assert_eq!(body.parts[0].shape, Shape::Code, "{markdown:?}");
+            assert_eq!(body.plain(), shown, "{markdown:?}");
+        }
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn a_plugin_still_colours_the_block_after_an_ansi_one() {
+        use yapfast_plugin_api::code::{Span, Tone};
+        let markdown = "```ansi\n\x1b[31mred\x1b[0m plain\n```\n```rust\nlet x = 1;\n```";
+        let body = coloured(markdown, Some(vec![Span::new("let x = 1;", Tone::Keyword)]));
+        let tones: Vec<_> = body.parts.iter().map(|part| part.runs[0].tone).collect();
+        assert_eq!(tones, [None, Some(Tone::Keyword)]);
     }
 
     /// A message's body, with its one fenced block coloured by `spans`.
