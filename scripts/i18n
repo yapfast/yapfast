@@ -47,6 +47,7 @@ LANGUAGES = {
     "pl": ("Polish", "polish"),
     "pt": ("Brazilian Portuguese", "zero-one-other"),
     "ru": ("Russian", "slavic"),
+    "th": ("Thai", "single"),
     "tr": ("Turkish", "one-other"),
     "uk": ("Ukrainian", "slavic"),
     "vi": ("Vietnamese", "single"),

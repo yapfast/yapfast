@@ -4439,7 +4439,7 @@ msgstr "سطح {0} - {1} از {2} در دسترس"
 msgid "Level {}"
 msgstr "سطح {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "روشن"
 
@@ -10500,6 +10500,11 @@ msgstr "اکتبر"
 msgctxt "month"
 msgid "September"
 msgstr "سپتامبر"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "روشن"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

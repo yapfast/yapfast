@@ -4443,7 +4443,7 @@ msgstr "Poziom {0} - {1} z {2} dostępnych"
 msgid "Level {}"
 msgstr "Poziom {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Jasny"
 
@@ -10533,6 +10533,11 @@ msgstr "października"
 msgctxt "month"
 msgid "September"
 msgstr "września"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Jasny"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

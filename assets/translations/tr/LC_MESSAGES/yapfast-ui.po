@@ -4439,7 +4439,7 @@ msgstr "Seviye {0} - {1} of {2} mevcut"
 msgid "Level {}"
 msgstr "Seviye {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Açık"
 
@@ -10500,6 +10500,11 @@ msgstr "Ekim"
 msgctxt "month"
 msgid "September"
 msgstr "Eylül"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Açık"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

@@ -4435,7 +4435,7 @@ msgstr "等级 {0} - {1}/{2} 可用"
 msgid "Level {}"
 msgstr "等级 {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "明亮"
 
@@ -10467,6 +10467,11 @@ msgstr "十月"
 msgctxt "month"
 msgid "September"
 msgstr "九月"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "明亮"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"

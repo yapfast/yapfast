@@ -17,7 +17,7 @@ use iced::{
 use yapfast_core::i18n::later;
 use yapfast_core::{
     application::Action,
-    i18n::{self, tr},
+    i18n::{self, tr, tr_ctx},
     keybinds::Shortcut,
     noise::{Strength, Suppressor},
     picture::Feed,
@@ -610,7 +610,7 @@ impl<'a> Page<'a> {
                         .off(rests.or((!suppresses).then_some(tr("Noise suppression is off."))))
                         .end(self.end_choice(
                             Drop::NoiseStrength,
-                            &[tr("Full"), tr("Medium"), tr("Light")],
+                            &[tr("Full"), tr("Medium"), tr_ctx("noise strength", "Light")],
                             strength,
                             super::END,
                             processed && suppresses,

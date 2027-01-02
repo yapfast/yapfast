@@ -4443,7 +4443,7 @@ msgstr "Úroveň {0} - {1} z {2} k dispozici"
 msgid "Level {}"
 msgstr "Úroveň {}"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Light"
 msgstr "Světlý"
 
@@ -10533,6 +10533,11 @@ msgstr "října"
 msgctxt "month"
 msgid "September"
 msgstr "září"
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgctxt "noise strength"
+msgid "Light"
+msgstr "Světlý"
 
 #: crates/yapfast-core/src/clock.rs
 msgctxt "period"
