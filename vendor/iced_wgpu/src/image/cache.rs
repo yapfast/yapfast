@@ -23,7 +23,7 @@ pub struct Cache {
     #[cfg(feature = "image")]
     raster: Raster,
     #[cfg(feature = "image")]
-    video: super::video::Cache,
+    pub(crate) video: super::video::Cache,
     #[cfg(feature = "svg")]
     vector: crate::image::vector::Cache,
     #[cfg(all(feature = "image", not(target_arch = "wasm32")))]

@@ -7,7 +7,7 @@ mod atlas;
 mod raster;
 
 #[cfg(feature = "image")]
-mod video;
+pub(crate) mod video;
 
 #[cfg(feature = "svg")]
 mod vector;

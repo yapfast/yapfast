@@ -23,6 +23,7 @@ fn main() {
         "camera.cc",
         "hwenc.c",
         "hwdec.c",
+        "shared_video.h",
         "nvdec.c",
         "hevc.c",
         "video_hevc.c",
@@ -131,7 +132,7 @@ fn main() {
             .compile("yapfast_hwenc");
         println!("cargo:rustc-cfg=hwenc");
     }
-    // FFmpeg's hardware encoders, VA-API decoders and HEVC decoder, where
+    // FFmpeg's hardware encoders, hardware decoders and HEVC decoder, where
     // ffmpeg-src builds them: hwenc.c, hwdec.c, hevc.c and video_hevc.c see
     // only their headers, with FFmpeg's names prefixed as in the library.
     if std::env::var("DEP_FFMPEG_ENCODERS").as_deref() == Ok("1") {
@@ -139,13 +140,11 @@ fn main() {
         use_clang_cl(&mut ffmpeg);
         ffmpeg
             .include(third_party.join("libyuv/include"))
+            .file("native/hwdec.c")
             .file("native/hwenc.c")
             .file("native/hevc.c")
             .file("native/video_hevc.c")
             .warnings(true);
-        if target_os == "linux" {
-            ffmpeg.file("native/hwdec.c");
-        }
         let folders = std::env::var_os("DEP_FFMPEG_INCLUDE").expect("ffmpeg-src's headers");
         ffmpeg.includes(std::env::split_paths(&folders));
         let rename = std::env::var("DEP_FFMPEG_RENAME").expect("ffmpeg-src's renames");
@@ -167,8 +166,10 @@ fn main() {
                 .std("c17")
                 .warnings(true)
                 .compile("yapfast_nvdec");
-            println!("cargo:rustc-cfg=hwdec");
+        } else if target_os == "windows" {
+            println!("cargo:rustc-link-lib=dxguid");
         }
+        println!("cargo:rustc-cfg=hwdec");
         println!("cargo:rustc-cfg=hevcdec");
     }
     let os = match target_os.as_str() {

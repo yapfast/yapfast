@@ -29,6 +29,10 @@ const SLOTS: u32 = 3;
 /// Set beside the middle slot's index when the worker put a frame there that
 /// the UI hasn't taken.
 const FRESH: u32 = 4;
+const RGBA: u32 = 0;
+const YUV: u32 = 1;
+const SHARED: u32 = 2;
+const OFFER: u32 = 3;
 /// How long a frame the UI hasn't taken means it isn't on screen: the UI
 /// takes each frame within a draw or two while it shows them.
 const UNSEEN_AFTER: Duration = Duration::from_millis(250);
@@ -49,12 +53,18 @@ struct Header {
     wanted: AtomicU32,
     /// Each slot's frame size, as width and height in pixels.
     sizes: [[AtomicU32; 2]; SLOTS as usize],
-    /// When each slot's frame shows in a video file, in milliseconds.
+    /// Presentation time in milliseconds, or the texture token for SHARED.
     times: [AtomicU64; SLOTS as usize],
     /// The UI has paused the local preview of an outgoing stream.
     preview_paused: AtomicU32,
     accepts_yuv: AtomicU32,
-    planar: [AtomicU32; SLOTS as usize],
+    format: [AtomicU32; SLOTS as usize],
+    #[cfg(windows)]
+    /// Texture offered by the window for each slot (zero until available).
+    targets: [AtomicU64; SLOTS as usize],
+    #[cfg(windows)]
+    /// A draw may outlive the front slot. Only pixel writes are safe then.
+    busy: [AtomicU32; SLOTS as usize],
 }
 
 const _: () = assert!(size_of::<Header>() <= HEADER);
@@ -124,6 +134,37 @@ impl Mapping {
                 .cast_mut()
                 .add(HEADER + index as usize * self.capacity)
         }
+    }
+}
+
+/// A shared texture offer (token zero) or a completed GPU frame. A slot
+/// can circulate again before the renderer finishes sampling its texture.
+/// Keep the texture unavailable to the worker until the last draw retires.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct VideoSlot {
+    frames: std::sync::Arc<Frames>,
+    pub index: usize,
+    pub token: u64,
+}
+
+#[cfg(windows)]
+impl VideoSlot {
+    /// An unpredictable, session-local resource name, never a process handle.
+    #[cfg(feature = "discord")]
+    pub fn new_token() -> u64 {
+        rand::random::<u64>().max(1)
+    }
+
+    pub fn offer(&self, token: u64) {
+        self.frames.mapping.header().targets[self.index].store(token, Ordering::Release);
+    }
+}
+
+#[cfg(windows)]
+impl Drop for VideoSlot {
+    fn drop(&mut self) {
+        self.frames.mapping.header().busy[self.index].store(0, Ordering::Release);
     }
 }
 
@@ -306,6 +347,32 @@ impl Frames {
 
     /// As [`Self::take`], with when the frame shows in a video file.
     pub fn take_timed<T>(&self, show: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<(T, u64)> {
+        self.take_slot(|w, h, p, _, _, _| show(w, h, p))
+    }
+
+    /// Take a frame and, on Windows, reserve its shared texture while in use.
+    #[cfg(windows)]
+    pub fn take_video<T>(
+        self: &std::sync::Arc<Self>,
+        show: impl FnOnce(u32, u32, &[u8], Option<std::sync::Arc<VideoSlot>>) -> T,
+    ) -> Option<(T, u64)> {
+        self.take_slot(|w, h, p, index, format, token| {
+            let slot = matches!(format, SHARED | OFFER).then(|| {
+                self.mapping.header().busy[index].store(1, Ordering::Release);
+                std::sync::Arc::new(VideoSlot {
+                    frames: self.clone(),
+                    index,
+                    token: if format == SHARED { token } else { 0 },
+                })
+            });
+            show(w, h, p, slot)
+        })
+    }
+
+    fn take_slot<T>(
+        &self,
+        show: impl FnOnce(u32, u32, &[u8], usize, u32, u64) -> T,
+    ) -> Option<(T, u64)> {
         let header = self.mapping.header();
         if header.middle.load(Ordering::Acquire) & FRESH == 0 {
             return None;
@@ -320,17 +387,21 @@ impl Frames {
             width.load(Ordering::Relaxed),
             height.load(Ordering::Relaxed),
         );
-        let bytes = if header.planar[*front as usize].load(Ordering::Relaxed) != 0 {
-            width as usize * height as usize * 3 / 2
-        } else {
-            capacity(width, height)
+        let format = header.format[*front as usize].load(Ordering::Relaxed);
+        let bytes = match format {
+            SHARED => 0,
+            YUV | OFFER => width as usize * height as usize * 3 / 2,
+            _ => capacity(width, height),
         };
         let length = bytes.min(self.mapping.capacity);
         // SAFETY: the worker no longer writes this slot: it's the UI's front
         // until the UI swaps it back.
         let pixels = unsafe { std::slice::from_raw_parts(self.mapping.slot(*front), length) };
         let time = header.times[*front as usize].load(Ordering::Relaxed);
-        Some((show(width, height, pixels), time))
+        Some((
+            show(width, height, pixels, *front as usize, format, time),
+            if format == SHARED { 0 } else { time },
+        ))
     }
 }
 
@@ -338,6 +409,8 @@ impl Frames {
 pub struct Writer {
     mapping: Mapping,
     back: u32,
+    #[cfg(feature = "discord")]
+    offer: bool,
     /// When it showed the first frame the UI hasn't taken since, or the
     /// last one it did.
     written: Option<Instant>,
@@ -353,6 +426,8 @@ impl Writer {
         Ok(Self {
             mapping: Mapping::open(&file)?,
             back: 0,
+            #[cfg(feature = "discord")]
+            offer: false,
             written: None,
         })
     }
@@ -403,7 +478,7 @@ impl Writer {
         time_ms: u64,
         fill: impl FnOnce(&mut [u8]),
     ) {
-        self.write_slot(width, height, time_ms, false, fill);
+        self.write_slot(width, height, time_ms, RGBA, fill);
     }
 
     #[cfg(feature = "discord")]
@@ -413,7 +488,22 @@ impl Writer {
 
     #[cfg(feature = "discord")]
     pub(crate) fn write_yuv(&mut self, width: u32, height: u32, fill: impl FnOnce(&mut [u8])) {
-        self.write_slot(width, height, 0, true, fill);
+        self.write_slot(width, height, 0, if self.offer { OFFER } else { YUV }, fill);
+    }
+
+    #[cfg(all(windows, feature = "discord"))]
+    pub(crate) fn shared_target(&mut self, enabled: bool) -> Option<(u32, u64)> {
+        let header = self.mapping.header();
+        let slot = self.back as usize;
+        self.offer =
+            enabled && self.accepts_yuv() && header.busy[slot].load(Ordering::Acquire) == 0;
+        let token = header.targets[slot].load(Ordering::Acquire);
+        (self.offer && token != 0).then_some((self.back, token))
+    }
+
+    #[cfg(all(windows, feature = "discord"))]
+    pub(crate) fn write_shared(&mut self, width: u32, height: u32, token: u64) {
+        self.publish(width, height, token, SHARED);
     }
 
     fn write_slot(
@@ -421,11 +511,11 @@ impl Writer {
         width: u32,
         height: u32,
         time_ms: u64,
-        planar: bool,
+        format: u32,
         fill: impl FnOnce(&mut [u8]),
     ) {
         assert!(self.fits(width, height), "a frame larger than its slot");
-        let bytes = if planar {
+        let bytes = if format != RGBA {
             width as usize * height as usize * 3 / 2
         } else {
             capacity(width, height)
@@ -433,8 +523,12 @@ impl Writer {
         // SAFETY: the back slot is the worker's alone until it's swapped in.
         let pixels = unsafe { std::slice::from_raw_parts_mut(self.mapping.slot(self.back), bytes) };
         fill(pixels);
+        self.publish(width, height, time_ms, format);
+    }
+
+    fn publish(&mut self, width: u32, height: u32, time_ms: u64, format: u32) {
         let header = self.mapping.header();
-        header.planar[self.back as usize].store(planar.into(), Ordering::Relaxed);
+        header.format[self.back as usize].store(format, Ordering::Relaxed);
         let [w, h] = &header.sizes[self.back as usize];
         w.store(width, Ordering::Relaxed);
         h.store(height, Ordering::Relaxed);
@@ -456,6 +550,49 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(windows, feature = "discord"))]
+    #[test]
+    fn shared_texture_stays_reserved_until_the_last_draw_finishes() {
+        let frames = std::sync::Arc::new(Frames::create(4, 2).unwrap());
+        let mut writer = Writer::open(&frames.path().unwrap()).unwrap();
+        frames.accept_yuv();
+        // Prime all three slots through the packed YUV fallback.
+        for _ in 0..3 {
+            assert!(writer.shared_target(true).is_none());
+            writer.write_yuv(4, 2, |bytes| bytes.fill(42));
+            frames
+                .take_video(|_, _, bytes, slot| {
+                    let slot = slot.unwrap();
+                    assert_eq!(bytes, &[42; 12]);
+                    assert_eq!(slot.token, 0);
+                    slot.offer(slot.index as u64 + 1);
+                })
+                .unwrap();
+        }
+        let (index, token) = writer.shared_target(true).unwrap();
+        writer.write_shared(4, 2, token);
+        let (frame, time) = frames
+            .take_video(|_, _, bytes, slot| {
+                assert!(bytes.is_empty());
+                slot.unwrap()
+            })
+            .unwrap();
+        assert_eq!(time, 0);
+        assert_eq!(frame.token, token);
+        let pending = frame.clone();
+        drop(frame);
+        for _ in 0..2 {
+            let (_, next) = writer.shared_target(true).unwrap();
+            writer.write_shared(4, 2, next);
+            frames.take_video(|_, _, _, _| ()).unwrap();
+        }
+        assert_eq!(writer.back, index);
+        assert!(writer.shared_target(true).is_none());
+        drop(pending);
+        assert_eq!(writer.shared_target(true), Some((index, token)));
+        assert!(writer.shared_target(false).is_none());
+    }
 
     #[test]
     fn frames_pass_from_writer_to_reader() {

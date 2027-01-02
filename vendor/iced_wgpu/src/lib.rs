@@ -57,6 +57,9 @@ pub use iced_graphics::core;
 
 pub use wgpu;
 
+#[cfg(all(windows, feature = "image"))]
+pub use image::video::SharedVideo;
+
 pub use engine::Engine;
 pub use layer::Layer;
 pub use primitive::Primitive;
@@ -138,6 +141,28 @@ impl Renderer {
 
             engine,
         }
+    }
+
+    #[cfg(all(windows, feature = "image"))]
+    pub fn video_device(&self) -> &wgpu::Device {
+        &self.engine.device
+    }
+
+    #[cfg(all(windows, feature = "image"))]
+    pub fn bind_video(&self, texture: &wgpu::Texture) -> std::sync::Arc<SharedVideo> {
+        let cache = self.image_cache.borrow();
+        std::sync::Arc::new(cache.video.bind_shared(&self.engine.device, texture))
+    }
+
+    #[cfg(all(windows, feature = "image"))]
+    pub fn use_shared_video(
+        &mut self,
+        id: core::image::Id,
+        frame: std::sync::Arc<SharedVideo>,
+        lease: std::sync::Arc<dyn Send + Sync>,
+    ) {
+        let mut cache = self.image_cache.borrow_mut();
+        let _ = cache.video.shared.insert(id, (frame, lease));
     }
 
     /// Draws a video frame, reusing the same texture for this source.
@@ -749,6 +774,8 @@ impl core::Renderer for Renderer {
     fn reset(&mut self, new_bounds: Rectangle) {
         #[cfg(feature = "image")]
         self.video_sources.clear();
+        #[cfg(all(windows, feature = "image"))]
+        self.image_cache.borrow_mut().video.shared.clear();
         self.layers.reset(new_bounds);
     }
 

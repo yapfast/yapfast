@@ -37,3 +37,6 @@ pub fn draw_video(
         iced::Renderer::Secondary(renderer) => renderer.draw_image(image, bounds, clip),
     }
 }
+
+#[cfg(windows)]
+pub mod shared;
