@@ -7,6 +7,7 @@ ones for AMD, and on Linux its VA-API encoders and hwaccel decoders
 HEVC decoder, for watching H265 streams and video attachments, which
 libwebrtc's FFmpeg can't decode, with its x86-64 assembly. Nothing else of
 FFmpeg is built: no other decoders, formats or filters.
+The Windows build includes D3D11VA frame support for encoder input.
 `crates/yapfast-core/native/hwenc.c` drives the encoders,
 `native/hwdec.c` the VA-API decoders, `native/hevc.c` the software HEVC
 stream decoder and `native/video_hevc.c` the file decoder.

@@ -1595,7 +1595,13 @@ fn capture_screen(
     let mut reported_source = None;
     while next_frame(&mut due, fps, stop) {
         run_glib();
-        capture.capture_frame();
+        #[cfg(all(windows, hwenc))]
+        let direct = capture.try_direct(&sink, switching.is_none());
+        #[cfg(not(all(windows, hwenc)))]
+        let direct = false;
+        if !direct {
+            capture.capture_frame();
+        }
         if let Some(next) = &mut switching {
             next.capture_frame();
         }
@@ -1667,8 +1673,18 @@ fn capture_screen(
     Ok(())
 }
 
+#[cfg(all(windows, hwenc))]
+struct DirectCapture {
+    id: usize,
+    window: bool,
+    last_frame: Option<Instant>,
+    keyframe: bool,
+}
+
 /// A capturer sending a screen's, window's or camera's frames to the sink.
 struct Capture {
+    #[cfg(all(windows, hwenc))]
+    direct: Option<DirectCapture>,
     /// A screen's or window's, which gives a frame when asked.
     capturer: Option<livekit::webrtc::desktop_capturer::DesktopCapturer>,
     /// A camera's, which sends its frames from its own thread.
@@ -1733,6 +1749,17 @@ impl Capture {
             };
             (Some(found), title)
         };
+        // WGC includes the cursor. Leave cursor-free shares on WebRTC.
+        #[cfg(all(windows, hwenc))]
+        let direct = source
+            .as_ref()
+            .filter(|_| include_cursor)
+            .map(|s| DirectCapture {
+                id: s.id() as usize,
+                window: kind == DesktopCaptureSourceType::Window,
+                last_frame: None,
+                keyframe: true,
+            });
         let mut buffer = None;
         capturer.start_capture(source, move |result| {
             let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1763,6 +1790,8 @@ impl Capture {
             }
         });
         Ok(Self {
+            #[cfg(all(windows, hwenc))]
+            direct,
             capturer: Some(capturer),
             _camera: None,
             title: Some(title),
@@ -1820,11 +1849,102 @@ impl Capture {
             }),
         )?;
         Ok(Self {
+            #[cfg(all(windows, hwenc))]
+            direct: None,
             capturer: None,
             _camera: Some(camera),
             title: Some("Camera".to_owned()),
             captured,
         })
+    }
+
+    /// Use the texture path only while no CPU picture is needed. Dropping
+    /// the texture encoder makes the ordinary path negotiate the next one.
+    #[cfg(all(windows, hwenc))]
+    fn try_direct(&mut self, sink: &Mutex<Sink>, stable: bool) -> bool {
+        let Some(direct) = self.direct.as_mut() else {
+            return false;
+        };
+        let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let quality = sink.hardware;
+        let fps = sink.fps;
+        let start = sink.started;
+        let eligible = stable
+            && sink.streaming
+            && sink.server.is_none()
+            && (sink.writer.preview_paused() || sink.writer.unseen())
+            && sink.preview_due.is_none_or(|due| due > now);
+        let bounds = sink.bounds;
+        let Some(video) = sink.video.as_mut() else {
+            return false;
+        };
+        let Some(encoder) = video.encoder.as_mut() else {
+            direct.last_frame = None;
+            return false;
+        };
+        let size = encoder.size();
+        let source = self
+            .captured
+            .try_lock()
+            .ok()
+            .and_then(|seen| seen.source_size);
+        if !eligible
+            || quality.is_none()
+            || !encoder.hardware()
+            || source.is_none_or(|(w, h)| fit(w, h, bounds) != size)
+            || video.sender.codec() != Some(encoder.codec())
+        {
+            if direct.last_frame.take().is_some() {
+                video.encoder = None;
+            }
+            return false;
+        }
+        let result = (|| -> Result<()> {
+            if direct.last_frame.is_none() {
+                encoder.capture(direct.id, direct.window, quality.expect("checked hardware"))?;
+                direct.last_frame = Some(now);
+                direct.keyframe = true;
+            }
+            let (width, height) = size;
+            let cap = stream_connection::max_bitrate(height);
+            let wanted = (video.sender.target().min(cap.into()) / 1000) as u32;
+            if wanted.abs_diff(encoder.bitrate()) > encoder.bitrate() / 10 {
+                encoder.set_bitrate(wanted)?;
+            }
+            direct.keyframe |= video.sender.take_keyframe_request();
+            if let Some(frame) = encoder.texture(direct.keyframe)? {
+                direct.last_frame = Some(now);
+                direct.keyframe = false;
+                video.sender.send_at(
+                    stream_connection::Frame {
+                        data: frame.data,
+                        codec: encoder.codec(),
+                        timestamp: (start.elapsed().as_micros() as u64 * encode::CLOCK / 1_000_000)
+                            as u32,
+                        keyframe: frame.keyframe,
+                    },
+                    width,
+                    height,
+                    fps,
+                );
+            } else if direct
+                .last_frame
+                .is_some_and(|last| last.elapsed() > Duration::from_millis(500))
+            {
+                bail!("no desktop texture available");
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::debug!(%error, "resuming desktop capture through WebRTC");
+                video.encoder = None;
+                self.direct = None;
+                false
+            }
+        }
     }
 
     /// Asks a screen's or window's capturer for a frame; a camera sends its
