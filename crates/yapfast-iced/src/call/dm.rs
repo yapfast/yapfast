@@ -86,7 +86,7 @@ pub(super) fn bounded_panel_height(app: &App, below_header: f32, height: f32) ->
     height.clamp(MIN_PANEL.min(max), max)
 }
 
-pub(super) fn below_header(app: &App) -> f32 {
+pub fn below_header(app: &App) -> f32 {
     app.window.height - crate::header::HEIGHT - 1.0 - 2.0 * app.themes.glass_gap(&app.theme.id)
 }
 

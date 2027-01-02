@@ -5974,6 +5974,32 @@ impl Application {
     /// this account blocked when they're hidden. The whole timeline is kept
     /// aside then, sharing its messages, to show them again.
     fn without_blocked(&mut self, messages: TimelineArc) -> TimelineArc {
+        // The blocked flag is frozen when a message arrives, so re-derive
+        // it from who is blocked now: blocking (or unblocking) someone
+        // mid-session must hide (or show) their older messages too, or
+        // toggling Hide blocked could never hide them again.
+        let messages: TimelineArc = if messages.iter().any(|message| {
+            message.blocked
+                != discord::sender_user(&message.sender)
+                    .map(|user| self.state.is_blocked(user))
+                    .unwrap_or(message.blocked)
+        }) {
+            Arc::new(
+                messages
+                    .iter()
+                    .map(|message| {
+                        let blocked = discord::sender_user(&message.sender)
+                            .map(|user| self.state.is_blocked(user))
+                            .unwrap_or(message.blocked);
+                        let mut message = (**message).clone();
+                        message.blocked = blocked;
+                        Arc::new(message)
+                    })
+                    .collect(),
+            )
+        } else {
+            messages
+        };
         if !self.state.hide_blocked || !messages.iter().any(|message| message.blocked) {
             self.with_blocked = None;
             return messages;
@@ -6183,6 +6209,8 @@ impl Application {
             Event::PluginPresence { id, activities } => {
                 return self.plugins_activities(id, activities);
             }
+            // Nobody blocked reaches a notification, gated or not.
+            Event::Notify(notification) if self.state.is_blocked(&notification.author_id) => {}
             #[cfg(feature = "plugins")]
             Event::Notify(notification) if self.plugins_gate_notifications() => {
                 return self.plugins_hold_alert(notification);
@@ -6903,6 +6931,12 @@ impl Application {
                 }
             }
             Event::Saved { room, name, result } => {
+                match &result {
+                    Ok(()) => tracing::info!(name = %name, "attachment saved"),
+                    Err(error) => {
+                        tracing::warn!(name = %name, error = %error, "attachment save failed");
+                    }
+                }
                 if self.state.selected.as_ref() == Some(&room) {
                     self.state.notice = Some(match result {
                         Ok(()) => format!("Saved {name}."),

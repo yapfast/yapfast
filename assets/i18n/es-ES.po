@@ -3779,6 +3779,10 @@ msgstr "Oculto por modo de transmisor"
 msgid "Hide Activity Cards"
 msgstr "Ocultar las tarjetas de actividades"
 
+#: crates/yapfast-iced/src/header.rs
+msgid "Hide chat"
+msgstr "Ocultar chat"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide cursor when sharing"
 msgstr "Ocultar el cursor al compartir"

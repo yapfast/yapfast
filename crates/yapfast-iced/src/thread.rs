@@ -353,9 +353,11 @@ fn aside_room(app: &App, width: f32) -> f32 {
     let package = app.themes.package_layout(&app.theme.id);
     let navigation_right =
         crate::conversation::right_rail(package, app.themes.chrome(&app.theme.id));
-    let most =
-        (app.window.width - navigation_right - crate::conversation::chat_left(app) - CHAT_KEPT)
-            .clamp(LEAST, MOST);
+    let most = (app.window.width
+        - navigation_right
+        - crate::conversation::conversation_left(app)
+        - CHAT_KEPT)
+        .clamp(LEAST, MOST);
     width.clamp(LEAST, most)
 }
 
@@ -494,6 +496,7 @@ fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
         },
         edge_changed,
         foot: 0.0,
+        old_foot: 0.0,
     });
     if let Some(aside) = &mut app.aside {
         aside.looks = looks;
@@ -681,7 +684,7 @@ pub fn aside_shown(app: &App) -> bool {
 /// from the thread's, at first half the room beside the sidebar.
 pub fn aside_width(app: &App) -> f32 {
     if splits(app) {
-        let half = (app.window.width - crate::conversation::chat_left(app)) / 2.0;
+        let half = (app.window.width - crate::conversation::conversation_left(app)) / 2.0;
         return aside_room(app, app.layout.split_width.unwrap_or(half));
     }
     aside_room(app, app.layout.aside_width.unwrap_or(WIDTH))
