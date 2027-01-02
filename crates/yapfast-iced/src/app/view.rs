@@ -30,6 +30,7 @@ impl App {
             f32::from(self.layout.prefs.scroll_speed()) / 100.0,
         );
         crate::widgets::flick::set_smooth(self.layout.smooth_scroll());
+        crate::widgets::flick::set_kinetic(self.layout.kinetic_scroll);
         crate::widgets::flick::set_reduced_motion(self.layout.reduced_motion());
         // Whatever this returns, what it no longer shows goes at its end.
         let _viewing = self.win.pictures.view();
@@ -648,7 +649,7 @@ impl App {
         if let Some(peek) = crate::peek::view(self, self.ctx()) {
             layers = layers.push(peek);
         }
-        if let Some(face) = crate::rail::drag_face(&self.rail, self.ctx()) {
+        if let Some(face) = crate::rail::drag_face(self) {
             layers = layers.push(face);
         }
         // A row dragged toward the conversation for a plugin: the drop zone

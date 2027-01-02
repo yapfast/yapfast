@@ -759,7 +759,11 @@ impl Application {
         use yapfast_discord::service::Snapshot;
         // The tracker shares each list of people between snapshots while it
         // stays the same, so one the last snapshot shared shows already.
-        let earlier = self.discord.as_deref();
+        // Owned, not borrowed from `self`: the blocked change below
+        // re-filters the timeline, which needs `&mut self` while the
+        // comparisons after it still read `earlier`.
+        let earlier_owned = self.discord.clone();
+        let earlier = earlier_owned.as_deref();
         let changed = |same: fn(&Snapshot, &Snapshot) -> bool| {
             earlier.is_none_or(|earlier| !same(earlier, &snapshot))
         };
@@ -775,6 +779,14 @@ impl Application {
                 })
                 .collect();
             self.state.people_changed();
+            // The open timeline was republished before this snapshot, its
+            // flags read against the list it replaces: read them again,
+            // hidden or only collapsed.
+            let all = match self.with_blocked.take() {
+                Some((all, shown)) if std::sync::Arc::ptr_eq(&shown, &self.state.messages) => all,
+                _ => self.state.messages.clone(),
+            };
+            self.state.messages = self.without_blocked(all);
         }
         if changed(|a, b| Arc::ptr_eq(&a.ignored_list, &b.ignored_list)) {
             self.state.discord_ignored_list = snapshot
