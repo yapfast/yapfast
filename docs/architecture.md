@@ -73,8 +73,7 @@ from crates.io, not `vendor/`.
 
 Plugins, behind the `plugins` feature, are the plugin system's own half in
 `crates/yapfast-plugins/` and the application's in
-`crates/yapfast-core/src/plugins.rs` and `plugins/`, with `src/ui/plugins.rs`
-and `ui/plugins.slint` drawing them; see [plugins](plugins/README.md).
+`crates/yapfast-core/src/plugins.rs` and `plugins/`. See [plugin architecture](#plugins).
 
 Two experiments stay in the tree: `experiment.rs` behind `--call-experiment`
 and `voice_demo.rs` behind `--voice-demo`, both in yapfast-core and
@@ -223,8 +222,8 @@ and messages it filters. The application's side is
 `crates/yapfast-core/src/application/plugins/`: `mod.rs` turns the system on and
 off, `calls.rs` does what a plugin asks the application to do, `compose.rs` holds
 the send path's taps, `events.rs` what the system reports back, and `page.rs`
-Settings → Plugins. The interface's is `src/ui/plugins.rs` with
-`ui/plugins.slint`.
+Settings → Plugins. The iced client renders that page in
+[`settings/pages/plugins.rs`](../crates/yapfast-iced/src/settings/pages/plugins.rs).
 
 Nothing of it runs while no plugin is enabled: `AppState` carries no plugin
 state, the helper process doesn't exist, and the taps in the send path, the event
@@ -244,12 +243,11 @@ A change to what a plugin can do usually touches each of these steps:
    what the effect is and hands it to the bridge; the answer comes back as an
    event, so a hook that looks synchronous is held in the application rather
    than in a thread.
-5. **Interface.** Rows a plugin contributes are models in `src/ui/plugins.rs`,
-   drawn by precompiled components in `ui/plugins.slint`: a plugin sends data and
-   never a Slint element, since the interface is compiled ahead of time. The
-   consent dialog's lines are the manifest's capabilities, in the order
-   `Capability::ALL` gives them, so the dialog and the plugin's page can't
-   disagree.
+5. **Interface.** The iced client draws plugin contributions from data sent by
+   the plugin. See [`plugin_slots.rs`](../crates/yapfast-iced/src/plugin_slots.rs)
+   for slots and [`plugin_tree.rs`](../crates/yapfast-iced/src/plugin_tree.rs)
+   for widget trees. Consent dialogs list the manifest's capabilities in
+   `Capability::ALL` order.
 
 The pages under [docs/plugins](plugins/README.md) describe the manifest, the ABI,
 the permissions, the helper and how to write and test a plugin.
@@ -296,15 +294,6 @@ The app and helper are both default workspace members. `cargo run` selects
 the app, which asks Cargo to build the helper beside it during
 [development](development.md#the-development-shell). Packaged builds ship both.
 
-`crates/yapfast-plugins/` is the plugin system's own half — manifests, the store,
-permissions and the network gate, the marketplace and what the Plugins page shows
-— and `crates/yapfast-core/src/plugins/` is the application's: the bridge that
-starts the helper and answers a guest's calls, the session's plugin state, and the
-application's own data in the shapes the wire carries. Nothing in the second half
-runs while no plugin is enabled. The interface's half is `src/ui/plugins.rs` and
-`ui/plugins.slint`, behind the same feature; see
-[plugins](plugins/README.md).
-
 ## Adding another native UI
 
 1. Depend on `yapfast-core` and render its `AppState`.
@@ -331,4 +320,4 @@ and voice tests belong to `yapfast-core`, so select them with
 
 Library tests keep disposable fixtures under the workspace's
 ignored `.local` directory even though Cargo runs them from the crate directory.
-Windows runtime checks are in the [Windows guide](windows-beta.md).
+Windows runtime checks are in the [Windows guide](windows.md).

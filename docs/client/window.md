@@ -6,7 +6,7 @@ A plain build makes the `yapfast` executable: the window with Discord and
 both its renderers, tiny-skia on the CPU and wgpu on the GPU.
 
 ```sh
-nix develop path:./nix --command cargo build --profile fast
+nix develop path:./nix --command cargo build --locked --profile fast
 target/fast/yapfast --preview
 ```
 
@@ -16,7 +16,7 @@ instead of linking Discord. `--data-dir`, `--preview`, `--stream-worker`,
 Without `--data-dir`, Yapfast keeps its data in the platform's
 application-data folder, or in `data` beside the executable when a file
 named `portable.txt` sits there (Windows: [portable
-copies](../windows-beta.md#portable-copy)).
+copies](../windows.md#portable-copy)).
 
 The renderer is chosen once as Yapfast starts (`graphics::plan`):
 Settings → Advanced → Render with the GPU, off by default, unless

@@ -258,79 +258,13 @@ and previous version of each plugin stay in `store/`, so a rollback needs no
 fetch. With no plugin enabled, none of it exists: Yapfast creates the directory
 when it first installs a plugin and not before.
 
-## The other pages
+## Implementation limits
 
-| Page | What it covers |
-| --- | --- |
-| [Manifest](manifest.md) | Every field of `yapfast-plugin.json`, its limits and what validation refuses |
-| [ABI](abi.md) | The pipe frames, the callbacks and host methods, and the JSON each one carries |
-| [Permissions](permissions.md) | Every capability and its sentence, the network gate, grants and revoking them |
-| [The helper](host.md) | The helper's threads, lanes, deadlines, faults, eviction, cache and crashes |
-| [Writing a plugin](sdk.md) | JavaScript, TypeScript, state and migration |
-| [Testing](testing.md) | Fixtures, worker and parent tests, measuring memory |
-
-## What isn't wired yet
-
-The core is in place: the helper and its scheduler, the QuickJS runtime, the bridge
-with its registry and store, the content-addressed store and the `fetch`
-subcommand, permissions, the network gate and the dialog that asks about a host,
-grants and the page that revokes them, the application's actions and taps, the
-TypeScript SDK, and the fixtures and tests for all of it.
-
-For large HTTP responses, use the `body_id` with `http.read` and `http.release`
-as described in [the ABI](abi.md).
-
-- **Matrix messages.** Selection, voice, focus and account-ready events are
-  tapped where both networks pass; a Matrix message isn't tapped yet, so only
-  Discord's gateway feeds `message_create`, `message_update` and
-  `message_delete`.
-
-Beyond those, every method the ABI names is answered: `storage`, `settings`,
-`http`, `timers`, `ui`, `notify`, `clipboard`, `open`, `media.get`, the `app`,
-`account`, `rooms`, `messages` and `people` groups, the `plugin` group's `call`,
-`publish` and `subscribe`, the `discord` calls (`set_status`,
-`set_custom_status`, `set_activity`, `clear_activity`, `mark_read`, `set_mute`,
-`open_room`, `start_reply`, `start_edit`, `reactors`, `pause_invites`,
-`add_emoji`, `add_sticker`, `invite`, `moderate`), `audio.play` and `audio.speak`,
-`voice.state`, `voice.join` and `voice.leave`, `servers.folders` and
-`servers.arrange`, the channel list's `ui.mark_row` and the panel beside the
-conversation's `ui.open_beside`,
-`files.save`, `assets.list` and `assets.get`, `window.set_title`, the powerful
-tier's `fs`, `net.listen`, `net.respond`, `net.connect`, `net.send` and
-`net.close`, and the hooks' answers,
-`messages.retain` and `identity.decorate`. A method this build doesn't have
-answers `unsupported`, which is what a plugin feature-detects on.
-
-What the API doesn't have is the rest of the abilities Yapfast could offer a
-plugin: providers, keybinds, more menu targets and widgets, and attachments out
-(`messages.send` with bytes, which waits on the chunked frames above). Every
-change to built-in UI a manifest can name is applied: hidden and replaced
-parts, hidden, relabelled and moved menu rows, the colours and every size. An
-`image` cell draws a picture asset, or a picture from one of the hosts the
-manifest lists, fetched through the gate.
-`microphone` waits on a stage in the voice pipeline with a real-time lane of its
-own, a budget in microseconds and a kill switch the audio thread never waits on;
-[`audio-processing.md`](audio-processing.md) is the design, and nothing in this
-build hears the microphone for a plugin.
-
-The hooks are `message.pre_send`, `message.pre_edit`, `typing.pre_send`,
-`attachment.pre_upload`, and the two the interface asks, `link_open` and
-`switcher_rank`; `message.decorate` draws through `yf_decorate`,
-`identity.decorate` answers through `yf_identity` once per (person, server), and
-`code_block.render` through `yf_code_block` once per block — and a plugin's
-colours for a block are kept, though nothing draws them yet.
-`activity.pre_publish` runs before the Discord session publishes the account's
-activities: the session asks a filter the application installs
-(`yapfast-discord/src/presence_filter.rs`), which runs the chain and answers
-within 150 ms. `media.get`
-reads the picture store — what a conversation has already shown — and never
-fetches anything. `messages.retain` keeps a row the backend dropped, flagged
-deleted, and the `decorate` reply's `hide` and `hide_media` keep a row or its
-media out of view, both through their capability.
-`docs/plugins/manifest.md` lists the fields: `menus` and `settings` are drawn,
-the message menu excepted, since Slint draws it and it takes no changes yet.
-`tweaks` are not drawn and nothing offers one: the registry is empty, so a point
-a manifest names comes back refused.
+- Matrix sessions publish selection, voice, focus and account-ready events.
+  Message create, update and delete events come from Discord.
+- [Microphone processing](audio-processing.md) is a design.
+- The [ABI](abi.md) lists host methods and their requirements. Plugins can
+  feature-detect an unavailable method by its `unsupported` response.
 
 ## What can go wrong
 

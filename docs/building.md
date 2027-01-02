@@ -17,7 +17,7 @@ development and cross-builds:
   `scripts/ui-session` starts.
 - On x86_64 Linux, `nix develop path:./nix#windows` and
   `nix develop path:./nix#windows-arm64` cross-build for Windows x64 and ARM64
-  with MSVC. See the [Windows beta guide](windows-beta.md).
+  with MSVC. See the [Windows guide](windows.md).
 
 The repository's own `flake.nix` builds no shell, only the package that
 `nix profile add github:yapfast/yapfast#yapfast` installs: the Discord-only
@@ -220,8 +220,9 @@ files named here are in `crates/yapfast-core/native/`.
   and the HEVC decoder for watched H265 streams, in `hevc.c`, and video
   attachments, in `video_hevc.c`. On Linux it also has the H264, H265 and
   AV1 decoders that run on the GPU through VA-API, in `hwdec.c`; NVIDIA's
-  decoder, in `nvdec.c`, needs only its nv-codec-headers. HEVC file playback is enabled on targets
-  where this library is built (currently Windows, Linux x86-64 and Linux aarch64).
+  decoder, in `nvdec.c`, needs only its nv-codec-headers. The separate FFmpeg
+  decoder provides HEVC file playback on Windows and Linux (x86-64 and aarch64).
+  On macOS, `video-macos.c` uses VideoToolbox for H.264 and HEVC file playback.
 - `vendor/x264-src` encodes H264 on the CPU, in `h264.c`, for Go Live and
   the camera.
 
@@ -635,6 +636,13 @@ at launch, falling back to `YAPFAST_LOG` when no level is saved. Changes to
 **Error** or **Info** take effect for workers on their next launch.
 After 2,000 lines, the next entry starts the file over.
 An existing file larger than 4 MiB also starts over when opened for logging.
+
+If saving an attachment seems to do nothing, reproduce it with **Info**
+selected and look for entries about the attachment in the log. The image viewer
+logs when the save dialog returns no path, which can mean cancellation or a
+dialog error.
+Yapfast also logs skipped saves, download or write failures, and successful
+saves. Review the entries for local paths and attachment names before sharing.
 
 If the desktop main thread panics or the desktop stops with an error, Yapfast
 saves a text report in the data directory's `crash-reports` folder and shows

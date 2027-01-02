@@ -1,9 +1,7 @@
 # Plugin settings
 
-Settings → Plugins is section 10 of the settings screen. It exists only in a
-build of the `plugins` Cargo feature, which is on by default: without it,
-Settings doesn't list the page. The page is behind an `if` in
-`ui/yapfast.slint`, so it costs nothing until it's opened.
+Settings → Plugins is available in builds with the `plugins` Cargo feature,
+enabled by default. The client draws the page when selected.
 
 The plugin system opens itself: a session starting opens it, and so does any
 request from the page, so installing a plugin with nothing running installs it
@@ -517,13 +515,9 @@ clock elsewhere) and reports each plugin's total at most once a second
 
 `crates/yapfast-plugins/src/page.rs` holds what the page shows, `View`,
 what it asks for, `Request`, and the plain words for capabilities, statuses
-and fetch errors. `ui/plugin_settings.slint` draws the page from the
-`PluginPage` global, and `src/ui/plugin_settings.rs` fills that global from a
-`View` and turns the page's callbacks into requests.
-The plugin runtime is the page's `Source`, and `src/ui/plugin_settings.rs`
-implements it over the application: `plugin_settings::attach` gives it to the
-page while the window is built, and `plugin_settings::set_view` hands it a fresh
-`View` whenever one moves, which redraws the page if it's open.
+and fetch errors. The iced
+[`settings/pages/plugins.rs`](../../crates/yapfast-iced/src/settings/pages/plugins.rs)
+module draws the page and dispatches plugin requests.
 
 The `View` itself is built in `crates/yapfast-plugins/src/view.rs` from the
 registry, the store's lock file and the grant file: a copy, taken when the page
@@ -531,10 +525,6 @@ draws, so a page that is closed holds nothing and holds no lock while it is
 open. `crates/yapfast-core/src/application/plugins/page.rs` answers the page's requests: each request
 is an `application::Action`, `Effect::Plugin` carries a status back to it, and
 `Effect::Plugin(Effect::Page)` redraws it once the runtime has applied a change.
-
-`--preview` keeps the sample plugins instead: the page shows `page::Fixture`,
-which answers at once, and `page::Unavailable` says plugins can't run only in a
-build whose runtime was never attached.
 
 The page holds rows only while it's open. Opening it sends `Request::Open`;
 leaving it, for another section or by closing Settings, sends

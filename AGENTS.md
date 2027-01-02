@@ -4,6 +4,10 @@
   and [Scope and review](CONTRIBUTING.md#scope-and-review) for branch names,
   focused diffs, and Conventional Commits.
 - Follow the [Rust design principles](docs/code-style.md#rust-design-principles).
+- When reviewing docs, check that file names and link labels match the current
+  subject and support status. Update incoming links when renaming a file.
+- Before opening or updating a PR, run every hook in `prek.toml`, including the
+  commented-out hooks. Follow [PR formatting checks](docs/code-style.md#pr-formatting-checks).
 - For [dependency changes](CONTRIBUTING.md#dependency-changes), run
   `cargo audit` and `cargo machete` as that section gives them.
 - Review the final diff. In the PR, link the GitHub or Discord issue, report

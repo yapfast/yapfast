@@ -141,7 +141,8 @@ rest, in words a plugin's page can show:
   is skipped with *this part no longer exists*; one naming something no
   plugin can touch, such as `composer.send` or anything under `call.`, is
   refused as such.
-- **Colours** are the token names of `ui/theme.slint` (`COLOURS`).
+- **Colours** use the tokens in
+  [`yapfast_plugins::ui::COLOURS`](../../crates/yapfast-plugins/src/ui.rs).
   `danger`, `danger-hover` and `on-danger` can't be set, and a text colour
   must be opaque. Readability depends on the theme, so it's checked when
   the colours are laid over one; see [Colours](#colours).
@@ -654,8 +655,9 @@ badges of the same plugin drawn after it, each with its own `tone`
 platform a person is on, drawn 2 px apart when a badge's are icons alone, at
 the size Vencord draws a platform mark (`platform-*` icons: 20 px, the phone
 17, 3 less in a member list).
-An author badge may be `danger` or a status tone too, and a line takes four. `ui/people.slint` draws a member
-row's badges beside Discord's own, each saying whose it is to a screen reader,
+An author badge may be `danger` or a status tone too, and a line takes four.
+The [member list](../../crates/yapfast-iced/src/members.rs) draws plugin badges
+beside Discord's own,
 and a member list whose snapshot changed — a role, a name, someone leaving —
 forgets them all and asks again, because what a plugin said about a person may
 no longer hold.

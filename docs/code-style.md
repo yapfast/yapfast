@@ -56,7 +56,7 @@ tracing::debug!(
 | --- | --- |
 | Rust | rustfmt from [`rust-toolchain.toml`](../rust-toolchain.toml), standard settings |
 | JSON, YAML, TOML, XML | Built-in prek syntax checks |
-| Python, C/C++, JavaScript, TypeScript, Markdown, HTML, CSS, shell, Nix, Slint | Built-in prek text checks |
+| Python, C/C++, JavaScript, TypeScript, Markdown, HTML, CSS, shell, Nix | Built-in prek text checks |
 
 [prek.toml](../prek.toml) defines the hooks. The Rust hook runs `cargo fmt --all`
 using the installed Rust toolchain and applies formatting changes.
@@ -85,6 +85,12 @@ prek run check-toml --all-files
 
 Inspect automatic changes and rerun until all hooks pass. A hook that modifies
 files fails that run. Apply Rust formatting with `cargo fmt --all` in the dev shell.
+
+### PR formatting checks
+
+Before opening or updating a pull request, run every hook defined in
+[`prek.toml`](../prek.toml) on the files in the PR. Include the commented-out
+hooks. Prek applies each hook's file filters and exclusions.
 
 ## CI
 

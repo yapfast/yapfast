@@ -227,7 +227,7 @@ Yapfast adds the icon again. If the notification area won't take the icon,
 closing quits.
 
 The bar is a cross-build and Wine (`scripts/build-windows`, see
-[the Windows beta](windows-beta.md)). On real Windows, check:
+[the Windows guide](windows.md)). On real Windows, check:
 
 - the icon is crisp at 100%, 125%, 150% and 200% scaling, and its dot shows
   for an unread DM or a mention;
