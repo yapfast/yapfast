@@ -39,7 +39,7 @@ pub use clocks::{Clock, Clocks};
 pub use rows::undecorated;
 pub use rows::{
     Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
-    same_text,
+    same_parts, same_text,
 };
 pub(crate) use rows::{embed_text, message_body};
 
@@ -232,6 +232,8 @@ pub struct Timeline {
     pub marks_for: (Option<String>, Option<String>),
     /// The history's edge changed since the rows' heights were worked out.
     pub edge_changed: bool,
+    /// The newer messages' edge's height, as the last row's height has it.
+    pub foot: f32,
     /// The viewport: its distance from the end, which the scrollable
     /// (anchored to the bottom) keeps as rows come, its height and width,
     /// and whether it's at the end.
@@ -387,6 +389,7 @@ impl Timeline {
             last_release: None,
             marks_for: (None, None),
             edge_changed: false,
+            foot: 0.0,
             from_end: 0.0,
             moves: Default::default(),
             height,

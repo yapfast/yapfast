@@ -273,7 +273,10 @@ impl<M> Smooth<M> {
     ) {
         let kind = match delta {
             mouse::ScrollDelta::Pixels { x: 0.0, y: 0.0 } => {
-                state.flick.end_touchpad();
+                state.flick.end_touchpad(Instant::now());
+                if state.flick.moving() {
+                    shell.request_redraw();
+                }
                 child.update(shell);
                 return;
             }
