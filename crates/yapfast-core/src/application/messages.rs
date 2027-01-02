@@ -373,15 +373,20 @@ impl Application {
     }
 
     pub(super) fn save_attachment(&self, item: String, index: usize, path: PathBuf) -> Vec<Effect> {
-        if self.state.preview
-            || !self
-                .state
-                .message(&item)
-                .is_some_and(|message| index < message.attachments.len())
+        if self.state.preview {
+            tracing::warn!(item = %item, index, path = %path.display(), "attachment save dropped: preview mode");
+            return vec![];
+        }
+        if !self
+            .state
+            .message(&item)
+            .is_some_and(|message| index < message.attachments.len())
         {
+            tracing::warn!(item = %item, index, path = %path.display(), "attachment save dropped: message or attachment no longer in state");
             return vec![];
         }
         let Some(room) = self.state.room_of(&item).cloned() else {
+            tracing::warn!(item = %item, index, path = %path.display(), "attachment save dropped: room no longer in state");
             return vec![];
         };
         vec![Effect::Backend(Command::SaveAttachment {

@@ -266,7 +266,8 @@ place leads to the page and no further.
   the window opens and takes focus. On macOS, changes also apply as soon
   as the system posts them. Turning sync off keeps what the desktop said,
   and choosing reduced motion stops it. Smooth scrolling (`smooth_scroll`)
-  glides the wheel notches unless motion is reduced, until chosen otherwise. The Moving pictures card's Play
+  glides the wheel notches unless motion is reduced, until chosen otherwise. Kinetic scrolling
+  (`kinetic_scroll`), off by default, coasts the list after a touchpad swipe. The Moving pictures card's Play
   animations dropdown sets playback to while Yapfast is focused, always,
   never, or while the pointer is over
   the image in a focused window. On hover shows a still frame outside the image.

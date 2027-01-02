@@ -211,7 +211,13 @@ and 9 Mbit/s above, the cap op 12 announces, with the frame rate as its
 `max_framerate`. Discord's client allows accounts without Nitro 720p30, but
 trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
-encodes those. The share's own preview is made from the captured desktop's
+encodes those. For the GPU's encoder on Windows and Linux, a stream at the screen's own size is
+converted straight into FFmpeg's input frame instead (I420 for NVENC, NV12
+for AMF and VA-API), and on NVENC a smaller stream's full-size I420 picture
+is scaled straight into it; AMF and VA-API take a smaller stream's scaled
+picture as x264 does. The scaled picture is made only for those, x264 and the
+thumbnail, so while nothing is sent and no thumbnail is due the screen isn't
+converted at all. The share's own preview is made from the captured desktop's
 RGB pixels instead, as it may be on the screen being shared: each frame then
 shows the one before it, and a trip through YUV would shift the colours a
 little further every time. Its scaler (`picture/smooth.rs`) smooths as
