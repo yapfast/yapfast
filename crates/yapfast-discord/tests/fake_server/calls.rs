@@ -1589,13 +1589,23 @@ async fn a_rate_limited_reconnect_does_not_retry() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn a_call_follows_a_move_to_another_voice_server() {
-    let fixture = Fixture::start("a_call_follows_a_move_to_another_voice_server").await;
+    follows_channel_move("a_call_follows_a_move_to_another_voice_server", 4014).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn a_call_follows_a_move_when_the_old_call_terminates() {
+    follows_channel_move("a_call_follows_a_move_when_the_old_call_terminates", 4022).await;
+}
+
+async fn follows_channel_move(name: &str, code: u16) {
+    let fixture = Fixture::start(name).await;
     let (discord, server, guild) = (&fixture.discord, fixture.server, &fixture.guild);
     let listener = Arc::new(Dropping::default());
     let (assigned, mut call) = join_lounge(&fixture, listener.clone()).await;
     let mut live = discord.live();
     // Someone drags Alice to Create Room, on another voice server: her
-    // voice state says so, the old server closes the call with 4014, and
+    // voice state says so, the old server closes the call, and
     // the new server is named just after, as in a user's log.
     let to = discord
         .snapshots()
@@ -1606,7 +1616,11 @@ async fn a_call_follows_a_move_to_another_voice_server() {
         .find(|found| found.name == "Create Room")
         .map(|found| found.id.clone())
         .unwrap();
-    post_control(server, &format!("/_control/voice-move?channel={to}"), "");
+    post_control(
+        server,
+        &format!("/_control/voice-move?channel={to}&code={code}"),
+        "",
+    );
     let channel = live_where(&mut live, |event| match event {
         Live::VoiceChannel {
             guild: moved,

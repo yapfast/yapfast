@@ -532,8 +532,11 @@ Yapfast is back, rather than showing an error.
   by Discord's rules, read from its web client, before anything else changes
   the text. Each is then drawn apart, spaced as Discord's client spaces them,
   with its mentions, emoji and spoilers. Code shows as typed, in the system's
-  monospace font, without highlighting. Discord shows headings and lists only
-  in messages from 22 March 2023; Yapfast shows them in older ones too. Rules
+  monospace font, without highlighting. A block fenced as `ansi` shows in the
+  colours and styles its terminal codes set, without the codes, in Discord's
+  own palette (`crates/yapfast-iced/src/ansi.rs`). Discord shows headings and
+  lists only in messages from 22 March 2023; Yapfast shows them in older ones
+  too. Rules
   (`---`) and lines under a line (`===`), which Discord doesn't have, show as
   typed. Embeds' descriptions and field values, pinned messages and search
   results show blocks too, a found message's up to 8 lines each. A reply's
@@ -649,7 +652,10 @@ Yapfast is back, rather than showing an error.
   notify unless muted; message requests and spam don't. Apps' answers to
   slash commands and context menu commands notify as people's messages do;
   joins, pins and call notices don't. Nothing notifies while the account's
-  status is Do Not Disturb. They show while Yapfast
+  status is Do Not Disturb, and blocked or ignored authors never notify.
+  Blocking someone mid-session collapses their messages already in view,
+  or hides them with Hide blocked on; unblocking shows them again.
+  Notifications show while Yapfast
   isn't in front, titled with who wrote where, and clicking one opens the
   conversation. On Linux they go to the freedesktop notification service; on
   Windows they're toasts ([Windows](../windows-beta.md#notifications-on-windows)).
